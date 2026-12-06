@@ -57,7 +57,7 @@ It exists for four reasons:
 | **target repo** | A repo the factory fixes, such as `sergical/skill-studio`. |
 | **stage** | One deployed copy of the factory (Alchemy's word). `prod` is yours; `pr-12` is a preview copy for PR 12 of the factory repo. |
 | **rehearsal** | How a preview stage runs a ticket: real reads, real agents, a real draft PR on its own branch, but no writes to Sentry. |
-| **fixture app** | A small book-list API with five planted bugs, deployed as its own Sentry project and repo. Tests and the eval fixture use it, so they never touch your real projects. |
+| **fixture app** | A small book-list API with five planted bugs, with its own repo and two Sentry projects: `fixture-check` for the checker's live runs (no hand-off alert, not in `prod`'s config) and `fixture-prod` for tests run against the deployed `prod`. Two projects so the checker's local Worker and `prod` never claim the same issue. Tests and the eval fixture use it, so they never touch your real projects. |
 | **seam** | A place where one system can be swapped for another: source, forge, runner, agent runtime, model provider. |
 
 ## 3. Decided
@@ -241,8 +241,8 @@ where it was, and resumes there when Capacity grants.
 | `triaging`, `fixing` | budget spent | `stuck` | release the slot if no PR is open; push the branch if one exists; note on the issue |
 | any but `stuck` | a command needs you (expired credential, no repo access) | `stuck` | save the reason; release the slot if no PR is open; note what is needed |
 | `stuck` | a command needs you | `stuck` | nothing more: the reason is saved, and an error goes to the factory's own Sentry project, which doesn't depend on the failing credential |
-| `stuck` | you assign it to `factory` again, or comment on the issue | `waiting`, same attempt, new budget | ask Capacity for what it stopped at, and for a slot first if it stopped in `fixing` without a PR |
-| `stuck`, `declined` | you resolve or ignore the issue in Sentry | `abandoned` | close the PR if one is open, release the slot if held, delete the branch if one exists |
+| `stuck` | you assign it to `factory` again, or comment on the issue | `waiting`, same attempt, new budget | ask Capacity for what it stopped at; if it stopped in `fixing` without a PR, one request for the slot and the spend together (6.6) |
+| any but `merged`, `resolved`, `abandoned` | you ignore the issue in Sentry, or resolve it with no merged PR (`reconcile` checks the PR) | `abandoned` | retire every pending command, stop a running agent, close the PR if one is open, release the slot if held, delete the branch if one exists |
 | `declined`, `abandoned`, `resolved` | you assign it to `factory` again | `waiting` (for triage), new attempt | ask Capacity for spend |
 | any | an event this table has no row for | same state | `reconcile`: read the issue and the PR as they are now, and send a missed event only if the current state has a row for it; otherwise just log |
 
@@ -322,6 +322,16 @@ both take the last slot.
   whenever a slot is released, a command ends, or a new day starts (its own
   alarm), and grants the oldest request it can grant for each resource. A
   slot request it can't grant doesn't block spend requests behind it.
+- **One request for both:** a step that needs a slot and spend (going to
+  `fixing`, or resuming there) sends one request for both. Capacity grants
+  both together or neither, so the ticket never mistakes one for the other.
+- **Settling:** a ticket tells Capacity about money through commands like any
+  other: `settle(commandId, cost)` and `release(commandId)`, saved in the same
+  transaction as the change that causes them and sent until acknowledged.
+  Capacity keys each reservation by command id, so a repeat does nothing. A
+  command retired before it was sent releases its reservation. One retired
+  after it was sent is settled at its real cost when it ends, from its spans,
+  even though its result is dropped, because that money is spent.
 
 A command can cost more than its estimate, so the day can pass the cap by the
 difference.
@@ -344,12 +354,13 @@ pending. With nothing pending, no alarm is set.
 A result is applied only if its command is still pending and belongs to the
 current attempt. When a transition starts a new attempt or stops the fix loop,
 the commands it makes obsolete are retired in the same transaction: marked
-cancelled, never re-sent, and their spend reservations released. A late
-result for a retired command is logged and dropped.
+cancelled and never re-sent. A running agent is told to stop. Each retired
+command adds a `release` or `settle` command for Capacity (6.6) to the same
+transaction. A late result for a retired command is logged and dropped.
 
-Each agent command also carries the delivery id of the webhook that led to it,
-set as `factory.delivery_id` on the agent run's root span, so every trace can
-be traced back to the webhook that caused it (18, request 2).
+The webhook's root span carries its delivery id as `factory.delivery_id`, and
+each agent command carries the same id onto the agent run's root span, so
+every trace can be traced back to the webhook that caused it (18, request 2).
 
 | Command | Safe to repeat because |
 | --- | --- |
@@ -546,9 +557,11 @@ POST /webhooks/sentry (req):
 class Ticket (Durable Object):
   receive(event):
     if (seen(event.deliveryId)) { ensureAlarm(); return }
-    { next, commands } = ticketMachine.transition(this.state, event)
+    { next, commands, retired } = ticketMachine.transition(this.state, event)
     transaction:                             // all or nothing
-      save(event); save(next); savePending(commands)
+      save(event); save(next)
+      retire(retired)                        // cancel, and queue release or settle for Capacity
+      savePending(commands)
       if (anyPending()) setAlarm(soon)       // the wake-up is saved with the work
     log + metric + span attribute (factory.ticket_state = next)
     sendPending()
@@ -561,10 +574,17 @@ class Ticket (Durable Object):
     for (c of pendingCommands()) dispatch(c) // agent run, adapter call, or Capacity
 
   onResult(commandId, attempt, result):      // a result is an event
-    if (!isPending(commandId) || attempt != this.attempt) { log("dropped"); return }
-    { next, commands } = ticketMachine.transition(this.state, result.event)
+    if (!isPending(commandId) || attempt != this.attempt) {
+      if (isRetired(commandId))              // its money was spent anyway
+        transaction: savePending(settle(commandId, result.cost)); setAlarm(soon)
+      log("dropped"); sendPending(); return
+    }
+    { next, commands, retired } = ticketMachine.transition(this.state, result.event)
     transaction:
-      markDone(commandId); save(result.event); save(next); savePending(commands)
+      markDone(commandId); savePending(settle(commandId, result.cost))
+      save(result.event); save(next)
+      retire(retired)
+      savePending(commands)
       anyPending() ? setAlarm(soon) : deleteAlarm()
     sendPending()
 ```
@@ -579,7 +599,7 @@ const ticketMachine = machine({
   waiting:   { granted: (t) =>
                  t.stoppedAt              ? to(t.resumeState, resend(t.stoppedAt))   // mid-step
                : t.waitingFor === "triage" ? to("triaging", gather(), triager())
-               :                             to("fixing", claim(), fixer()) },     // waited for a slot
+               :                             to("fixing", claim(), fixer()) },     // slot and spend, granted together
   triaging:  {
     triaged: (t, e) => e.verdict === "decline" ? to("declined", note(e.reason))
                      : e.verdict === "report"  ? to("reported", note(e.findings))
@@ -748,7 +768,8 @@ Cloudflare can't reach.
   with emulate's `defineEmulator` (`docs/system/checker.md` allows custom
   emulators) serves the issue reads and records the factory's writes.
 - **Live:** real OpenRouter through the checker's pass-through, and the
-  fixture app's real GitHub repo and Sentry project for the issue and the PR.
+  fixture app's real GitHub repo and its `fixture-check` Sentry project for
+  the issue and the PR.
   The factory's own telemetry goes to the cell's own project in
   `sentry-developer-experience`, as the checker requires; the receiver
   forwards there. A Worker on the runner can't receive real webhooks, so the
@@ -757,7 +778,7 @@ Cloudflare can't reach.
   webhook secret, as the real service would.
 
 Separately, the deployed `prod` copy on Cloudflare is proven by test 1's live
-run on the fixture project, checked by reading Sentry and GitHub through their
+run on the `fixture-prod` project, checked by reading Sentry and GitHub through their
 APIs, not by the checker.
 
 ### Proposed `coding-factory` row contract
@@ -835,11 +856,12 @@ Following the `testing` skill: one test per main flow, against the real thing.
    draft PR opens, CI runs, the test merges the PR as you would, and the issue
    resolves. Then the test sends one more event with the same fingerprint,
    which Sentry treats as a regression, and a new attempt starts. Cleanup
-   ignores the issue, which moves the ticket to `abandoned` and closes
-   anything the new attempt opened. Checks: the new test fails on the old
+   ignores the issue. Checks: after cleanup the ticket is `abandoned`, no
+   command is pending, the slot is released, and no PR from this run is
+   open; the new test fails on the old
    code and passes on the new; each state is reached in order; the trace
    contract holds. In CI this is the checker's `ticket` scenario in emulated
-   mode (14, "The cell"); live, on `prod` against the fixture project, by hand
+   mode (14, "The cell"); live, on `prod` against `fixture-prod`, by hand
    with your OK (a few dollars).
 2. **Restart mid-ticket.** The checker's `ticket-restart` scenario: during
    `fixer`'s run, workerd is killed and the sandbox's Docker container is
@@ -848,9 +870,11 @@ Following the `testing` skill: one test per main flow, against the real thing.
    storage and completes it; a new sandbox clones the branch; the ticket
    finishes; the emulators recorded one push per round, one PR, one note per
    command; the branch kept the earlier round.
-3. **Stuck and resume.** Test 1 with a tiny budget, on the fixture project,
+3. **Stuck and resume.** Test 1 with a tiny budget, on `fixture-prod`,
    where Sentry writes are allowed. Checks: the ticket stops in `stuck` with
-   the branch pushed and a note on the issue; after reassigning, it finishes
+   the branch pushed and a note on the issue; in the live run, the query of
+   the `factory: too many stuck` monitor, read from the factory's config and
+   run against Sentry, counts this ticket, so loop 2's input really sees it; after reassigning, it finishes
    in the same conversation without redoing finished rounds.
 4. **The machines.** Property tests with random event sequences, including
    duplicate deliveries, lost command results and out-of-order webhooks.
@@ -913,7 +937,9 @@ For the examples-system work, which owns `docs/system/`:
    each run in its own trace on purpose, rooted at its `gen_ai.invoke_agent`
    span. Proposed rule: the webhook trace's root is the entry; each agent-run
    trace's root is an agent span carrying `factory.delivery_id`, the id of the
-   webhook that caused it, and the checker joins it to that webhook's turn.
+   webhook that caused it. The webhook trace's root carries the same
+   attribute, and the checker joins traces whose roots share the value into
+   one turn.
    `errors-in-turn-trace` then passes for an error whose trace belongs to the
    turn, such as a sandbox failure inside an agent run. A span link from the
    run to the webhook span would be the cleaner join; pi-durable's
