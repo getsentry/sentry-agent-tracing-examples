@@ -24,14 +24,15 @@ Both modes run the same app code. The only difference is the base URLs in the en
                         │ model / Slack / GitHub calls       │ SDK output
                         ▼                                    ▼
           emulated: emulate (AI, Slack, GitHub)     local receiver (envelopes + OTLP)
-          live:     OpenRouter, Slack, GitHub ...   live: also the real Sentry project
+          live:     pass-through → OpenRouter,      live: receiver forwards to the real project
+                    real Slack, GitHub ...
                                                              │
                                   contract + privacy checks ◄┘ ──► results.json
 ```
 
 ## 1. Local receiver: a stand-in for Sentry ingest
 
-An HTTP server on a free local port. The checker sets `SENTRY_DSN` to `http://public@127.0.0.1:<port>/<run-id>`, so every SDK sends to it unchanged. In live mode the SDK sends to the real DSN, and a relay in the receiver forwards each request on after copying it. The checker sees exactly what Sentry received.
+An HTTP server on a free local port. In both modes the checker sets `SENTRY_DSN` (and the OTLP endpoint for Go and Rust) to `http://public@127.0.0.1:<port>/<run-id>`, so every SDK sends to it unchanged. In live mode the receiver also forwards each request, after copying it, to the cell's real project, rewriting the key and project id. The checker sees exactly what Sentry received.
 
 It accepts:
 
@@ -93,14 +94,14 @@ What we give up: replies are scripted, not real model output. That is acceptable
 pnpm --dir tools/checker check <cell> --mode live
 ```
 
-- **Model access:** real OpenRouter (`OPENROUTER_API_KEY`). Requests use `provider: { data_collection: "deny" }`, `temperature: 0`, and a `seed` where the model supports it.
+- **Model access:** real OpenRouter (`OPENROUTER_API_KEY`). The checker points `MODEL_BASE_URL` at a pass-through in the receiver that forwards each request to OpenRouter and records it, so live runs get the same recorded-call checks as emulated ones. Requests use `provider: { data_collection: "deny" }`, `temperature: 0`, and a `seed` where the model supports it.
 - **Never send `X-OpenRouter-Cache: true`.** A cache hit reports zero tokens.
-- **Spend cap:** the checker adds up each request's cost and stops the run when it passes `--max-cost` (default $1). A runaway tool loop costs at most that, whatever the key's own limit. Cost is `usage.cost` plus `usage.cost_details.upstream_inference_cost`: with a key that uses the team's own provider keys (BYOK), OpenRouter reports `cost: 0` and the real price only in the second field (seen on a live call, 2026-12-05).
+- **Spend cap:** the pass-through adds up the cost of each response and refuses every request after the total passes `--max-cost` (default $1), with an HTTP 402 the run reports as `blocked`. A runaway tool loop costs at most the cap plus the one call that crossed it. Cost is `usage.cost` plus `usage.cost_details.upstream_inference_cost`: with a key that uses the team's own provider keys (BYOK), OpenRouter reports `cost: 0` and the real price only in the second field (seen on a live call, 2026-12-05).
 - **Sentry:** the org `sentry-developer-experience`, where the current demos already send. Each cell has its own project:
   - migrated cells keep their demo's project: `storefront-commerce`, `slack-agent-eve`, `github-harness-flue`
   - a new cell gets a project named after its path, such as `chat-python-pydantic-ai`, created when the cell is built
 
-  The SDK sends to the project's DSN, relayed through the receiver.
+  The SDK sends to the receiver, which forwards to the project's DSN.
 - **Credentials:** kept in 1Password or a local `.env`, never in the repo. A maintainer runs `op run --env-file=.env.op -- pnpm --dir tools/checker check <cell> --mode live`, where the gitignored `.env.op` holds `op://` references.
 - **Where it runs:** on a maintainer's machine. The repo has no GitHub secrets (checked 2026-12-05), so there is no `live` workflow in CI yet.
 - **Output:** the run's cost and the trace and conversation links in Sentry.
@@ -136,23 +137,27 @@ pnpm --dir tools/checker check <cell> [--scenario <name>] [--mode emulated|live]
 ```
 
 1. Starts the receiver, and in emulated mode starts emulate (AI plus whatever `example.yaml` lists) and the custom emulators.
-2. Runs `doctor` (below). A failing doctor stops the run before any scenario plays.
+2. Runs `doctor` (below), install and run parts. A failing doctor stops the run before any scenario plays.
 3. Runs each scenario command from the cell directory, with the environment set. A server cell's command starts the server, waits until it is usable (it answers a real request, not just a health check), drives it, and stops it.
 4. Waits for the scenario command to exit, then until no new item has arrived for 2 seconds.
-5. Confirms the scenario happened: at least one captured item, and in emulated mode at least one model call in emulate's `GET /_ai/calls`. If not, every check in that scenario is `inconclusive` and `doctor` runs again.
+5. Confirms the scenario happened, from evidence outside the SDK: the scenario command exited 0, and at least one model call was recorded (by emulate's `GET /_ai/calls`, or by the live pass-through). If not, every check in that scenario is `inconclusive` and `doctor` runs again. An empty capture is then a result, not a missing run: it fails most checks, and it is exactly what `opted-out-sends-nothing` expects.
 6. Evaluates the contract and the privacy checks, and applies `expected-failures`.
 7. Writes `runs/<cell>/<scenario>/results.json` and prints a table of check id, result, and the spans involved. `runs/` is the evidence: cleanup stops what the run started and leaves `runs/` in place.
 
-**`doctor <cell>`** is a read-only check that answers "is this run worth looking at?":
+**`doctor <cell>`** is a read-only check that answers "is this run worth looking at?". It has two parts.
 
-- the receiver is listening on this run's port
-- in emulated mode, emulate is up and holds this scenario's rules
-- the cell's process gets `SENTRY_DSN` and `MODEL_BASE_URL` pointing at those two
-- the installed Sentry SDK version matches the one locked in the cell, and the baseline in [`baseline.md`](baseline.md) for its column
+- **Install part,** which runs alone with no scenario and no emulate:
+  - the cell installs from its lockfile, and `example.yaml` parses, with every privacy `off` and `on` naming a scenario
+  - the installed Sentry SDK version matches the lock (in the weekly `latest` job, which ignores lockfiles, it records the resolved version instead)
+  - the files under `baseline:` in `example.yaml` exist, and the cell reads `SENTRY_DSN` and `MODEL_BASE_URL` from the environment
+- **Run part,** which `check` adds once it has started its servers:
+  - the receiver is listening on this run's port
+  - in emulated mode, emulate is up and holds this scenario's rules; in live mode, the pass-through is up
+  - the cell's process gets `SENTRY_DSN` and `MODEL_BASE_URL` pointing at those
 
-`check` runs it first and again after any failed or inconclusive scenario. A person or agent runs it alone when a result looks wrong.
+`check` runs both parts first, and the run part again after any failed or inconclusive scenario. A person or agent runs `doctor <cell>` alone when a result looks wrong.
 
-**Request rules checked from the recorded calls.** In emulated mode the checker also reads emulate's `GET /_ai/calls` and fails the run when any request carries `X-OpenRouter-Cache`, or lacks `provider.data_collection: "deny"` on an OpenRouter route. That turns two rules from [Live mode](#3-live-mode) into checks.
+**Request rules checked from the recorded calls.** In both modes the checker also reads the recorded model calls and fails the run when any request carries `X-OpenRouter-Cache`, or lacks `provider.data_collection: "deny"` on an OpenRouter route. That turns two rules from [Live mode](#3-live-mode) into checks.
 
 `check --all` runs every `emulated` cell. CI runs one job per cell, so cells install in parallel.
 
@@ -197,7 +202,7 @@ Cases skipped as rare, per the testing rules. Each can be added when it happens:
 
 A cell's proof goes stale when the cell, its SDK or its framework changes, and `emulate.yaml` drifts from what a real model does. The `maintain` pass catches that. It is run by hand, with `--max-cost`, because live runs cost money:
 
-1. **Pick the cells.** Every cell whose files changed since the commit recorded with its last live run, or whose locked SDK version changed.
+1. **Pick the cells.** Every cell whose files changed since the commit recorded with its last live run, or whose locked SDK version changed. Changes to the cell's `README.md` alone don't count, because recording a live run edits it.
 2. **Run each one live.** Diff the real model's tool calls against `emulate.yaml`. Strict mode prints any request no rule covers.
 3. **Sort each finding:**
    - **drift:** `emulate.yaml`, the README or a ledger `since` date is out of date. Fix it in the pass.

@@ -12,14 +12,15 @@ All of these come from [sentry-conventions](https://github.com/getsentry/sentry-
 - **Agent span:** `gen_ai.operation.name = invoke_agent`.
 - **Tool span:** `gen_ai.operation.name = execute_tool`.
 - **AI span:** any span with a `gen_ai.operation.name`, or with an op that starts with `gen_ai.`.
-- **Turn:** one trace whose root span is the cell's entry kind. For example, a `chat` turn is one HTTP request and a `background` turn is one run. The checker orders turns by the start time of their root span.
+- **Turn:** one use of the entry point, as played by the scenario. Each scenario declares how many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn split across two traces from two turns. A `chat` turn is one HTTP request; a `background` turn is one run. The checker orders turns by the start time of their root span.
 - **Error status:** the span's status is not ok. SDKs spell this differently: `internal_error`, `error`, or OTLP status code 2.
 
 Check results:
 
-- **pass:** the check held, and the capture had at least one thing for it to hold on.
-- **fail:** the check found a span, event or log that breaks it.
-- **inconclusive:** the capture had nothing for the check to look at. "Every agent span is named" on a capture with no agent spans is inconclusive, not a pass. Inconclusive never counts as a pass, so a scenario that sends nothing can't go green.
+- **skipped:** the check does not apply to this scenario. A check that names a scenario ("In `tool-failure`, ...") applies only there. A check about something the scenario may not produce, such as error events, applies only when the capture has one.
+- **pass:** the check applies, held, and the capture had at least one thing for it to hold on.
+- **fail:** the check found a span, event or log that breaks it, or the scenario needed something the capture lacks.
+- **inconclusive:** the check applies, but the capture had nothing for it to look at. "Every agent span is named" on a capture with no agent spans is inconclusive, not a pass. Inconclusive never counts as a pass, so a scenario that sends nothing can't go green.
 
 Check levels:
 
@@ -32,7 +33,7 @@ Check levels:
 | Id | Level | Passes when |
 | --- | --- | --- |
 | `ai-spans-have-operation` | required | Every AI span has `gen_ai.operation.name`. |
-| `model-calls-complete` | required | Every model-call span has `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model` and `gen_ai.usage.input_tokens`. All except `embeddings` also have `gen_ai.usage.output_tokens`. Token values must be above 0. emulate returns estimated usage on every reply, and live runs return real usage. |
+| `model-calls-complete` | required | Every model-call span has `gen_ai.provider.name` and `gen_ai.request.model`. Every one with ok status also has `gen_ai.response.model` and `gen_ai.usage.input_tokens`, and all except `embeddings` have `gen_ai.usage.output_tokens`. Token values must be above 0. A failed call is checked by `provider-error-is-issue` instead. emulate returns estimated usage on every reply, and live runs return real usage. |
 | `token-math` | required | On each span: `cache_read.input_tokens` ≤ `input_tokens`, `reasoning.output_tokens` ≤ `output_tokens`, and `total_tokens` = input + output when `total_tokens` is present. These come from the conventions' "part of" notes. |
 | `one-span-per-model-call` | required | No model-call span has another model-call span as an ancestor. This catches two emitters reporting the same call, which counts every token twice. |
 | `agent-usage-adds-up` | advice | If an agent span carries token usage, it equals the sum over the model-call spans below it that belong to the same agent. The conventions allow usage on both levels and tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and Mastra put the sum on the agent span, while Python 3.x does not. |
@@ -42,8 +43,8 @@ Check levels:
 | `failed-tool-is-error` | required | In the `tool-failure` scenario, the failing tool's span has error status and `error.type`. Per the docs, this fills the Tool Errors widget. |
 | `conversation-on-ai-spans` | required | Every AI span has `gen_ai.conversation.id`. |
 | `conversation-boundary` | required | Turns share or differ in conversation id exactly as the row's scenario says. See each row below. |
-| `transcript-has-user-message` | required | The first model-call span of each conversation has a `role: "user"` message in `gen_ai.input.messages`. Conversations takes its title from it. This check is skipped in scenarios where a [privacy pattern](privacy.md) turns content off. |
-| `turn-is-one-trace` | required | Each turn's AI spans share one trace id with exactly one root, and that root is the row's entry kind. |
+| `transcript-has-user-message` | required | The first `chat`, `generate_content` or `text_completion` span of each conversation has a `role: "user"` message in `gen_ai.input.messages`. Decide spans have their own input shape, checked by `decision-content`. Conversations takes its title from it. This check is skipped in scenarios where a [privacy pattern](privacy.md) turns content off. |
+| `turn-is-one-trace` | required | The capture has exactly as many traces with AI spans as the scenario declares turns. Each has one root, and that root is the row's entry kind. |
 | `errors-in-turn-trace` | required | Every error event captured during a turn carries that turn's trace id. |
 | `errors-carry-conversation` | pending | Every error event captured during a turn carries the turn's conversation id. Proposed key: tag `gen_ai.conversation.id`. |
 | `logs-carry-conversation` | pending | Every log captured during a turn carries the turn's conversation id. Proposed key: attribute `gen_ai.conversation.id`. |
@@ -51,7 +52,7 @@ Check levels:
 
 ## Privacy checks
 
-Cells that show a [privacy pattern](privacy.md) also run its checks: `content-off-keeps-spans`, `content-on-elsewhere`, `seeded-values-absent`, `opted-out-sends-nothing` and `user-id-pseudonymous`. Which ones run depends on the pattern.
+Cells that show a [privacy pattern](privacy.md) also run that pattern's checks. The full list is in [What the checker asserts](privacy.md#what-the-checker-asserts).
 
 ## Rows
 
@@ -65,7 +66,7 @@ The agent runs inside an ordinary web app, beside its normal request tracing.
 - **Scenarios:**
   - `two-turns`: chat A turn 1, chat A turn 2, chat B turn 1.
   - `tool-failure`
-  - `provider-error`: an emulate rule returns one HTTP 500 from the model API.
+  - `provider-error`: an emulate rule returns one HTTP 500 from the model API. Emulated mode only.
 - **Conversation boundary:** one conversation per chat session id from the client. Turns 1 and 2 share an id; turn 3 has a different one.
 
 | Id | Level | Passes when |
@@ -77,12 +78,12 @@ The agent runs inside an ordinary web app, beside its normal request tracing.
 
 - **Entry:** `http` or `cli`. For the Vercel Board cell, the lead's run and each worker's run are separate processes, so separate turns.
 - **Scenarios:** `delegate` (the orchestrator hands work to at least two subagents) and `tool-failure` (the failure is inside a subagent).
-- **Conversation boundary:** one id for the whole run, subagents included. This is provisional until decision P2 in the PRD is made.
+- **Conversation boundary:** one id per run. `conversation-boundary` checks the orchestrator's spans only. Whether subagents share that id waits for decision P2 in the PRD, so it is checked by `subagent-conversation` at pending level.
 
 | Id | Level | Passes when |
 | --- | --- | --- |
 | `distinct-agent-names` | required | At least two different `gen_ai.agent.name` values appear, all listed in `example.yaml`. |
-| `subagent-nested` | required | Each subagent's agent span is a descendant of the orchestrator's agent span, directly or through the tool span that started it, in the same trace. |
+| `subagent-nested` | required | Each in-process subagent's agent span is a descendant of the orchestrator's agent span, directly or through the tool span that started it, in the same trace. Board workers run in other processes and are checked by `cross-process-link` instead. |
 | `handoff-order` | required | For frameworks with handoffs, the target agent's span starts after the source agent's last model call. A `gen_ai.handoff` span is allowed but not required: the op was deprecated in sentry-conventions, and sentry-python 3.0.0 removed it. |
 | `subagent-conversation` | pending | Subagent spans carry the orchestrator's conversation id (decision P2). |
 | `cross-process-link` | required, Board cell only | A worker's run in another process continues the lead's trace, or links to the lead's span with a span link. Vercel Board does not carry trace context (docs read 2026-12-05), so the cell either passes `sentry-trace` and `baggage` in the task's structured data (a ledger entry of class `framework`) or lists this check as an expected failure. |
@@ -97,7 +98,7 @@ Examples: a PR reviewer in CI, a scheduled job, a queue worker. No person is wai
 
 | Id | Level | Passes when |
 | --- | --- | --- |
-| `delivered-before-exit` | required | The process ends on its own, and every span of the run still reaches the receiver: the root span arrives, and no captured span's parent is missing from the capture. |
+| `delivered-before-exit` | required | The process ends on its own, and every span of the run still reaches the receiver: the root span arrives, no captured span's parent is missing, and there is one model-call span for each model call the checker recorded. |
 | `job-root` | required | The run's root span names the job, for example as a CLI command, a queue task or a cron monitor slug, not a generic `default`. |
 
 ### `channel-bot`: a bot in long-lived chat threads

@@ -226,7 +226,7 @@ Described in [`privacy.md`](system/privacy.md), from the [privacy research](rese
 | Send nothing for opted-out users; hash user ids | `multi-agent/python-openai-agents` |
 | Redact retrieved customer records | `rag/js-ai-sdk-rag` |
 
-Each pattern has a second cell in another language, so the gap between SDKs shows. Privacy settings are app choices in the ledger. The checker proves each one with seeded values: a fake email planted in a prompt must not appear anywhere in what the SDK sent, and spans must still arrive with content turned off.
+Each pattern except the Slack audience one, which exists only in eve, has a second cell in another language, so the gap between SDKs shows. Privacy settings are app choices in the ledger. The checker proves each one with seeded values: a fake email planted in a prompt must not appear anywhere in what the SDK sent, and spans must still arrive with content turned off.
 
 ### 7. Repo conventions
 

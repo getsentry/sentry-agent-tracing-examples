@@ -103,7 +103,7 @@ It fails when:
 | `go` | `sentry.`, `sentryotlp.`, `sentryhttp.` outside the baseline block; OpenTelemetry attributes named `gen_ai.*` or `sentry.*` |
 | `rust` | `sentry::` outside the init; `sentry.op` or `gen_ai.` fields in `tracing` spans |
 
-The baseline is recognized by its file (the column's init file in `example.yaml`, or `config/sentry.php` for Laravel) together with the option names the baseline allows. Inside that file, an option that is not in the allowed list needs a marker.
+The baseline is recognized by its files (the `baseline:` list in `example.yaml`, which for Next.js holds several files and for Laravel includes `config/sentry.php`) together with the option names the baseline allows. Inside that file, an option that is not in the allowed list needs a marker.
 
 ## The report: `pnpm --dir tools/checker ledger report`
 

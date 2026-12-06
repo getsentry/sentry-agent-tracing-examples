@@ -61,17 +61,21 @@ framework: ai-sdk                  # the agent framework, or "raw-client"
 sdk: "@sentry/nextjs"              # the Sentry package the baseline uses
 agents: [shopping-assistant]       # every gen_ai.agent.name the cell may emit
 entry: http                        # http | webhook | cli | queue | cron | mcp
-scenarios:                         # name -> command that plays it through the real entry point
-  two-turns: pnpm scenario two-turns
-  tool-failure: pnpm scenario tool-failure
-  provider-error: pnpm scenario provider-error
+baseline: [instrumentation.ts, sentry.server.config.ts, sentry.edge.config.ts, instrumentation-client.ts, next.config.ts]
+                                   # the files that hold the column's baseline (baseline.md); the ledger lint reads them
+scenarios:                         # name -> the command that plays it through the real entry point
+  two-turns: { run: pnpm scenario two-turns, turns: 3 }
+  tool-failure: { run: pnpm scenario tool-failure, turns: 1 }
+  provider-error: { run: pnpm scenario provider-error, turns: 1, modes: [emulated] }  # needs a scripted 500
+  zdr-tenant: { run: pnpm scenario zdr-tenant, turns: 1 }
+  regular-tenant: { run: pnpm scenario regular-tenant, turns: 1 }
 ci: emulated                       # emulated | live-only (see checker.md)
 emulate: [ai]                      # emulate services the cell needs: ai, slack, github
 upstreams:                         # every outside HTTP API the cell calls, and the env var holding its base URL
   openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
 privacy:                           # privacy patterns this cell shows (see privacy.md)
   - pattern: per-customer-opt-out
-    off: zdr-tenant
+    off: zdr-tenant                # both must be scenarios above
     on: regular-tenant
     seeded: ["jane.doe@example.com"]
 expected-failures:                 # contract checks known to fail; each points to a ledger entry
@@ -83,10 +87,10 @@ expected-failures:                 # contract checks known to fail; each points 
 
 | Variable | Used for |
 | --- | --- |
-| `SENTRY_DSN` | Where the SDK sends data. The checker points it at its local receiver, which forwards to the cell's project in the `sentry-developer-experience` org in live mode. |
+| `SENTRY_DSN` | Where the SDK sends data. The checker always points it at its local receiver; in live mode the receiver forwards to the cell's project in the `sentry-developer-experience` org. |
 | `SENTRY_ENVIRONMENT` | Optional. |
 | `OPENROUTER_API_KEY` | Model access, the default for every cell. |
-| `MODEL_BASE_URL` | Base URL of the model API, default `https://openrouter.ai/api/v1`. Every cell must read it, so the checker can point it at emulate. A cell that calls a provider directly reads that provider's standard variable instead (for example `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`) and lists it under `upstreams`. |
+| `MODEL_BASE_URL` | Base URL of the model API, default `https://openrouter.ai/api/v1`. Every cell must read it, so the checker can point it at emulate, or at its recording pass-through in live mode. A cell that calls a provider directly reads that provider's standard variable instead (for example `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`) and lists it under `upstreams`. |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | Go and Rust cells that send OpenTelemetry spans to Sentry's OTLP endpoint. |
 
 **Content capture.** Cells keep each SDK's default for recording prompts and replies, and read no environment variable for it. Changing it is a manual item, or one of the [privacy patterns](privacy.md). The defaults per SDK are in [`baseline.md`](baseline.md).
@@ -102,11 +106,11 @@ Each step ends on a check. Go to the next step only when the check is green.
 | # | Step | Done when |
 | --- | --- | --- |
 | 1 | Pick a row and a column from the matrix in the PRD. A cell outside the matrix needs a short case in its pull request description. | The cell's path is in the PRD's cell table, or the PR says why not. |
-| 2 | Create `examples/<row>/<column>-<framework>/` with the app, `example.yaml`, `.env.example` and a `README.md` with the sections below. | The cell installs alone from its own lockfile. |
-| 3 | Set up Sentry with the baseline for the column ([`baseline.md`](baseline.md)) and nothing else. | `doctor <cell>` passes ([`checker.md`](checker.md#5-runner)). |
-| 4 | Write the row's scenarios ([`contracts.md`](contracts.md)). Each is a command that drives the real entry point: an HTTP request, a webhook, a CLI run, a queued job or an MCP call. | Each scenario runs live once and its trace root is the entry point (`turn-is-one-trace`). |
-| 5 | Write `emulate.yaml` from those live runs: copy the real tool-call sequence into emulate rules. | `check --mode emulated` reports no strict-mode misses. |
-| 6 | Run the checker: `pnpm --dir tools/checker check examples/<row>/<cell>`. A cell that can't run against emulate (a real Slack workspace, Vercel Board) sets `ci: live-only`. | Every check is pass or fail. None is inconclusive. |
+| 2 | Create `examples/<row>/<column>-<framework>/` with the app, `example.yaml` (including `ci:` and `baseline:`), `.env.example` and a `README.md` with the sections below. A cell that can't run against emulate (a real Slack workspace, Vercel Board) sets `ci: live-only` now. | The cell installs alone from its own lockfile. |
+| 3 | Set up Sentry with the baseline for the column ([`baseline.md`](baseline.md)) and nothing else. | `doctor <cell>` passes its install part ([`checker.md`](checker.md#5-runner)). |
+| 4 | Write the row's scenarios ([`contracts.md`](contracts.md)), with the number of turns each plays. Each is a command that drives the real entry point: an HTTP request, a webhook, a CLI run, a queued job or an MCP call. A scenario that needs a scripted failure, such as `provider-error`, sets `modes: [emulated]`. | Each scenario that can run live has run live once and exited 0. |
+| 5 | `emulated` cells only: write `emulate.yaml` from those live runs, copying the real tool-call sequence into emulate rules, plus the scripted failures. | `check --mode emulated` reports no strict-mode misses. |
+| 6 | Run the checker: `pnpm --dir tools/checker check examples/<row>/<cell>`, in emulated mode, or live for a `live-only` cell. | Every check that applies is pass or fail. None is inconclusive. |
 | 7 | Add the privacy patterns the matrix assigns to the cell ([`privacy.md`](privacy.md)). | Their checks pass, both the "off" and the "on" half. |
 | 8 | For each failing check, add a workaround or leave the gap visible ([`ledger.md`](ledger.md) says which). Mark every Sentry line beyond the baseline and write its ledger entry. | Every failing check is under `expected-failures` with a ledger entry. |
 | 9 | Run `pnpm --dir tools/checker ledger`. | The lint passes and the root tables are regenerated. |
