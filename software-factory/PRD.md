@@ -1,0 +1,999 @@
+# Software factory: plan
+
+**Status:** agreed 2026-12-06. Next: step 1 (section 15). Each step is its own
+PR and stops for review.
+
+## 1. What it is, and why
+
+A program that runs in your Cloudflare account and keeps your Sentry projects
+healthy. Sentry issues come in; agents gather the telemetry around each one,
+find the cause, and write a test and a fix; the factory opens a draft PR for
+you to merge. If the problem comes back, Sentry tells the factory and the
+ticket reopens.
+
+The factory runs two loops on one engine:
+
+```text
+Loop 1: your apps
+  skill-studio-api ──telemetry──▶ Sentry ──issues──▶ factory ──draft PR──▶ skill-studio repo
+
+Loop 2: the factory itself
+  factory ──its own telemetry──▶ Sentry ──issues──▶ factory ──draft PR──▶ factory repo
+```
+
+Loop 2 is how the factory improves itself: too many stuck tickets or costly
+tickets become Sentry issues like any other, and the fix is a PR that changes
+the factory's prompts, models or limits. You merge every PR; the factory never
+merges.
+
+It exists for four reasons:
+
+1. **Real work.** It fixes real issues in your own projects. The first is
+   `skill-studio-api`, starting with `SKILL-STUDIO-API-2`
+   ("TypeError: limiter.limit is not a function").
+2. **It shows how Sentry helps.** Telemetry is the agents' evidence, issues are
+   their work, and every agent run is traced back to Sentry. One ticket is one
+   Sentry Conversation, whose id is the issue's short ID.
+3. **It improves itself** from its own traces, logs and metrics (loop 2).
+4. **It is an example and an eval fixture.** It is the `coding-factory` cell of
+   this repo's examples system, and a copy with Sentry removed becomes a
+   fixture for getsentry/sentry-for-ai-evals.
+
+## 2. Words used here
+
+| Word | Meaning |
+| --- | --- |
+| **ticket** | One Sentry issue the factory works on. It lives as long as the issue does. |
+| **ticket key** | The ticket's id: the issue short ID, such as `SKILL-STUDIO-API-2`. Other sources prefix theirs, such as `linear:ENG-12`. |
+| **attempt** | One go at a ticket. A regression or a reassignment after the ticket ended starts a new attempt; a retry does not. |
+| **monitor** | Sentry's rule for when something becomes an issue: a threshold on errors, spans, logs, releases or application metrics, or a cron or uptime check. |
+| **hand-off alert** | The one Sentry alert per project that the factory creates, which sends issues from the monitors you chose to the factory's webhook. |
+| **state machine** | A list of states, the events each state accepts, and what happens on each. Written as one table here, and as that same table in code. |
+| **command** | A side effect a state machine asks for, such as "open the PR". Each has an id and is safe to run twice (6.7). |
+| **capacity** | The one place that grants review slots and daily spend to tickets (6.6). |
+| **budget** | The most one attempt may spend on models and sandboxes before it stops and asks you. |
+| **review slot** | One PR waiting for your review. The number of slots caps how much the factory puts on your plate. |
+| **factory repo** | Your GitHub repo made from this template. It holds `factory.config.ts` and your agents. |
+| **target repo** | A repo the factory fixes, such as `sergical/skill-studio`. |
+| **stage** | One deployed copy of the factory (Alchemy's word). `prod` is yours; `pr-12` is a preview copy for PR 12 of the factory repo. |
+| **rehearsal** | How a preview stage runs a ticket: real reads, real agents, a real draft PR on its own branch, but no writes to Sentry. |
+| **fixture app** | A small book-list API with five planted bugs, with its own repo and two Sentry projects: `fixture-check` for the checker's live runs (no hand-off alert, not in `prod`'s config) and `fixture-prod` for tests run against the deployed `prod`. Two projects so the checker's local Worker and `prod` never claim the same issue. Tests and the eval fixture use it, so they never touch your real projects. |
+| **seam** | A place where one system can be swapped for another: source, forge, runner, agent runtime, model provider. |
+
+## 3. Decided
+
+| Decision | Why |
+| --- | --- |
+| **Everything runs remotely.** Cloudflare runs the factory; GitHub Actions deploys and tests it; nothing runs on a laptop. | Your request. Every change is tested where it runs. |
+| **For you first.** One personal Sentry org (`sergtech`), your GitHub (`sergical`), no teams of people. | Your request. Others can make their own repo from the template. |
+| **Settings live in code**, in `factory.config.ts`, changed by PR. Runtime state lives in Durable Objects. Secrets live in Cloudflare. | One place for each kind of thing; history and review for free. |
+| **No web UI**, except one page the Worker serves once to create the GitHub App. Sentry is the dashboard. | Sentry already shows issues, traces, logs, metrics and conversations. |
+| **The factory takes in issues and doesn't define them.** Your monitors decide what becomes an issue; the config lists which monitors' issues go to the factory. | Sentry already turns errors, span, log and metric thresholds, crons and uptime into issues. |
+| **In your projects, the factory creates only a hand-off alert per project and the `factory` team, and never edits or deletes anything else.** It owns its own Sentry project and that project's monitors. | Your Sentry setup stays yours. The factory's own project exists only for the factory. |
+| **Your Sentry setup as code is a separate, later step** (15, step 7), in its own stack. | Then loop 1 can tune monitors by PR, without the first fix waiting on a beta API. |
+| **Every state machine is explicit** (section 6). Waiting is a stored state, never a paused program. | You can read and query where every ticket is, and a deploy can't break a waiting ticket. |
+| **No durable workflow engine.** Durability is the stored state plus commands that are safe to run twice. | One mechanism for progress, not two; no unstable module on every ticket's path (4.2). |
+| **No timers in tickets.** Sentry decides what is worth picking up and when a problem came back. | Sentry already does both. |
+| **Limits are about cost and your time**: review slots, a daily spending cap, a budget per attempt, all granted by one capacity object. | Those are what you actually care about, and one owner is the only way to keep shared limits. |
+| **Running out of budget pauses, never discards.** | You never pay twice for the same work. |
+| **Code does every side effect; agents only think.** Agents return typed results; factory code claims, notes, pushes and opens PRs. | Side effects can be made safe to repeat; no tokens in the agents' sandbox. |
+| **Agents are written in Standard Agents' shapes and run on pi-durable.** | Portable agent files; pi-durable has Sentry's tracing integration. Their runtime is licensed for their hosting only, so we don't use it. |
+| **Three agents, `triager`, `fixer`, `reviewer`, used by both loops.** | Loop 2 is the same work on a different repo; one fewer agent to build, tune and trace. |
+| **Each agent has its own model**, overridable by name in config; no factory-wide model. | A prompt is tuned to its model; agents need different strengths and costs. |
+| **Sentry internal integration, created by hand once.** | Sentry's API to create one is private. It is one form to fill. |
+
+## 4. Tools, and what each is for
+
+### 4.1 What each tool is for
+
+- **Alchemy** is infrastructure as code: you declare what should exist
+  (Workers, Durable Objects, repos, secrets, or anything with a create, read,
+  update and delete API), and it plans and applies the difference.
+- **Effect** is a TypeScript library for code with many ways to fail: typed
+  errors, retries and timeouts as values, swappable dependencies, schema
+  checks of incoming data.
+- **Durable Objects** are Cloudflare's small stateful servers: each has its
+  own storage, handles one request at a time, writes its storage in
+  transactions, and can set an alarm to wake itself.
+- **pi-durable** is an agent runtime whose conversations survive restarts.
+- **`@cloudflare/sandbox`** is Cloudflare's SDK for running commands and files
+  in a Container.
+- **The Standard Agents spec** is a shared shape for writing an agent: its
+  prompt, model, tools, hooks and stop rules.
+
+### 4.2 How we use them
+
+| Use | Verdict | Why |
+| --- | --- | --- |
+| Alchemy deploys the Worker, Durable Objects, Container, secrets and preview stages | Use | Its core job |
+| Alchemy custom resources for Sentry objects: hand-off alerts, the `factory` team, the factory's own project and monitors, later your monitors and code mappings | Use | Providers over an API are what infrastructure-as-code tools are for, as Terraform providers are |
+| Effect inside adapters: Sentry, GitHub and model calls; checking webhook payloads | Use | Typed errors, retries, timeouts and schema checks at the boundary are what Effect is best at |
+| Plain `async` public API; state machines as pure functions | Use | A pure function has no effects to manage |
+| Effect's workflow module (`effect/workflow`) on Alchemy's Durable Object engine | Dropped | Every export in `effect` 4.2.0's `src/workflow/` is marked `@stability unstable`, and the engine is in a beta package. A saved workflow journal is data replayed by later versions, so an unstable format can strand tickets in progress. And once states are explicit, a journal is a second copy of the same progress. |
+| Alchemy's `Sandbox` types as our runner seam | Dropped | Its own source says "These are names and shapes, not an abstraction over sandboxes", and Cloudflare Containers aren't among its providers. |
+| pi-durable at runtime, though experimental | Accepted exception | Tracing it is the reason this example exists. Pinned; if it breaks, a ticket goes `stuck`, not lost, because ticket state is ours. |
+
+### 4.3 Rules behind these calls
+
+1. **Use a tool for what its docs say it is for, and read what they say it is
+   not.**
+2. **One mechanism per job.** Two things that both remember progress will
+   disagree one day.
+3. **Betas at deploy time, not at runtime.** A beta that breaks a deploy fails
+   loudly before anything runs; a beta that breaks at runtime stalls work
+   quietly.
+4. **Pure core, effects at the edges** ("functional core, imperative shell").
+   Decisions are plain functions you can test with random inputs; all input
+   and output sits at the boundary.
+5. **Provision with infrastructure as code; operate with SDKs.** Alchemy
+   creates the Container; the runtime talks to it through Cloudflare's SDK.
+6. **React to the current state, not only to events.** Webhooks arrive late,
+   twice, or out of order. When an event doesn't fit, read the issue and the
+   PR as they are now and act on that (6.1, `reconcile`), as Kubernetes
+   controllers do.
+
+## 5. How it works
+
+### 5.1 One ticket's path
+
+1. An issue from a monitor you chose reaches the factory through its hand-off
+   alert (by default: Sentry's Issue Stream monitor, issues seen 3 times
+   within an hour). Or you assign an issue to the `factory` team in Sentry.
+2. When capacity allows today's spend, the factory gathers the evidence around
+   the issue (7.1), and `triager` decides: fix, decline, or (from step 4)
+   report or instrument. Declines are noted on the issue with the reason.
+3. When capacity grants a review slot, the factory claims the issue in Sentry
+   and starts a sandbox with the repo.
+4. `fixer` writes a test that fails, then the fix. `reviewer` reads the diff
+   and passes it or sends it back. After each round the work is pushed to
+   `factory/SKILL-STUDIO-API-2`.
+5. The factory opens a draft PR that says `Fixes SKILL-STUDIO-API-2`.
+6. If CI fails, or you ask for changes in the PR, back to step 4.
+7. You review and merge.
+8. The issue resolves at merge, or in the next release if the project tracks
+   releases with commits. If it comes back, Sentry marks it regressed and a
+   new attempt starts at step 2, with the earlier fix as context.
+
+If an attempt's budget runs out, or a step needs something only you can give
+(an expired credential, repo access), the ticket stops in `stuck` and says
+why on the issue (6.1).
+
+### 5.2 Layers
+
+| Layer | Owner | What it owns |
+| --- | --- | --- |
+| What exists | **Alchemy** (`alchemy.run.ts`) | The Worker, Durable Objects, the Container, secrets, the hand-off alerts, the `factory` team, the factory's own Sentry project and monitors |
+| Where each ticket is, and what it asked for | **Our state machines**: one Ticket Durable Object per ticket key | State, attempt, received events, commands and their results |
+| Shared limits | **One Capacity Durable Object** per stage | Review slots, today's spend, the line of waiting tickets |
+| One agent working | **pi-durable**, one Agent Durable Object per conversation | The conversation, model calls and tool calls |
+| Running code | **`@cloudflare/sandbox`** on a Container | Commands and files for one ticket |
+
+Effect is used inside the adapters of every layer, never in the state machines
+or the public API.
+
+### 5.3 Every API the factory touches
+
+**What calls the factory:**
+
+| Caller | Calls | Events used |
+| --- | --- | --- |
+| Sentry internal integration | Worker webhook route | `issue` (created, resolved, unresolved, assigned), `event_alert` (hand-off alert fired), `comment` (created) |
+| GitHub App | Worker webhook route | `pull_request`, `check_suite`, `issue_comment`, `pull_request_review` |
+| You, once | Worker setup page | Create the GitHub App |
+| GitHub Actions | Cloudflare and Sentry, through Alchemy | Deploy |
+
+**What the factory calls:**
+
+| Who | Calls | For |
+| --- | --- | --- |
+| Factory code | Sentry REST API | Claim, note, link a PR, read the issue's current state; every read in 7.1 |
+| Factory code | GitHub REST API, and git through the proxy | Branches, PRs and their current state, CI results, who may comment |
+| Agents, through pi-ai | OpenRouter | Model calls |
+| Agents' tools | The sandbox, through `@cloudflare/sandbox` | Run commands, read and write files |
+| The Sentry SDK | The factory's own Sentry project | Its errors, traces, logs, metrics and check-ins (7.3) |
+
+**One webhook, from the top:**
+
+```text
+Worker fetch → check signature → intake (6.3)
+ → Ticket Durable Object: saves the event, the new state and its commands
+   in one transaction, then answers; only then does the Worker answer 200
+   → each command sent: an agent run to an Agent Durable Object (pi-durable),
+     a Sentry / GitHub / sandbox call through an adapter, or a request to Capacity
+   ← each result comes back as an event, saved with the transition it causes
+ alarm, set only while commands are pending: re-sends those, which is safe (6.7)
+```
+
+## 6. The state machines
+
+Each machine is one file in `src/machines/`: a type for its states, a type for
+its events, and one pure function `transition(state, event)` that returns the
+next state and the commands to run. The table in this section is that
+function's specification; the code holds the same table as data (9.3), so
+there is one copy. Every transition writes a log line and sets
+`factory.ticket_state` on its spans, so Sentry shows where every ticket is.
+
+Sentry's issue status and GitHub's PR status are their own machines. We react
+to their webhooks and read them when needed (`reconcile`); we don't keep a
+copy.
+
+### 6.1 Ticket
+
+Before each paid command (an agent run, a sandbox start) the ticket asks
+Capacity (6.6). If Capacity says wait, the ticket goes to `waiting`, keeping
+where it was, and resumes there when Capacity grants.
+
+| State | Event | Next state | Commands |
+| --- | --- | --- | --- |
+| — | hand-off alert fired, or assigned to `factory` | `waiting` (for triage) | ask Capacity for spend |
+| `waiting` for triage | Capacity granted | `triaging` | gather evidence, run `triager` |
+| `triaging` | decided fix or instrument | `waiting` (for a slot) | one request to Capacity for the slot and the first fix's spend together (6.6) |
+| `waiting` for a slot | Capacity granted | `fixing` | claim the issue, start the fix loop (6.2) |
+| `waiting` mid-step (daily cap, or resumed from `stuck`) | Capacity granted | the state it left | re-send the command it stopped at |
+| `triaging` | decided report | `reported` | note the findings on the issue |
+| `triaging` | declined | `declined` | note the reason on the issue |
+| `fixing` | fix loop passed | `pr_open` | open a draft PR (the slot stays held) |
+| `pr_open` | CI failed, or you ask for changes | `fixing` | resume the fix loop with the CI log or your comment |
+| `fixing`, `pr_open`, `waiting` mid-step, `stuck` with a PR | PR merged | `merged` | stop the fix loop, cancel any Capacity request, release the slot |
+| `fixing`, `pr_open`, `waiting` mid-step, `stuck` with a PR | PR closed | `abandoned` | stop the fix loop, cancel any Capacity request, release the slot, note it on the issue |
+| `merged`, `reported` | Sentry: resolved | `resolved` | — |
+| `merged`, `resolved` | Sentry: regressed, or the alert fires again | `waiting` (for triage), new attempt | ask Capacity for spend; `triager` gets the earlier fix as context |
+| `triaging`, `fixing` | budget spent | `stuck` | release the slot if no PR is open; push the branch if one exists; note on the issue |
+| any but `stuck` | a command needs you (expired credential, no repo access) | `stuck` | save the reason; release the slot if no PR is open; note what is needed |
+| `stuck` | a command needs you | `stuck` | nothing more: the reason is saved, and an error goes to the factory's own Sentry project, which doesn't depend on the failing credential |
+| `stuck` | you assign it to `factory` again, or comment on the issue | `waiting`, same attempt, new budget | ask Capacity for what it stopped at; if it stopped in `fixing` without a PR, one request for the slot and the spend together (6.6) |
+| any but `merged`, `resolved`, `abandoned` | you ignore the issue in Sentry, or (outside `reported`) resolve it with no merged PR (`reconcile` checks the PR) | `abandoned` | retire every pending command, stop a running agent, cancel any Capacity request (6.6), close the PR if one is open, release the slot if held, delete the branch if one exists |
+| `declined`, `abandoned`, `resolved` | you assign it to `factory` again | `waiting` (for triage), new attempt | ask Capacity for spend |
+| any | an event this table has no row for | same state | `reconcile`: read the issue and the PR as they are now, and send a missed event only if the current state has a row for it; otherwise just log |
+
+`reconcile` is what keeps late and out-of-order webhooks harmless. For
+example, Sentry often resolves the issue (from `Fixes` in the merged commit)
+before GitHub's merge webhook arrives: in `pr_open`, "resolved" has no row, so
+`reconcile` reads the PR, finds it merged, and sends "PR merged" and then
+"resolved".
+
+No state is final: any ticket can come back if Sentry or you say so. A stored
+ticket costs one row.
+
+**When a ticket gets stuck, nothing is lost.** Whatever exists is kept: the
+branch, if the fix loop started; the agents' conversations in pi-durable; the
+traces that show where the money went. The note on the issue says what was
+tried, why it stopped, what it cost, and links to compare the branch if there
+is one. No PR is opened for unfinished work. Reassigning or commenting is how
+you authorize a new budget; a comment's text also goes to the agents as a
+hint. Stuck tickets are loop 2's best signal.
+
+### 6.2 Fix loop (inside `fixing`)
+
+| State | Event | Next state | Commands |
+| --- | --- | --- | --- |
+| `writing` | `fixer` submitted a change | `pushing` | push the round's commit |
+| `pushing` | pushed | `reviewing` | run `reviewer` |
+| `reviewing` | `reviewer` passed it | done | the ticket gets "fix loop passed" |
+| `reviewing` | `reviewer` sent it back | `writing` | run `fixer` with the review |
+| any | budget spent | done | the ticket gets "budget spent" |
+
+For an `instrument` decision, `fixer`'s goal is to add the tracing or logs
+that were missing instead of a fix; the loop is the same.
+
+### 6.3 Intake
+
+Not a machine, one function: each webhook becomes an event for an existing
+ticket, a new ticket, or nothing, with the reason logged. The Worker answers
+Sentry only after the Ticket Durable Object has saved the event, so a restart
+can't lose an issue; Sentry retries a webhook that got no answer. The same
+delivery twice is matched by its id and dropped.
+
+### 6.4 Sandbox
+
+| State | Event | Next state |
+| --- | --- | --- |
+| `none` | ticket enters `fixing` | `starting`: get the sandbox named after the ticket key, clone the ticket's branch or the default branch |
+| `starting` | clone done | `ready` |
+| `ready` | Container restarted | `starting`, from the branch |
+| `ready` | ticket leaves `fixing` | `none`: the Container stops |
+
+### 6.5 Setup
+
+| State | Event | Next state |
+| --- | --- | --- |
+| `new` | first deploy | `needs_github_app` |
+| `needs_github_app` | GitHub App created from the setup page | `needs_sentry` |
+| `needs_sentry` | Sentry integration token added, deploy ran | `ready` |
+
+Until `ready`, every webhook is answered and dropped, and the setup page says
+the next step.
+
+### 6.6 Capacity
+
+One Durable Object per stage owns the shared limits, so two tickets can never
+both take the last slot.
+
+- **Spend:** a ticket asks before each paid command. A grant reserves that
+  command's estimate (the agent's recent average cost, from its spans; a
+  starting value per agent until there is data). It is granted only while
+  today's spend plus open reservations stays under `dailySpend`. When the
+  command ends, its reservation is replaced by its real cost.
+- **Slots:** a ticket asks before `fixing`. A slot is held from the claim
+  until the PR is merged or closed, or until the ticket stops without a PR.
+  So a ticket that gets stuck while fixing review comments on an open PR
+  keeps its slot: the PR is still waiting for you.
+- **Waiting:** requests that can't be granted wait in line. Capacity re-checks
+  whenever a slot is released, a command ends, or a new day starts (its own
+  alarm), and grants the oldest request it can grant for each resource. A
+  slot request it can't grant doesn't block spend requests behind it.
+- **One request for both:** a step that needs a slot and spend (going to
+  `fixing`, or resuming there) sends one request for both. Capacity grants
+  both together or neither, so the ticket never mistakes one for the other.
+- **Settling:** a ticket tells Capacity about money and requests through
+  commands like any other, saved in the same transaction as the change that
+  causes them and sent until acknowledged: `settle(commandId, cost)` when a
+  paid command ends, `release(commandId)` for one retired before it was sent,
+  and `cancel(requestId)` for a request it no longer wants. Capacity keys
+  everything by id, so a repeat does nothing, and a `cancel` that arrives
+  after the grant hands the grant back (the slot is freed, the reservation
+  released). A paid command retired while running keeps its reservation; the
+  ticket saves `collect(commandId)`, which asks the agent run for its final
+  cost by command id until the run has ended, and then settles it. These
+  money commands are never retired, so they finish across attempt changes.
+  Acknowledging one just marks it done.
+
+A command can cost more than its estimate, so the day can pass the cap by the
+difference.
+
+### 6.7 Commands are safe to run twice
+
+Each command has an id: ticket key, attempt, command name and round, such as
+`SKILL-STUDIO-API-2:a1:fixer:2`. A new attempt gets new ids, so a reopened
+ticket never replays an old attempt's result; a retry keeps the same id. The
+Sentry conversation id stays the ticket key across attempts.
+
+The ticket saves a command with the transition that asks for it, and saves the
+command's result with the transition the result causes, each in one
+transaction. The retry alarm is set in that same transaction (a Durable
+Object's alarm is part of its storage; prototype P1 confirms it), so a crash
+can't leave pending work with no wake-up. As a second guard, every call into
+the ticket, a duplicate webhook included, re-arms the alarm if work is
+pending. With nothing pending, no alarm is set.
+
+A result is applied only if its command is still pending and belongs to the
+current attempt. When a transition starts a new attempt or stops the fix loop,
+the commands it makes obsolete are retired in the same transaction: marked
+cancelled and never re-sent. A running agent is told to stop. Each retired
+paid command adds `release` (never sent) or `collect` (running) for Capacity
+(6.6) to the same transaction. A late result for a retired command is logged
+and dropped; its money is settled by `collect`.
+
+The webhook's root span carries its delivery id as `factory.delivery_id`, and
+each agent command carries the same id onto the agent run's root span, so
+every trace can be traced back to the webhook that caused it (18, request 2).
+
+| Command | Safe to repeat because |
+| --- | --- |
+| Run an agent | The pi-durable conversation is named by the command id; running it again resumes it, and a finished one returns its stored result |
+| Claim the issue | Assigning the same assignee twice changes nothing |
+| Note on the issue | Each note ends with its command id; if a note with that id exists, skip |
+| Push | Pushes a known commit; pushing it again changes nothing |
+| Open the PR | First looks for an open PR from the ticket's branch |
+| Start the sandbox | The sandbox is named after the ticket key; asking again returns the same one |
+| Delete the branch | A missing branch counts as done |
+| Ask Capacity | The request id is the command id; asking twice holds one place in line |
+
+**Failures.** A failure that may pass on retry (a timeout, a 5xx, a rate
+limit) is retried with backoff. A failure only you can fix (a 401 or 403 from
+Sentry or GitHub, a missing repo) sends "command needs you", and the ticket
+goes to `stuck` with what is needed. A retryable failure that still fails
+after 5 tries is treated the same way.
+
+## 7. Telemetry: evidence, work, and the factory's own
+
+### 7.1 Evidence for the agents
+
+Before `triager` decides, the factory gathers an evidence bundle, and `fixer`
+gets all of it. The endpoints are the ones the Sentry MCP server's own code
+calls (getsentry/toolkit):
+
+| Signal | What the agent learns | Sentry API |
+| --- | --- | --- |
+| Issue and latest event | Stack trace, breadcrumbs, tags | `/projects/…/events/{id}/` |
+| Trace | The request around the error: database and HTTP calls, what was slow, which service | `/organizations/…/trace/{traceId}/` |
+| Logs | What the app logged during that request | `/organizations/…/trace-logs/`, `events?dataset=logs` |
+| Metrics and counts | When it started, whether a release caused it, how many users | `events-timeseries`, `dataset=tracemetrics` |
+| Release | Which deploy and commits could have caused it | `/organizations/…/releases/` |
+| Replay | What the user did, for frontend errors | `/organizations/…/replays/` |
+
+Every read is a tool span, so a ticket's trace shows which evidence led to the
+fix. Missing evidence is a finding: if an error has no trace or logs around
+it, `triager` says so on the issue, and from step 4 can decide `instrument`.
+
+### 7.2 Work: issues from your monitors
+
+Sentry's monitors turn errors, thresholds on spans, logs, releases and
+application metrics, cron jobs and uptime checks into issues, each with a
+short ID, and resolve them when the metric recovers. So the factory takes in
+only issues, and a ticket key is always an issue short ID.
+
+| What's in Sentry | What the factory does | Who owns it |
+| --- | --- | --- |
+| Your monitors | Listed by name in config; the factory's hand-off alert sends their issues to it. Your monitor is unchanged. `alchemy plan` fails if a listed monitor no longer exists. | You |
+| Your code mappings | Read to find the repo for a file. Setup reports broken ones with links to fix them in Sentry; the factory doesn't change them. | You |
+| The hand-off alert per project, `factory: hand-off` | Created by Alchemy | The factory |
+| The `factory` team, with no people | Created by Alchemy; assigning an issue to it hands the issue over | The factory |
+| The factory's own project and its monitors | Created by Alchemy (7.3) | The factory |
+| Any other alert where you added "send via factory" by hand | Accepted, logged as routed outside the config | You |
+
+Loop 1 starts with error issues. Issues from span, log and metric monitors
+come in step 4: they rarely have a stack trace, so they add the `report`
+decision (a note with what the traces show, when there is no single fix) and
+the `instrument` decision (a PR that adds the tracing or logs that were
+missing).
+
+### 7.3 The factory's own telemetry
+
+| Signal | What it sends |
+| --- | --- |
+| Errors | Only unexpected failures. `stuck`, `declined` and `reported` are outcomes, not errors. |
+| Traces | One per webhook and one per agent run, joined by the ticket key as the conversation id |
+| Logs | One per transition: ticket, attempt, from, to, reason, spend so far |
+| Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
+| Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
+| Monitors, for loop 2 | `factory: too many stuck`, `factory: costly tickets`, webhook failures. Created by Alchemy in the factory's own project. |
+
+`@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
+Loop 2 reads exactly what this section sends. Prompts and replies follow the
+SDK's default for recording content (`docs/system/baseline.md`); the factory
+reads no environment variable to change it.
+
+## 8. The API
+
+You write plain TypeScript and `async` functions. Effect is used inside and
+never required outside.
+
+### Level 0: configure
+
+```ts
+// factory.config.ts
+export default defineFactory({
+  provider: openrouter(),                        // the model account, not a model
+  agents: {
+    fixer: { model: "anthropic/claude-opus-5.5" }, // optional, by agent name
+  },
+
+  loops: {
+    apps: {                                      // loop 1: your apps
+      source: sentry({
+        projects: ["skill-studio-api"],
+        takeIssuesFrom: ["Issue Stream"],        // your monitors, by name
+        only: { seenAtLeast: 3, within: "1 hour" },
+      }),
+      forge: github(),                           // repos found from code mappings
+      runner: cloudflareSandbox(),
+    },
+    factory: {                                   // loop 2: the factory itself
+      source: sentry({
+        projects: ["software-factory"],          // the factory's own project
+        takeIssuesFrom: ["Issue Stream", "factory: too many stuck", "factory: costly tickets"],
+      }),
+      forge: github({ repos: ["sergical/my-factory"] }),
+      runner: cloudflareSandbox(),
+    },
+  },
+
+  rules: {
+    reviewSlots: 3,       // PRs waiting for you, at most
+    dailySpend: "$20",    // models and sandboxes, all tickets
+    ticketBudget: "$5",   // per attempt, before it asks you
+    review: "ai-then-me",
+  },
+})
+```
+
+The three numbers are starting guesses; loop 2's first job is to suggest
+better ones from real tickets.
+
+Each target repo can add a `.factory/` folder: setup and test commands, notes
+for the agents, hosts the sandbox may reach. It is read from the default
+branch only, so a factory PR can't change its own rules. The factory repo's
+own `.factory/` tells the agents how to improve the factory, and loop 2 adds
+two read tools: one that reads a whole agent conversation, one that sums cost
+per agent.
+
+### Level 1: customize
+
+| Function | What it adds |
+| --- | --- |
+| `defineStep` | Your code at a point in the ticket, such as a security scan after the fix. Returns pass or fail. Runs as a command, so it must be safe to run twice. |
+| `defineTool` | A tool the agents can call. Same shape as Standard Agents' `defineTool`: `description`, zod `args`, `execute`. Tools should read, not write. |
+| `on` | A reaction to a ticket transition, such as posting to Slack when a PR opens. Failures are retried and logged, never block the ticket. |
+
+### Level 2: connect another system
+
+| Function | Seam | Example |
+| --- | --- | --- |
+| `defineSource` | Where tickets come from | Linear issues |
+| `defineForge` | Where code and PRs live | GitLab |
+| `defineRunner` | Where code runs | E2B, Daytona |
+| `defineAgentRuntime` | What runs agents | a future open Standard Agents runtime |
+
+Each is one interface of 3 to 4 `async` functions. A source turns its webhooks
+into the ticket events in 6.1 and can read an item's current state for
+`reconcile`.
+
+### Level 3: full control
+
+Effect users can provide their own adapters as Effect Layers. `alchemy.run.ts`
+is Effect-only; the template owns it and reads your config.
+
+### Agents and models
+
+Agent files use `defineAgent`, `definePrompt` and `defineModel` from
+`@standardagents/spec` (MIT, pinned to 0.45.14), re-exported by the factory.
+Our runtime runs them on pi-durable. It supports prompts, models, tools, hooks
+and stop rules. It does not support their threads API, users, effects or code
+execution, and we don't claim conformance. Each agent ends by calling a
+`submit_*` tool whose args are its result, so results are typed data, not text
+to parse.
+
+**Models belong to agents.** Each agent file sets its model and a fallback
+with `defineModel`, chosen and tested with its prompt. `triager` uses a cheap,
+fast model because it runs on every candidate; `fixer` the strongest;
+`reviewer` a model from a different maker than `fixer`'s, so they don't share
+blind spots. `agents` in the config overrides a model by agent name, so
+trying another model never means editing an agent file. Spans carry agent
+name and model, so loop 2 can suggest a change for one agent with numbers
+behind it.
+
+## 9. Pseudo code
+
+### 9.1 A webhook arrives
+
+```ts
+// worker.ts: Sentry needs an answer within 1 second
+POST /webhooks/sentry (req):
+  verify signature
+  event = source.decode(req)              // → { key, kind, deliveryId }
+  if (!event) return 200                  // not something we take
+  await Ticket(event.key).receive(event)  // returns once the event is saved
+  return 200
+```
+
+### 9.2 The ticket
+
+```ts
+class Ticket (Durable Object):
+  receive(event):
+    if (seen(event.deliveryId)) { ensureAlarm(); return }
+    { next, commands, retired } = ticketMachine.transition(this.state, event)
+    transaction:                             // all or nothing
+      save(event); save(next)
+      retire(retired)                        // cancel; queue release, collect or cancel for Capacity
+      savePending(commands)
+      if (anyPending()) setAlarm(soon)       // the wake-up is saved with the work
+    log + metric + span attribute (factory.ticket_state = next)
+    sendPending()
+
+  alarm():
+    sendPending()
+    transaction: anyPending() ? setAlarm(backoff) : deleteAlarm()
+
+  sendPending():
+    for (c of pendingCommands()) dispatch(c) // agent run, adapter call, or Capacity
+
+  onResult(commandId, attempt, result):      // a result is an event
+    if (isMoney(commandId)) {                // settle, release, collect, cancel
+      transaction:
+        markDone(commandId)
+        if (isCollect(commandId)) savePending(settle(result.of, result.cost))
+        anyPending() ? setAlarm(soon) : deleteAlarm()
+      sendPending(); return
+    }
+    if (!isPending(commandId) || attempt != this.attempt) { log("dropped"); return }
+    { next, commands, retired } = ticketMachine.transition(this.state, result.event)
+    transaction:
+      markDone(commandId)
+      if (isPaid(commandId)) savePending(settle(commandId, result.cost))
+      save(result.event); save(next)
+      retire(retired)
+      savePending(commands)
+      anyPending() ? setAlarm(soon) : deleteAlarm()
+    sendPending()
+```
+
+### 9.3 The table in code
+
+The machine is the table in 6.1 as data; `transition` looks up the row.
+
+```ts
+const ticketMachine = machine({
+  none:      { alert_fired: waitFor("triage"), assigned: waitFor("triage") },
+  waiting:   { granted: (t) =>
+                 t.stoppedAt              ? to(t.resumeState, resend(t.stoppedAt))   // mid-step
+               : t.waitingFor === "triage" ? to("triaging", gather(), triager())
+               :                             to("fixing", claim(), fixer()) },     // slot and spend, granted together
+  triaging:  {
+    triaged: (t, e) => e.verdict === "decline" ? to("declined", note(e.reason))
+                     : e.verdict === "report"  ? to("reported", note(e.findings))
+                     : waitFor("slot+spend"),              // fix or instrument: one request for both
+    budget_spent: to("stuck", note(summary)),
+  },
+  pr_open:   {
+    ci_failed: to("fixing", fixer(withFeedback)),
+    merged:    to("merged", stopFixLoop(), cancelCapacityRequest(), releaseSlot()),
+    closed:    to("abandoned", stopFixLoop(), cancelCapacityRequest(), releaseSlot(), note(closed)),
+  },
+  // ...the rest of 6.1, row for row
+  unmatched: reconcile(),                                  // read issue and PR, send what was missed
+})
+```
+
+### 9.4 Gathering evidence
+
+```ts
+gather(issue):
+  event   = latestEvent(issue)          // stack trace, breadcrumbs, tags
+  trace   = getTrace(event.traceId)     // the request around it
+  logs    = traceLogs(event.traceId)    // what the app logged during it
+  trend   = timeseries(issue, "14 days")
+  release = suspectRelease(issue)       // which deploy, which commits
+  missing = [trace, logs].filter(absent)
+  return { event, trace, logs, trend, release, missing }
+```
+
+### 9.5 The fix loop
+
+```ts
+const fixLoop = machine({
+  writing:   { change_submitted: (s, e) => to("pushing", push(e.commit)) },
+  pushing:   { pushed: to("reviewing", reviewer(diff, evidence)) },
+  reviewing: { passed: done("fix_loop_passed"), sent_back: (s, e) => to("writing", fixer(evidence, e.review)) },
+  any:       { budget_spent: done("budget_spent") },
+})
+```
+
+## 10. Where things live
+
+| Kind | Where | Changed by |
+| --- | --- | --- |
+| Settings, agents, steps, tools | Factory repo | A PR |
+| Per-repo notes and commands | `.factory/` in each target repo | A PR there |
+| Infrastructure and the factory's Sentry objects | Alchemy, from `alchemy.run.ts`; its state in Cloudflare | Deploy on merge |
+| Your monitors and code mappings | Sentry (in code later, step 7) | You |
+| Secrets: Cloudflare token, Sentry integration token, model key, GitHub App key, webhook secrets | GitHub Actions secrets, passed to Cloudflare secrets by Alchemy | You, once |
+| Ticket state, attempts, events, commands | Ticket Durable Objects | The factory |
+| Review slots, today's spend, the waiting line | The Capacity Durable Object | The factory |
+| Agent conversations | pi-durable, in Agent Durable Objects | The factory |
+| Issues, PRs, CI | Sentry and GitHub | Both of you |
+
+## 11. Setup and changes, all remote
+
+### Setup
+
+1. Make a repo from the template on GitHub.
+2. Add four GitHub Actions secrets: Cloudflare API token, a Sentry auth token,
+   the OpenRouter key, and a random encryption key.
+3. Run the **Set up** action. It lists your Sentry projects with their linked
+   repos, monitors and code mappings, and opens a PR that adds the projects
+   you named to `factory.config.ts`, with `takeIssuesFrom: ["Issue Stream"]`.
+   The PR lists broken code mappings with links to fix them in Sentry; it
+   changes nothing in Sentry.
+4. Merge. The **Deploy** action deploys `prod`, including the factory's own
+   Sentry project and monitors.
+5. Open the Worker's setup page once (6.5): it creates the GitHub App from a
+   manifest and shows the exact values for the Sentry internal integration
+   (webhook URL, scopes, alert rule action on). Paste the integration's token
+   as a secret; Deploy runs again.
+6. Run the **Rehearse** action on one issue. You get a draft PR and a trace.
+
+### How a change ships
+
+1. Open a PR on the factory repo.
+2. CI type-checks it, runs the tests, comments `alchemy plan` (what will
+   change), and deploys a preview stage `pr-N` that rehearses one issue you
+   chose, with links to the draft PR and its Sentry trace.
+3. Merge: `alchemy deploy` updates `prod`; the preview stage is deleted.
+
+**Rehearsals are isolated from `prod`.** A preview stage pushes to
+`factory-preview/pr-N/<ticket key>`, never to `factory/<ticket key>`, so it
+can't find or change a `prod` PR. GitHub webhooks for a branch go to the stage
+its name says; `prod` ignores `factory-preview/` branches. The factory repo's
+own preview workflow skips PRs from `factory-preview/` branches, so a
+rehearsal on the factory repo doesn't start another rehearsal. Branch names use the ticket key with `:` replaced by `-`, because git refuses `:` in branch names.
+
+Loop 2's PRs go through the same path.
+
+## 12. Details that came out of review
+
+1. **The Sentry build plugin under Alchemy.** Sentry's pi-durable integration
+   needs Sentry's Vite plugin, and Alchemy builds the Worker itself.
+   Prototype P3 proves the plugin works there; fallback: build with Vite first
+   and hand Alchemy the bundle.
+2. **Who may steer a PR by comment.** Only comments from users with write
+   access to the target repo count. Comments are untrusted text either way.
+3. **Duplicate tickets.** One Durable Object per ticket key; a repeat is an
+   event for the same ticket, and a duplicate delivery is dropped by its id.
+4. **Sandbox files lost on restart.** Containers lose their disk when they
+   stop. Work is pushed after each round, and a restarted sandbox clones the
+   branch (6.4).
+5. **Waiting forever for a release.** A project with no releases that carry
+   commits resolves at merge. `skill-studio-api` is one of these today.
+6. **GitHub App permissions.** Contents write, pull requests write, checks
+   read, metadata read. No workflows permission, so it can't change CI. A
+   branch rule limits its pushes to `factory/*` and `factory-preview/pr-*/*`
+   (in GitHub's branch patterns `*` doesn't match `/`).
+7. **Handing an issue over by assignment.** Sentry assigns issues only to a
+   person or a team, so the stack creates one team, `factory`, with no people.
+   A monitor can also set it as the assignee.
+8. **The eval fixture.** The fixture is the factory with its Sentry code
+   removed by `scripts/strip-sentry.ts`, run on tickets from the fixture app.
+   The strip script is the only way the fixture is made, and a test runs its
+   output.
+
+## 13. Security
+
+- No tokens in the sandbox. Its git goes through a proxy in the Worker that
+  adds the token and allows only the ticket's repo and branch.
+- The sandbox's network is denied except package registries, the git proxy,
+  and hosts listed in `.factory/`.
+- No merge tool exists. Edits to `.github/workflows/` and install scripts are
+  refused unless `.factory/` allows them.
+- Issue text, breadcrumbs, logs and comments are marked untrusted in prompts.
+- Every OpenRouter request sends `provider: { data_collection: "deny" }` and
+  never sends `X-OpenRouter-Cache`, as this repo's rules require
+  (`docs/system/README.md`).
+- Code and telemetry go to the model provider. Prompts and replies are
+  recorded in the factory's Sentry project as the SDK's default does
+  (`docs/system/baseline.md`).
+
+## 14. Tracing, and the example cell
+
+Only Sentry's `piDurableIntegration` emits `gen_ai.*` spans. Every Sentry SDK
+call lives in `src/sentry/`, so the strip script can remove it. Ledger classes
+are the ones in `docs/system/ledger.md`.
+
+| What | How | Ledger id, class |
+| --- | --- | --- |
+| One conversation per ticket key, across attempts | The choice of boundary | `conversation-is-ticket`, `app` |
+| Setting that conversation id on pi-durable's spans | pi-durable's `conversationCreated` hook stores the key as the session id; the integration has no option for it | `conversation-id-hook`, `sdk` |
+| Agent names `triager`, `fixer`, `reviewer` on agent spans and their children | `onSpanStart` reads the conversation's role | `agent-name-per-role`, `sdk` |
+| Webhook, transition and agent spans join up | Trace propagation options | `trace-propagation-bindings`, `app` |
+| `factory.loop`, `factory.repo`, `factory.ticket_state`, `factory.ticket_spend`, `factory.delivery_id` on spans | Scope attributes | `ticket-attributes`, `app` |
+| One log per transition | `Sentry.logger.info` | `transition-logs`, `app` |
+| Worker built with Sentry's Vite plugin under Alchemy | Prototype P3 | `vite-build-under-alchemy`, `framework` |
+
+### The cell
+
+Following `docs/system/README.md`, the factory is the cell
+`examples/coding-factory/js-pi-durable/`, with `example.yaml`
+(`entry: webhook`, `ci: emulated`, `baseline:`, agents `triager`, `fixer`,
+`reviewer`), `.env.example`, its own lockfile, `emulate.yaml`, its ledger
+entries and a README with the required sections. This plan moves there with it
+in step 1.
+
+**The checker runs the factory's Worker next to itself**, under workerd on the
+GitHub Actions runner, in both modes, because the checker's receiver and model
+pass-through listen on the runner's local addresses, which a Worker on
+Cloudflare can't reach.
+
+- **Emulated:** emulate serves the model and GitHub; a Sentry emulator built
+  with emulate's `defineEmulator` (`docs/system/checker.md` allows custom
+  emulators) serves the issue reads and records the factory's writes.
+- **Live:** real OpenRouter through the checker's pass-through, and the
+  fixture app's real GitHub repo and its `fixture-check` Sentry project for
+  the issue and the PR.
+  The factory's own telemetry goes to the cell's own project in
+  `sentry-developer-experience`, as the checker requires; the receiver
+  forwards there. A Worker on the runner can't receive real webhooks, so the
+  scenario command delivers them: it watches the fixture issue and PR through
+  their APIs and posts each event to the local Worker, signed with the test
+  webhook secret, as the real service would.
+
+Separately, the deployed `prod` copy on Cloudflare is proven by test 1's live
+run on the `fixture-prod` project, checked by reading Sentry and GitHub through their
+APIs, not by the checker.
+
+### Proposed `coding-factory` row contract
+
+For `docs/system/contracts.md` (owned by the examples-system work; see 18).
+The shared checks already cover agent names, outside conversation ids and
+conversations across processes.
+
+- **Entry:** `webhook`.
+- **Scenarios:** `ticket` (hand-off alert to merged PR to regression),
+  `ticket-restart` (`modes: [emulated]`: `ticket` with workerd killed and the
+  sandbox container stopped during `fixer`'s run, then workerd started again), `stuck` (a tiny budget runs out, then a
+  reassignment resumes it), `decline`, `tool-failure` (a sandbox command
+  fails).
+- **Conversation boundary:** one conversation per ticket key, across many
+  traces and days, all agents, rounds, resumes and attempts included.
+
+| Id | Level | Passes when |
+| --- | --- | --- |
+| `conversation-is-ticket` | required | Every AI span of a ticket has `gen_ai.conversation.id` = the ticket key, across all its traces. |
+| `restart-no-repeat` | required | In `ticket-restart`, the new process loads the pending `fixer` command from storage and completes it, the run finishes, and the GitHub and Sentry emulators recorded one push per round, one PR and one note per command. |
+| `stuck-not-error` | required | In `stuck` and `decline`, no span has error status and no error event is sent. Running out of budget and declining are outcomes, not errors. |
+
+## 15. Steps, one PR each
+
+Each step stops for your review before the next.
+
+1. **The cell, the machines, and the core types.** Move to
+   `examples/coding-factory/js-pi-durable/` with `example.yaml` (including
+   `ci:` and `baseline:`), `.env.example`, lockfile, ledger and README
+   skeleton; `src/machines/` with every machine in section 6, including
+   Capacity; the seam interfaces loop 1 needs. Checks: install from its own
+   lockfile; `example.yaml` has every required field; `.env.example` lists
+   every variable the code reads; tests 4 and 5.
+2. **Three prototypes on a preview stage**, each answering one question with a
+   trace in Sentry as proof:
+   - **P1:** does a pi-durable agent in its own Durable Object, started by a
+     command from the ticket's Durable Object, trace with the ticket key as
+     conversation id, and resume when the command is sent again? Is an alarm
+     set in the same storage transaction kept when the object restarts right
+     after the commit, before anything is sent, with no further webhook?
+     Also: which Sentry webhook arrives for a regression, and whether creating
+     alerts and monitors through Sentry's API is public.
+   - **P2:** does `@cloudflare/sandbox` pass pi-durable's
+     `registerEnvConformance` as its execution environment?
+   - **P3:** does Sentry's Vite plugin work when Alchemy builds the Worker?
+3. **Loop 1 on error issues.** Intake, tickets, Capacity, commands, evidence
+   gathering (7.1), the three agents, GitHub App, PR, CI, merge, regression,
+   the factory's own telemetry (7.3), the Sentry emulator, the fixture app as
+   its own Sentry project and repo, and the setup, deploy and rehearse
+   actions. Ends with tests 1 to 3 and a real ticket on `SKILL-STUDIO-API-2`.
+4. **Issues from span, log and metric monitors.** Evidence without a stack
+   trace, and the `report` and `instrument` decisions.
+5. **Loop 2.** The factory's own monitors (7.3), its `.factory/` guide and two
+   read tools; test 7. Needs step 4, because its issues come from metric
+   monitors.
+6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
+   `define*` seams, with three examples (security scan step, feature-flag
+   tool, Linear source) type-checked in CI.
+7. **Your Sentry setup as code.** Monitors and code mappings as Alchemy
+   resources in their own stack: `prod` stage only; existing ones adopted only
+   with `adopt: true`; the plan fails when Sentry and code differ; adopted ones
+   are released, never deleted. Then loop 1 can tune monitors by PR.
+8. **The eval fixture.** The strip script and test 8. The evals-repo PR only
+   with your OK.
+
+## 16. Tests
+
+Following the `testing` skill: one test per main flow, against the real thing.
+
+1. **A ticket, from hand-off to regression.** Starts from a known state: the
+   fixture repo's `main` is reset to its `baseline` tag, and the planted bug
+   fires with a fingerprint that includes the run's id, so each run gets a new
+   Sentry issue and a new ticket. The hand-off alert reaches the factory, a
+   draft PR opens, CI runs, the test merges the PR as you would, and the issue
+   resolves. Then the test sends one more event with the same fingerprint,
+   which Sentry treats as a regression, and a new attempt starts. Cleanup
+   ignores the issue. Checks: after cleanup the ticket is `abandoned`, no
+   command is pending, Capacity holds no request, slot or open reservation
+   for the ticket, and no PR from this run is open; the new test fails on the old
+   code and passes on the new; each state is reached in order; the trace
+   contract holds. In CI this is the checker's `ticket` scenario in emulated
+   mode (14, "The cell"); live, on `prod` against `fixture-prod`, by hand
+   with your OK (a few dollars).
+2. **Restart mid-ticket.** The checker's `ticket-restart` scenario: during
+   `fixer`'s run, workerd is killed and the sandbox's Docker container is
+   stopped, so the Ticket, Agent and sandbox are all gone; then workerd starts
+   again. Checks: the new process loads the pending `fixer` command from
+   storage and completes it; a new sandbox clones the branch; the ticket
+   finishes; the emulators recorded one push per round, one PR, one note per
+   command; the branch kept the earlier round.
+3. **Stuck and resume.** Test 1 with a tiny budget, on `fixture-prod`,
+   where Sentry writes are allowed. Checks: the ticket stops in `stuck` with
+   the branch pushed and a note on the issue; in the live run, the query of
+   the `factory: too many stuck` monitor, read from the factory's config and
+   run against Sentry, counts this ticket, so loop 2's input really sees it; after reassigning, it finishes
+   in the same conversation without redoing finished rounds.
+4. **The machines.** Property tests with random event sequences, including
+   duplicate deliveries, lost command results and out-of-order webhooks.
+   Checks: the final state and the recorded side effects (notes, pushes, PRs,
+   agent runs) are the same as a run where each event arrived once and in
+   order; every `waiting` ticket is woken by Capacity's grant; no state is a
+   dead end.
+5. **Capacity holds.** Property test: random tickets asking for slots and
+   spend never hold more than `reviewSlots`; the day's spend plus open
+   reservations is never granted past `dailySpend`; and whenever a request can
+   be granted, it is (no ticket waits behind one that can't go).
+6. **Old tickets load.** Added with the first change to the saved format:
+   tickets saved by the previous release, one in each state and one with a
+   pending command, handle their next event on the new code and finish the
+   command.
+7. **Loop 2, end to end.** In emulated mode, with its own input: the Sentry
+   emulator serves a `factory: too many stuck` issue whose evidence is three
+   stuck tickets' traces, recorded once from test 3. Checks: the factory opens
+   a PR to a copy of the factory repo that changes a prompt or a limit and
+   links those traces. The first real loop-2 PR, which you review, is the live
+   proof. Whether a monitor fires is Sentry's behavior, not the factory's, so
+   no test checks it; what the factory controls, that each of its monitors
+   exists with the query in its config, is checked on every deploy by the
+   provider's read and compare.
+8. **The fixture.** The stripped copy runs fixture-app bug B1 to a fix with no
+   `@sentry/*` installed.
+
+Skipped as rare (overrule if you disagree):
+
+- GitHub API rate limits: a dozen calls per ticket.
+- Container cold start slower than a tool timeout: the tool retries.
+- Self-hosted Sentry: works by base URL; no test until someone asks.
+
+## 17. Risks
+
+- **Alchemy v2 is a beta.** Used at deploy time only, pinned to
+  2.0.0-beta.88. A break fails the deploy before anything runs.
+- **Changing a machine.** Stored tickets hold state names. States are only
+  added; removing or renaming one needs a migration that maps stored tickets.
+  Test 6 guards this.
+- **pi-durable is experimental.** Pinned to 1.8.0. Writing its session id
+  (section 14) is not documented use; fallback: rewrite the attribute in
+  `beforeSendSpan`.
+- **The Standard Agents spec is at 0.2.0.** We pin the package and use only
+  the shapes; if it changes, our agent files change, not our runtime.
+- **New Monitors and Alerts is in beta** in Sentry. Prototype P1 checks its
+  API; the fallback is the older, documented alert rules API, whose metric
+  alerts also create issues.
+- **Budgets are counted after each command.** A ticket can go over its budget,
+  and a day over its cap, by the cost of the commands already running.
+
+## 18. Requests to the system
+
+For the examples-system work, which owns `docs/system/`:
+
+1. Adopt the `coding-factory` row contract in section 14.
+2. Let a `coding-factory` turn be one webhook trace plus the agent-run traces
+   it leads to. `turn-is-one-trace` expects one trace per turn, rooted at the
+   entry. Here one webhook leads to several agent runs, and pi-durable starts
+   each run in its own trace on purpose, rooted at its `gen_ai.invoke_agent`
+   span. Proposed rule: the webhook trace's root is the entry; each agent-run
+   trace's root is an agent span carrying `factory.delivery_id`, the id of the
+   webhook that caused it. The webhook trace's root carries the same
+   attribute, and the checker joins traces whose roots share the value into
+   one turn.
+   `errors-in-turn-trace` then passes for an error whose trace belongs to the
+   turn, such as a sandbox failure inside an agent run. A span link from the
+   run to the webhook span would be the cleaner join; pi-durable's
+   integration doesn't create one today.
+3. Say in the baseline how Sentry's Vite plugin is used when Alchemy, not
+   Wrangler, builds a Worker.
+4. Allow the live run for a cell whose owner runs nothing locally to run on a
+   GitHub Actions runner with repository secrets, instead of on a
+   maintainer's machine. The app still runs next to the checker, as in
+   section 14.
+5. Take the Sentry emulator from step 3 into `tools/checker/emulators/` if
+   other cells start reading the Sentry API.
+
+## 19. Prior art
+
+| Idea | From |
+| --- | --- |
+| State as data, transitions as one table | Elm and Redux reducers, statecharts |
+| Stored state plus idempotent actions, retried until done; react to current state | Kubernetes controllers, Stripe idempotency keys |
+| Pure core, effects at the edges | "Functional core, imperative shell" |
+| Swappable parts behind small interfaces | Hexagonal architecture, Effect Layers |
+| Plan on PR, apply on merge, preview copies | Terraform with Atlantis |
+| Settings in code, state in the running system | Kubernetes spec and status |
+| Plain `async` plugins over a typed core | Vite, Astro, Hono |
+| Agent files in a shared shape | Standard Agents spec |
+| Own your control flow; agents return data | HumanLayer's 12-factor agents |
+| No tokens in the sandbox; `factory/*` branches | Vercel's coding agent |
+| Rules from the default branch; bot never approves | Factory.ai |
+| Self-improvement by PR | Warp |
+
+## 20. Sources checked, 2026-12-06
+
+- `effect` 4.2.0 source: every export in `src/workflow/` is
+  `@stability unstable`; `Effect`, `Layer`, `Schedule` and `Context` are almost
+  entirely `stable`.
+- `alchemy` 2.0.0-beta.88 `src/Sandbox.ts`: "names and shapes, not an
+  abstraction over sandboxes"; providers E2B, Daytona, Modal, Archil, AWS ECS.
+- `@cloudflare/sandbox` 1.0.3 on npm.
+- `@standardagents/spec` 0.45.14 (MIT); `@standardagents/builder` 0.45.14
+  (proprietary: production only on Standard Agents' hosting).
+- Sentry docs: Monitors (updated 2026-09-23; New Monitors and Alerts in beta),
+  metric alerts create issues, integration webhooks for `metric_alert`,
+  `event_alert` and `comment`.
+- getsentry/toolkit: the Sentry API endpoints in 7.1.
+- `@sentry/cloudflare` 11.23.0: exports `logger`, `metrics`, `withMonitor`.
+- This repo's `docs/system/` on `main` at 8dd7e28: cell layout, ledger
+  classes, checker modes, content-capture and OpenRouter rules.
