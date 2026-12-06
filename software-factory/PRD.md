@@ -227,7 +227,7 @@ where it was, and resumes there when Capacity grants.
 | --- | --- | --- | --- |
 | — | hand-off alert fired, or assigned to `factory` | `waiting` (for triage) | ask Capacity for spend |
 | `waiting` for triage | Capacity granted | `triaging` | gather evidence, run `triager` |
-| `triaging` | decided fix or instrument | `waiting` (for a slot) | ask Capacity for a slot |
+| `triaging` | decided fix or instrument | `waiting` (for a slot) | one request to Capacity for the slot and the first fix's spend together (6.6) |
 | `waiting` for a slot | Capacity granted | `fixing` | claim the issue, start the fix loop (6.2) |
 | `waiting` mid-step (daily cap, or resumed from `stuck`) | Capacity granted | the state it left | re-send the command it stopped at |
 | `triaging` | decided report | `reported` | note the findings on the issue |
@@ -242,7 +242,7 @@ where it was, and resumes there when Capacity grants.
 | any but `stuck` | a command needs you (expired credential, no repo access) | `stuck` | save the reason; release the slot if no PR is open; note what is needed |
 | `stuck` | a command needs you | `stuck` | nothing more: the reason is saved, and an error goes to the factory's own Sentry project, which doesn't depend on the failing credential |
 | `stuck` | you assign it to `factory` again, or comment on the issue | `waiting`, same attempt, new budget | ask Capacity for what it stopped at; if it stopped in `fixing` without a PR, one request for the slot and the spend together (6.6) |
-| any but `merged`, `resolved`, `abandoned` | you ignore the issue in Sentry, or resolve it with no merged PR (`reconcile` checks the PR) | `abandoned` | retire every pending command, stop a running agent, close the PR if one is open, release the slot if held, delete the branch if one exists |
+| any but `merged`, `resolved`, `abandoned` | you ignore the issue in Sentry, or (outside `reported`) resolve it with no merged PR (`reconcile` checks the PR) | `abandoned` | retire every pending command, stop a running agent, cancel any Capacity request (6.6), close the PR if one is open, release the slot if held, delete the branch if one exists |
 | `declined`, `abandoned`, `resolved` | you assign it to `factory` again | `waiting` (for triage), new attempt | ask Capacity for spend |
 | any | an event this table has no row for | same state | `reconcile`: read the issue and the PR as they are now, and send a missed event only if the current state has a row for it; otherwise just log |
 
@@ -325,13 +325,18 @@ both take the last slot.
 - **One request for both:** a step that needs a slot and spend (going to
   `fixing`, or resuming there) sends one request for both. Capacity grants
   both together or neither, so the ticket never mistakes one for the other.
-- **Settling:** a ticket tells Capacity about money through commands like any
-  other: `settle(commandId, cost)` and `release(commandId)`, saved in the same
-  transaction as the change that causes them and sent until acknowledged.
-  Capacity keys each reservation by command id, so a repeat does nothing. A
-  command retired before it was sent releases its reservation. One retired
-  after it was sent is settled at its real cost when it ends, from its spans,
-  even though its result is dropped, because that money is spent.
+- **Settling:** a ticket tells Capacity about money and requests through
+  commands like any other, saved in the same transaction as the change that
+  causes them and sent until acknowledged: `settle(commandId, cost)` when a
+  paid command ends, `release(commandId)` for one retired before it was sent,
+  and `cancel(requestId)` for a request it no longer wants. Capacity keys
+  everything by id, so a repeat does nothing, and a `cancel` that arrives
+  after the grant hands the grant back (the slot is freed, the reservation
+  released). A paid command retired while running keeps its reservation; the
+  ticket saves `collect(commandId)`, which asks the agent run for its final
+  cost by command id until the run has ended, and then settles it. These
+  money commands are never retired, so they finish across attempt changes.
+  Acknowledging one just marks it done.
 
 A command can cost more than its estimate, so the day can pass the cap by the
 difference.
@@ -355,8 +360,9 @@ A result is applied only if its command is still pending and belongs to the
 current attempt. When a transition starts a new attempt or stops the fix loop,
 the commands it makes obsolete are retired in the same transaction: marked
 cancelled and never re-sent. A running agent is told to stop. Each retired
-command adds a `release` or `settle` command for Capacity (6.6) to the same
-transaction. A late result for a retired command is logged and dropped.
+paid command adds `release` (never sent) or `collect` (running) for Capacity
+(6.6) to the same transaction. A late result for a retired command is logged
+and dropped; its money is settled by `collect`.
 
 The webhook's root span carries its delivery id as `factory.delivery_id`, and
 each agent command carries the same id onto the agent run's root span, so
@@ -560,7 +566,7 @@ class Ticket (Durable Object):
     { next, commands, retired } = ticketMachine.transition(this.state, event)
     transaction:                             // all or nothing
       save(event); save(next)
-      retire(retired)                        // cancel, and queue release or settle for Capacity
+      retire(retired)                        // cancel; queue release, collect or cancel for Capacity
       savePending(commands)
       if (anyPending()) setAlarm(soon)       // the wake-up is saved with the work
     log + metric + span attribute (factory.ticket_state = next)
@@ -574,14 +580,18 @@ class Ticket (Durable Object):
     for (c of pendingCommands()) dispatch(c) // agent run, adapter call, or Capacity
 
   onResult(commandId, attempt, result):      // a result is an event
-    if (!isPending(commandId) || attempt != this.attempt) {
-      if (isRetired(commandId))              // its money was spent anyway
-        transaction: savePending(settle(commandId, result.cost)); setAlarm(soon)
-      log("dropped"); sendPending(); return
+    if (isMoney(commandId)) {                // settle, release, collect, cancel
+      transaction:
+        markDone(commandId)
+        if (isCollect(commandId)) savePending(settle(result.of, result.cost))
+        anyPending() ? setAlarm(soon) : deleteAlarm()
+      sendPending(); return
     }
+    if (!isPending(commandId) || attempt != this.attempt) { log("dropped"); return }
     { next, commands, retired } = ticketMachine.transition(this.state, result.event)
     transaction:
-      markDone(commandId); savePending(settle(commandId, result.cost))
+      markDone(commandId)
+      if (isPaid(commandId)) savePending(settle(commandId, result.cost))
       save(result.event); save(next)
       retire(retired)
       savePending(commands)
@@ -603,7 +613,7 @@ const ticketMachine = machine({
   triaging:  {
     triaged: (t, e) => e.verdict === "decline" ? to("declined", note(e.reason))
                      : e.verdict === "report"  ? to("reported", note(e.findings))
-                     : waitFor("slot"),                    // fix or instrument
+                     : waitFor("slot+spend"),              // fix or instrument: one request for both
     budget_spent: to("stuck", note(summary)),
   },
   pr_open:   {
@@ -857,8 +867,8 @@ Following the `testing` skill: one test per main flow, against the real thing.
    resolves. Then the test sends one more event with the same fingerprint,
    which Sentry treats as a regression, and a new attempt starts. Cleanup
    ignores the issue. Checks: after cleanup the ticket is `abandoned`, no
-   command is pending, the slot is released, and no PR from this run is
-   open; the new test fails on the old
+   command is pending, Capacity holds no request, slot or open reservation
+   for the ticket, and no PR from this run is open; the new test fails on the old
    code and passes on the new; each state is reached in order; the trace
    contract holds. In CI this is the checker's `ticket` scenario in emulated
    mode (14, "The cell"); live, on `prod` against `fixture-prod`, by hand
