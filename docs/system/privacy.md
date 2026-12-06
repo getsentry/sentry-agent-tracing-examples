@@ -59,7 +59,7 @@ privacy:
 | --- | --- | --- |
 | `content-off-keeps-spans` | required | In the `off` scenario, the AI spans still exist with operation, model and token counts, and carry none of the content attributes the pattern turns off. |
 | `content-on-elsewhere` | required | In the `on` scenario, the same spans carry their content. This proves the cell didn't pass by recording nothing. |
-| `seeded-values-absent` | required | No seeded value appears anywhere in the raw captured bytes: span attributes, events, logs, breadcrumbs or request data. |
+| `seeded-values-absent` | required | No seeded value appears anywhere in the raw captured bytes: span attributes, events, logs, breadcrumbs or request data. Skipped in the `scrub-probe` scenario, which needs the value to leave the app. |
 | `opted-out-sends-nothing` | required | Pattern 6: the opted-out user's run sends no spans or transactions. |
 | `opted-in-sends` | required | Pattern 6: the opted-in user's run, in the same cell, does send its spans. This proves the cell didn't pass by sending nothing for anyone. |
 | `user-id-pseudonymous` | required | Pattern 6: `user.id` is a 64-character hex string, and the raw id appears nowhere. |

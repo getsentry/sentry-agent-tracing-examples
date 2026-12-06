@@ -33,7 +33,7 @@ Check levels:
 | Id | Level | Passes when |
 | --- | --- | --- |
 | `ai-spans-have-operation` | required | Every AI span has `gen_ai.operation.name`. |
-| `model-calls-complete` | required | Every model-call span has `gen_ai.provider.name` and `gen_ai.request.model`. Every one with ok status also has `gen_ai.response.model` and `gen_ai.usage.input_tokens`, and all except `embeddings` have `gen_ai.usage.output_tokens`. Token values must be above 0. A failed call is checked by `provider-error-is-issue` instead. emulate returns estimated usage on every reply, and live runs return real usage. |
+| `model-calls-complete` | required | Every model-call span has `gen_ai.provider.name` and `gen_ai.request.model`. Every one with ok status also has `gen_ai.response.model` and `gen_ai.usage.input_tokens`, and, unless it is an `embeddings` call, `gen_ai.usage.output_tokens`. Token values must be above 0. A failed call is checked by `provider-error-is-issue` instead. emulate returns estimated usage on every reply, and live runs return real usage. |
 | `token-math` | required | On each span: `cache_read.input_tokens` ≤ `input_tokens`, `reasoning.output_tokens` ≤ `output_tokens`, and `total_tokens` = input + output when `total_tokens` is present. These come from the conventions' "part of" notes. |
 | `one-span-per-model-call` | required | No model-call span has another model-call span as an ancestor. This catches two emitters reporting the same call, which counts every token twice. |
 | `agent-usage-adds-up` | advice | If an agent span carries token usage, it equals the sum over the model-call spans below it that belong to the same agent. The conventions allow usage on both levels and tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and Mastra put the sum on the agent span, while Python 3.x does not. |
@@ -44,7 +44,7 @@ Check levels:
 | `conversation-on-ai-spans` | required | Every AI span has `gen_ai.conversation.id`. |
 | `conversation-boundary` | required | Turns share or differ in conversation id exactly as the row's scenario says. See each row below. |
 | `transcript-has-user-message` | required | The first `chat`, `generate_content` or `text_completion` span of each conversation has a `role: "user"` message in `gen_ai.input.messages`. Decide spans have their own input shape, checked by `decision-content`. Conversations takes its title from it. This check is skipped in scenarios where a [privacy pattern](privacy.md) turns content off. |
-| `turn-is-one-trace` | required | The capture has exactly as many traces with AI spans as the scenario declares turns. Each has one root, and that root is the row's entry kind. |
+| `turn-is-one-trace` | required | The capture has exactly as many traces with AI spans as the scenario declares turns. Each has one root, and that root is the row's entry kind. In the Board cell, a worker that continues the lead's trace is part of the lead's trace, so the count may be lower by the number of such workers; `cross-process-link` checks each worker's join. |
 | `errors-in-turn-trace` | required | Every error event captured during a turn carries that turn's trace id. |
 | `errors-carry-conversation` | pending | Every error event captured during a turn carries the turn's conversation id. Proposed key: tag `gen_ai.conversation.id`. |
 | `logs-carry-conversation` | pending | Every log captured during a turn carries the turn's conversation id. Proposed key: attribute `gen_ai.conversation.id`. |
@@ -98,7 +98,7 @@ Examples: a PR reviewer in CI, a scheduled job, a queue worker. No person is wai
 
 | Id | Level | Passes when |
 | --- | --- | --- |
-| `delivered-before-exit` | required | The process ends on its own, and every span of the run still reaches the receiver: the root span arrives, no captured span's parent is missing, and there is one model-call span for each model call the checker recorded. |
+| `delivered-before-exit` | required | The process ends on its own, and every span of the run still reaches the receiver: the root span arrives, no captured span's parent is missing, there is one model-call span for each model call the checker recorded, and one tool span for each tool call those recorded replies asked for. |
 | `job-root` | required | The run's root span names the job, for example as a CLI command, a queue task or a cron monitor slug, not a generic `default`. |
 
 ### `channel-bot`: a bot in long-lived chat threads

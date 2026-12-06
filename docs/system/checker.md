@@ -32,7 +32,7 @@ Both modes run the same app code. The only difference is the base URLs in the en
 
 ## 1. Local receiver: a stand-in for Sentry ingest
 
-An HTTP server on a free local port. In both modes the checker sets `SENTRY_DSN` (and the OTLP endpoint for Go and Rust) to `http://public@127.0.0.1:<port>/<run-id>`, so every SDK sends to it unchanged. In live mode the receiver also forwards each request, after copying it, to the cell's real project, rewriting the key and project id. The checker sees exactly what Sentry received.
+An HTTP server on a free local port. In both modes the checker sets `SENTRY_DSN` to `http://public@127.0.0.1:<port>/<run-id>`, so every SDK sends to it unchanged. For Go and Rust cells it also sets `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to the full route `http://127.0.0.1:<port>/api/<run-id>/integration/otlp/v1/traces` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` to `x-sentry-auth=sentry sentry_key=public`, because an OTLP exporter posts to the URL it is given and does not derive a path from a DSN. In live mode the receiver also forwards each request, after copying it, to the cell's real project, rewriting the key and project id. The checker sees exactly what Sentry received.
 
 It accepts:
 
@@ -94,9 +94,9 @@ What we give up: replies are scripted, not real model output. That is acceptable
 pnpm --dir tools/checker check <cell> --mode live
 ```
 
-- **Model access:** real OpenRouter (`OPENROUTER_API_KEY`). The checker points `MODEL_BASE_URL` at a pass-through in the receiver that forwards each request to OpenRouter and records it, so live runs get the same recorded-call checks as emulated ones. Requests use `provider: { data_collection: "deny" }`, `temperature: 0`, and a `seed` where the model supports it.
+- **Model access:** real OpenRouter (`OPENROUTER_API_KEY`). The checker points `MODEL_BASE_URL`, and the base-URL variable of each provider listed under `upstreams` in `example.yaml`, at a pass-through in the receiver. It forwards each request to the real provider and records it, so live runs get the same recorded-call checks and the same spend cap as emulated ones. A provider that reports no cost in its response is priced from its usage and the model's list price. Requests use `provider: { data_collection: "deny" }`, `temperature: 0`, and a `seed` where the model supports it.
 - **Never send `X-OpenRouter-Cache: true`.** A cache hit reports zero tokens.
-- **Spend cap:** the pass-through adds up the cost of each response and refuses every request after the total passes `--max-cost` (default $1), with an HTTP 402 the run reports as `blocked`. A runaway tool loop costs at most the cap plus the one call that crossed it. Cost is `usage.cost` plus `usage.cost_details.upstream_inference_cost`: with a key that uses the team's own provider keys (BYOK), OpenRouter reports `cost: 0` and the real price only in the second field (seen on a live call, 2026-12-05).
+- **Spend cap:** the pass-through adds up the cost of each response and refuses every request after the total passes `--max-cost` (default $1), with an HTTP 402 the run reports as `blocked`. The pass-through lets at most 4 model calls be in flight at once, so a runaway loop costs at most the cap plus the 4 calls that were in flight when the total crossed it. Cost is `usage.cost` plus `usage.cost_details.upstream_inference_cost`: with a key that uses the team's own provider keys (BYOK), OpenRouter reports `cost: 0` and the real price only in the second field (seen on a live call, 2026-12-05).
 - **Sentry:** the org `sentry-developer-experience`, where the current demos already send. Each cell has its own project:
   - migrated cells keep their demo's project: `storefront-commerce`, `slack-agent-eve`, `github-harness-flue`
   - a new cell gets a project named after its path, such as `chat-python-pydantic-ai`, created when the cell is built
@@ -140,7 +140,7 @@ pnpm --dir tools/checker check <cell> [--scenario <name>] [--mode emulated|live]
 2. Runs `doctor` (below), install and run parts. A failing doctor stops the run before any scenario plays.
 3. Runs each scenario command from the cell directory, with the environment set. A server cell's command starts the server, waits until it is usable (it answers a real request, not just a health check), drives it, and stops it.
 4. Waits for the scenario command to exit, then until no new item has arrived for 2 seconds.
-5. Confirms the scenario happened, from evidence outside the SDK: the scenario command exited 0, and at least one model call was recorded (by emulate's `GET /_ai/calls`, or by the live pass-through). If not, every check in that scenario is `inconclusive` and `doctor` runs again. An empty capture is then a result, not a missing run: it fails most checks, and it is exactly what `opted-out-sends-nothing` expects.
+5. Confirms the scenario happened, from evidence outside the SDK: the scenario command exited 0, and at least one model call was recorded (by emulate's `GET /_ai/calls`, or by the live pass-through). If not, every check in that scenario is `inconclusive` and `doctor` runs again. An empty capture is then a result, not a missing run. In the opted-out scenario of [privacy pattern 6](privacy.md), only the privacy checks run, because an empty capture is what `opted-out-sends-nothing` expects; the contract checks run on its opted-in partner scenario.
 6. Evaluates the contract and the privacy checks, and applies `expected-failures`.
 7. Writes `runs/<cell>/<scenario>/results.json` and prints a table of check id, result, and the spans involved. `runs/` is the evidence: cleanup stops what the run started and leaves `runs/` in place.
 
@@ -148,7 +148,8 @@ pnpm --dir tools/checker check <cell> [--scenario <name>] [--mode emulated|live]
 
 - **Install part,** which runs alone with no scenario and no emulate:
   - the cell installs from its lockfile, and `example.yaml` parses, with every privacy `off` and `on` naming a scenario
-  - the installed Sentry SDK version matches the lock (in the weekly `latest` job, which ignores lockfiles, it records the resolved version instead)
+  - the installed Sentry SDK version matches the lock
+  - in the weekly `latest` job, which ignores lockfiles, the cell installs the newest versions instead, and doctor records the resolved Sentry SDK version in place of the two lockfile checks
   - the files under `baseline:` in `example.yaml` exist, and the cell reads `SENTRY_DSN` and `MODEL_BASE_URL` from the environment
 - **Run part,** which `check` adds once it has started its servers:
   - the receiver is listening on this run's port
