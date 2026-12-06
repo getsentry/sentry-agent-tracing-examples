@@ -241,8 +241,8 @@ where it was, and resumes there when Capacity grants.
 | `triaging`, `fixing` | budget spent | `stuck` | release the slot if no PR is open; push the branch if one exists; note on the issue |
 | any but `stuck` | a command needs you (expired credential, no repo access) | `stuck` | save the reason; release the slot if no PR is open; note what is needed |
 | `stuck` | a command needs you | `stuck` | nothing more: the reason is saved, and an error goes to the factory's own Sentry project, which doesn't depend on the failing credential |
-| `stuck` | you assign it to `factory` again, or comment on the issue | `waiting`, same attempt, new budget | ask Capacity for what it stopped at |
-| `stuck`, `declined` | you resolve or ignore the issue in Sentry | `abandoned` | delete the branch if one exists |
+| `stuck` | you assign it to `factory` again, or comment on the issue | `waiting`, same attempt, new budget | ask Capacity for what it stopped at, and for a slot first if it stopped in `fixing` without a PR |
+| `stuck`, `declined` | you resolve or ignore the issue in Sentry | `abandoned` | close the PR if one is open, release the slot if held, delete the branch if one exists |
 | `declined`, `abandoned`, `resolved` | you assign it to `factory` again | `waiting` (for triage), new attempt | ask Capacity for spend |
 | any | an event this table has no row for | same state | `reconcile`: read the issue and the PR as they are now, and send a missed event only if the current state has a row for it; otherwise just log |
 
@@ -342,7 +342,14 @@ the ticket, a duplicate webhook included, re-arms the alarm if work is
 pending. With nothing pending, no alarm is set.
 
 A result is applied only if its command is still pending and belongs to the
-current attempt. A late result from an earlier attempt is logged and dropped.
+current attempt. When a transition starts a new attempt or stops the fix loop,
+the commands it makes obsolete are retired in the same transaction: marked
+cancelled, never re-sent, and their spend reservations released. A late
+result for a retired command is logged and dropped.
+
+Each agent command also carries the delivery id of the webhook that led to it,
+set as `factory.delivery_id` on the agent run's root span, so every trace can
+be traced back to the webhook that caused it (18, request 2).
 
 | Command | Safe to repeat because |
 | --- | --- |
@@ -569,9 +576,10 @@ The machine is the table in 6.1 as data; `transition` looks up the row.
 ```ts
 const ticketMachine = machine({
   none:      { alert_fired: waitFor("triage"), assigned: waitFor("triage") },
-  waiting:   { granted: (t) => t.stoppedAt
-                 ? to(t.resumeState, resend(t.stoppedAt))           // mid-step: the interrupted command
-                 : to(t.waitingFor, entryCommands(t.waitingFor)) },  // triage, or a slot for fixing
+  waiting:   { granted: (t) =>
+                 t.stoppedAt              ? to(t.resumeState, resend(t.stoppedAt))   // mid-step
+               : t.waitingFor === "triage" ? to("triaging", gather(), triager())
+               :                             to("fixing", claim(), fixer()) },     // waited for a slot
   triaging:  {
     triaged: (t, e) => e.verdict === "decline" ? to("declined", note(e.reason))
                      : e.verdict === "report"  ? to("reported", note(e.findings))
@@ -718,7 +726,7 @@ are the ones in `docs/system/ledger.md`.
 | Setting that conversation id on pi-durable's spans | pi-durable's `conversationCreated` hook stores the key as the session id; the integration has no option for it | `conversation-id-hook`, `sdk` |
 | Agent names `triager`, `fixer`, `reviewer` on agent spans and their children | `onSpanStart` reads the conversation's role | `agent-name-per-role`, `sdk` |
 | Webhook, transition and agent spans join up | Trace propagation options | `trace-propagation-bindings`, `app` |
-| `factory.loop`, `factory.repo`, `factory.ticket_state`, `factory.ticket_spend` on spans | Scope attributes | `ticket-attributes`, `app` |
+| `factory.loop`, `factory.repo`, `factory.ticket_state`, `factory.ticket_spend`, `factory.delivery_id` on spans | Scope attributes | `ticket-attributes`, `app` |
 | One log per transition | `Sentry.logger.info` | `transition-logs`, `app` |
 | Worker built with Sentry's Vite plugin under Alchemy | Prototype P3 | `vite-build-under-alchemy`, `framework` |
 
@@ -739,9 +747,14 @@ Cloudflare can't reach.
 - **Emulated:** emulate serves the model and GitHub; a Sentry emulator built
   with emulate's `defineEmulator` (`docs/system/checker.md` allows custom
   emulators) serves the issue reads and records the factory's writes.
-- **Live:** real OpenRouter through the checker's pass-through, the fixture
-  app's real GitHub repo and Sentry project; the receiver forwards to that
-  project.
+- **Live:** real OpenRouter through the checker's pass-through, and the
+  fixture app's real GitHub repo and Sentry project for the issue and the PR.
+  The factory's own telemetry goes to the cell's own project in
+  `sentry-developer-experience`, as the checker requires; the receiver
+  forwards there. A Worker on the runner can't receive real webhooks, so the
+  scenario command delivers them: it watches the fixture issue and PR through
+  their APIs and posts each event to the local Worker, signed with the test
+  webhook secret, as the real service would.
 
 Separately, the deployed `prod` copy on Cloudflare is proven by test 1's live
 run on the fixture project, checked by reading Sentry and GitHub through their
@@ -755,8 +768,8 @@ conversations across processes.
 
 - **Entry:** `webhook`.
 - **Scenarios:** `ticket` (hand-off alert to merged PR to regression),
-  `ticket-restart` (`modes: [emulated]`: `ticket` with workerd killed during
-  `fixer`'s run and started again), `stuck` (a tiny budget runs out, then a
+  `ticket-restart` (`modes: [emulated]`: `ticket` with workerd killed and the
+  sandbox container stopped during `fixer`'s run, then workerd started again), `stuck` (a tiny budget runs out, then a
   reassignment resumes it), `decline`, `tool-failure` (a sandbox command
   fails).
 - **Conversation boundary:** one conversation per ticket key, across many
@@ -783,9 +796,11 @@ Each step stops for your review before the next.
    trace in Sentry as proof:
    - **P1:** does a pi-durable agent in its own Durable Object, started by a
      command from the ticket's Durable Object, trace with the ticket key as
-     conversation id, and resume when the command is sent again? Also: which
-     Sentry webhook arrives for a regression, and whether creating alerts and
-     monitors through Sentry's API is public.
+     conversation id, and resume when the command is sent again? Is an alarm
+     set in the same storage transaction kept when the object restarts right
+     after the commit, before anything is sent, with no further webhook?
+     Also: which Sentry webhook arrives for a regression, and whether creating
+     alerts and monitors through Sentry's API is public.
    - **P2:** does `@cloudflare/sandbox` pass pi-durable's
      `registerEnvConformance` as its execution environment?
    - **P3:** does Sentry's Vite plugin work when Alchemy builds the Worker?
@@ -814,19 +829,23 @@ Each step stops for your review before the next.
 Following the `testing` skill: one test per main flow, against the real thing.
 
 1. **A ticket, from hand-off to regression.** Starts from a known state: the
-   fixture repo's `main` is reset to its `baseline` tag. A planted bug fires,
-   the hand-off alert reaches the factory, a draft PR opens, CI runs, the test
-   merges the PR as you would, and the issue resolves. Then the test sends one
-   more event with the bug's fingerprint, which Sentry treats as a
-   regression, and a new attempt starts. Checks: the new test fails on the old
+   fixture repo's `main` is reset to its `baseline` tag, and the planted bug
+   fires with a fingerprint that includes the run's id, so each run gets a new
+   Sentry issue and a new ticket. The hand-off alert reaches the factory, a
+   draft PR opens, CI runs, the test merges the PR as you would, and the issue
+   resolves. Then the test sends one more event with the same fingerprint,
+   which Sentry treats as a regression, and a new attempt starts. Cleanup
+   ignores the issue, which moves the ticket to `abandoned` and closes
+   anything the new attempt opened. Checks: the new test fails on the old
    code and passes on the new; each state is reached in order; the trace
    contract holds. In CI this is the checker's `ticket` scenario in emulated
    mode (14, "The cell"); live, on `prod` against the fixture project, by hand
    with your OK (a few dollars).
-2. **Restart mid-ticket.** The checker's `ticket-restart` scenario: workerd is
-   killed during `fixer`'s run, so the original Ticket, Agent and sandbox
-   processes are gone, and started again. Checks: the new process loads the
-   pending `fixer` command from storage and completes it; the ticket
+2. **Restart mid-ticket.** The checker's `ticket-restart` scenario: during
+   `fixer`'s run, workerd is killed and the sandbox's Docker container is
+   stopped, so the Ticket, Agent and sandbox are all gone; then workerd starts
+   again. Checks: the new process loads the pending `fixer` command from
+   storage and completes it; a new sandbox clones the branch; the ticket
    finishes; the emulators recorded one push per round, one PR, one note per
    command; the branch kept the earlier round.
 3. **Stuck and resume.** Test 1 with a tiny budget, on the fixture project,
@@ -852,7 +871,10 @@ Following the `testing` skill: one test per main flow, against the real thing.
    stuck tickets' traces, recorded once from test 3. Checks: the factory opens
    a PR to a copy of the factory repo that changes a prompt or a limit and
    links those traces. The first real loop-2 PR, which you review, is the live
-   proof.
+   proof. Whether a monitor fires is Sentry's behavior, not the factory's, so
+   no test checks it; what the factory controls, that each of its monitors
+   exists with the query in its config, is checked on every deploy by the
+   provider's read and compare.
 8. **The fixture.** The stripped copy runs fixture-app bug B1 to a fix with no
    `@sentry/*` installed.
 
@@ -890,9 +912,12 @@ For the examples-system work, which owns `docs/system/`:
    entry. Here one webhook leads to several agent runs, and pi-durable starts
    each run in its own trace on purpose, rooted at its `gen_ai.invoke_agent`
    span. Proposed rule: the webhook trace's root is the entry; each agent-run
-   trace's root is an agent span; the checker joins them to the turn by
-   conversation id and attempt, in the order the ticket's transition logs
-   give.
+   trace's root is an agent span carrying `factory.delivery_id`, the id of the
+   webhook that caused it, and the checker joins it to that webhook's turn.
+   `errors-in-turn-trace` then passes for an error whose trace belongs to the
+   turn, such as a sandbox failure inside an agent run. A span link from the
+   run to the webhook span would be the cleaner join; pi-durable's
+   integration doesn't create one today.
 3. Say in the baseline how Sentry's Vite plugin is used when Alchemy, not
    Wrangler, builds a Worker.
 4. Allow the live run for a cell whose owner runs nothing locally to run on a
