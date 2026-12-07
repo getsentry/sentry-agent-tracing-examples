@@ -236,6 +236,7 @@ function executeScenario(
 
     const hasPendingPhaseWork = record.pendingCommands.some(
       (c) =>
+        c.command.kind === "claim_issue" ||
         c.command.kind === "open_pr" ||
         c.command.kind === "note_issue" ||
         c.command.kind === "close_pr" ||
@@ -2966,17 +2967,60 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
   });
 
-  it("retains hasRemoteBranch on sandboxMachine when branch_pushed arrives during starting", () => {
-    let sb = sandboxMachine.transition(INITIAL_SANDBOX_STATE, {
+  it("re-clones from ticket_branch when branch_pushed arrives during starting under both clone_done and restart orderings", () => {
+    const start0 = sandboxMachine.transition(INITIAL_SANDBOX_STATE, {
       kind: "ticket_entered_fixing",
       ticketKey: asTicketKey("SB-START-PUSH"),
       branch: "factory/SB-START-PUSH",
       hasExistingBranch: false,
     }).next;
-    expect(sb.kind).toBe("starting");
+    expect(start0.kind).toBe("starting");
 
-    sb = sandboxMachine.transition(sb, { kind: "branch_pushed" }).next;
-    const restartBeforeClone = sandboxMachine.transition(sb, { kind: "container_restarted" });
+    const afterPush = sandboxMachine.transition(start0, { kind: "branch_pushed" });
+    expect(afterPush.next).toMatchObject({
+      kind: "starting",
+      cloneFrom: "default",
+      hasRemoteBranch: true,
+    });
+    expect(afterPush.commands).toHaveLength(0);
+
+    // Ordering A: initial default clone finishes after branch_pushed -> must re-clone ticket_branch before ready.
+    const recloneOnDone = sandboxMachine.transition(afterPush.next, { kind: "clone_done" });
+    expect(recloneOnDone.next).toMatchObject({
+      kind: "starting",
+      cloneFrom: "ticket_branch",
+      hasRemoteBranch: true,
+    });
+    expect(recloneOnDone.commands).toEqual([
+      {
+        kind: "ensure_sandbox_and_clone",
+        ticketKey: asTicketKey("SB-START-PUSH"),
+        branch: "factory/SB-START-PUSH",
+        cloneFrom: "ticket_branch",
+      },
+    ]);
+    const readyAfterReclone = sandboxMachine.transition(recloneOnDone.next, {
+      kind: "clone_done",
+    }).next;
+    expect(readyAfterReclone).toMatchObject({ kind: "ready", hasRemoteBranch: true });
+    expect(sandboxMachine.transition(readyAfterReclone, { kind: "container_restarted" }).commands).toEqual([
+      {
+        kind: "ensure_sandbox_and_clone",
+        ticketKey: asTicketKey("SB-START-PUSH"),
+        branch: "factory/SB-START-PUSH",
+        cloneFrom: "ticket_branch",
+      },
+    ]);
+
+    // Ordering B: container_restarted arrives right after branch_pushed -> upgrades immediately to ticket_branch.
+    const restartBeforeClone = sandboxMachine.transition(afterPush.next, {
+      kind: "container_restarted",
+    });
+    expect(restartBeforeClone.next).toMatchObject({
+      kind: "starting",
+      cloneFrom: "ticket_branch",
+      hasRemoteBranch: true,
+    });
     expect(restartBeforeClone.commands).toEqual([
       {
         kind: "ensure_sandbox_and_clone",
@@ -2985,18 +3029,61 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         cloneFrom: "ticket_branch",
       },
     ]);
+    const readyAfterRestart = sandboxMachine.transition(restartBeforeClone.next, {
+      kind: "clone_done",
+    }).next;
+    expect(readyAfterRestart).toMatchObject({ kind: "ready", hasRemoteBranch: true });
+  });
 
-    const ready = sandboxMachine.transition(restartBeforeClone.next, { kind: "clone_done" }).next;
-    expect(ready).toMatchObject({ kind: "ready", hasRemoteBranch: true });
-    const restartAfterClone = sandboxMachine.transition(ready, { kind: "container_restarted" });
-    expect(restartAfterClone.commands).toEqual([
+  it("preserves pending claim_issue across budget_spent stuck and replays its exact commandId on resume", () => {
+    const start = driveToFixingWithStartSandbox({
+      ticketKey: "CLAIM-STUCK-1",
+      budgetLimitMicros: asUsdMicros(300_000),
+    });
+    const claimCmd = start.record.pendingCommands.find((c) => c.command.kind === "claim_issue")!.command;
+    const sandboxCmd = start.record.pendingCommands.find(
+      (c) => c.command.kind === "start_sandbox",
+    )!.command;
+
+    // Leave claim_issue un-acked while sandbox starts and run_fixer hits the attempt budget.
+    const afterSandbox = applyCommandResult(
+      markCommandsDispatched(start.record, [sandboxCmd.commandId]),
+      sandboxCmd.commandId,
+      1,
+      { kind: "event", event: { kind: "sandbox_ready" }, costMicros: asUsdMicros(50_000) },
+    ).record;
+    const fixerCmd = afterSandbox.pendingCommands.find((c) => c.command.kind === "run_fixer")!.command;
+    const hitBudget = applyCommandResult(
+      markCommandsDispatched(afterSandbox, [fixerCmd.commandId]),
+      fixerCmd.commandId,
+      1,
       {
-        kind: "ensure_sandbox_and_clone",
-        ticketKey: asTicketKey("SB-START-PUSH"),
-        branch: "factory/SB-START-PUSH",
-        cloneFrom: "ticket_branch",
+        kind: "event",
+        event: { kind: "change_submitted", commitSha: "sha-claim-1" },
+        costMicros: asUsdMicros(250_000),
       },
-    ]);
+    ).record;
+
+    expect(hitBudget.state.kind).toBe("stuck");
+    expect(hitBudget.state.deferredResumeCommands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "claim_issue", commandId: claimCmd.commandId }),
+      ]),
+    );
+
+    const resumed = receiveTicketEvent(
+      hitBudget,
+      { kind: "assigned", comment: "Continue fix" },
+      asDeliveryId("cs-resume"),
+    );
+    expect(resumed.emittedCommands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "claim_issue",
+          commandId: claimCmd.commandId,
+        }),
+      ]),
+    );
   });
 
   it("wakes every waiting ticket when Capacity frees slots, spend, or rolls over to a new day", () => {

@@ -67,7 +67,7 @@ It exists for four reasons:
 | **Everything runs remotely.** Cloudflare runs the factory; GitHub Actions deploys and tests it; nothing runs on a laptop. | Your request. Every change is tested where it runs. |
 | **For you first.** One personal Sentry org (`sergtech`), your GitHub (`sergical`), no teams of people. | Your request. Others can make their own repo from the template. |
 | **Settings live in code**, in `factory.config.ts`, changed by PR. Runtime state lives in Durable Objects. Secrets live in Cloudflare. | One place for each kind of thing; history and review for free. |
-| **No web UI**, except one page the Worker serves once to create the GitHub App. Sentry is the dashboard. | Sentry already shows issues, traces, logs, metrics and conversations. |
+| **A thin live Factory UI on the Worker; Sentry stays the telemetry dashboard; settings stay in `factory.config.ts`.** | Sign in with Sentry (or GitHub), finish the one-time setup wizard (6.5), watch tickets, review slots, and spend move live with links to Sentry Conversations and PRs, and resume `stuck` tickets with a hint. Rules, models, and prompts stay in git so Loop 2 tunes the factory by PR and preview stages test changes before merge. |
 | **The factory takes in issues and doesn't define them.** Your monitors decide what becomes an issue; the config lists which monitors' issues go to the factory. | Sentry already turns errors, span, log and metric thresholds, crons and uptime into issues. |
 | **In your projects, the factory creates only a hand-off alert per project and the `factory` team, and never edits or deletes anything else.** It owns its own Sentry project and that project's monitors. | Your Sentry setup stays yours. The factory's own project exists only for the factory. |
 | **Your Sentry setup as code is a separate, later step** (15, step 7), in its own stack. | Then loop 1 can tune monitors by PR, without the first fix waiting on a beta API. |
@@ -100,6 +100,10 @@ It exists for four reasons:
   in a Container.
 - **The Standard Agents spec** is a shared shape for writing an agent: its
   prompt, model, tools, hooks and stop rules.
+- **Effect UI** (`@effect/ui`, continuing **Foldkit**, `ui.effect.website`) is
+  Effect's Elm Architecture UI library (`Model` + pure `update` + explicit
+  `Commands`) with SSR + DOM rendering, routing, and zero third-party runtime
+  dependencies.
 
 ### 4.2 How we use them
 
@@ -108,6 +112,7 @@ It exists for four reasons:
 | Alchemy deploys the Worker, Durable Objects, Container, secrets and preview stages | Use | Its core job |
 | Alchemy custom resources for Sentry objects: hand-off alerts, the `factory` team, the factory's own project and monitors, later your monitors and code mappings | Use | Providers over an API are what infrastructure-as-code tools are for, as Terraform providers are |
 | Effect inside adapters: Sentry, GitHub and model calls; checking webhook payloads | Use | Typed errors, retries, timeouts and schema checks at the boundary are what Effect is best at |
+| Effect UI (`@effect/ui` or `foldkit` fallback) for the Worker's setup wizard and live factory floor | Prototype in P3 | Same Elm Architecture (`Model` + pure `update` + explicit commands) as our state machines, with zero runtime deps. Not yet on npm (`pkg.pr.new` snapshots only; `foldkit` `0.171.1` is on npm), so P3 checks Sentry's npm proxy / Socket Security checks and Vite bundling under Alchemy; fallback is `foldkit` or plain SSR HTML + minimal script. |
 | Plain `async` public API; state machines as pure functions | Use | A pure function has no effects to manage |
 | Effect's workflow module (`effect/workflow`) on Alchemy's Durable Object engine | Dropped | Every export in `effect` 4.2.0's `src/workflow/` is marked `@stability unstable`, and the engine is in a beta package. A saved workflow journal is data replayed by later versions, so an unstable format can strand tickets in progress. And once states are explicit, a journal is a second copy of the same progress. |
 | Alchemy's `Sandbox` types as our runner seam | Dropped | Its own source says "These are names and shapes, not an abstraction over sandboxes", and Cloudflare Containers aren't among its providers. |
@@ -163,6 +168,7 @@ why on the issue (6.1).
 | Layer | Owner | What it owns |
 | --- | --- | --- |
 | What exists | **Alchemy** (`alchemy.run.ts`) | The Worker, Durable Objects, the Container, secrets, the hand-off alerts, the `factory` team, the factory's own Sentry project and monitors |
+| Live factory view and setup | **Worker Factory UI** (Effect UI, behind sign-in) | Guided GitHub App / Sentry setup (6.5), live view of tickets, review slots, and spend with links to Sentry Conversations and PRs, plus resume/ignore controls on `stuck` tickets |
 | Where each ticket is, and what it asked for | **Our state machines**: one Ticket Durable Object per ticket key | State, attempt, received events, commands and their results |
 | Shared limits | **One Capacity Durable Object** per stage | Review slots, today's spend, the line of waiting tickets |
 | One agent working | **pi-durable**, one Agent Durable Object per conversation | The conversation, model calls and tool calls |
@@ -179,13 +185,14 @@ or the public API.
 | --- | --- | --- |
 | Sentry internal integration | Worker webhook route | `issue` (created, resolved, unresolved, assigned), `event_alert` (hand-off alert fired), `comment` (created) |
 | GitHub App | Worker webhook route | `pull_request`, `check_suite`, `issue_comment`, `pull_request_review` |
-| You, once | Worker setup page | Create the GitHub App |
+| You | Worker Factory UI | Sign in with Sentry or GitHub; create GitHub App in setup (6.5); watch live tickets/capacity and resume stuck tickets |
 | GitHub Actions | Cloudflare and Sentry, through Alchemy | Deploy |
 
 **What the factory calls:**
 
 | Who | Calls | For |
 | --- | --- | --- |
+| Factory UI (Worker) | Ticket & Capacity Durable Objects, Sentry & GitHub OAuth/links | Live ticket/slot/spend state, setup wizard, resume/ignore on `stuck` tickets |
 | Factory code | Sentry REST API | Claim, note, link a PR, read the issue's current state; every read in 7.1 |
 | Factory code | GitHub REST API, and git through the proxy | Branches, PRs and their current state, CI results, who may comment |
 | Agents, through pi-ai | OpenRouter | Model calls |
@@ -298,11 +305,12 @@ delivery twice is matched by its id and dropped.
 | State | Event | Next state |
 | --- | --- | --- |
 | `new` | first deploy | `needs_github_app` |
-| `needs_github_app` | GitHub App created from the setup page | `needs_sentry` |
+| `needs_github_app` | GitHub App created from the setup UI | `needs_sentry` |
 | `needs_sentry` | Sentry integration token added, deploy ran | `ready` |
 
-Until `ready`, every webhook is answered and dropped, and the setup page says
-the next step.
+Until `ready`, every webhook is answered and dropped, and the Worker's Factory
+UI shows the setup wizard and the next step. Once `ready`, the same URL opens
+the live factory floor behind sign-in.
 
 ### 6.6 Capacity
 
@@ -678,10 +686,10 @@ const fixLoop = machine({
    changes nothing in Sentry.
 4. Merge. The **Deploy** action deploys `prod`, including the factory's own
    Sentry project and monitors.
-5. Open the Worker's setup page once (6.5): it creates the GitHub App from a
-   manifest and shows the exact values for the Sentry internal integration
-   (webhook URL, scopes, alert rule action on). Paste the integration's token
-   as a secret; Deploy runs again.
+5. Sign in to the Worker's Factory UI once (6.5): the setup wizard creates the
+   GitHub App from a manifest and shows the exact values for the Sentry internal
+   integration (webhook URL, scopes, alert rule action on). Paste the integration's
+   token as a secret; Deploy runs again, switching the UI to the live factory floor.
 6. Run the **Rehearse** action on one issue. You get a draft PR and a trace.
 
 ### How a change ships
@@ -767,7 +775,9 @@ Following `docs/system/README.md`, the factory is the cell
 (`entry: webhook`, `ci: emulated`, `baseline:`, agents `triager`, `fixer`,
 `reviewer`), `.env.example`, its own lockfile, `emulate.yaml`, its ledger
 entries and a README with the required sections. This plan moves there with it
-in step 1.
+in step 1. The authenticated Factory UI reads live state from the Ticket and
+Capacity Durable Objects without changing `entry: webhook` or the agent trace
+contract.
 
 **The checker runs the factory's Worker next to itself**, under workerd on the
 GitHub Actions runner, in both modes, because the checker's receiver and model
@@ -834,12 +844,17 @@ Each step stops for your review before the next.
      alerts and monitors through Sentry's API is public.
    - **P2:** does `@cloudflare/sandbox` pass pi-durable's
      `registerEnvConformance` as its execution environment?
-   - **P3:** does Sentry's Vite plugin work when Alchemy builds the Worker?
-3. **Loop 1 on error issues.** Intake, tickets, Capacity, commands, evidence
-   gathering (7.1), the three agents, GitHub App, PR, CI, merge, regression,
-   the factory's own telemetry (7.3), the Sentry emulator, the fixture app as
-   its own Sentry project and repo, and the setup, deploy and rehearse
-   actions. Ends with tests 1 to 3 and a real ticket on `SKILL-STUDIO-API-2`.
+   - **P3:** does Sentry's Vite plugin work when Alchemy builds the Worker, and
+     does Effect UI (`@effect/ui` snapshot or `foldkit` on npm) pass lockfile /
+     Socket checks and render cleanly from that Worker build?
+3. **Loop 1 on error issues, and the live Factory UI.** Intake, tickets,
+   Capacity, commands, evidence gathering (7.1), the three agents, GitHub App,
+   PR, CI, merge, regression, the factory's own telemetry (7.3), the Sentry
+   emulator, the fixture app as its own Sentry project and repo, the setup /
+   deploy / rehearse actions, and the authenticated Factory UI (setup wizard +
+   live tickets/capacity/stuck controls, either in Step 3 or as a thin
+   follow-up PR right after). Ends with tests 1 to 3 and a real ticket on
+   `SKILL-STUDIO-API-2`.
 4. **Issues from span, log and metric monitors.** Evidence without a stack
    trace, and the `report` and `instrument` decisions.
 5. **Loop 2.** The factory's own monitors (7.3), its `.factory/` guide and two
@@ -935,6 +950,10 @@ Skipped as rare (overrule if you disagree):
   alerts also create issues.
 - **Budgets are counted after each command.** A ticket can go over its budget,
   and a day over its cap, by the cost of the commands already running.
+- **Effect UI (`@effect/ui`) is pre-npm.** It currently installs from `pkg.pr.new`
+  snapshots rather than the npm registry; Prototype P3 checks Sentry's npm
+  proxy and Socket Security checks before committing to it, with `foldkit` on
+  npm or plain SSR HTML as fallback.
 
 ## 18. Requests to the system
 
@@ -997,3 +1016,6 @@ For the examples-system work, which owns `docs/system/`:
 - `@sentry/cloudflare` 11.23.0: exports `logger`, `metrics`, `withMonitor`.
 - This repo's `docs/system/` on `main` at 8dd7e28: cell layout, ledger
   classes, checker modes, content-capture and OpenRouter rules.
+- Checked 2026-12-07: Effect UI (`ui.effect.website`, `Effect-TS/ui`) — `@effect/ui`
+  returns 404 on Sentry's npm registry (`pkg.pr.new` snapshots only); its
+  predecessor `foldkit` is published on npm at `0.171.1`.

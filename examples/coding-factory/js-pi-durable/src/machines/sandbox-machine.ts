@@ -80,15 +80,33 @@ export const sandboxMachine = createStateMachine<SandboxState, SandboxEvent, San
         },
         commands: [],
       }),
-      clone_done: (state) => ({
-        next: {
-          kind: "ready",
-          ticketKey: state.ticketKey,
-          branch: state.branch,
-          hasRemoteBranch: state.hasRemoteBranch || state.cloneFrom === "ticket_branch",
-        },
-        commands: [],
-      }),
+      clone_done: (state) => {
+        if (state.hasRemoteBranch && state.cloneFrom === "default") {
+          return {
+            next: {
+              ...state,
+              cloneFrom: "ticket_branch",
+            },
+            commands: [
+              {
+                kind: "ensure_sandbox_and_clone",
+                ticketKey: state.ticketKey,
+                branch: state.branch,
+                cloneFrom: "ticket_branch",
+              },
+            ],
+          };
+        }
+        return {
+          next: {
+            kind: "ready",
+            ticketKey: state.ticketKey,
+            branch: state.branch,
+            hasRemoteBranch: state.hasRemoteBranch || state.cloneFrom === "ticket_branch",
+          },
+          commands: [],
+        };
+      },
       container_restarted: (state) => {
         const cloneFrom = state.hasRemoteBranch ? "ticket_branch" : state.cloneFrom;
         return {

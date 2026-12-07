@@ -92,6 +92,7 @@ export type ResumableCommandSpec =
       readonly commandId?: CommandId;
     }
   | { readonly kind: "note_issue"; readonly body: string; readonly commandId?: CommandId }
+  | { readonly kind: "claim_issue"; readonly commandId?: CommandId }
   | { readonly kind: "close_pr"; readonly commandId?: CommandId }
   | { readonly kind: "delete_branch"; readonly commandId?: CommandId };
 
@@ -1094,6 +1095,7 @@ function appendDeferredSpec(
   }
   if (
     candidate.kind !== "stop_sandbox" &&
+    candidate.kind !== "claim_issue" &&
     candidate.kind !== "open_pr" &&
     candidate.kind !== "close_pr" &&
     candidate.kind !== "delete_branch" &&
@@ -1138,6 +1140,14 @@ function specToDirectCommand(
           formatTicketCommandId(state.ticketKey, state.attempt, fallbackNoteTag, allocateSeq()),
         ticketKey: state.ticketKey,
         body: spec.body,
+      };
+    case "claim_issue":
+      return {
+        kind: "claim_issue",
+        commandId:
+          spec.commandId ??
+          formatTicketCommandId(state.ticketKey, state.attempt, "claim", allocateSeq()),
+        ticketKey: state.ticketKey,
       };
     case "close_pr":
       return {
@@ -2581,7 +2591,14 @@ function resumeFromStuck(
     const extraStopCommands: TicketCommand[] = [];
     const remainingDeferredAfterStops: ResumableCommandSpec[] = [];
     for (const deferred of renewedState.deferredResumeCommands ?? []) {
-      if (deferred.kind === "stop_sandbox" || (deferred.kind === "open_pr" && !state.hasOpenPr)) {
+      if (deferred.kind === "claim_issue" && resumedStoppedAt.kind === "claim_and_fix") {
+        continue;
+      }
+      if (
+        deferred.kind === "stop_sandbox" ||
+        deferred.kind === "claim_issue" ||
+        (deferred.kind === "open_pr" && !state.hasOpenPr)
+      ) {
         const stopCmd = specToDirectCommand(renewedState, deferred, "note_stuck", allocExtraStopSeq);
         if (stopCmd) {
           extraStopCommands.push(stopCmd);
@@ -3163,6 +3180,12 @@ function applyTransitionAndRetirements(
           next.stoppedAt,
         );
       }
+    } else if (next.kind === "stuck" && changedPhase && entry.command.kind === "claim_issue") {
+      capturedDeferred = appendDeferredSpec(
+        capturedDeferred,
+        { kind: "claim_issue", commandId: entry.command.commandId },
+        next.stoppedAt,
+      );
     } else if (
       next.kind === "stuck" &&
       changedPhase &&
