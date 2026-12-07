@@ -1,0 +1,150 @@
+name: latest
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+      has_cells: ${{ steps.find.outputs.has_cells }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - id: find
+        run: |
+          node << 'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const cells = [];
+          if (fs.existsSync("examples")) {
+            for (const row of fs.readdirSync("examples", { withFileTypes: true })) {
+              if (!row.isDirectory()) continue;
+              for (const cell of fs.readdirSync(path.join("examples", row.name), { withFileTypes: true })) {
+                if (!cell.isDirectory()) continue;
+                const cellPath = `examples/${row.name}/${cell.name}`;
+                const manifestPath = path.join(cellPath, "example.yaml");
+                if (!fs.existsSync(manifestPath)) continue;
+                const raw = fs.readFileSync(manifestPath, "utf8");
+                const colMatch = /^column:\s*(\S+)/m.exec(raw);
+                const ciMatch = /^ci:\s*(\S+)/m.exec(raw);
+                if ((ciMatch ? ciMatch[1] : "emulated") !== "emulated") continue;
+                cells.push({
+                  id: `${row.name}/${cell.name}`,
+                  path: cellPath,
+                  column: colMatch ? colMatch[1] : "js",
+                });
+              }
+            }
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(cells)}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_cells=${cells.length > 0}\n`);
+          EOF
+
+  latest:
+    name: latest:${{ matrix.id }}
+    needs: discover
+    if: needs.discover.outputs.has_cells == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Update cell to latest dependencies (JS)
+        if: matrix.column == 'js'
+        run: |
+          pnpm --dir "${{ matrix.path }}" update --latest
+          pnpm --dir "${{ matrix.path }}" typecheck
+          pnpm --dir "${{ matrix.path }}" build
+
+      - name: Update cell to latest dependencies (Python)
+        if: matrix.column == 'python'
+        run: |
+          python3 -m venv /tmp/uv-venv
+          /tmp/uv-venv/bin/pip install -q uv
+          echo "/tmp/uv-venv/bin" >> "$GITHUB_PATH"
+          /tmp/uv-venv/bin/uv --directory "${{ matrix.path }}" lock --upgrade
+          /tmp/uv-venv/bin/uv --directory "${{ matrix.path }}" sync
+
+      - name: Update cell to latest dependencies (PHP / Laravel)
+        if: matrix.column == 'laravel' || matrix.column == 'php'
+        run: |
+          composer --working-dir="${{ matrix.path }}" update --no-interaction --prefer-dist --no-progress
+
+      - name: Update cell to latest dependencies (Go)
+        if: matrix.column == 'go'
+        run: |
+          (cd "${{ matrix.path }}" && go get -u ./... && go mod tidy && go build ./...)
+
+      - name: Update cell to latest dependencies (Rust)
+        if: matrix.column == 'rust'
+        run: |
+          cargo update --manifest-path "${{ matrix.path }}/Cargo.toml"
+          cargo build --manifest-path "${{ matrix.path }}/Cargo.toml"
+
+      - name: Install checker
+        run: pnpm --dir tools/checker install --frozen-lockfile
+
+      - name: Run checker against latest deps
+        id: check
+        continue-on-error: true
+        run: pnpm --dir tools/checker check "${{ matrix.path }}" --mode emulated --latest
+
+      - name: Open or update issue on failure or unexpected pass
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CELL_ID: ${{ matrix.id }}
+          CELL_PATH: ${{ matrix.path }}
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node << 'EOF'
+          const { execFileSync } = require("node:child_process");
+          const fs = require("node:fs");
+          const summaryPath = `runs/${process.env.CELL_PATH}/summary.json`;
+          let unexpectedPasses = [];
+          let passed = process.env.CHECK_OUTCOME === "success";
+          if (fs.existsSync(summaryPath)) {
+            const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+            passed = summary.passed;
+            unexpectedPasses = [...new Set(summary.scenarios.flatMap((s) => s.unexpectedPasses || []))];
+          }
+          if (passed && unexpectedPasses.length === 0) {
+            process.exit(0);
+          }
+          const title = `Weekly latest check notice for ${process.env.CELL_ID}`;
+          const reasons = [];
+          if (!passed) reasons.push("contract or build check failed against latest dependencies");
+          if (unexpectedPasses.length > 0) reasons.push(`expected failure(s) now pass (${unexpectedPasses.join(", ")}) — workaround/expected-failure may be removable`);
+          const body = `Cell \`${process.env.CELL_ID}\`: ${reasons.join("; ")}.\n\nRun: ${process.env.RUN_URL}`;
+          const existingRaw = execFileSync(
+            "gh",
+            ["issue", "list", "--state", "open", "--search", `in:title "${title}"`, "--json", "number"],
+            { encoding: "utf8" },
+          );
+          const existing = JSON.parse(existingRaw);
+          if (existing.length > 0) {
+            execFileSync("gh", ["issue", "comment", String(existing[0].number), "--body", body], { stdio: "inherit" });
+          } else {
+            execFileSync("gh", ["issue", "create", "--title", title, "--body", body], { stdio: "inherit" });
+          }
+          EOF

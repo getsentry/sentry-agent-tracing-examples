@@ -1,0 +1,32 @@
+id: mcp
+title: an agent calling its own MCP server
+summary: >-
+  Both ends are traced. The cell's language is the server's language. JS and Python cells
+  also write the client in that language. Go and Rust cells use the shared JS reference
+  client in `tools/checker/mcp-client/`, which tests trace propagation across languages.
+entry: cli
+entryDescription: "the client's `cli` run. The server is reached over Streamable HTTP, so trace headers can cross."
+scenarios:
+  - name: call-tools
+    description: "two tool calls"
+  - name: tool-failure
+    description: "the server's tool returns `isError`"
+conversationBoundary: one id per client run.
+checks:
+  - id: client-tool-span
+    level: required
+    passesWhen: >-
+      The client side has a tool span for each MCP tool call, with `gen_ai.tool.name`. No
+      SDK traces the MCP client today, so cells list this as an expected failure until one
+      does.
+  - id: server-in-client-trace
+    level: required
+    passesWhen: >-
+      The server's `mcp.server` span is in the client's trace, as a descendant of the client's
+      tool span, or of the client's root span if the client has no tool span.
+  - id: mcp-tool-error
+    level: required
+    passesWhen: >-
+      In `tool-failure`, the server span has error status and `error.type = "tool_error"`,
+      and so does the client tool span if there is one. The conventions replaced
+      `mcp.tool.result.is_error` with this.

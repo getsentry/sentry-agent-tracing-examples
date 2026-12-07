@@ -1,0 +1,128 @@
+two-turns:
+  rules:
+    - id: search-hoodie-call
+      times: 1
+      match:
+        textContains: "Find me a hoodie"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: searchProducts
+          arguments:
+            query: hoodie
+    - id: search-hoodie-answer
+      times: 1
+      match:
+        textContains: "Find me a hoodie"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Here is the Acme Hoodie from our storefront catalog.
+    - id: get-hoodie-call
+      times: 1
+      match:
+        textContains: "Tell me more about the acme-hoodie"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: getProduct
+          arguments:
+            handle: acme-hoodie
+    - id: get-hoodie-answer
+      times: 1
+      match:
+        textContains: "Tell me more about the acme-hoodie"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: The Acme Hoodie is a heavyweight fleece hoodie priced at $50.00.
+    - id: get-orders-call
+      times: 1
+      match:
+        textContains: "Show me my recent orders"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: getAccountInfo
+          arguments: {}
+    - id: get-orders-answer
+      times: 1
+      match:
+        textContains: "Show me my recent orders"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: You have three recent orders, including orders 1042, 1036, and 1029.
+
+tool-failure:
+  rules:
+    - id: refund-order-call
+      times: 1
+      match:
+        textContains: "refund order 1029"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: refundOrder
+          arguments:
+            orderId: "1029"
+    - id: refund-order-apology
+      times: 1
+      match:
+        textContains: "refund order 1029"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: I am sorry, order 1029 cannot be refunded because no payment record exists. Our team has been notified.
+
+provider-error:
+  rules:
+    - id: openrouter-500
+      match:
+        model: "*"
+      error:
+        status: 500
+        message: Upstream OpenRouter failure
+        type: server_error
+
+zdr-tenant:
+  rules:
+    - id: zdr-search-call
+      times: 1
+      match:
+        textContains: "find me a hoodie"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: searchProducts
+          arguments:
+            query: hoodie
+    - id: zdr-search-answer
+      times: 1
+      match:
+        textContains: "find me a hoodie"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Here is the Acme Hoodie from our catalog.
+
+regular-tenant:
+  rules:
+    - id: regular-search-call
+      times: 1
+      match:
+        textContains: "Find me a hoodie"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: searchProducts
+          arguments:
+            query: hoodie
+    - id: regular-search-answer
+      times: 1
+      match:
+        textContains: "Find me a hoodie"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Here is the Acme Hoodie from our catalog.

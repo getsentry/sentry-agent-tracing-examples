@@ -1,0 +1,436 @@
+import fs from "node:fs";
+import path from "node:path";
+import { loadContracts } from "./contracts/schema.ts";
+import {
+  loadEmulateYaml,
+  loadExampleManifest,
+  readInstalledSdkVersion,
+  readLockedSdkVersion,
+  resolveCellDir,
+  type ExampleManifest,
+} from "./manifest.ts";
+
+export interface DoctorCheckItem {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface DoctorResult {
+  ok: boolean;
+  checks: DoctorCheckItem[];
+  resolvedSdkVersion?: string;
+}
+
+const IGNORED_SCAN_DIRS = new Set([
+  "node_modules",
+  ".next",
+  "dist",
+  "build",
+  ".git",
+  "runs",
+  "__pycache__",
+  ".venv",
+  "vendor",
+  "target",
+]);
+
+function collectSourceFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (IGNORED_SCAN_DIRS.has(entry.name)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectSourceFiles(full, out);
+    } else if (/\.(ts|tsx|js|jsx|mjs|cjs|py|php|go|rs)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function scanEnvVarsRead(cellDir: string): Set<string> {
+  const found = new Set<string>();
+  const files = collectSourceFiles(cellDir);
+  const envPattern = /\b(?:SENTRY_DSN|NEXT_PUBLIC_SENTRY_DSN|MODEL_BASE_URL|OPENROUTER_API_KEY|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|OTEL_EXPORTER_OTLP_TRACES_ENDPOINT|OTEL_EXPORTER_OTLP_TRACES_HEADERS|[A-Z][A-Z0-9_]*_BASE_URL)\b/g;
+  for (const file of files) {
+    const content = fs.readFileSync(file, "utf8");
+    for (const match of content.matchAll(envPattern)) {
+      found.add(match[0]);
+    }
+  }
+  return found;
+}
+
+export function doctorInstall(
+  cellDir: string,
+  options: { latest?: boolean } = {},
+): DoctorResult {
+  const checks: DoctorCheckItem[] = [];
+  let manifest: ExampleManifest;
+
+  try {
+    manifest = loadExampleManifest(cellDir);
+    checks.push({
+      name: "manifest-parses",
+      ok: true,
+      detail: `${manifest.row}/${manifest.column}-${manifest.framework} (${Object.keys(manifest.scenarios).length} scenarios)`,
+    });
+  } catch (error) {
+    checks.push({
+      name: "manifest-parses",
+      ok: false,
+      detail: error instanceof Error ? error.message : String(error),
+    });
+    return { ok: false, checks };
+  }
+
+  const contracts = loadContracts();
+  const rowContract = contracts.rowsById.get(manifest.row);
+  const rowExists = Boolean(rowContract);
+  checks.push({
+    name: "row-contract-exists",
+    ok: rowExists,
+    detail: rowExists ? `Row "${manifest.row}" exists` : `Unknown row "${manifest.row}"`,
+  });
+
+  if (rowContract) {
+    const requiredMode =
+      manifest.ci === "live-only" ? "live" : manifest.ci === "emulated" ? "emulated" : undefined;
+    const requiredScenarios = rowContract.scenarios.filter(
+      (s) => manifest.ci !== "live-only" || !s.modes || s.modes.includes("live"),
+    );
+    const problems: string[] = [];
+    for (const s of requiredScenarios) {
+      const declared = manifest.scenarios[s.name];
+      if (!declared) {
+        problems.push(`${s.name} (missing)`);
+        continue;
+      }
+      const contractAllowsMode = requiredMode ? !s.modes || s.modes.includes(requiredMode) : false;
+      if (requiredMode && contractAllowsMode && declared.modes && !declared.modes.includes(requiredMode)) {
+        problems.push(`${s.name} (excludes mode "${requiredMode}")`);
+      }
+    }
+    checks.push({
+      name: "row-scenarios-declared",
+      ok: problems.length === 0,
+      detail:
+        problems.length === 0
+          ? `All ${requiredScenarios.length} required scenario(s) for row "${manifest.row}" are declared`
+          : `Invalid required scenario(s) for row "${manifest.row}": ${problems.join(", ")}`,
+    });
+  }
+
+  // Privacy off/on references and CI mode eligibility
+  const privacyRequiredMode =
+    manifest.ci === "live-only" ? "live" : manifest.ci === "emulated" ? "emulated" : undefined;
+  let privacyRefsOk = true;
+  const privacyIssues: string[] = [];
+  for (const p of manifest.privacy) {
+    if (p.off) {
+      const offScenario = manifest.scenarios[p.off];
+      if (!offScenario) {
+        privacyRefsOk = false;
+        privacyIssues.push(`privacy "${p.pattern}" off="${p.off}" is not a declared scenario`);
+      } else if (
+        privacyRequiredMode &&
+        offScenario.modes &&
+        !offScenario.modes.includes(privacyRequiredMode)
+      ) {
+        privacyRefsOk = false;
+        privacyIssues.push(
+          `privacy "${p.pattern}" off="${p.off}" excludes mode "${privacyRequiredMode}"`,
+        );
+      }
+    }
+    if (p.pattern === "pii-redaction") {
+      if (p.on !== "scrub-probe") {
+        privacyRefsOk = false;
+        privacyIssues.push(`privacy "pii-redaction" must declare on="scrub-probe"`);
+      } else {
+        const probeScenario = manifest.scenarios["scrub-probe"];
+        if (!probeScenario) {
+          privacyRefsOk = false;
+          privacyIssues.push(`privacy "pii-redaction" on="scrub-probe" is not a declared scenario`);
+        } else if (probeScenario.modes && !probeScenario.modes.includes("live")) {
+          privacyRefsOk = false;
+          privacyIssues.push(`privacy "pii-redaction" on="scrub-probe" excludes mode "live"`);
+        }
+      }
+    } else if (p.on) {
+      const onScenario = manifest.scenarios[p.on];
+      if (!onScenario) {
+        privacyRefsOk = false;
+        privacyIssues.push(`privacy "${p.pattern}" on="${p.on}" is not a declared scenario`);
+      } else if (
+        privacyRequiredMode &&
+        onScenario.modes &&
+        !onScenario.modes.includes(privacyRequiredMode)
+      ) {
+        privacyRefsOk = false;
+        privacyIssues.push(
+          `privacy "${p.pattern}" on="${p.on}" excludes mode "${privacyRequiredMode}"`,
+        );
+      }
+    }
+  }
+  checks.push({
+    name: "privacy-scenarios-valid",
+    ok: privacyRefsOk,
+    detail: privacyRefsOk ? "All privacy scenario references exist" : privacyIssues.join("; "),
+  });
+
+  // Expected failure check IDs
+  const invalidExpected = manifest.expectedFailures
+    .map((ef) => ef.check)
+    .filter((id) => !contracts.allCheckIds.has(id));
+  checks.push({
+    name: "expected-failure-checks-valid",
+    ok: invalidExpected.length === 0,
+    detail:
+      invalidExpected.length === 0
+        ? "All expected-failures reference valid check ids"
+        : `Unknown check ids: ${invalidExpected.join(", ")}`,
+  });
+
+  // Emulate yaml validity if cell is emulated
+  if (manifest.ci === "emulated") {
+    try {
+      const emulateMap = loadEmulateYaml(cellDir);
+      const missingScenarios = Object.values(manifest.scenarios)
+        .filter((s) => !s.modes || s.modes.includes("emulated"))
+        .map((s) => s.name)
+        .filter((name) => !emulateMap[name]);
+      checks.push({
+        name: "emulate-yaml-valid",
+        ok: missingScenarios.length === 0,
+        detail:
+          missingScenarios.length === 0
+            ? "emulate.yaml covers all emulated scenarios"
+            : `emulate.yaml missing scenarios: ${missingScenarios.join(", ")}`,
+      });
+    } catch (error) {
+      checks.push({
+        name: "emulate-yaml-valid",
+        ok: false,
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  // Lockfile & installed SDK version
+  const installedVersion = readInstalledSdkVersion(cellDir, manifest);
+  if (options.latest) {
+    checks.push({
+      name: "sdk-installed-latest",
+      ok: Boolean(installedVersion),
+      detail: installedVersion
+        ? `Resolved ${manifest.sdk}@${installedVersion} (latest mode)`
+        : `Missing installed package ${manifest.sdk}`,
+    });
+  } else {
+    const lockedVersion = readLockedSdkVersion(cellDir, manifest);
+    checks.push({
+      name: "lockfile-present",
+      ok: Boolean(lockedVersion),
+      detail: lockedVersion
+        ? `Locked ${manifest.sdk}@${lockedVersion}`
+        : `Could not read locked version of ${manifest.sdk}`,
+    });
+    checks.push({
+      name: "sdk-matches-lock",
+      ok: Boolean(lockedVersion && installedVersion && lockedVersion === installedVersion),
+      detail:
+        lockedVersion && installedVersion
+          ? `Installed ${manifest.sdk}@${installedVersion} matches lockfile (${lockedVersion})`
+          : `Installed=${installedVersion ?? "missing"}, locked=${lockedVersion ?? "missing"}`,
+    });
+  }
+
+  // Baseline files exist
+  const missingBaseline = manifest.baseline.filter(
+    (rel) => !fs.existsSync(path.join(cellDir, rel)),
+  );
+  checks.push({
+    name: "baseline-files-exist",
+    ok: missingBaseline.length === 0,
+    detail:
+      missingBaseline.length === 0
+        ? `All ${manifest.baseline.length} baseline files exist`
+        : `Missing baseline files: ${missingBaseline.join(", ")}`,
+  });
+
+  // Environment variables read in code
+  const envVarsRead = scanEnvVarsRead(cellDir);
+  const readsDsn =
+    envVarsRead.has("SENTRY_DSN") ||
+    envVarsRead.has("NEXT_PUBLIC_SENTRY_DSN") ||
+    envVarsRead.has("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+  const requiredModelEnvs =
+    Object.values(manifest.upstreams).length > 0
+      ? Object.values(manifest.upstreams).map((u) => u.env)
+      : ["MODEL_BASE_URL"];
+  const missingModelEnvs = requiredModelEnvs.filter((name) => !envVarsRead.has(name));
+
+  checks.push({
+    name: "reads-sentry-dsn",
+    ok: readsDsn,
+    detail: readsDsn
+      ? "Cell reads Sentry DSN/OTLP endpoint from environment"
+      : "Cell does not read SENTRY_DSN, NEXT_PUBLIC_SENTRY_DSN, or OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+  });
+  checks.push({
+    name: "reads-model-base-url",
+    ok: missingModelEnvs.length === 0,
+    detail:
+      missingModelEnvs.length === 0
+        ? `Cell reads ${requiredModelEnvs.join(", ")} from environment`
+        : `Cell does not read required upstream env vars: ${missingModelEnvs.join(", ")}`,
+  });
+
+  return {
+    ok: checks.every((c) => c.ok),
+    checks,
+    resolvedSdkVersion: installedVersion,
+  };
+}
+
+export async function doctorRun(options: {
+  mode: "emulated" | "live";
+  receiverUrl: string;
+  emulateUrl?: string;
+  expectedRuleIds?: string[];
+  passThroughUrls?: Record<string, string>;
+  childEnv: Record<string, string>;
+  upstreamEnvs: string[];
+}): Promise<DoctorResult> {
+  const checks: DoctorCheckItem[] = [];
+
+  // 1. Receiver listening
+  try {
+    const res = await fetch(`${options.receiverUrl}/health`);
+    checks.push({
+      name: "receiver-listening",
+      ok: res.ok,
+      detail: res.ok
+        ? `Receiver healthy at ${options.receiverUrl}`
+        : `Receiver returned HTTP ${res.status}`,
+    });
+  } catch (error) {
+    checks.push({
+      name: "receiver-listening",
+      ok: false,
+      detail: `Receiver unreachable: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
+
+  // 2. Emulate or pass-through up
+  if (options.mode === "emulated" && options.emulateUrl) {
+    try {
+      const res = await fetch(`${options.emulateUrl}/_ai/rules`);
+      if (!res.ok) {
+        checks.push({
+          name: "emulate-ready",
+          ok: false,
+          detail: `GET /_ai/rules failed: HTTP ${res.status}`,
+        });
+      } else {
+        const body = (await res.json()) as {
+          strict?: boolean;
+          rules?: Array<{ id?: string }>;
+        };
+        const loadedIds = new Set((body.rules ?? []).map((r) => r.id).filter(Boolean));
+        const missing = (options.expectedRuleIds ?? []).filter((id) => !loadedIds.has(id));
+        const ok = body.strict === true && missing.length === 0;
+        checks.push({
+          name: "emulate-ready",
+          ok,
+          detail: ok
+            ? `emulate strict=${body.strict}, ${loadedIds.size} rules loaded`
+            : `strict=${String(body.strict)}, missing rules: ${missing.join(", ")}`,
+        });
+      }
+    } catch (error) {
+      checks.push({
+        name: "emulate-ready",
+        ok: false,
+        detail: `emulate unreachable: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+  } else if (options.mode === "live" && options.passThroughUrls) {
+    for (const [name, url] of Object.entries(options.passThroughUrls)) {
+      try {
+        const res = await fetch(`${url}/health`);
+        checks.push({
+          name: `passthrough-${name}-ready`,
+          ok: res.ok,
+          detail: res.ok ? `Pass-through ${name} healthy at ${url}` : `HTTP ${res.status}`,
+        });
+      } catch (error) {
+        checks.push({
+          name: `passthrough-${name}-ready`,
+          ok: false,
+          detail: `Pass-through ${name} unreachable: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
+  }
+
+  // 3. Process environment points at receiver & emulate/passthrough
+  const dsnOk =
+    Boolean(options.childEnv.SENTRY_DSN?.startsWith(options.receiverUrl)) ||
+    Boolean(options.childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.startsWith(options.receiverUrl));
+  checks.push({
+    name: "env-dsn-points-to-receiver",
+    ok: dsnOk,
+    detail: dsnOk
+      ? `SENTRY_DSN=${options.childEnv.SENTRY_DSN}`
+      : `SENTRY_DSN=${options.childEnv.SENTRY_DSN ?? "(unset)"} does not target ${options.receiverUrl}`,
+  });
+
+  const expectedPrefix =
+    options.mode === "emulated"
+      ? options.emulateUrl
+      : Object.values(options.passThroughUrls ?? {})[0];
+  const upstreamEnvOk = options.upstreamEnvs.every((envName) => {
+    const val = options.childEnv[envName];
+    if (!val) return false;
+    if (options.mode === "emulated" && options.emulateUrl) {
+      return val.startsWith(options.emulateUrl);
+    }
+    return Object.values(options.passThroughUrls ?? {}).some((u) => val.startsWith(u));
+  });
+  checks.push({
+    name: "env-upstream-points-to-harness",
+    ok: upstreamEnvOk,
+    detail: upstreamEnvOk
+      ? `Upstream env vars (${options.upstreamEnvs.join(", ")}) point to ${expectedPrefix}`
+      : `Upstream env mismatch: ${options.upstreamEnvs.map((e) => `${e}=${options.childEnv[e] ?? "(unset)"}`).join(", ")}`,
+  });
+
+  return {
+    ok: checks.every((c) => c.ok),
+    checks,
+  };
+}
+
+export function formatDoctorReport(result: DoctorResult): string {
+  return result.checks
+    .map((c) => `  ${c.ok ? "OK" : "FAIL"}  ${c.name}: ${c.detail}`)
+    .join("\n");
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const latest = args.includes("--latest");
+  const cellArg = args.find((a) => !a.startsWith("--"));
+  if (!cellArg) {
+    console.error("Usage: doctor <cell> [--latest]");
+    process.exit(1);
+  }
+  const cellDir = resolveCellDir(cellArg);
+  const res = doctorInstall(cellDir, { latest });
+  console.log(`doctor ${cellArg}: ${res.ok ? "PASS" : "FAIL"}`);
+  console.log(formatDoctorReport(res));
+  if (!res.ok) process.exit(1);
+}

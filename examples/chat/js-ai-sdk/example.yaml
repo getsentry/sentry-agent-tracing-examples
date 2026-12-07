@@ -1,0 +1,49 @@
+row: chat
+column: js
+framework: ai-sdk
+sdk: "@sentry/nextjs"
+sentry-project: storefront-commerce
+agents: [shopping-assistant]
+entry: http
+baseline:
+  - instrumentation.ts
+  - sentry.server.config.ts
+  - sentry.edge.config.ts
+  - instrumentation-client.ts
+  - next.config.ts
+  - app/global-error.tsx
+scenarios:
+  two-turns:
+    run: pnpm scenario two-turns
+    turns: 3
+  tool-failure:
+    run: pnpm scenario tool-failure
+    turns: 1
+  provider-error:
+    run: pnpm scenario provider-error
+    turns: 1
+    modes: [emulated]
+  zdr-tenant:
+    run: pnpm scenario zdr-tenant
+    turns: 1
+  regular-tenant:
+    run: pnpm scenario regular-tenant
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: per-customer-opt-out
+    off: zdr-tenant
+    on: regular-tenant
+    seeded: ["jane.doe@example.com"]
+expected-failures:
+  - check: agents-named
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type

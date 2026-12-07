@@ -1,0 +1,141 @@
+- id: no-agent-name
+  what: Leaves gen_ai.agent.name unset on AI SDK spans rather than synthesizing it via onSpanStart.
+  why: "@sentry/nextjs 11.23.0 populates gen_ai.function_id from telemetry.functionId but leaves gen_ai.agent.name empty (getsentry/sentry-javascript#20041 closed as not planned)."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: visible
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-06
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on failed gen_ai.execute_tool spans from AI SDK tools.
+  why: "@sentry/nextjs 11.23.0 captureToolError sets span error status and captures the exception event, but omits error.type on execute_tool spans."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-06
+
+- id: per-customer-opt-out
+  what: Passes per-call recordInputs/recordOutputs predicates and onSpanStart tenant.id on vercelAIIntegration.
+  why: Implements privacy pattern 2 (per-customer zero-data-retention opt-out) using AsyncLocalStorage tenant state.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [content-off-keeps-spans, content-on-elsewhere, seeded-values-absent]
+  since: 2026-12-06
+
+- id: conversation-id
+  what: Calls Sentry.setConversationId(id) from the useChat session id before streamText.
+  why: Defines one chat UI session as one Sentry Conversation across turns.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-06
+
+- id: conversation-on-errors
+  what: Copies gen_ai.conversation.id onto the isolation scope as a tag.
+  why: Sentry.setConversationId only stamps gen_ai.* spans and does not tag error events (@sentry/nextjs 11.23.0).
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: worked-around
+  checks: [errors-carry-conversation]
+  since: 2026-12-06
+
+- id: conversation-on-logs
+  what: Passes gen_ai.conversation.id explicitly on the refund tool's Sentry.logger.info attributes.
+  why: Sentry.setConversationId does not propagate to Sentry.logger records (@sentry/nextjs 11.23.0).
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: worked-around
+  checks: [logs-carry-conversation]
+  since: 2026-12-06
+
+- id: function-id
+  what: Sets telemetry.functionId to "shopping-assistant" on streamText.
+  why: AI SDK 7 names the invoke_agent span from telemetry.functionId and emits gen_ai.function_id.
+  class: framework
+  owner: vercel/ai
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: worked-around
+  checks: [agents-named]
+  since: 2026-12-06
+
+- id: streamtext-on-error
+  what: Captures model/provider stream failures in streamText's onError callback.
+  why: AI SDK streamText resolves and sends failures through the stream instead of throwing, so provider 500s create no Sentry error event otherwise (@sentry/nextjs 11.23.0).
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/streamtext-provider-error-not-captured.md
+  status: worked-around
+  checks: [provider-error-is-issue]
+  since: 2026-12-06
+
+- id: demo-user
+  what: Attaches the signed-in demo shopper via Sentry.setUser(DEMO_USER) on chat requests and client init.
+  why: Associates chat traces and browser errors with the demo shopper without a real auth session.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-06
+
+- id: tunnel-route
+  what: Enables tunnelRoute in withSentryConfig so browser telemetry passes through the Next.js server.
+  why: Prevents ad blockers from dropping browser spans and session replays in the storefront UI.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-06
+
+- id: refund-log
+  what: Emits a structured commerce.refund.issued log when refundOrder succeeds.
+  why: Records domain business events alongside auto-instrumented agent and DB spans.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [logs-carry-conversation]
+  since: 2026-12-06
+
+- id: fake-payment-span
+  what: Wraps the simulated AcmePay refund gateway call in a manual http.client span.
+  why: Simulates an outbound payment processor hop without hitting a real payment API.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [app-spans-under-tool]
+  since: 2026-12-06
+
+- id: route-error-boundary
+  what: Reports caught route errors inside app/error.tsx via Sentry.captureException.
+  why: Next.js route error boundaries intercept React errors before they reach global handlers (@sentry/nextjs 11.23.0).
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/nextjs-error-boundary-capture.md
+  status: worked-around
+  checks: [errors-in-turn-trace]
+  since: 2026-12-06
+
+- id: cart-action-errors
+  what: Captures handled exceptions inside cart server-action catch blocks.
+  why: Cart actions catch errors and return form messages instead of throwing to onRequestError.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [errors-in-turn-trace]
+  since: 2026-12-06
+
+- id: cart-updated-log
+  what: Emits a commerce.cart.updated structured log when cart quantities change.
+  why: Records storefront cart mutations as domain logs in Sentry.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [logs-carry-conversation]
+  since: 2026-12-06

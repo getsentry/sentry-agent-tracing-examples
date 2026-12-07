@@ -1,0 +1,24 @@
+id: background
+title: a headless agent run by a job
+summary: "Examples: a PR reviewer in CI, a scheduled job, a queue worker. No person is waiting on it."
+entry: cli
+entryDescription: "`cli`, `queue` or `cron`. The root is the job's transaction or segment span, not `http.server`."
+scenarios:
+  - name: run
+    description: "two runs, one after the other"
+  - name: tool-failure
+    description: one tool call fails the way that tool really fails in the app.
+conversationBoundary: one id per run, and a new id for each run.
+checks:
+  - id: delivered-before-exit
+    level: required
+    passesWhen: >-
+      The process ends on its own, and every span of the run still reaches the receiver: the
+      root span arrives, no captured span's parent is missing, there is one model-call span
+      for each model call the checker recorded, and one tool span for each tool call those
+      recorded replies asked for.
+  - id: job-root
+    level: required
+    passesWhen: >-
+      The run's root span names the job, for example as a CLI command, a queue task or a cron
+      monitor slug, not a generic `default`.

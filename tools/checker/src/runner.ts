@@ -1,0 +1,704 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
+import { EmulateHarness } from "./emulate/server.ts";
+import { evaluateScenario } from "./evaluator/index.ts";
+import { CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
+import { isModelInferenceCall } from "./evaluator/request-rules.ts";
+import { isAiSpan } from "./evaluator/tree.ts";
+import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
+export { isModelInferenceCall } from "./evaluator/request-rules.ts";
+import {
+  discoverCells,
+  loadEmulateYaml,
+  loadExampleManifest,
+  repoRootDir,
+  resolveCellDir,
+} from "./manifest.ts";
+import { LivePassThrough, SpendBudget } from "./proxy/live-passthrough.ts";
+import { redactSensitiveHeaders, redactSensitiveUrl } from "./proxy/headers.ts";
+import { LocalReceiver, parseSentryDsn } from "./receiver/server.ts";
+import type { RecordedHttpCall } from "./receiver/types.ts";
+
+export interface CheckRunOptions {
+  mode: "emulated" | "live";
+  scenario?: string;
+  maxCostUsd?: number;
+  latest?: boolean;
+  repoRoot?: string;
+  runsDir?: string;
+}
+
+export interface CellRunSummary {
+  cell: string;
+  mode: "emulated" | "live";
+  sdkVersion?: string;
+  fullRun: boolean;
+  passed: boolean;
+  totalCostUsd: number;
+  blocked: boolean;
+  scenarios: ScenarioEvaluation[];
+}
+
+function runShellCommand(
+  command: string,
+  cwd: string,
+  env: Record<string, string>,
+): Promise<{ exitCode: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn("sh", ["-lc", command], {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    child.stdout?.on("data", (d: Buffer) => outChunks.push(d));
+    child.stderr?.on("data", (d: Buffer) => errChunks.push(d));
+    child.on("close", (code) => {
+      resolve({
+        exitCode: code,
+        stdout: Buffer.concat(outChunks).toString("utf8"),
+        stderr: Buffer.concat(errChunks).toString("utf8"),
+      });
+    });
+    child.on("error", (err) => {
+      resolve({
+        exitCode: 1,
+        stdout: Buffer.concat(outChunks).toString("utf8"),
+        stderr: Buffer.concat(errChunks).toString("utf8") + `\n${err.message}`,
+      });
+    });
+  });
+}
+
+function formatResultsTable(evalResult: ScenarioEvaluation): string {
+  const header = `| Check | Level | Result | Spans / Detail |`;
+  const sep = `| --- | --- | --- | --- |`;
+  const rows = evalResult.checks.map((c) => {
+    const statusLabel = c.expectedFailure
+      ? c.status === "fail"
+        ? `expected-fail (${c.ledgerId})`
+        : c.status === "pass"
+          ? `UNEXPECTED-PASS (${c.ledgerId})`
+          : `${c.status} (${c.ledgerId})`
+      : c.status;
+    const spansPart =
+      c.spanIds.length > 0 ? `[${c.spanIds.slice(0, 4).join(",")}${c.spanIds.length > 4 ? ",..." : ""}] ` : "";
+    return `| ${c.id} | ${c.level} | ${statusLabel} | ${spansPart}${c.detail} |`;
+  });
+  return [header, sep, ...rows].join("\n");
+}
+
+function valueVariantsMatchText(text: string, seeded: string): boolean {
+  const variants = [seeded, encodeURIComponent(seeded), JSON.stringify(seeded).slice(1, -1)];
+  return variants.some((v) => v && text.includes(v));
+}
+
+function asPlainObj(v: unknown): Record<string, unknown> | undefined {
+  return typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+}
+
+function hasRedactionMetadata(metaEntry: unknown): boolean {
+  const root = asPlainObj(metaEntry);
+  if (!root) return false;
+  const targets = [root, asPlainObj(root[""])].filter(
+    (t): t is Record<string, unknown> => Boolean(t),
+  );
+  for (const target of targets) {
+    if (target.type === "redaction" || target.scrubbed === true || target.masked === true) {
+      return true;
+    }
+    if (Array.isArray(target.chunks)) {
+      if (target.chunks.some((ch) => asPlainObj(ch)?.type === "redaction")) {
+        return true;
+      }
+    }
+    if (Array.isArray(target.rem)) {
+      for (const item of target.rem) {
+        if (!Array.isArray(item) || item.length === 0) continue;
+        const rule = String(item[0] ?? "");
+        const action = item.length > 1 ? String(item[1] ?? "") : "";
+        if (rule && rule !== "!limit" && action !== "l") {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function traceItemAttrShowsMasking(
+  body: Record<string, unknown>,
+  attrKey: string,
+): boolean {
+  let attrValue: unknown;
+  let hasAttrValue = false;
+  if (Array.isArray(body.attributes)) {
+    const matched = body.attributes.find((entry) => {
+      const rec = asPlainObj(entry);
+      return rec && (rec.name === attrKey || rec.key === attrKey);
+    });
+    const matchedRec = asPlainObj(matched);
+    if (matchedRec && matchedRec.value !== undefined && matchedRec.value !== null) {
+      attrValue = matchedRec.value;
+      hasAttrValue = true;
+    }
+  } else {
+    const candidate =
+      asPlainObj(body.attributes)?.[attrKey] ??
+      asPlainObj(body.data)?.[attrKey] ??
+      body[attrKey];
+    if (candidate !== undefined && candidate !== null) {
+      attrValue = candidate;
+      hasAttrValue = true;
+    }
+  }
+
+  const metaObj = asPlainObj(body.meta);
+  const metaLegacy = asPlainObj(body._meta);
+  const metaEntry =
+    metaObj?.[attrKey] ??
+    asPlainObj(metaObj?.attributes)?.[attrKey] ??
+    asPlainObj(metaObj?.data)?.[attrKey] ??
+    metaLegacy?.[attrKey] ??
+    asPlainObj(metaLegacy?.data)?.[attrKey] ??
+    asPlainObj(metaLegacy?.attributes)?.[attrKey];
+
+  if (!hasAttrValue && metaEntry === undefined) {
+    return false;
+  }
+
+  const valText = hasAttrValue
+    ? typeof attrValue === "string"
+      ? attrValue
+      : JSON.stringify(attrValue)
+    : "";
+  const hasMaskMarker = /\[(?:filtered|redacted|removed|masked|scrubbed)\]|\*{3,}/i.test(valText);
+  return hasMaskMarker || hasRedactionMetadata(metaEntry);
+}
+
+export async function verifyServerScrubbingReadback(
+  liveDsnRaw: string,
+  capture: { spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }> },
+  seededValues: string[],
+  options: { apiBaseUrl?: string; retryDelayMs?: number; project?: string } = {},
+): Promise<ServerScrubReadback> {
+  const token = process.env.SENTRY_AUTH_TOKEN;
+  if (!token) {
+    return {
+      checked: false,
+      masked: false,
+      detail: "Missing SENTRY_AUTH_TOKEN for Sentry API scrub-probe read-back.",
+    };
+  }
+  if (seededValues.length === 0) {
+    return {
+      checked: false,
+      masked: false,
+      detail: "Missing seeded values for scrub-probe read-back.",
+    };
+  }
+
+  const probeSpans = new Map<string, { traceId: string; spanId: string; attrs: Set<string> }>();
+  for (const span of capture.spans) {
+    if (!isAiSpan(span as Parameters<typeof isAiSpan>[0])) continue;
+    const seededAttrs = new Set<string>();
+    for (const key of CONTENT_ATTRIBUTES) {
+      const raw = span.data[key];
+      if (raw === undefined || raw === null) continue;
+      const str = typeof raw === "string" ? raw : JSON.stringify(raw);
+      if (seededValues.some((seed) => valueVariantsMatchText(str, seed))) {
+        seededAttrs.add(key);
+      }
+    }
+    if (seededAttrs.size === 0) continue;
+    const key = `${span.trace_id}:${span.span_id}`;
+    let existing = probeSpans.get(key);
+    if (!existing) {
+      existing = { traceId: span.trace_id, spanId: span.span_id, attrs: new Set() };
+      probeSpans.set(key, existing);
+    }
+    for (const attrKey of seededAttrs) existing.attrs.add(attrKey);
+  }
+
+  if (probeSpans.size === 0) {
+    return {
+      checked: false,
+      masked: false,
+      detail: "No probe-bearing AI spans found in capture for Sentry API scrub-probe read-back.",
+    };
+  }
+
+  const parsed = parseSentryDsn(liveDsnRaw);
+  const org = process.env.SENTRY_ORG || "sentry-developer-experience";
+  const project = options.project || parsed.projectId;
+  const hostBase = parsed.host.startsWith("o") && parsed.host.includes(".ingest.")
+    ? parsed.host.replace(/^[^.]+\.ingest\./, "")
+    : parsed.host;
+  const apiOrigin = (options.apiBaseUrl ?? process.env.SENTRY_BASE_URL ?? `https://${hostBase}`).replace(/\/+$/, "");
+  const retryDelayMs = options.retryDelayMs ?? 1500;
+
+  let verifiedSpanCount = 0;
+
+  for (const { traceId, spanId, attrs: expectedKeys } of probeSpans.values()) {
+    const url = `${apiOrigin}/api/0/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/trace-items/${encodeURIComponent(spanId)}/?trace_id=${encodeURIComponent(traceId)}&item_type=spans`;
+    let spanVerified = false;
+    let lastMissingDetail = "";
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const res = await fetch(url, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const text = await res.text();
+          if (text.trim()) {
+            const unmasked = seededValues.filter((v) => valueVariantsMatchText(text, v));
+            if (unmasked.length > 0) {
+              return {
+                checked: true,
+                masked: false,
+                detail: `Sentry API trace-item read-back for span ${spanId} still contains unmasked value(s): ${unmasked.join(", ")}`,
+              };
+            }
+            const bodyObj = asPlainObj(JSON.parse(text));
+            const returnedId =
+              bodyObj?.itemId ?? bodyObj?.item_id ?? bodyObj?.span_id ?? bodyObj?.spanId;
+            if (bodyObj && returnedId === spanId) {
+              const missingOrUnproven = [...expectedKeys].filter(
+                (attrKey) => !traceItemAttrShowsMasking(bodyObj, attrKey),
+              );
+              if (missingOrUnproven.length === 0) {
+                verifiedSpanCount++;
+                spanVerified = true;
+                break;
+              }
+              lastMissingDetail = `unverified masking for ${missingOrUnproven.map((k) => `${spanId}.${k}`).join(", ")}`;
+            } else {
+              lastMissingDetail = `returned itemId=${String(returnedId ?? "missing")}`;
+            }
+          }
+        }
+      } catch {
+        // retry shortly while ingestion indexes trace items
+      }
+      if (attempt < 4 && retryDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, retryDelayMs));
+      }
+    }
+
+    if (!spanVerified) {
+      return {
+        checked: false,
+        masked: false,
+        detail: `Timed out waiting for Sentry trace-item read-back proving masking for span ${spanId}${lastMissingDetail ? ` (${lastMissingDetail})` : ""}.`,
+      };
+    }
+  }
+
+  return {
+    checked: true,
+    masked: true,
+    detail: `Sentry API trace-item read-back confirmed masking across ${verifiedSpanCount} probe span(s).`,
+  };
+}
+
+export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
+  if (!fs.existsSync(filePath)) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: RecordedHttpCall[] = [];
+  for (const item of parsed) {
+    const rec = asPlainObj(item);
+    if (!rec) continue;
+    if (
+      typeof rec.upstream !== "string" ||
+      rec.upstream === "" ||
+      typeof rec.method !== "string" ||
+      rec.method === "" ||
+      typeof rec.path !== "string" ||
+      rec.path === "" ||
+      typeof rec.status !== "number" ||
+      !Number.isFinite(rec.status)
+    ) {
+      continue;
+    }
+    const rawHeaders = asPlainObj(rec.headers) ?? {};
+    const stringHeaders: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rawHeaders)) {
+      if (v !== undefined && v !== null) {
+        stringHeaders[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : String(v);
+      }
+    }
+    const jsonBody = asPlainObj(rec.jsonBody);
+    out.push({
+      seq: typeof rec.seq === "number" && Number.isFinite(rec.seq) ? rec.seq : out.length + 1,
+      time: typeof rec.time === "string" ? rec.time : new Date().toISOString(),
+      upstream: rec.upstream,
+      method: rec.method,
+      path: rec.path,
+      targetUrl: redactSensitiveUrl(typeof rec.targetUrl === "string" ? rec.targetUrl : rec.path),
+      headers: redactSensitiveHeaders(stringHeaders),
+      rawBody: typeof rec.rawBody === "string" ? rec.rawBody : "",
+      ...(jsonBody ? { jsonBody } : {}),
+      status: rec.status,
+      ...(typeof rec.responseText === "string" ? { responseText: rec.responseText } : {}),
+      costUsd: typeof rec.costUsd === "number" && Number.isFinite(rec.costUsd) ? rec.costUsd : 0,
+      ...(typeof rec.inputTokens === "number" ? { inputTokens: rec.inputTokens } : {}),
+      ...(typeof rec.outputTokens === "number" ? { outputTokens: rec.outputTokens } : {}),
+      ...(typeof rec.blocked === "boolean" ? { blocked: rec.blocked } : {}),
+      ...(typeof rec.strictMiss === "boolean" ? { strictMiss: rec.strictMiss } : {}),
+    });
+  }
+  return out;
+}
+
+export async function checkCell(
+  cellArg: string,
+  options: CheckRunOptions,
+): Promise<CellRunSummary> {
+  const repoRoot = options.repoRoot ?? repoRootDir();
+  const cellDir = resolveCellDir(cellArg, repoRoot);
+  const cellRel = path.relative(repoRoot, cellDir).replaceAll(path.sep, "/");
+  const cellId = cellRel.startsWith("examples/") ? cellRel.slice("examples/".length) : cellRel;
+
+  console.log(`\n=== Checking ${cellRel} (mode: ${options.mode}) ===`);
+  const installDoctor = doctorInstall(cellDir, { latest: options.latest });
+  console.log("doctor (install):");
+  console.log(formatDoctorReport(installDoctor));
+  if (!installDoctor.ok) {
+    throw new Error(`doctor install failed for ${cellRel}`);
+  }
+
+  const manifest = loadExampleManifest(cellDir);
+  if (options.mode === "emulated" && manifest.ci === "live-only") {
+    throw new Error(`${cellRel} is marked ci: live-only and cannot run in emulated mode.`);
+  }
+
+  const emulateConfig = options.mode === "emulated" ? loadEmulateYaml(cellDir) : {};
+  const liveDsnRaw =
+    process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN || undefined;
+  if (options.mode === "live") {
+    if (!process.env.OPENROUTER_API_KEY) {
+      throw new Error("Live mode requires OPENROUTER_API_KEY in the environment.");
+    }
+    if (!liveDsnRaw) {
+      throw new Error(
+        "Live mode requires SENTRY_DSN or NEXT_PUBLIC_SENTRY_DSN pointing to the cell's Sentry project.",
+      );
+    }
+  }
+
+  const receiver = new LocalReceiver(
+    options.mode === "live" && liveDsnRaw ? { forwardDsn: liveDsnRaw } : {},
+  );
+  const emulateHarness =
+    options.mode === "emulated"
+      ? new EmulateHarness({
+          services: manifest.emulate,
+          isOpenRouter:
+            Object.values(manifest.upstreams).some((u) => u.url.includes("openrouter.ai")) ||
+            Object.keys(manifest.upstreams).length === 0,
+        })
+      : null;
+
+  const passThroughs = new Map<string, LivePassThrough>();
+  const sharedBudget = new SpendBudget(options.maxCostUsd ?? 1.0);
+  if (options.mode === "live") {
+    const upstreamEntries =
+      Object.keys(manifest.upstreams).length > 0
+        ? Object.entries(manifest.upstreams)
+        : [["openrouter", { name: "openrouter", env: "MODEL_BASE_URL", url: "https://openrouter.ai/api/v1" }] as const];
+    for (const [name, u] of upstreamEntries) {
+      passThroughs.set(
+        name,
+        new LivePassThrough({
+          upstreamName: name,
+          targetBaseUrl: u.url,
+          budget: sharedBudget,
+        }),
+      );
+    }
+  }
+
+  await receiver.start();
+  if (emulateHarness) await emulateHarness.start();
+  for (const pt of passThroughs.values()) await pt.start();
+
+  const evaluations: ScenarioEvaluation[] = [];
+  let totalCostUsd = 0;
+  let anyBlocked = false;
+
+  try {
+    const scenariosToRun = Object.values(manifest.scenarios).filter((s) => {
+      if (options.scenario && s.name !== options.scenario) return false;
+      if (s.modes && !s.modes.includes(options.mode)) return false;
+      return true;
+    });
+
+    if (scenariosToRun.length === 0) {
+      throw new Error(
+        options.scenario
+          ? `No runnable scenario matching "${options.scenario}" for mode "${options.mode}"`
+          : `No scenarios runnable in mode "${options.mode}"`,
+      );
+    }
+
+    const runsRoot = options.runsDir ?? path.join(repoRoot, "runs");
+
+    for (const scenario of scenariosToRun) {
+      console.log(`\n--- Scenario: ${scenario.name} (expected turns: ${scenario.turns}) ---`);
+      const runId = `${cellId}:${scenario.name}:${Date.now()}`;
+      const runDir = path.join(runsRoot, cellRel, scenario.name);
+      fs.mkdirSync(runDir, { recursive: true });
+      const extraCallsTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "checker-extra-calls-"));
+      const extraCallsPath = path.join(extraCallsTmpDir, "extra-calls.json");
+      const capturePath = path.join(runDir, "capture.ndjson");
+      const resultsPath = path.join(runDir, "results.json");
+      const callsPath = path.join(runDir, "calls.json");
+
+      const reg = receiver.registerRun(runId, capturePath);
+
+      let expectedRuleIds: string[] = [];
+      if (emulateHarness) {
+        await emulateHarness.resetForScenario();
+        const rulePayload = emulateConfig[scenario.name];
+        if (!rulePayload) {
+          throw new Error(`emulate.yaml has no entry for scenario "${scenario.name}"`);
+        }
+        await emulateHarness.loadScenarioRules(rulePayload);
+        expectedRuleIds = rulePayload.rules
+          .map((r: Record<string, unknown>) => (typeof r.id === "string" ? r.id : ""))
+          .filter(Boolean);
+      }
+
+      const passThroughUrls: Record<string, string> = {};
+      for (const [name, pt] of passThroughs.entries()) {
+        pt.resetScenarioState();
+        passThroughUrls[name] = pt.baseUrl;
+      }
+
+      const childEnv: Record<string, string> = {};
+      for (const [k, v] of Object.entries(process.env)) {
+        if (v !== undefined) childEnv[k] = v;
+      }
+      childEnv.SENTRY_DSN = reg.dsn;
+      childEnv.NEXT_PUBLIC_SENTRY_DSN = reg.dsn;
+      childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = reg.otlpEndpoint;
+      childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders();
+
+      const upstreamEnvs: string[] = [];
+      if (Object.keys(manifest.upstreams).length > 0) {
+        for (const [name, u] of Object.entries(manifest.upstreams)) {
+          upstreamEnvs.push(u.env);
+          childEnv[u.env] =
+            options.mode === "emulated"
+              ? emulateHarness!.modelBaseUrl
+              : passThroughUrls[name];
+        }
+      } else {
+        upstreamEnvs.push("MODEL_BASE_URL");
+        childEnv.MODEL_BASE_URL =
+          options.mode === "emulated"
+            ? emulateHarness!.modelBaseUrl
+            : Object.values(passThroughUrls)[0];
+      }
+
+      if (options.mode === "emulated") {
+        childEnv.OPENROUTER_API_KEY = "emulate";
+        childEnv.OPENAI_API_KEY = "emulate";
+        childEnv.ANTHROPIC_API_KEY = "emulate";
+        if (emulateHarness?.slackBaseUrl) {
+          childEnv.SLACK_API_BASE_URL = emulateHarness.slackBaseUrl;
+        }
+        if (emulateHarness?.githubBaseUrl) {
+          childEnv.GITHUB_API_URL = emulateHarness.githubBaseUrl;
+        }
+      }
+      childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
+
+      let execResult: { exitCode: number | null; stdout: string; stderr: string };
+      let extraCalls: RecordedHttpCall[] = [];
+      try {
+        const preRunDoctor = await doctorRun({
+          mode: options.mode,
+          receiverUrl: receiver.baseUrl,
+          emulateUrl: emulateHarness?.modelBaseUrl,
+          expectedRuleIds,
+          passThroughUrls,
+          childEnv,
+          upstreamEnvs,
+        });
+        if (!preRunDoctor.ok) {
+          console.log("doctor (run) failed:");
+          console.log(formatDoctorReport(preRunDoctor));
+          throw new Error(`doctor run failed before scenario "${scenario.name}"`);
+        }
+
+        execResult = await runShellCommand(scenario.run, cellDir, childEnv);
+        await receiver.waitForIdle(2000, 15000);
+        extraCalls = readExtraRecordedCalls(extraCallsPath);
+      } finally {
+        fs.rmSync(extraCallsTmpDir, { recursive: true, force: true });
+      }
+
+      const capture = receiver.getCapture(runId);
+      const harnessCalls: RecordedHttpCall[] =
+        options.mode === "emulated"
+          ? emulateHarness!.getRecordedCalls()
+          : [...passThroughs.values()].flatMap((pt) => pt.getRecordedCalls());
+      const recordedCalls: RecordedHttpCall[] = [...harnessCalls, ...extraCalls];
+
+      fs.writeFileSync(callsPath, `${JSON.stringify(recordedCalls, null, 2)}\n`, "utf8");
+
+      const strictMisses = recordedCalls.filter((c) => c.strictMiss);
+      if (strictMisses.length > 0) {
+        console.error(
+          `STRICT MODE MISSES (${strictMisses.length}) in scenario "${scenario.name}":`,
+        );
+        for (const miss of strictMisses) {
+          console.error(miss.responseText ?? "(empty 400)");
+        }
+      }
+
+      const scenarioCost = recordedCalls.reduce((sum, c) => sum + c.costUsd, 0);
+      totalCostUsd += scenarioCost;
+      const blocked = sharedBudget.blocked;
+      if (blocked) anyBlocked = true;
+
+      const inferenceCalls = recordedCalls.filter(isModelInferenceCall);
+      const didHappen = execResult.exitCode === 0 && inferenceCalls.length > 0;
+
+      let serverScrubReadback: ServerScrubReadback | undefined;
+      if (options.mode === "live" && scenario.name === "scrub-probe" && liveDsnRaw) {
+        const seededValues = manifest.privacy
+          .filter((p) => p.pattern === "pii-redaction")
+          .flatMap((p) => p.seeded ?? []);
+        serverScrubReadback = await verifyServerScrubbingReadback(
+          liveDsnRaw,
+          capture,
+          seededValues,
+          { project: manifest.sentryProject },
+        );
+      }
+
+      const evaluation = evaluateScenario(
+        {
+          cell: cellId,
+          manifest,
+          scenarioName: scenario.name,
+          mode: options.mode,
+          capture,
+          recordedCalls,
+          ...(serverScrubReadback ? { serverScrubReadback } : {}),
+        },
+        {
+          didHappen,
+          blocked,
+          exitCode: execResult.exitCode,
+          recordedModelCalls: inferenceCalls.length,
+          strictModeMisses: strictMisses.length,
+          costUsd: Number(scenarioCost.toFixed(6)),
+        },
+      );
+
+      fs.writeFileSync(resultsPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8");
+      evaluations.push(evaluation);
+
+      if (execResult.exitCode !== 0) {
+        console.error(`Scenario command exited with ${execResult.exitCode}:`);
+        if (execResult.stdout.trim()) console.error(execResult.stdout.trim());
+        if (execResult.stderr.trim()) console.error(execResult.stderr.trim());
+      }
+
+      console.log(formatResultsTable(evaluation));
+      if (evaluation.unexpectedPasses.length > 0) {
+        console.log(
+          `NOTICE: expected-failure check(s) now PASS (${evaluation.unexpectedPasses.join(", ")}) — consider removing the workaround/expected-failure.`,
+        );
+      }
+
+      if (!evaluation.didHappen || !evaluation.passed) {
+        console.log("Re-running doctor (run) after failure/inconclusive:");
+        const postDoctor = await doctorRun({
+          mode: options.mode,
+          receiverUrl: receiver.baseUrl,
+          emulateUrl: emulateHarness?.modelBaseUrl,
+          expectedRuleIds,
+          passThroughUrls,
+          childEnv,
+          upstreamEnvs,
+        });
+        console.log(formatDoctorReport(postDoctor));
+      }
+
+      if (options.mode === "live" && liveDsnRaw) {
+        const parsed = parseSentryDsn(liveDsnRaw);
+        const traceIds = [...new Set(capture.spans.map((s) => s.trace_id))];
+        const convIds = [
+          ...new Set(
+            capture.spans
+              .map((s) => s.data["gen_ai.conversation.id"])
+              .filter((v): v is string => typeof v === "string" && v !== ""),
+          ),
+        ];
+        console.log(`Live cost ($${scenarioCost.toFixed(6)}), Sentry projectId=${parsed.projectId}`);
+        if (traceIds.length > 0) console.log(`  Trace IDs: ${traceIds.join(", ")}`);
+        if (convIds.length > 0) console.log(`  Conversation IDs: ${convIds.join(", ")}`);
+        if (capture.forwardingErrors.length > 0) {
+          console.error(`  Forwarding errors: ${capture.forwardingErrors.join("; ")}`);
+        }
+      }
+    }
+  } finally {
+    await receiver.stop();
+    if (emulateHarness) await emulateHarness.close();
+    for (const pt of passThroughs.values()) await pt.stop();
+  }
+
+  const summary: CellRunSummary = {
+    cell: cellId,
+    mode: options.mode,
+    sdkVersion: installDoctor.resolvedSdkVersion,
+    fullRun: !options.scenario,
+    passed: evaluations.every((e) => e.passed),
+    totalCostUsd: Number(totalCostUsd.toFixed(6)),
+    blocked: anyBlocked,
+    scenarios: evaluations,
+  };
+
+  const summaryPath = path.join(options.runsDir ?? path.join(repoRoot, "runs"), cellRel, "summary.json");
+  fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
+  fs.writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+
+  console.log(
+    `\nSummary for ${cellRel}: ${summary.passed ? "PASS" : "FAIL"} (${evaluations.length} scenarios${options.mode === "live" ? `, cost=$${summary.totalCostUsd.toFixed(6)}` : ""})`,
+  );
+
+  return summary;
+}
+
+export async function checkAll(options: Omit<CheckRunOptions, "scenario">): Promise<CellRunSummary[]> {
+  const repoRoot = options.repoRoot ?? repoRootDir();
+  const cells = discoverCells(repoRoot).filter((c) =>
+    options.mode === "emulated" ? c.manifest.ci === "emulated" : true,
+  );
+  if (cells.length === 0) {
+    throw new Error(`No cells found for mode "${options.mode}"`);
+  }
+  const summaries: CellRunSummary[] = [];
+  for (const cell of cells) {
+    summaries.push(await checkCell(cell.relPath, options));
+  }
+  return summaries;
+}

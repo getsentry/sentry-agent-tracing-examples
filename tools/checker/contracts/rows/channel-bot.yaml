@@ -1,0 +1,21 @@
+id: channel-bot
+title: a bot in long-lived chat threads
+summary: >-
+  Example: a Slack bot. A conversation lasts days, and each message arrives as a separate
+  webhook, possibly to a different process.
+entry: webhook
+entryDescription: "`webhook` (`http.server` root for the platform's event request)."
+scenarios:
+  - name: thread
+    description: "thread A message 1, thread A message 2 (sent to a freshly started process), thread B message 1."
+  - name: tool-failure
+    description: one tool call fails the way that tool really fails in the app.
+conversationBoundary: >-
+  one conversation per platform thread. Thread A's two messages share an id across
+  processes; thread B has a different one.
+checks:
+  - id: user-on-turn
+    level: pending
+    passesWhen: >-
+      The first AI span of each turn carries `user.id` (or `user.email`/`user.name`). The
+      Conversations User column reads it from the earliest span (decision P4).

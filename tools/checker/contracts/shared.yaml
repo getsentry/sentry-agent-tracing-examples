@@ -1,0 +1,153 @@
+version: 1
+conventionsVersion: "0.37.0 (2026-12-04)"
+intro: >-
+  A contract is a list of checks on what a cell's SDK sends while a scenario plays.
+  The checker evaluates every check against the captured data ([`checker.md`](checker.md)).
+  Each check has a fixed id (a short kebab-case name), used in `example.yaml` and in ledger entries.
+terms:
+  - term: Model-call span
+    definition: >-
+      `gen_ai.operation.name` is one of `chat`, `generate_content`, `text_completion`,
+      `embeddings`, `decide` or `extract`, plus the deprecated `evaluate`. Sentry groups
+      these as `gen_ai.operation.type = ai_client`.
+  - term: Agent span
+    definition: "`gen_ai.operation.name = invoke_agent`."
+  - term: Tool span
+    definition: "`gen_ai.operation.name = execute_tool`."
+  - term: AI span
+    definition: "any span with a `gen_ai.operation.name`, or with an op that starts with `gen_ai.`."
+  - term: Turn
+    definition: >-
+      one use of the entry point, as played by the scenario. Each scenario declares how
+      many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn
+      split across two traces from two turns. A `chat` turn is one HTTP request; a
+      `background` turn is one run. In `coding-factory`, a webhook trace and the agent-run
+      traces whose roots share its `factory.delivery_id` join into one turn. The checker
+      orders turns by the start time of their root span.
+  - term: Error status
+    definition: >-
+      the span's status is not ok. SDKs spell this differently: `internal_error`, `error`,
+      or OTLP status code 2.
+results:
+  - name: skipped
+    meaning: >-
+      the check does not apply to this scenario. A check that names a scenario ("In
+      `tool-failure`, ...") applies only there. A check about something the scenario may not
+      produce, such as error events, applies only when the capture has one.
+  - name: pass
+    meaning: >-
+      the check applies, held, and the capture had at least one thing for it to hold on.
+  - name: fail
+    meaning: >-
+      the check found a span, event or log that breaks it, or the scenario needed something
+      the capture lacks.
+  - name: inconclusive
+    meaning: >-
+      the check applies, but the capture had nothing for it to look at. "Every agent span is
+      named" on a capture with no agent spans is inconclusive, not a pass. Inconclusive
+      never counts as a pass, so a scenario that sends nothing can't go green.
+levels:
+  - name: required
+    meaning: >-
+      a failure fails the cell, unless `example.yaml` lists it as an expected failure linked
+      to a ledger entry.
+  - name: pending
+    meaning: >-
+      waits for a product decision ([PRD, decisions](../examples-prd.md#product-and-conventions-decisions)).
+      It is reported but never fails.
+  - name: advice
+    meaning: reported only.
+checks:
+  - id: ai-spans-have-operation
+    level: required
+    passesWhen: "Every AI span has `gen_ai.operation.name`."
+  - id: model-calls-complete
+    level: required
+    passesWhen: >-
+      Every model-call span has `gen_ai.provider.name` and `gen_ai.request.model`. Every one
+      with ok status also has `gen_ai.response.model` and `gen_ai.usage.input_tokens`, and,
+      unless it is an `embeddings` call, `gen_ai.usage.output_tokens`. Token values must be
+      above 0. A failed call is checked by `provider-error-is-issue` instead. emulate returns
+      estimated usage on every reply, and live runs return real usage.
+  - id: token-math
+    level: required
+    passesWhen: >-
+      On each span: `cache_read.input_tokens` ≤ `input_tokens`, `reasoning.output_tokens` ≤
+      `output_tokens`, and `total_tokens` = input + output when `total_tokens` is present.
+      These come from the conventions' "part of" notes.
+  - id: one-span-per-model-call
+    level: required
+    passesWhen: >-
+      No model-call span has another model-call span as an ancestor. This catches two
+      emitters reporting the same call, which counts every token twice.
+  - id: agent-usage-adds-up
+    level: advice
+    passesWhen: >-
+      If an agent span carries token usage, it equals the sum over the model-call spans
+      below it that belong to the same agent. The conventions allow usage on both levels and
+      tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and
+      Mastra put the sum on the agent span, while Python 3.x does not.
+  - id: agents-named
+    level: required
+    passesWhen: >-
+      Every agent span has `gen_ai.agent.name`, and the name is listed under `agents` in
+      `example.yaml`.
+  - id: agent-name-on-children
+    level: required
+    passesWhen: >-
+      Every model-call and tool span with an agent-span ancestor carries that agent's
+      `gen_ai.agent.name`. The docs say "should".
+  - id: tools-under-agent
+    level: required
+    passesWhen: >-
+      Every tool span has `gen_ai.tool.name` and an agent-span ancestor in the same trace.
+  - id: failed-tool-is-error
+    level: required
+    passesWhen: >-
+      In the `tool-failure` scenario, the failing tool's span has error status and
+      `error.type`. Per the docs, this fills the Tool Errors widget.
+  - id: conversation-on-ai-spans
+    level: required
+    passesWhen: "Every AI span has `gen_ai.conversation.id`."
+  - id: conversation-boundary
+    level: required
+    passesWhen: >-
+      Turns share or differ in conversation id exactly as the row's scenario says. See each
+      row below.
+  - id: transcript-has-user-message
+    level: required
+    passesWhen: >-
+      The first `chat`, `generate_content` or `text_completion` span of each conversation
+      has a `role: "user"` message in `gen_ai.input.messages`. Decide spans have their own
+      input shape, checked by `decision-content`. Conversations takes its title from it. This
+      check is skipped in scenarios where a [privacy pattern](privacy.md) turns content off.
+  - id: turn-is-one-trace
+    level: required
+    passesWhen: >-
+      The capture has exactly as many turns (or distinct traces with AI spans, except where
+      multi-trace turn join applies) as the scenario declares turns. Each trace has one root,
+      and that root is the row's entry kind. In the Board cell, a worker that continues the
+      lead's trace is part of the lead's trace, so the count may be lower by the number of
+      such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a
+      webhook trace and the agent-run traces whose roots carry the same `factory.delivery_id`
+      join into one turn: the webhook trace's root is `webhook`, and each joined agent-run
+      trace's root is an agent span carrying `factory.delivery_id`.
+  - id: errors-in-turn-trace
+    level: required
+    passesWhen: >-
+      Every error event captured during a turn carries the trace id of a trace belonging to
+      that turn.
+  - id: errors-carry-conversation
+    level: pending
+    passesWhen: >-
+      Every error event captured during a turn carries the turn's conversation id. Proposed
+      key: tag `gen_ai.conversation.id`.
+  - id: logs-carry-conversation
+    level: pending
+    passesWhen: >-
+      Every log captured during a turn carries the turn's conversation id. Proposed key:
+      attribute `gen_ai.conversation.id`.
+  - id: no-deprecated-attributes
+    level: advice
+    passesWhen: >-
+      No attribute the conventions mark deprecated is sent without its replacement.

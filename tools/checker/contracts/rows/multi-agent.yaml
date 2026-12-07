@@ -1,0 +1,43 @@
+id: multi-agent
+title: an orchestrator with subagents or handoffs
+entry: http
+entryDescription: >-
+  `http` or `cli`. For the Vercel Board cell, the lead's run and each worker's run are
+  separate processes, so separate turns.
+scenarios:
+  - name: delegate
+    description: "the orchestrator hands work to at least two subagents"
+  - name: tool-failure
+    description: "the failure is inside a subagent"
+conversationBoundary: >-
+  one id per run. `conversation-boundary` checks the orchestrator's spans only. Whether
+  subagents share that id waits for decision P2 in the PRD, so it is checked by
+  `subagent-conversation` at pending level.
+checks:
+  - id: distinct-agent-names
+    level: required
+    passesWhen: >-
+      At least two different `gen_ai.agent.name` values appear, all listed in `example.yaml`.
+  - id: subagent-nested
+    level: required
+    passesWhen: >-
+      Each in-process subagent's agent span is a descendant of the orchestrator's agent span,
+      directly or through the tool span that started it, in the same trace. Board workers run
+      in other processes and are checked by `cross-process-link` instead.
+  - id: handoff-order
+    level: required
+    passesWhen: >-
+      For frameworks with handoffs, the target agent's span starts after the source agent's
+      last model call. A `gen_ai.handoff` span is allowed but not required: the op was
+      deprecated in sentry-conventions, and sentry-python 3.0.0 removed it.
+  - id: subagent-conversation
+    level: pending
+    passesWhen: "Subagent spans carry the orchestrator's conversation id (decision P2)."
+  - id: cross-process-link
+    level: required, Board cell only
+    passesWhen: >-
+      A worker's run in another process continues the lead's trace, or links to the lead's
+      span with a span link. Vercel Board does not carry trace context (docs read
+      2026-12-05), so the cell either passes `sentry-trace` and `baggage` in the task's
+      structured data (a ledger entry of class `framework`) or lists this check as an
+      expected failure.

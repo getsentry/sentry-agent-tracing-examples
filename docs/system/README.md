@@ -1,6 +1,6 @@
 # The examples system
 
-**Status:** draft for review, updated 2026-12-05. Nothing described here is built yet. The reasons behind each rule are in [`../examples-prd.md`](../examples-prd.md).
+**Status:** Wave 0 built 2026-12-06 (`tools/checker/` and `examples/chat/js-ai-sdk/`). The reasons behind each rule are in [`../examples-prd.md`](../examples-prd.md).
 
 **Ownership:** this folder belongs to the examples-system work. Other work in this repo, such as the software factory example, builds to these rules. To change a rule, propose the change, for example in a pull request description. Do not edit these files directly.
 
@@ -145,4 +145,4 @@ A rule held only by these docs breaks the first time an agent misses it. Each ru
 | Every required check can fail | The checker's own tests ([`checker.md`](checker.md#7-the-checkers-own-tests)) |
 | The cell README is complete | The step 10 verifier, who uses only the README |
 | The live proof is current | None yet. `maintain` finds stale cells by hand. |
-| Contract tables here match the checker | None until W0. Then `contracts.md` is generated from `tools/checker/contracts/`. |
+| Contract tables here match the checker | `pnpm --dir tools/checker contracts generate --check`, run in the `ledger` CI job |

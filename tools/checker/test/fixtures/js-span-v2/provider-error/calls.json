@@ -1,0 +1,416 @@
+[
+  {
+    "seq": 1,
+    "time": "2026-12-07T15:51:45.902Z",
+    "upstream": "openrouter",
+    "method": "POST",
+    "path": "/chat/completions",
+    "targetUrl": "http://127.0.0.1:49775/chat/completions",
+    "headers": {
+      "host": "127.0.0.1:49775",
+      "connection": "keep-alive",
+      "authorization": "[REDACTED]",
+      "content-type": "application/json",
+      "user-agent": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24",
+      "accept": "*/*",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "accept-encoding": "gzip, deflate",
+      "sentry-trace": "8128173bc92e43f6bc000f0990ae6a09-b689c43ddf42da87-1",
+      "baggage": "sentry-environment=production,sentry-release=1ed0ed97c2586e5d6adbb8b1fb01180816b44a69,sentry-public_key=public,sentry-trace_id=8128173bc92e43f6bc000f0990ae6a09,sentry-transaction=POST%20%2Fapi%2Fchat,sentry-sampled=true,sentry-sample_rand=0.20601879299161308,sentry-sample_rate=1",
+      "content-length": "2880"
+    },
+    "rawBody": "{\"model\":\"anthropic/claude-sonnet-5\",\"temperature\":0,\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]},{\"role\":\"user\",\"content\":\"Find me a mug\"}],\"usage\":{\"include\":true},\"provider\":{\"data_collection\":\"deny\"},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"searchProducts\",\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getProduct\",\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getAccountInfo\",\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\",\"stream\":true}",
+    "jsonBody": {
+      "model": "anthropic/claude-sonnet-5",
+      "temperature": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \"hoodie\" or \"mug\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Find me a mug"
+        }
+      ],
+      "usage": {
+        "include": true
+      },
+      "provider": {
+        "data_collection": "deny"
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "searchProducts",
+            "description": "Search the Acme Store catalog. Search by product-type keywords (e.g. \"hoodie\", \"mug\", \"stickers\") and/or filter by collection. Results render as product cards in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "query": {
+                  "description": "Keywords matched against title, description, and tags",
+                  "type": "string"
+                },
+                "collection": {
+                  "description": "Limit results to one collection",
+                  "type": "string",
+                  "enum": [
+                    "apparel",
+                    "accessories",
+                    "desk"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getProduct",
+            "description": "Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "type": "string",
+                  "description": "The product handle, e.g. \"acme-hoodie\""
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getAccountInfo",
+            "description": "Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "refundOrder",
+            "description": "Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string",
+                  "description": "The order id, e.g. \"1036\""
+                }
+              },
+              "required": [
+                "orderId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "stream": true
+    },
+    "status": 500,
+    "responseText": "{\"error\":{\"message\":\"Upstream OpenRouter failure\",\"type\":\"server_error\",\"param\":null,\"code\":null}}",
+    "costUsd": 0,
+    "strictMiss": false
+  },
+  {
+    "seq": 2,
+    "time": "2026-12-07T15:51:47.915Z",
+    "upstream": "openrouter",
+    "method": "POST",
+    "path": "/chat/completions",
+    "targetUrl": "http://127.0.0.1:49775/chat/completions",
+    "headers": {
+      "host": "127.0.0.1:49775",
+      "connection": "keep-alive",
+      "authorization": "[REDACTED]",
+      "content-type": "application/json",
+      "user-agent": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24",
+      "accept": "*/*",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "accept-encoding": "gzip, deflate",
+      "sentry-trace": "8128173bc92e43f6bc000f0990ae6a09-9c855b67ca828f10-1",
+      "baggage": "sentry-environment=production,sentry-release=1ed0ed97c2586e5d6adbb8b1fb01180816b44a69,sentry-public_key=public,sentry-trace_id=8128173bc92e43f6bc000f0990ae6a09,sentry-transaction=POST%20%2Fapi%2Fchat,sentry-sampled=true,sentry-sample_rand=0.20601879299161308,sentry-sample_rate=1",
+      "content-length": "2880"
+    },
+    "rawBody": "{\"model\":\"anthropic/claude-sonnet-5\",\"temperature\":0,\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]},{\"role\":\"user\",\"content\":\"Find me a mug\"}],\"usage\":{\"include\":true},\"provider\":{\"data_collection\":\"deny\"},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"searchProducts\",\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getProduct\",\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getAccountInfo\",\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\",\"stream\":true}",
+    "jsonBody": {
+      "model": "anthropic/claude-sonnet-5",
+      "temperature": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \"hoodie\" or \"mug\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Find me a mug"
+        }
+      ],
+      "usage": {
+        "include": true
+      },
+      "provider": {
+        "data_collection": "deny"
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "searchProducts",
+            "description": "Search the Acme Store catalog. Search by product-type keywords (e.g. \"hoodie\", \"mug\", \"stickers\") and/or filter by collection. Results render as product cards in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "query": {
+                  "description": "Keywords matched against title, description, and tags",
+                  "type": "string"
+                },
+                "collection": {
+                  "description": "Limit results to one collection",
+                  "type": "string",
+                  "enum": [
+                    "apparel",
+                    "accessories",
+                    "desk"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getProduct",
+            "description": "Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "type": "string",
+                  "description": "The product handle, e.g. \"acme-hoodie\""
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getAccountInfo",
+            "description": "Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "refundOrder",
+            "description": "Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string",
+                  "description": "The order id, e.g. \"1036\""
+                }
+              },
+              "required": [
+                "orderId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "stream": true
+    },
+    "status": 500,
+    "responseText": "{\"error\":{\"message\":\"Upstream OpenRouter failure\",\"type\":\"server_error\",\"param\":null,\"code\":null}}",
+    "costUsd": 0,
+    "strictMiss": false
+  },
+  {
+    "seq": 3,
+    "time": "2026-12-07T15:51:51.926Z",
+    "upstream": "openrouter",
+    "method": "POST",
+    "path": "/chat/completions",
+    "targetUrl": "http://127.0.0.1:49775/chat/completions",
+    "headers": {
+      "host": "127.0.0.1:49775",
+      "connection": "keep-alive",
+      "authorization": "[REDACTED]",
+      "content-type": "application/json",
+      "user-agent": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24",
+      "accept": "*/*",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "accept-encoding": "gzip, deflate",
+      "sentry-trace": "8128173bc92e43f6bc000f0990ae6a09-b876338c918268f4-1",
+      "baggage": "sentry-environment=production,sentry-release=1ed0ed97c2586e5d6adbb8b1fb01180816b44a69,sentry-public_key=public,sentry-trace_id=8128173bc92e43f6bc000f0990ae6a09,sentry-transaction=POST%20%2Fapi%2Fchat,sentry-sampled=true,sentry-sample_rand=0.20601879299161308,sentry-sample_rate=1",
+      "content-length": "2880"
+    },
+    "rawBody": "{\"model\":\"anthropic/claude-sonnet-5\",\"temperature\":0,\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]},{\"role\":\"user\",\"content\":\"Find me a mug\"}],\"usage\":{\"include\":true},\"provider\":{\"data_collection\":\"deny\"},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"searchProducts\",\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getProduct\",\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getAccountInfo\",\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\",\"stream\":true}",
+    "jsonBody": {
+      "model": "anthropic/claude-sonnet-5",
+      "temperature": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \"hoodie\" or \"mug\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Find me a mug"
+        }
+      ],
+      "usage": {
+        "include": true
+      },
+      "provider": {
+        "data_collection": "deny"
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "searchProducts",
+            "description": "Search the Acme Store catalog. Search by product-type keywords (e.g. \"hoodie\", \"mug\", \"stickers\") and/or filter by collection. Results render as product cards in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "query": {
+                  "description": "Keywords matched against title, description, and tags",
+                  "type": "string"
+                },
+                "collection": {
+                  "description": "Limit results to one collection",
+                  "type": "string",
+                  "enum": [
+                    "apparel",
+                    "accessories",
+                    "desk"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getProduct",
+            "description": "Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "type": "string",
+                  "description": "The product handle, e.g. \"acme-hoodie\""
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getAccountInfo",
+            "description": "Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "refundOrder",
+            "description": "Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string",
+                  "description": "The order id, e.g. \"1036\""
+                }
+              },
+              "required": [
+                "orderId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "stream": true
+    },
+    "status": 500,
+    "responseText": "{\"error\":{\"message\":\"Upstream OpenRouter failure\",\"type\":\"server_error\",\"param\":null,\"code\":null}}",
+    "costUsd": 0,
+    "strictMiss": false
+  }
+]

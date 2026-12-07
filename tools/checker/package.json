@@ -1,0 +1,34 @@
+{
+  "name": "sentry-agent-tracing-checker",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sentryConventions": {
+    "repo": "getsentry/sentry-conventions",
+    "commit": "f4237c593d1fde91f89795a344fe032b9fff6820"
+  },
+  "scripts": {
+    "check": "node src/cli.ts check",
+    "doctor": "node src/cli.ts doctor",
+    "ledger": "node src/cli.ts ledger",
+    "contracts": "node src/cli.ts contracts",
+    "conventions": "node src/cli.ts conventions",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@emulators/ai": "0.15.0",
+    "@emulators/core": "0.15.0",
+    "@emulators/github": "0.15.0",
+    "@emulators/slack": "0.15.0",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.4",
+    "oxlint": "1.78.0",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,364 @@
+{
+  "repo": "getsentry/sentry-conventions",
+  "commit": "f4237c593d1fde91f89795a344fe032b9fff6820",
+  "generatedAt": "2026-12-06",
+  "genAiOps": [
+    {
+      "name": "ai.chat_completions.create.cohere",
+      "deprecated": true,
+      "replacement": "gen_ai.chat",
+      "note": "Provider-specific AI ops are replaced by framework-agnostic ones."
+    },
+    {
+      "name": "ai.embeddings.create.cohere",
+      "deprecated": true,
+      "replacement": "gen_ai.embeddings",
+      "note": "Provider-specific AI ops are replaced by framework-agnostic ones."
+    },
+    {
+      "name": "gen_ai.chat",
+      "description": "A chat interaction with a generative AI model",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.create_agent",
+      "description": "Creation of an AI agent that can later be invoked to perform a task",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.decide",
+      "description": "Decision on a set of typed questions (e.g., boolean, choice, or score) about a shared state by a generative AI model",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.embeddings",
+      "description": "Generation of embeddings by a generative AI model",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.evaluate",
+      "description": "Evaluation of typed questions (e.g., boolean, choice, or score) about a shared state by a generative AI model",
+      "deprecated": true,
+      "replacement": "gen_ai.decide"
+    },
+    {
+      "name": "gen_ai.execute_tool",
+      "description": "Execution of a tool or function by a generative AI model",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.extract",
+      "description": "Extraction of a set of typed fields (e.g., text, date, number, list, or estimate) from a shared state by a generative AI model",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.generate_content",
+      "description": "Content generation by a generative AI model",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.handoff",
+      "description": "Handoff of control between different AI agents or components",
+      "deprecated": true,
+      "note": "Handoff information already lives in tool execution spans."
+    },
+    {
+      "name": "gen_ai.invoke_agent",
+      "description": "Invocation of an AI agent to perform a task",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.memory.client",
+      "description": "A memory store or memory record operation performed by a generative AI agent",
+      "deprecated": false
+    },
+    {
+      "name": "gen_ai.rerank",
+      "description": "Reranking of documents or results by a generative AI model",
+      "deprecated": true,
+      "note": "Product does not support rerank spans. \"rerank\" is not a recognized gen_ai.operation.name in OTel."
+    },
+    {
+      "name": "gen_ai.responses",
+      "description": "An interaction with a generative AI model through a responses API",
+      "deprecated": true,
+      "replacement": "gen_ai.chat",
+      "note": "responses is not a well-defined value for gen_ai.operation.name"
+    },
+    {
+      "name": "gen_ai.text_completion",
+      "description": "A text completion request to a generative AI model",
+      "deprecated": false
+    }
+  ],
+  "mcpOps": [
+    {
+      "name": "mcp.notification.client_to_server",
+      "description": "A notification sent from an MCP client to an MCP server.",
+      "deprecated": false
+    },
+    {
+      "name": "mcp.notification.server_to_client",
+      "description": "A notification sent from an MCP server to an MCP client.",
+      "deprecated": false
+    },
+    {
+      "name": "mcp.server",
+      "description": "A request handled by an MCP server (e.g. a tool call, resource read, or prompt request).",
+      "deprecated": false
+    }
+  ],
+  "modelCallOperations": [
+    "chat",
+    "generate_content",
+    "text_completion",
+    "embeddings",
+    "decide",
+    "extract",
+    "evaluate"
+  ],
+  "deprecatedAttributes": {
+    "gen_ai.prompt": {
+      "key": "gen_ai.prompt",
+      "replacement": "gen_ai.input.messages",
+      "status": "backfill",
+      "reason": "Deprecated from OTEL, use gen_ai.input.messages with the new format instead."
+    },
+    "gen_ai.request.available_tools": {
+      "key": "gen_ai.request.available_tools",
+      "replacement": "gen_ai.tool.definitions",
+      "status": "normalize"
+    },
+    "gen_ai.request.messages": {
+      "key": "gen_ai.request.messages",
+      "replacement": "gen_ai.input.messages",
+      "status": "normalize"
+    },
+    "gen_ai.request.schema": {
+      "key": "gen_ai.request.schema",
+      "replacement": null,
+      "status": null,
+      "reason": "This attribute is deprecated. The Sentry conventions have no replacement for the requested output schema."
+    },
+    "gen_ai.response.finish_reason": {
+      "key": "gen_ai.response.finish_reason",
+      "replacement": "gen_ai.response.finish_reasons",
+      "status": "normalize"
+    },
+    "gen_ai.response.object": {
+      "key": "gen_ai.response.object",
+      "replacement": null,
+      "status": null,
+      "reason": "This attribute is deprecated. The Sentry conventions have no replacement for the raw response object type."
+    },
+    "gen_ai.response.text": {
+      "key": "gen_ai.response.text",
+      "replacement": "gen_ai.output.messages",
+      "status": "normalize"
+    },
+    "gen_ai.response.time_to_first_token": {
+      "key": "gen_ai.response.time_to_first_token",
+      "replacement": "gen_ai.response.time_to_first_chunk",
+      "status": "backfill"
+    },
+    "gen_ai.response.tool_calls": {
+      "key": "gen_ai.response.tool_calls",
+      "replacement": "gen_ai.output.messages",
+      "status": "normalize"
+    },
+    "gen_ai.system": {
+      "key": "gen_ai.system",
+      "replacement": "gen_ai.provider.name",
+      "status": "normalize"
+    },
+    "gen_ai.system.message": {
+      "key": "gen_ai.system.message",
+      "replacement": "gen_ai.system_instructions",
+      "status": "backfill"
+    },
+    "gen_ai.tool.input": {
+      "key": "gen_ai.tool.input",
+      "replacement": "gen_ai.tool.call.arguments",
+      "status": "normalize"
+    },
+    "gen_ai.tool.message": {
+      "key": "gen_ai.tool.message",
+      "replacement": "gen_ai.tool.call.result",
+      "status": "normalize"
+    },
+    "gen_ai.tool.output": {
+      "key": "gen_ai.tool.output",
+      "replacement": "gen_ai.tool.call.result",
+      "status": "normalize"
+    },
+    "gen_ai.tool.type": {
+      "key": "gen_ai.tool.type",
+      "replacement": null,
+      "status": null,
+      "reason": "The gen_ai.tool.type attribute is deprecated and should no longer be set."
+    },
+    "gen_ai.usage.cache_creation_input_tokens": {
+      "key": "gen_ai.usage.cache_creation_input_tokens",
+      "replacement": "gen_ai.usage.cache_creation.input_tokens",
+      "status": "backfill",
+      "reason": "This attribute is being deprecated in favor of gen_ai.usage.cache_creation.input_tokens."
+    },
+    "gen_ai.usage.cache_read_input_tokens": {
+      "key": "gen_ai.usage.cache_read_input_tokens",
+      "replacement": "gen_ai.usage.cache_read.input_tokens",
+      "status": "backfill",
+      "reason": "This attribute is being deprecated in favor of gen_ai.usage.cache_read.input_tokens."
+    },
+    "gen_ai.usage.completion_tokens": {
+      "key": "gen_ai.usage.completion_tokens",
+      "replacement": "gen_ai.usage.output_tokens",
+      "status": "backfill"
+    },
+    "gen_ai.usage.input_tokens.cache_write": {
+      "key": "gen_ai.usage.input_tokens.cache_write",
+      "replacement": "gen_ai.usage.cache_creation.input_tokens",
+      "status": "backfill"
+    },
+    "gen_ai.usage.input_tokens.cached": {
+      "key": "gen_ai.usage.input_tokens.cached",
+      "replacement": "gen_ai.usage.cache_read.input_tokens",
+      "status": "backfill"
+    },
+    "gen_ai.usage.output_tokens.reasoning": {
+      "key": "gen_ai.usage.output_tokens.reasoning",
+      "replacement": "gen_ai.usage.reasoning.output_tokens",
+      "status": "backfill"
+    },
+    "gen_ai.usage.prompt_tokens": {
+      "key": "gen_ai.usage.prompt_tokens",
+      "replacement": "gen_ai.usage.input_tokens",
+      "status": "backfill"
+    },
+    "mcp.prompt.name": {
+      "key": "mcp.prompt.name",
+      "replacement": "gen_ai.prompt.name",
+      "status": "backfill",
+      "reason": "OTel uses gen_ai.prompt.name for MCP prompt names"
+    },
+    "mcp.request.id": {
+      "key": "mcp.request.id",
+      "replacement": "jsonrpc.request.id",
+      "status": "backfill",
+      "reason": "OTel models MCP as JSON-RPC, uses jsonrpc.request.id"
+    },
+    "mcp.tool.name": {
+      "key": "mcp.tool.name",
+      "replacement": "gen_ai.tool.name",
+      "status": "backfill",
+      "reason": "OTel uses gen_ai.tool.name for MCP tool names"
+    },
+    "mcp.tool.result.<key>.content": {
+      "key": "mcp.tool.result.<key>.content",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.content_type": {
+      "key": "mcp.tool.result.<key>.content_type",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.data_size": {
+      "key": "mcp.tool.result.<key>.data_size",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.mime_type": {
+      "key": "mcp.tool.result.<key>.mime_type",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.name": {
+      "key": "mcp.tool.result.<key>.name",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.resource_mime_type": {
+      "key": "mcp.tool.result.<key>.resource_mime_type",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.resource_uri": {
+      "key": "mcp.tool.result.<key>.resource_uri",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.<key>.uri": {
+      "key": "mcp.tool.result.<key>.uri",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.content": {
+      "key": "mcp.tool.result.content",
+      "replacement": "gen_ai.tool.call.result",
+      "status": "backfill",
+      "reason": "OTel uses gen_ai.tool.call.result for MCP tool results"
+    },
+    "mcp.tool.result.content_count": {
+      "key": "mcp.tool.result.content_count",
+      "replacement": null,
+      "status": null,
+      "reason": "A count can be calculated from the value of the gen_ai.tool.call.result attribute."
+    },
+    "mcp.tool.result.content_type": {
+      "key": "mcp.tool.result.content_type",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.data_size": {
+      "key": "mcp.tool.result.data_size",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.is_error": {
+      "key": "mcp.tool.result.is_error",
+      "replacement": "error.type",
+      "status": null,
+      "reason": "OTel uses error.type set to 'tool_error' when isError is true. Cannot be automatically backfilled due to type mismatch (boolean vs string)."
+    },
+    "mcp.tool.result.mime_type": {
+      "key": "mcp.tool.result.mime_type",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.name": {
+      "key": "mcp.tool.result.name",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.resource_mime_type": {
+      "key": "mcp.tool.result.resource_mime_type",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.resource_uri": {
+      "key": "mcp.tool.result.resource_uri",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    },
+    "mcp.tool.result.uri": {
+      "key": "mcp.tool.result.uri",
+      "replacement": null,
+      "status": null,
+      "reason": "Capture the complete tool result in gen_ai.tool.call.result instead. This attribute describes only part of the result and cannot be directly backfilled."
+    }
+  }
+}
