@@ -105,7 +105,7 @@ function extractOrchestratorConversationIds(
   for (const s of spans) {
     if (!isAiSpan(s)) continue;
     const parentAgent = nearestAncestor(s, byKey, isAgentSpan);
-    if (parentAgent && findAncestors(parentAgent, byKey).some(isAgentSpan)) {
+    if (parentAgent && (isAgentSpan(s) || findAncestors(parentAgent, byKey).some(isAgentSpan))) {
       continue;
     }
     const conv = asNonEmptyString(s.data["gen_ai.conversation.id"]);

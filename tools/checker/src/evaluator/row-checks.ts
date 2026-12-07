@@ -1,5 +1,5 @@
 import { normalizeCheckLevel, type ContractCheckDef } from "../contracts/schema.ts";
-import type { CapturedSpan } from "../receiver/types.ts";
+import type { CapturedSpan, RecordedHttpCall } from "../receiver/types.ts";
 import { isModelInferenceCall } from "./request-rules.ts";
 import {
   findAncestors,
@@ -12,6 +12,7 @@ import {
   isHttpClientSpan,
   isModelCallSpan,
   isToolSpan,
+  spanKey,
 } from "./tree.ts";
 import type { CheckOutcomeStatus, CheckResult, EvaluationContext } from "./types.ts";
 
@@ -151,6 +152,190 @@ function parseJsonValue(raw: unknown): unknown {
   } catch {
     return undefined;
   }
+}
+
+interface ToolCallCountState {
+  chatKeys: Set<string>;
+  chatDeltaSlotToId: Map<string, string>;
+  responsesKeys: Set<string>;
+  anthropicKeys: Set<string>;
+  geminiCount: number;
+}
+
+function collectToolCallsFromResponseObject(
+  obj: Record<string, unknown>,
+  state: ToolCallCountState,
+): void {
+  if (Array.isArray(obj.choices)) {
+    for (let cIdx = 0; cIdx < obj.choices.length; cIdx++) {
+      const choice = obj.choices[cIdx];
+      if (!isPlainObject(choice)) continue;
+      const choiceKey = typeof choice.index === "number" ? choice.index : cIdx;
+      const msg = isPlainObject(choice.message) ? choice.message : undefined;
+      if (msg && Array.isArray(msg.tool_calls)) {
+        for (let tIdx = 0; tIdx < msg.tool_calls.length; tIdx++) {
+          const tc = msg.tool_calls[tIdx];
+          if (!isPlainObject(tc)) continue;
+          const id = asNonEmptyString(tc.id);
+          const key = id
+            ? `id:${id}`
+            : typeof tc.index === "number"
+              ? `idx:${choiceKey}:${tc.index}`
+              : `msg:${choiceKey}:${tIdx}`;
+          state.chatKeys.add(key);
+        }
+      }
+      const delta = isPlainObject(choice.delta) ? choice.delta : undefined;
+      if (delta && Array.isArray(delta.tool_calls)) {
+        for (let tIdx = 0; tIdx < delta.tool_calls.length; tIdx++) {
+          const tc = delta.tool_calls[tIdx];
+          if (!isPlainObject(tc)) continue;
+          const id = asNonEmptyString(tc.id);
+          const hasIdx = typeof tc.index === "number";
+          const slot = hasIdx ? `${choiceKey}:${tc.index}` : undefined;
+          if (slot && id) {
+            state.chatDeltaSlotToId.set(slot, id);
+            state.chatKeys.delete(`delta:${slot}`);
+          }
+          const mappedId = slot ? state.chatDeltaSlotToId.get(slot) : undefined;
+          const key = mappedId
+            ? `id:${mappedId}`
+            : id
+              ? `id:${id}`
+              : slot
+                ? `delta:${slot}`
+                : `delta:${choiceKey}:${tIdx}`;
+          state.chatKeys.add(key);
+        }
+      }
+    }
+  }
+
+  const nestedResponse = isPlainObject(obj.response) ? obj.response : undefined;
+  const outputList = Array.isArray(obj.output)
+    ? obj.output
+    : nestedResponse && Array.isArray(nestedResponse.output)
+      ? nestedResponse.output
+      : undefined;
+  if (outputList) {
+    for (let oIdx = 0; oIdx < outputList.length; oIdx++) {
+      const item = outputList[oIdx];
+      if (!isPlainObject(item) || item.type !== "function_call") continue;
+      const key =
+        asNonEmptyString(item.call_id) ??
+        asNonEmptyString(item.id) ??
+        `out:${oIdx}`;
+      state.responsesKeys.add(key);
+    }
+  }
+  if (
+    (obj.type === "response.output_item.added" || obj.type === "response.output_item.done") &&
+    isPlainObject(obj.item) &&
+    obj.item.type === "function_call"
+  ) {
+    const key =
+      asNonEmptyString(obj.item.call_id) ??
+      asNonEmptyString(obj.item.id) ??
+      `out:${typeof obj.output_index === "number" ? obj.output_index : 0}`;
+    state.responsesKeys.add(key);
+  }
+
+  const anthropicMsg = isPlainObject(obj.message) ? obj.message : undefined;
+  const contentList = Array.isArray(obj.content)
+    ? obj.content
+    : anthropicMsg && Array.isArray(anthropicMsg.content)
+      ? anthropicMsg.content
+      : undefined;
+  if (contentList) {
+    for (let cIdx = 0; cIdx < contentList.length; cIdx++) {
+      const block = contentList[cIdx];
+      if (!isPlainObject(block) || block.type !== "tool_use") continue;
+      const key = asNonEmptyString(block.id) ?? `idx:${cIdx}`;
+      state.anthropicKeys.add(key);
+    }
+  }
+  if (
+    obj.type === "content_block_start" &&
+    isPlainObject(obj.content_block) &&
+    obj.content_block.type === "tool_use"
+  ) {
+    const key =
+      asNonEmptyString(obj.content_block.id) ??
+      `idx:${typeof obj.index === "number" ? obj.index : 0}`;
+    state.anthropicKeys.add(key);
+  }
+
+  const candidates = Array.isArray(obj.candidates)
+    ? obj.candidates
+    : nestedResponse && Array.isArray(nestedResponse.candidates)
+      ? nestedResponse.candidates
+      : undefined;
+  if (candidates) {
+    for (const cand of candidates) {
+      if (!isPlainObject(cand)) continue;
+      const candContent = isPlainObject(cand.content) ? cand.content : undefined;
+      if (!candContent || !Array.isArray(candContent.parts)) continue;
+      for (const part of candContent.parts) {
+        if (isPlainObject(part) && part.functionCall !== undefined && part.functionCall !== null) {
+          state.geminiCount++;
+        }
+      }
+    }
+  }
+}
+
+function countRecordedModelToolCalls(calls: RecordedHttpCall[]): number {
+  let total = 0;
+  for (const call of calls) {
+    if (!isModelInferenceCall(call) || !call.responseText) continue;
+    const trimmed = call.responseText.trim();
+    if (!trimmed) continue;
+
+    const state: ToolCallCountState = {
+      chatKeys: new Set<string>(),
+      chatDeltaSlotToId: new Map<string, string>(),
+      responsesKeys: new Set<string>(),
+      anthropicKeys: new Set<string>(),
+      geminiCount: 0,
+    };
+
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (isPlainObject(item)) collectToolCallsFromResponseObject(item, state);
+          }
+        } else if (isPlainObject(parsed)) {
+          collectToolCallsFromResponseObject(parsed, state);
+        }
+      } catch {
+        // ignore unparseable JSON response
+      }
+    } else {
+      for (const rawLine of trimmed.split("\n")) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload) as unknown;
+          if (isPlainObject(parsed)) {
+            collectToolCallsFromResponseObject(parsed, state);
+          }
+        } catch {
+          // ignore non-json SSE data
+        }
+      }
+    }
+
+    total +=
+      state.chatKeys.size +
+      state.responsesKeys.size +
+      state.anthropicKeys.size +
+      state.geminiCount;
+  }
+  return total;
 }
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
@@ -306,6 +491,9 @@ function validateSingleAnswer(
     : ans;
   if (ansVal === undefined || ansVal === null || String(ansVal).trim() === "") {
     return `${spanId}: question "${qLabel}" has an empty answer`;
+  }
+  if (!ansRec || typeof ansRec.confidence !== "number" || !Number.isFinite(ansRec.confidence)) {
+    return `${spanId}: question "${qLabel}" is missing confidence between 0 and 1`;
   }
   const allowed = allowedOptionValues(q);
   if (allowed && !allowed.includes(String(ansVal))) {
@@ -552,14 +740,76 @@ export function evaluateRowChecks(
           results.push(makeResult(def, "skipped", "Applies only to the Board cell."));
           break;
         }
-        const workers = tree.spans.filter((s) => isAgentSpan(s));
-        const linked = workers.some(
-          (w) => Boolean(w.parent_span_id) || (w.links && w.links.length > 0),
-        );
+        const agents = tree.spans
+          .filter(isAgentSpan)
+          .sort((a, b) => a.start_timestamp - b.start_timestamp);
+        if (agents.length === 0) {
+          results.push(makeResult(def, "fail", "No agent spans captured."));
+          break;
+        }
+        const leadNameHint = manifest.agents[0];
+        const namedLeads = leadNameHint
+          ? agents.filter((a) => asNonEmptyString(a.data["gen_ai.agent.name"]) === leadNameHint)
+          : [];
+        let leadAgents: CapturedSpan[];
+        if (namedLeads.length > 0) {
+          leadAgents = namedLeads;
+        } else {
+          const firstLead = agents[0];
+          const firstName = asNonEmptyString(firstLead.data["gen_ai.agent.name"]);
+          leadAgents = agents.filter(
+            (a) =>
+              a === firstLead ||
+              (a.trace_id === firstLead.trace_id &&
+                firstName !== undefined &&
+                asNonEmptyString(a.data["gen_ai.agent.name"]) === firstName),
+          );
+        }
+        const leadSet = new Set(leadAgents);
+        const leadTraceIds = new Set(leadAgents.map((a) => a.trace_id));
+        const leadSpanKeys = new Set<string>();
+        for (const tid of leadTraceIds) {
+          for (const s of tree.traces.get(tid) ?? []) {
+            leadSpanKeys.add(spanKey(s.trace_id, s.span_id));
+          }
+        }
+        const workerAgents = agents.filter((a) => !leadSet.has(a));
+        if (workerAgents.length === 0) {
+          results.push(
+            makeResult(
+              def,
+              "fail",
+              "No worker agent spans linked to a lead span.",
+              agents.map((a) => a.span_id),
+            ),
+          );
+          break;
+        }
+        const unlinked = workerAgents.filter((w) => {
+          const continuesLeadTrace =
+            leadTraceIds.has(w.trace_id) &&
+            typeof w.parent_span_id === "string" &&
+            leadSpanKeys.has(spanKey(w.trace_id, w.parent_span_id));
+          if (continuesLeadTrace) return false;
+          const hasLeadLink = [w, ...findAncestors(w, tree.byKey)].some((sp) =>
+            (sp.links ?? []).some((l) => leadSpanKeys.has(spanKey(l.trace_id, l.span_id))),
+          );
+          return !hasLeadLink;
+        });
         results.push(
-          linked
-            ? makeResult(def, "pass", "Worker span continues lead trace or links via span link.", workers.map((w) => w.span_id))
-            : makeResult(def, "fail", "Worker span has neither lead parent nor span link.", workers.map((w) => w.span_id)),
+          unlinked.length === 0
+            ? makeResult(
+                def,
+                "pass",
+                `All ${workerAgents.length} worker span(s) continue lead trace or link to a lead span.`,
+                workerAgents.map((w) => w.span_id),
+              )
+            : makeResult(
+                def,
+                "fail",
+                `${unlinked.length} worker agent span(s) neither continue lead trace nor link to a lead span.`,
+                unlinked.map((w) => w.span_id),
+              ),
         );
         break;
       }
@@ -582,9 +832,14 @@ export function evaluateRowChecks(
         if (recordedModelCalls > 0 && capturedModelCount < recordedModelCalls) {
           issues.push(`captured ${capturedModelCount} model-call spans for ${recordedModelCalls} recorded model calls`);
         }
+        const capturedToolCount = tree.spans.filter(isToolSpan).length;
+        const recordedToolCalls = countRecordedModelToolCalls(ctx.recordedCalls);
+        if (recordedToolCalls > 0 && capturedToolCount < recordedToolCalls) {
+          issues.push(`captured ${capturedToolCount} execute_tool spans for ${recordedToolCalls} recorded tool calls`);
+        }
         results.push(
           issues.length === 0
-            ? makeResult(def, "pass", "Root, parent tree, and all recorded model calls delivered before exit.", tree.turns.flatMap((t) => t.roots.map((r) => r.span_id)))
+            ? makeResult(def, "pass", "Root, parent tree, and all recorded model/tool calls delivered before exit.", tree.turns.flatMap((t) => t.roots.map((r) => r.span_id)))
             : makeResult(def, "fail", issues.join("; ")),
         );
         break;
@@ -674,19 +929,37 @@ export function evaluateRowChecks(
           results.push(makeResult(def, "inconclusive", "Missing retrieval or answer model-call spans."));
           break;
         }
-        const ok = tree.turns.every((t) => {
+        let matchedTurns = 0;
+        let ordered = true;
+        const badSpans: string[] = [];
+        for (const t of tree.turns) {
           const r = t.spans.filter(isRetrievalSpan);
           const a = t.spans.filter((s) => isModelCallSpan(s) && getOperationName(s) !== "embeddings");
-          if (r.length === 0 || a.length === 0) return true;
+          if (r.length === 0 || a.length === 0) continue;
+          matchedTurns++;
           const earliestRetEnd = Math.min(...r.map((x) => x.timestamp));
           const latestAnsStart = Math.max(...a.map((x) => x.start_timestamp));
-          return earliestRetEnd <= latestAnsStart;
-        });
-        results.push(
-          ok
-            ? makeResult(def, "pass", "Retrieval span ends before answer model call starts.", [...retrievals, ...answerCalls].map((s) => s.span_id))
-            : makeResult(def, "fail", "Answer model call started before retrieval ended."),
-        );
+          if (earliestRetEnd > latestAnsStart) {
+            ordered = false;
+            badSpans.push(...r.map((x) => x.span_id), ...a.map((x) => x.span_id));
+          }
+        }
+        if (matchedTurns === 0) {
+          results.push(
+            makeResult(
+              def,
+              "fail",
+              "Retrieval and answer model call were not in the same turn.",
+              [...retrievals, ...answerCalls].map((s) => s.span_id),
+            ),
+          );
+        } else {
+          results.push(
+            ordered
+              ? makeResult(def, "pass", "Retrieval span ends before answer model call starts.", [...retrievals, ...answerCalls].map((s) => s.span_id))
+              : makeResult(def, "fail", "Answer model call started before retrieval ended.", badSpans),
+          );
+        }
         break;
       }
 
@@ -709,13 +982,35 @@ export function evaluateRowChecks(
           results.push(makeResult(def, "fail", "No mcp.server spans captured."));
           break;
         }
-        const inClientTrace = mcpServers.every((s) =>
-          tree.turns.some((t) => t.traceIds.has(s.trace_id)),
-        );
+        const isUnderMcpServer = (sp: CapturedSpan): boolean =>
+          findAncestors(sp, tree.byKey).some((a) => a.op === "mcp.server");
+        const badServerIds: string[] = [];
+        for (const s of mcpServers) {
+          const ancestors = findAncestors(s, tree.byKey);
+          const root = ancestors.at(-1);
+          if (ancestors.length === 0 || !root || root.op === "mcp.server") {
+            badServerIds.push(s.span_id);
+            continue;
+          }
+          const traceSpans = tree.traces.get(s.trace_id) ?? [];
+          const clientAiSpans = traceSpans.filter(
+            (x) =>
+              (isAgentSpan(x) || isModelCallSpan(x) || isToolSpan(x)) &&
+              !isUnderMcpServer(x),
+          );
+          if (clientAiSpans.length === 0) {
+            badServerIds.push(s.span_id);
+            continue;
+          }
+          const clientTools = traceSpans.filter((x) => isToolSpan(x) && !isUnderMcpServer(x));
+          if (clientTools.length > 0 && !ancestors.some((a) => clientTools.includes(a))) {
+            badServerIds.push(s.span_id);
+          }
+        }
         results.push(
-          inClientTrace
-            ? makeResult(def, "pass", "mcp.server spans joined client trace.", mcpServers.map((s) => s.span_id))
-            : makeResult(def, "fail", "mcp.server span is not in client trace.", mcpServers.map((s) => s.span_id)),
+          badServerIds.length === 0
+            ? makeResult(def, "pass", "mcp.server spans joined client trace under expected parent.", mcpServers.map((s) => s.span_id))
+            : makeResult(def, "fail", "mcp.server span does not descend from client trace/tool span.", badServerIds),
         );
         break;
       }
@@ -765,11 +1060,28 @@ export function evaluateRowChecks(
         }
         const gate = decides[0];
         const agent = agents[0];
-        const ok = gate.timestamp <= agent.start_timestamp;
+        const isSiblingOk =
+          gate.trace_id === agent.trace_id &&
+          gate.parent_span_id === agent.parent_span_id &&
+          gate.timestamp <= agent.start_timestamp;
+        const isInAgentRouter =
+          gate.trace_id === agent.trace_id &&
+          findAncestors(gate, tree.byKey).some((a) => a.span_id === agent.span_id);
+        const hasRoutedModelAfterGate =
+          isInAgentRouter &&
+          tree.spans.some(
+            (m) =>
+              isModelCallSpan(m) &&
+              !isDecideSpan(m) &&
+              m.trace_id === agent.trace_id &&
+              findAncestors(m, tree.byKey).some((a) => a.span_id === agent.span_id) &&
+              gate.timestamp <= m.start_timestamp,
+          );
+        const ok = isSiblingOk || hasRoutedModelAfterGate;
         results.push(
           ok
-            ? makeResult(def, "pass", "Gate decide span ended before agent started.", [gate.span_id, agent.span_id])
-            : makeResult(def, "fail", "Gate decide span did not end before agent started.", [gate.span_id, agent.span_id]),
+            ? makeResult(def, "pass", "Gate decide span ended before routed agent or model call started.", [gate.span_id, agent.span_id])
+            : makeResult(def, "fail", "Gate decide span did not precede agent or routed in-agent model call.", [gate.span_id, agent.span_id]),
         );
         break;
       }

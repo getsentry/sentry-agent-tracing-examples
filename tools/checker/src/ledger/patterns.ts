@@ -22,38 +22,129 @@ const JS_BASELINE_WITH_SENTRY_OPTIONS = new Set([
 
 function stripCommentsAndBlank(lines: string[], column: string): boolean[] {
   const nonCode = Array.from({ length: lines.length }, () => false);
+  if (column === "python") {
+    let pyBlockDelim: '"""' | "'''" | null = null;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (trimmed === "" || (!pyBlockDelim && trimmed.startsWith("#"))) {
+        nonCode[i] = true;
+        continue;
+      }
+      if (pyBlockDelim) {
+        const closeIdx = trimmed.indexOf(pyBlockDelim);
+        if (closeIdx === -1) {
+          nonCode[i] = true;
+        } else {
+          const rest = trimmed.slice(closeIdx + 3).trim();
+          pyBlockDelim = null;
+          nonCode[i] = rest === "" || rest.startsWith("#");
+        }
+        continue;
+      }
+      if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
+        const delim = trimmed.slice(0, 3) as '"""' | "'''";
+        const closeIdx = trimmed.indexOf(delim, 3);
+        if (closeIdx === -1) {
+          pyBlockDelim = delim;
+          nonCode[i] = true;
+        } else {
+          const rest = trimmed.slice(closeIdx + 3).trim();
+          nonCode[i] = rest === "" || rest.startsWith("#");
+        }
+      }
+    }
+    return nonCode;
+  }
+
   let inBlock = false;
   for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (trimmed === "") {
+    const line = lines[i];
+    if (line.trim() === "") {
       nonCode[i] = true;
       continue;
     }
-    if (inBlock) {
-      nonCode[i] = true;
-      if (trimmed.includes("*/") || trimmed.includes('"""') || trimmed.includes("'''")) {
-        inBlock = false;
+    let hasCode = false;
+    let inSingle = false;
+    let inDouble = false;
+    let inBacktick = false;
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c];
+      const next = line[c + 1];
+      if (inBlock) {
+        if (ch === "*" && next === "/") {
+          inBlock = false;
+          c++;
+        }
+        continue;
       }
-      continue;
+      if (inSingle || inDouble || inBacktick) {
+        hasCode = true;
+        if (ch === "\\" && !(column === "go" && inBacktick)) {
+          c++;
+          continue;
+        }
+        if (ch === "'" && inSingle) inSingle = false;
+        else if (ch === '"' && inDouble) inDouble = false;
+        else if (ch === "`" && inBacktick) inBacktick = false;
+        continue;
+      }
+      if (/\s/.test(ch)) continue;
+      if (ch === "/" && next === "/") break;
+      if ((column === "laravel" || column === "php") && ch === "#") break;
+      if (ch === "/" && next === "*") {
+        inBlock = true;
+        c++;
+        continue;
+      }
+      hasCode = true;
+      if (ch === "'") inSingle = true;
+      else if (ch === '"') inDouble = true;
+      else if (ch === "`" && (column === "js" || column === "go")) inBacktick = true;
     }
-    if (
-      trimmed.startsWith("//") ||
-      trimmed.startsWith("*") ||
-      ((column === "python" || column === "laravel" || column === "php") && trimmed.startsWith("#"))
-    ) {
-      nonCode[i] = true;
-      continue;
-    }
-    if (trimmed.startsWith("/*")) {
-      nonCode[i] = true;
-      if (!trimmed.includes("*/")) inBlock = true;
-    }
+    nonCode[i] = !hasCode;
   }
   return nonCode;
 }
 
 function isRateOne(rawValue: string | undefined): boolean {
   return rawValue !== undefined && /^1(?:\.0+)?$/.test(rawValue.trim());
+}
+
+function stripInlineJsComments(raw: string): string {
+  let out = "";
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  for (let c = 0; c < raw.length; c++) {
+    const ch = raw[c];
+    const next = raw[c + 1];
+    if (inSingle || inDouble || inBacktick) {
+      out += ch;
+      if (ch === "\\") {
+        if (c + 1 < raw.length) {
+          out += raw[c + 1];
+          c++;
+        }
+        continue;
+      }
+      if (ch === "'" && inSingle) inSingle = false;
+      else if (ch === '"' && inDouble) inDouble = false;
+      else if (ch === "`" && inBacktick) inBacktick = false;
+      continue;
+    }
+    if (ch === "/" && next === "/") break;
+    if (ch === "/" && next === "*") {
+      const close = raw.indexOf("*/", c + 2);
+      if (close === -1) break;
+      c = close + 1;
+      continue;
+    }
+    out += ch;
+    if (ch === "'") inSingle = true;
+    else if (ch === '"') inDouble = true;
+    else if (ch === "`") inBacktick = true;
+  }
+  return out.trim();
 }
 
 function findObjectTopLevelPropertyLines(
@@ -67,6 +158,8 @@ function findObjectTopLevelPropertyLines(
   let inSingle = false;
   let inDouble = false;
   let inBacktick = false;
+  let inBlockComment = false;
+  let atPropBoundary = false;
 
   for (let l = startLineIdx; l < lines.length; l++) {
     const text = lines[l];
@@ -74,12 +167,24 @@ function findObjectTopLevelPropertyLines(
     for (let c = startCol; c < text.length; c++) {
       const ch = text[c];
       const next = text[c + 1];
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          c++;
+        }
+        continue;
+      }
       if (ch === "\\" && (inSingle || inDouble || inBacktick)) {
         c++;
         continue;
       }
       if (!inSingle && !inDouble && !inBacktick && ch === "/" && next === "/") {
         break;
+      }
+      if (!inSingle && !inDouble && !inBacktick && ch === "/" && next === "*") {
+        inBlockComment = true;
+        c++;
+        continue;
       }
       if (ch === "'" && !inDouble && !inBacktick) inSingle = !inSingle;
       else if (ch === '"' && !inSingle && !inBacktick) inDouble = !inDouble;
@@ -89,37 +194,122 @@ function findObjectTopLevelPropertyLines(
           depth++;
           if (!started) {
             started = true;
+            atPropBoundary = true;
             continue;
           }
         } else if (ch === "}") {
           depth--;
           if (started && depth === 0) return entries;
+        } else if (started && depth === 1 && ch === ",") {
+          atPropBoundary = true;
+          continue;
         }
-        if (started && depth === 1) {
+        if (started && depth === 1 && atPropBoundary) {
+          if (/\s/.test(ch)) continue;
           const rest = text.slice(c);
           const propMatch = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*([^,}]+)?/.exec(rest);
-          const shorthandMatch = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:,|\})/.exec(rest);
+          const methodMatch = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/.exec(rest);
+          const shorthandMatch = /^([A-Za-z_$][A-Za-z0-9_$]*)(?=\s*(?:,|\}|$|\/\/|\/\*))/.exec(rest);
           if (propMatch) {
-            const before = text.slice(0, c).trim();
-            if (before === "" || before.endsWith("{") || before.endsWith(",")) {
-              entries.push({
-                key: propMatch[1],
-                valueText: propMatch[2]?.replace(/\/\/.*$/, "").trim(),
-                line: l + 1,
-                text: text.trim(),
-              });
-            }
+            entries.push({
+              key: propMatch[1],
+              valueText: propMatch[2] ? stripInlineJsComments(propMatch[2]) : undefined,
+              line: l + 1,
+              text: text.trim(),
+            });
+          } else if (methodMatch) {
+            entries.push({ key: methodMatch[1], line: l + 1, text: text.trim() });
           } else if (shorthandMatch) {
-            const before = text.slice(0, c).trim();
-            if (before === "" || before.endsWith("{") || before.endsWith(",")) {
-              entries.push({ key: shorthandMatch[1], line: l + 1, text: text.trim() });
-            }
+            entries.push({ key: shorthandMatch[1], line: l + 1, text: text.trim() });
           }
+          atPropBoundary = false;
         }
       }
     }
   }
   return entries;
+}
+
+function findCallArgObjectStart(
+  lines: string[],
+  startLineIdx: number,
+  openParenCol: number,
+  argIndex: number,
+): { lineIdx: number; col: number } | undefined {
+  let parenDepth = 1;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let currentArg = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inBacktick = false;
+  let inBlockComment = false;
+
+  for (let l = startLineIdx; l < lines.length; l++) {
+    const text = lines[l];
+    const startCol = l === startLineIdx ? openParenCol + 1 : 0;
+    for (let c = startCol; c < text.length; c++) {
+      const ch = text[c];
+      const next = text[c + 1];
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          c++;
+        }
+        continue;
+      }
+      if (inSingle || inDouble || inBacktick) {
+        if (ch === "\\") {
+          c++;
+          continue;
+        }
+        if (ch === "'" && inSingle) inSingle = false;
+        else if (ch === '"' && inDouble) inDouble = false;
+        else if (ch === "`" && inBacktick) inBacktick = false;
+        continue;
+      }
+      if (/\s/.test(ch)) continue;
+      if (ch === "/" && next === "/") break;
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        c++;
+        continue;
+      }
+      if (ch === "'") {
+        inSingle = true;
+        continue;
+      }
+      if (ch === '"') {
+        inDouble = true;
+        continue;
+      }
+      if (ch === "`") {
+        inBacktick = true;
+        continue;
+      }
+
+      if (parenDepth === 1 && bracketDepth === 0 && braceDepth === 0) {
+        if (currentArg === argIndex && ch === "{") {
+          return { lineIdx: l, col: c };
+        }
+        if (ch === ",") {
+          currentArg++;
+          continue;
+        }
+        if (ch === ")") return undefined;
+      }
+
+      if (ch === "(") parenDepth++;
+      else if (ch === ")") {
+        parenDepth--;
+        if (parenDepth === 0) return undefined;
+      } else if (ch === "[") bracketDepth++;
+      else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
+      else if (ch === "{") braceDepth++;
+      else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+    }
+  }
+  return undefined;
 }
 
 function scanJsFile(
@@ -145,48 +335,65 @@ function scanJsFile(
         allowedBaselineLines.add(i + 1);
       }
 
-      // Allow Sentry.init / withSentryConfig baseline options.
-      const initMatch = /Sentry\.init\s*\(\s*\{/.exec(line);
+      // Allow Sentry.init / withSentryConfig baseline options (single-line or multiline).
+      const initMatch = /\bSentry\.init\s*\(/.exec(line);
       if (initMatch) {
         allowedBaselineLines.add(i + 1);
-        const props = findObjectTopLevelPropertyLines(lines, i, initMatch.index + initMatch[0].length - 1);
-        for (const prop of props) {
-          if (prop.key === "tracesSampleRate") {
-            if (isRateOne(prop.valueText)) {
+        const objStart = findCallArgObjectStart(
+          lines,
+          i,
+          initMatch.index + initMatch[0].length - 1,
+          0,
+        );
+        if (objStart) {
+          allowedBaselineLines.add(objStart.lineIdx + 1);
+          const props = findObjectTopLevelPropertyLines(lines, objStart.lineIdx, objStart.col);
+          for (const prop of props) {
+            if (prop.key === "tracesSampleRate") {
+              if (isRateOne(prop.valueText)) {
+                allowedBaselineLines.add(prop.line);
+              } else {
+                hits.push({
+                  line: prop.line,
+                  pattern: 'non-baseline Sentry.init option "tracesSampleRate" (baseline must be 1.0)',
+                  snippet: prop.text,
+                });
+              }
+            } else if (JS_BASELINE_INIT_OPTIONS.has(prop.key)) {
               allowedBaselineLines.add(prop.line);
             } else {
               hits.push({
                 line: prop.line,
-                pattern: 'non-baseline Sentry.init option "tracesSampleRate" (baseline must be 1.0)',
+                pattern: `non-baseline Sentry.init option "${prop.key}"`,
                 snippet: prop.text,
               });
             }
-          } else if (JS_BASELINE_INIT_OPTIONS.has(prop.key)) {
-            allowedBaselineLines.add(prop.line);
-          } else {
-            hits.push({
-              line: prop.line,
-              pattern: `non-baseline Sentry.init option "${prop.key}"`,
-              snippet: prop.text,
-            });
           }
         }
       }
 
-      const withSentryMatch = /withSentryConfig\s*\([^,]+,\s*\{/.exec(line);
+      const withSentryMatch = /\bwithSentryConfig\s*\(/.exec(line);
       if (withSentryMatch) {
         allowedBaselineLines.add(i + 1);
-        const braceCol = withSentryMatch.index + withSentryMatch[0].length - 1;
-        const props = findObjectTopLevelPropertyLines(lines, i, braceCol);
-        for (const prop of props) {
-          if (JS_BASELINE_WITH_SENTRY_OPTIONS.has(prop.key)) {
-            allowedBaselineLines.add(prop.line);
-          } else {
-            hits.push({
-              line: prop.line,
-              pattern: `non-baseline withSentryConfig option "${prop.key}"`,
-              snippet: prop.text,
-            });
+        const objStart = findCallArgObjectStart(
+          lines,
+          i,
+          withSentryMatch.index + withSentryMatch[0].length - 1,
+          1,
+        );
+        if (objStart) {
+          allowedBaselineLines.add(objStart.lineIdx + 1);
+          const props = findObjectTopLevelPropertyLines(lines, objStart.lineIdx, objStart.col);
+          for (const prop of props) {
+            if (JS_BASELINE_WITH_SENTRY_OPTIONS.has(prop.key)) {
+              allowedBaselineLines.add(prop.line);
+            } else {
+              hits.push({
+                line: prop.line,
+                pattern: `non-baseline withSentryConfig option "${prop.key}"`,
+                snippet: prop.text,
+              });
+            }
           }
         }
       }
@@ -348,6 +555,78 @@ function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] 
   return hits;
 }
 
+function extractPhpArrayValueExpr(
+  lines: string[],
+  nonCode: boolean[],
+  startLineIdx: number,
+  startCharIdx: number,
+): string {
+  const parts: string[] = [];
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inBlockComment = false;
+
+  for (let l = startLineIdx; l < lines.length; l++) {
+    if (nonCode[l]) continue;
+    const text = lines[l];
+    const startCol = l === startLineIdx ? startCharIdx : 0;
+    let buf = "";
+
+    for (let c = startCol; c < text.length; c++) {
+      const ch = text[c];
+      const next = text[c + 1];
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          c++;
+        }
+        continue;
+      }
+      if (inSingle || inDouble) {
+        buf += ch;
+        if (ch === "\\" && c + 1 < text.length) {
+          buf += text[c + 1];
+          c++;
+          continue;
+        }
+        if (ch === "'" && inSingle) inSingle = false;
+        else if (ch === '"' && inDouble) inDouble = false;
+        continue;
+      }
+      if (ch === "#" || (ch === "/" && next === "/")) {
+        break;
+      }
+      if (ch === "/" && next === "*") {
+        inBlockComment = true;
+        c++;
+        continue;
+      }
+      if (ch === "'") inSingle = true;
+      else if (ch === '"') inDouble = true;
+      else if (ch === "(") parenDepth++;
+      else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+      else if (ch === "[") bracketDepth++;
+      else if (ch === "]") {
+        if (parenDepth === 0 && bracketDepth === 0) {
+          if (buf.trim()) parts.push(buf.trim());
+          return parts.join(" ");
+        }
+        bracketDepth--;
+      } else if ((ch === "," || ch === ";") && parenDepth === 0 && bracketDepth === 0) {
+        if (buf.trim()) parts.push(buf.trim());
+        return parts.join(" ");
+      }
+      buf += ch;
+    }
+
+    if (buf.trim()) parts.push(buf.trim());
+  }
+
+  return parts.join(" ");
+}
+
 function isLaravelBaselineRateExpr(rawValue: string): boolean {
   const expr = rawValue.replace(/(?:\/\/|#).*$/, "").trim();
   if (isRateOne(expr)) return true;
@@ -399,9 +678,14 @@ function scanPhpOrLaravelFile(
       continue;
     }
     if (isBaselineFile) {
-      const rateMatch = /['"]traces_sample_rate['"]\s*=>\s*([^,\]\n]+)/.exec(line);
-      if (rateMatch) {
-        const cleanExpr = rateMatch[1].replace(/(?:\/\/|#).*$/, "");
+      const ratePrefix = /['"]traces_sample_rate['"]\s*=>\s*/.exec(line);
+      if (ratePrefix) {
+        const cleanExpr = extractPhpArrayValueExpr(
+          lines,
+          nonCode,
+          i,
+          ratePrefix.index + ratePrefix[0].length,
+        );
         const allowed = isLaravelSentryConfig
           ? isLaravelBaselineRateExpr(cleanExpr)
           : isRateOne(cleanExpr);

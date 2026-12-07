@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   discover:
@@ -17,6 +16,8 @@ jobs:
       has_cells: ${{ steps.find.outputs.has_cells }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -61,6 +62,8 @@ jobs:
         include: ${{ fromJson(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
@@ -108,18 +111,17 @@ jobs:
         continue-on-error: true
         run: pnpm --dir tools/checker check "${{ matrix.path }}" --mode emulated --latest
 
-      - name: Open or update issue on failure or unexpected pass
+      - name: Write notice report
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
           CELL_ID: ${{ matrix.id }}
           CELL_PATH: ${{ matrix.path }}
           CHECK_OUTCOME: ${{ steps.check.outcome }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          JOB_INDEX: ${{ strategy.job-index }}
         run: |
           node << 'EOF'
-          const { execFileSync } = require("node:child_process");
           const fs = require("node:fs");
+          const path = require("node:path");
           const summaryPath = `runs/${process.env.CELL_PATH}/summary.json`;
           let unexpectedPasses = [];
           let passed = process.env.CHECK_OUTCOME === "success";
@@ -131,20 +133,120 @@ jobs:
           if (passed && unexpectedPasses.length === 0) {
             process.exit(0);
           }
-          const title = `Weekly latest check notice for ${process.env.CELL_ID}`;
-          const reasons = [];
-          if (!passed) reasons.push("contract or build check failed against latest dependencies");
-          if (unexpectedPasses.length > 0) reasons.push(`expected failure(s) now pass (${unexpectedPasses.join(", ")}) — workaround/expected-failure may be removable`);
-          const body = `Cell \`${process.env.CELL_ID}\`: ${reasons.join("; ")}.\n\nRun: ${process.env.RUN_URL}`;
-          const existingRaw = execFileSync(
-            "gh",
-            ["issue", "list", "--state", "open", "--search", `in:title "${title}"`, "--json", "number"],
-            { encoding: "utf8" },
+          fs.mkdirSync("/tmp/latest-notices", { recursive: true });
+          const outPath = path.join("/tmp/latest-notices", `notice-${process.env.JOB_INDEX}.json`);
+          fs.writeFileSync(
+            outPath,
+            `${JSON.stringify({ cellId: process.env.CELL_ID, passed, unexpectedPasses }, null, 2)}\n`,
+            "utf8",
           );
-          const existing = JSON.parse(existingRaw);
-          if (existing.length > 0) {
-            execFileSync("gh", ["issue", "comment", String(existing[0].number), "--body", body], { stdio: "inherit" });
-          } else {
-            execFileSync("gh", ["issue", "create", "--title", title, "--body", body], { stdio: "inherit" });
+          EOF
+
+      - name: Upload notice report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-notice-${{ strategy.job-index }}
+          path: /tmp/latest-notices/
+          if-no-files-found: ignore
+
+  report:
+    needs: [discover, latest]
+    if: always() && needs.discover.outputs.has_cells == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: latest-notice-*
+          merge-multiple: true
+          path: /tmp/latest-notices
+
+      - name: Open or update issues from notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KNOWN_CELLS: ${{ needs.discover.outputs.matrix }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node << 'EOF'
+          const { execFileSync } = require("node:child_process");
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const dir = "/tmp/latest-notices";
+          if (!fs.existsSync(dir)) process.exit(0);
+          let knownCellIds = new Set();
+          try {
+            const parsedCells = JSON.parse(process.env.KNOWN_CELLS || "[]");
+            if (Array.isArray(parsedCells)) {
+              knownCellIds = new Set(parsedCells.map((c) => c && c.id).filter((id) => typeof id === "string"));
+            }
+          } catch {
+            process.exit(1);
+          }
+          const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+          for (const file of files) {
+            let raw;
+            try {
+              raw = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+            } catch {
+              continue;
+            }
+            if (!raw || typeof raw !== "object") continue;
+            if (
+              typeof raw.cellId !== "string" ||
+              !/^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(raw.cellId) ||
+              !knownCellIds.has(raw.cellId)
+            ) {
+              continue;
+            }
+            if (typeof raw.passed !== "boolean") continue;
+            const unexpectedPasses = Array.isArray(raw.unexpectedPasses)
+              ? raw.unexpectedPasses
+                  .filter((x) => typeof x === "string" && /^[a-z0-9._-]+$/i.test(x))
+                  .slice(0, 20)
+              : [];
+            if (raw.passed && unexpectedPasses.length === 0) continue;
+            const title = `Weekly latest check notice for ${raw.cellId}`;
+            const reasons = [];
+            if (!raw.passed) reasons.push("contract or build check failed against latest dependencies");
+            if (unexpectedPasses.length > 0) {
+              reasons.push(
+                `expected failure(s) now pass (${unexpectedPasses.join(", ")}) — workaround/expected-failure may be removable`,
+              );
+            }
+            const body = `Cell \`${raw.cellId}\`: ${reasons.join("; ")}.\n\nRun: ${process.env.RUN_URL}`;
+            const existingRaw = execFileSync(
+              "gh",
+              [
+                "issue",
+                "list",
+                "--repo",
+                process.env.REPO,
+                "--state",
+                "open",
+                "--search",
+                `in:title "${title}"`,
+                "--json",
+                "number",
+              ],
+              { encoding: "utf8" },
+            );
+            const existing = JSON.parse(existingRaw);
+            if (existing.length > 0) {
+              execFileSync(
+                "gh",
+                ["issue", "comment", String(existing[0].number), "--repo", process.env.REPO, "--body", body],
+                { stdio: "inherit" },
+              );
+            } else {
+              execFileSync(
+                "gh",
+                ["issue", "create", "--repo", process.env.REPO, "--title", title, "--body", body],
+                { stdio: "inherit" },
+              );
+            }
           }
           EOF

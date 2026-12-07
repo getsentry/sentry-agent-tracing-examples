@@ -426,6 +426,25 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
       { mode: "live", serverScrubReadback: { checked: true, masked: true, detail: "Masked" } },
     );
     assert.equal(checkStatus(rawExemptPass, "seeded-values-absent").status, "pass");
+    const rawLegacySpanBodyData = [
+      JSON.stringify({ sent_at: "2026-01-01T00:00:00Z" }),
+      JSON.stringify({ type: "span" }),
+      JSON.stringify({
+        span_id: spanId,
+        trace_id: mc.trace_id,
+        op: "gen_ai.chat",
+        data: { "gen_ai.operation.name": "chat", "gen_ai.input.messages": "Customer jane.doe@example.com" },
+      }),
+    ].join("\n");
+    const rawLegacyPass = evalFixture(
+      fx.manifest,
+      "scrub-probe",
+      { ...cleanFromBreadcrumbs, rawTexts: [rawLegacySpanBodyData] },
+      fx.calls,
+      { mode: "live", serverScrubReadback: { checked: true, masked: true, detail: "Masked" } },
+    );
+    assert.equal(checkStatus(rawLegacyPass, "seeded-values-absent").status, "pass");
+
     const rawReqFail = evalFixture(
       fx.manifest,
       "scrub-probe",
@@ -632,6 +651,18 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
       base.calls,
     );
     assert.equal(checkStatus(badConfRes, "decision-content").status, "fail");
+
+    const missingConfDecide = structuredClone(validDecide);
+    missingConfDecide.data["gen_ai.output.messages"] = JSON.stringify({
+      answers: [{ id: "dept", answer: "billing" }],
+    });
+    const missingConfRes = evalFixture(
+      classifierManifest,
+      "route",
+      { ...base.capture, spans: [...base.capture.spans, missingConfDecide] },
+      base.calls,
+    );
+    assert.equal(checkStatus(missingConfRes, "decision-content").status, "fail");
 
     // Documented sentry-conventions keyed decide format (criteria, noul, choice, confidence)
     const keyedPassDecide = structuredClone(decideTemplate);
@@ -1054,6 +1085,8 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(subConvFail, "subagent-conversation").status, "fail");
+    // Orchestrator conversation-boundary must ignore nested subagent's gen_ai.conversation.id.
+    assert.equal(checkStatus(subConvFail, "conversation-boundary").status, "pass");
 
     // Board framework worker with neither parent_span_id nor links fails cross-process-link.
     const unlinkedWorker = structuredClone(agent1);
@@ -1066,6 +1099,50 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(boardFail, "cross-process-link").status, "fail");
+
+    // Board worker under an unrelated local parent (no link to lead) + partial-linkage mix both fail; valid link passes.
+    const leadAgent = structuredClone(agent1);
+    leadAgent.data["gen_ai.agent.name"] = "orchestrator";
+    const unrelatedLocalRoot = structuredClone(root1);
+    unrelatedLocalRoot.trace_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    unrelatedLocalRoot.span_id = "abababababababab";
+    unrelatedLocalRoot.parent_span_id = undefined;
+    unrelatedLocalRoot.links = [];
+    const workerLocalChild = structuredClone(agent2);
+    workerLocalChild.trace_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    workerLocalChild.span_id = "cdcdcdcdcdcdcdcd";
+    workerLocalChild.parent_span_id = unrelatedLocalRoot.span_id;
+    workerLocalChild.data["gen_ai.agent.name"] = "researcher";
+    workerLocalChild.links = [];
+
+    const boardLocalParentFail = evalFixture(
+      { ...multiManifest, framework: "board" },
+      "handoff",
+      { spans: [root1, leadAgent, unrelatedLocalRoot, workerLocalChild], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(boardLocalParentFail, "cross-process-link").status, "fail");
+
+    const linkedWorker = structuredClone(workerLocalChild);
+    linkedWorker.trace_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    linkedWorker.span_id = "efefefefefefefef";
+    linkedWorker.parent_span_id = undefined;
+    linkedWorker.links = [{ trace_id: leadAgent.trace_id, span_id: leadAgent.span_id }];
+    const boardPartialFail = evalFixture(
+      { ...multiManifest, framework: "board" },
+      "handoff",
+      { spans: [root1, leadAgent, linkedWorker, unrelatedLocalRoot, workerLocalChild], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(boardPartialFail, "cross-process-link").status, "fail");
+
+    const boardLinkedPass = evalFixture(
+      { ...multiManifest, framework: "board" },
+      "handoff",
+      { spans: [root1, leadAgent, linkedWorker], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(boardLinkedPass, "cross-process-link").status, "pass");
   }
 
   // 2. background: delivered-before-exit, job-root
@@ -1091,6 +1168,24 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(bgFail, "delivered-before-exit").status, "fail");
     assert.equal(checkStatus(bgFail, "job-root").status, "fail");
+
+    // Recorded model response requesting tool call without captured execute_tool span must fail delivered-before-exit.
+    const bgOkRoot = structuredClone(turn1.roots[0]);
+    const bgModel = structuredClone(turn1.spans.find(isModelCallSpan)!);
+    bgModel.parent_span_id = bgOkRoot.span_id;
+    const callWithToolReply = {
+      ...base.calls[0],
+      responseText: JSON.stringify({
+        choices: [{ index: 0, message: { role: "assistant", tool_calls: [{ id: "call_bg_1", type: "function", function: { name: "ping", arguments: "{}" } }] } }],
+      }),
+    };
+    const bgMissingToolFail = evalFixture(
+      bgManifest,
+      "run",
+      { spans: [bgOkRoot, bgModel], ...emptyExtras },
+      [callWithToolReply],
+    );
+    assert.equal(checkStatus(bgMissingToolFail, "delivered-before-exit").status, "fail");
   }
 
   // 3. channel-bot: user-on-turn
@@ -1141,6 +1236,25 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(orderFail, "retrieval-before-answer").status, "fail");
+
+    // Retrieval in Turn 1 and answer model call in Turn 2 fails retrieval-before-answer.
+    const sepRetRoot = structuredClone(turn1.roots[0]);
+    sepRetRoot.trace_id = "cccccccccccccccccccccccccccccccc";
+    sepRetRoot.span_id = "1111222233334444";
+    const sepRetChild = structuredClone(lateRetrieval);
+    sepRetChild.trace_id = sepRetRoot.trace_id;
+    sepRetChild.parent_span_id = sepRetRoot.span_id;
+    sepRetChild.op = "gen_ai.memory.client";
+    sepRetChild.data["gen_ai.operation.name"] = "search_memory";
+    sepRetChild.data["gen_ai.memory.store.id"] = "docs";
+    sepRetChild.timestamp = answerSpan.start_timestamp - 1;
+    const sepTurnFail = evalFixture(
+      ragManifest,
+      "ask",
+      { spans: [noRagSpans[0], answerSpan, sepRetRoot, sepRetChild], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(sepTurnFail, "retrieval-before-answer").status, "fail");
   }
 
   // 5. mcp: client-tool-span, server-in-client-trace, mcp-tool-error
@@ -1169,6 +1283,40 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(mcpAskFail, "client-tool-span").status, "fail");
     assert.equal(checkStatus(mcpAskFail, "server-in-client-trace").status, "fail");
+
+    // Separate AI-bearing trace where mcp.server has no client ancestry still fails server-in-client-trace.
+    const separateServerRoot = structuredClone(turn1.roots[0]);
+    separateServerRoot.trace_id = "77778888999900001111222233334444";
+    separateServerRoot.span_id = "8888999900001111";
+    separateServerRoot.parent_span_id = undefined;
+    const srvChild = structuredClone(separateMcpServer);
+    srvChild.trace_id = separateServerRoot.trace_id;
+    srvChild.span_id = "9999000011112222";
+    srvChild.parent_span_id = separateServerRoot.span_id;
+    const srvAiChild = structuredClone(turn1.spans.find(isModelCallSpan)!);
+    srvAiChild.trace_id = separateServerRoot.trace_id;
+    srvAiChild.span_id = "0000111122223333";
+    srvAiChild.parent_span_id = srvChild.span_id;
+    const mcpSeparateAiFail = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...noTools, separateServerRoot, srvChild, srvAiChild], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mcpSeparateAiFail, "server-in-client-trace").status, "fail");
+
+    // mcp.server descending from client execute_tool span passes server-in-client-trace.
+    const clientTool = turn1.spans.find(isToolSpan)!;
+    const nestedMcpServer = structuredClone(separateMcpServer);
+    nestedMcpServer.trace_id = clientTool.trace_id;
+    nestedMcpServer.parent_span_id = clientTool.span_id;
+    const mcpNestedPass = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...turn1.spans, nestedMcpServer], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mcpNestedPass, "server-in-client-trace").status, "pass");
 
     separateMcpServer.trace_id = turn1.roots[0].trace_id;
     separateMcpServer.status = "ok";
@@ -1231,6 +1379,23 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(oosAgentFail, "out-of-scope-no-agent").status, "fail");
+
+    // In-agent router topology: decide is a child of agent ending before child chat model span starts -> pass.
+    const routerModel = structuredClone(turn1.spans.find(isModelCallSpan)!);
+    const inAgentRouter = structuredClone(lateGate);
+    inAgentRouter.parent_span_id = agent.span_id;
+    inAgentRouter.start_timestamp = agent.start_timestamp + 0.01;
+    inAgentRouter.timestamp = agent.start_timestamp + 0.05;
+    routerModel.parent_span_id = agent.span_id;
+    routerModel.start_timestamp = inAgentRouter.timestamp + 0.01;
+    routerModel.timestamp = routerModel.start_timestamp + 0.1;
+    const inAgentPass = evalFixture(
+      clsManifest,
+      "route",
+      { spans: [turn1.roots[0], agent, inAgentRouter, routerModel], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(inAgentPass, "decision-before-agent").status, "pass");
   }
 
   // Loopback HTTP spans to non-model emulators (distinct port) are classified as app spans, not model API calls.

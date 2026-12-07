@@ -29,12 +29,16 @@ function parseGitHubTrackingUrl(url: string): {
   };
 }
 
+export type QueryGitHubItemResult =
+  | { ok: true; state: string; stateReason?: string; merged?: boolean }
+  | { ok: false; error: string };
+
 function queryGitHubItemState(ref: {
   owner: string;
   repo: string;
   kind: "issues" | "pulls";
   number: string;
-}): { state: string; stateReason?: string; merged?: boolean } | undefined {
+}): QueryGitHubItemResult {
   try {
     const endpoint = `repos/${ref.owner}/${ref.repo}/${ref.kind}/${ref.number}`;
     const raw = execFileSync(
@@ -47,21 +51,39 @@ function queryGitHubItemState(ref: {
       state_reason?: string | null;
       merged?: boolean | null;
     };
-    if (!parsed.state) return undefined;
+    if (!parsed.state) {
+      return { ok: false, error: `GitHub API returned no state for ${endpoint}` };
+    }
     return {
+      ok: true,
       state: parsed.state,
       ...(parsed.state_reason ? { stateReason: parsed.state_reason } : {}),
       ...(typeof parsed.merged === "boolean" ? { merged: parsed.merged } : {}),
     };
-  } catch {
-    return undefined;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
-export function runLedgerWatch(options: { repoRoot?: string } = {}): UpstreamStatusChange[] {
+export function runLedgerWatch(
+  options: {
+    repoRoot?: string;
+    queryItem?: (ref: {
+      owner: string;
+      repo: string;
+      kind: "issues" | "pulls";
+      number: string;
+    }) => QueryGitHubItemResult;
+  } = {},
+): UpstreamStatusChange[] {
   const repoRoot = options.repoRoot ?? repoRootDir();
+  const queryItem = options.queryItem ?? queryGitHubItemState;
   const cells = discoverCells(repoRoot);
   const changes: UpstreamStatusChange[] = [];
+  const failures: string[] = [];
 
   for (const cell of cells) {
     const ledgerPath = path.join(cell.absPath, "sentry-manual.yaml");
@@ -77,11 +99,22 @@ export function runLedgerWatch(options: { repoRoot?: string } = {}): UpstreamSta
       const ghRef = parseGitHubTrackingUrl(entry.tracking);
       if (!ghRef) continue;
 
-      const info = queryGitHubItemState(ghRef);
-      if (!info || info.state !== "closed") continue;
+      const res = queryItem(ghRef);
+      if (!res.ok) {
+        failures.push(`${cell.id}/${entry.id} (${entry.tracking}): ${res.error}`);
+        continue;
+      }
+      if (res.state !== "closed") continue;
 
-      const newStatus =
-        info.stateReason === "not_planned" ? "declined" : "fixed-upstream";
+      let newStatus: "fixed-upstream" | "declined";
+      let reason: string;
+      if (ghRef.kind === "pulls") {
+        newStatus = res.merged ? "fixed-upstream" : "declined";
+        reason = res.merged ? "merged" : "closed-unmerged";
+      } else {
+        newStatus = res.stateReason === "not_planned" ? "declined" : "fixed-upstream";
+        reason = res.stateReason ?? "closed";
+      }
       rawItems[i].status = newStatus;
       modified = true;
       changes.push({
@@ -89,13 +122,22 @@ export function runLedgerWatch(options: { repoRoot?: string } = {}): UpstreamSta
         entryId: entry.id,
         tracking: entry.tracking,
         newStatus,
-        reason: info.merged ? "merged" : info.stateReason ?? "closed",
+        reason,
       });
     }
 
     if (modified) {
       fs.writeFileSync(ledgerPath, YAML.stringify(rawItems), "utf8");
     }
+  }
+
+  for (const failure of failures) {
+    console.error(`upstream-watch: lookup failed for ${failure}`);
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `upstream-watch failed to check ${failures.length} tracking item(s): ${failures.join("; ")}`,
+    );
   }
 
   if (changes.length === 0) {

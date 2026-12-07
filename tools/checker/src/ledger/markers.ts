@@ -149,7 +149,7 @@ export function parseManualMarkers(content: string): ParsedMarkers {
       for (let j = i + 1; j < explicitEndIdx; j++) {
         addCoverage(j + 1, ids);
       }
-      i = explicitEndIdx;
+      markerCommentLines.add(explicitEndIdx + 1);
     } else {
       for (let j = i + 1; j < lines.length; j++) {
         if (lines[j].trim() === "") break;

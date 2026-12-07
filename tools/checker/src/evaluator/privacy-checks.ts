@@ -323,6 +323,12 @@ export function stripExemptAiContentFromRawPayload(rawText: string): string {
           }
           rewrittenBody = JSON.stringify(body);
         } else {
+          if (body.data && typeof body.data === "object" && !Array.isArray(body.data)) {
+            stripAiSpanContentFromObj(
+              body.data as Record<string, unknown>,
+              String(body.op ?? ""),
+            );
+          }
           if (Array.isArray(body.spans)) {
             for (const sp of body.spans) {
               if (sp && typeof sp === "object" && typeof (sp as Record<string, unknown>).data === "object") {

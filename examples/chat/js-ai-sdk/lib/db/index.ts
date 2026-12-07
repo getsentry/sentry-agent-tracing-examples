@@ -27,6 +27,7 @@ import { NodeSqliteClient } from "./sqlite-client";
 const globalForDb = globalThis as typeof globalThis & {
   __acmeKnex?: Knex;
   __acmeDbReady?: Promise<void>;
+  __acmeNextLineId?: number;
 };
 
 function getKnex(): Knex {
@@ -231,14 +232,14 @@ function findVariant(merchandiseId: string) {
   return undefined;
 }
 
-let nextLineId = 1;
-
 function buildLine(merchandiseId: string, quantity: number): CartItem | undefined {
   const match = findVariant(merchandiseId);
   if (!match) return undefined;
   const { product, variant } = match;
+  const lineNum = (globalForDb.__acmeNextLineId ?? 0) + 1;
+  globalForDb.__acmeNextLineId = lineNum;
   return {
-    id: `line_${nextLineId++}`,
+    id: `line_${lineNum}`,
     quantity,
     cost: {
       totalAmount: {
