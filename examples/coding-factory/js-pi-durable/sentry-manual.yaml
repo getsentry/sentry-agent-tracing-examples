@@ -1,0 +1,9 @@
+# Manual instrumentation ledger for examples/coding-factory/js-pi-durable.
+#
+# Step 1 contains only the baseline Sentry options helper (src/sentry/baseline.ts)
+# and pure state machines + seam types, so no manual Sentry lines exist yet.
+# Planned entries from PRD.md section 14 (conversation-is-ticket,
+# conversation-id-hook, agent-name-per-role, trace-propagation-bindings,
+# ticket-attributes, transition-logs, vite-build-under-alchemy) will be added
+# alongside their marked code in Steps 2-3.
+[]
