@@ -1588,7 +1588,12 @@ export function evaluateRowChecks(
         const expectedCommands = commandKeys.size > 0 ? commandKeys.size : fixerAgents.length;
         const seenWrites = new Set<string>();
         let duplicateWrite = false;
+        const isIdempotentWrite = (c: (typeof writeCalls)[number]): boolean =>
+          c.method === "PUT" ||
+          c.method === "DELETE" ||
+          (c.upstream === "github" && /\/issues\/[^/]+\/assignees\/?$/.test(c.path));
         for (const wc of writeCalls) {
+          if (isIdempotentWrite(wc)) continue;
           const key = `${wc.upstream}:${wc.method}:${wc.path}:${wc.rawBody}`;
           if (seenWrites.has(key)) duplicateWrite = true;
           seenWrites.add(key);

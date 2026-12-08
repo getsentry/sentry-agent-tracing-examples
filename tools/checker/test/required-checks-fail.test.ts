@@ -949,6 +949,16 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
   );
   assert.equal(checkStatus(dupPrEval, "restart-no-repeat").status, "fail");
 
+  // A repeated identical issue claim is safe to repeat and must not fail restart-no-repeat.
+  const claimCall = { ...sentryNoteCall, seq: 20, method: "PUT", path: "/api/0/issues/42/", rawBody: '{"assignedTo":"team:factory"}' };
+  const repeatedClaimEval = evalFixture(
+    factoryManifest,
+    "ticket-restart",
+    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
+    [...base.calls.slice(0, 2), claimCall, { ...claimCall, seq: 21 }, githubWriteCall, gitPushCall, sentryNoteCall],
+  );
+  assert.equal(checkStatus(repeatedClaimEval, "restart-no-repeat").status, "pass");
+
   // Mutate 1b: factory.resumed=true with zero emulator writes must FAIL restart-no-repeat (no resumed bypass).
   const zeroWritesRestart = evalFixture(
     factoryManifest,
@@ -1534,6 +1544,8 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(mcpAskFail, "client-tool-span").status, "fail");
     assert.equal(checkStatus(mcpAskFail, "server-in-client-trace").status, "fail");
+    // No client tool spans: tools-under-agent skips so client-tool-span carries a waivable failure.
+    assert.equal(checkStatus(mcpAskFail, "tools-under-agent").status, "skipped");
 
     // Separate AI-bearing trace where mcp.server has no client ancestry still fails server-in-client-trace.
     const separateServerRoot = structuredClone(turn1.roots[0]);

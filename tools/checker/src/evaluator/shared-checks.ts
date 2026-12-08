@@ -359,6 +359,8 @@ export function evaluateSharedChecks(
         if (toolSpans.length === 0) {
           if (scenarioName === "provider-error" || scenarioName === "out-of-scope") {
             results.push(makeResult(def, "skipped", `No tool spans expected in ${scenarioName}.`));
+          } else if (manifest.row === "mcp") {
+            results.push(makeResult(def, "skipped", "MCP client has no tool span; checked by client-tool-span."));
           } else {
             results.push(makeResult(def, "inconclusive", "No execute_tool spans captured."));
           }
