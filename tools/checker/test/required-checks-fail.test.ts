@@ -1164,6 +1164,17 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(p7Handoff, "subagent-nested").status, "skipped");
     assert.equal(checkStatus(p7Handoff, "handoff-order").status, "pass");
 
+    // Sibling handoff without descendant model calls on source agent must not false-pass.
+    const p7MissingSourceModel = evalFixture(
+      multiManifest,
+      "handoff",
+      { spans: [root1, handoffLead, handoffAgent, handoffModel], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(p7MissingSourceModel, "handoff-order").status, "inconclusive");
+    assert.equal(checkStatus(p7MissingSourceModel, "subagent-nested").status, "fail");
+    assert.equal(p7MissingSourceModel.passed, false);
+
     // Nested subagent with mismatched gen_ai.conversation.id fails subagent-conversation.
     const nestedBadConv = structuredClone(agent2);
     nestedBadConv.parent_span_id = agent1.span_id;

@@ -694,9 +694,10 @@ export function evaluateRowChecks(
                     isModelCallSpan(s) &&
                     findAncestors(s, tree.byKey).some((a) => a.span_id === prev.span_id),
                 );
+                if (prevModels.length === 0) return false;
                 const lastModelEnd = prevModels.reduce(
                   (max, m) => Math.max(max, m.timestamp),
-                  prev.start_timestamp,
+                  -Infinity,
                 );
                 if (curr.start_timestamp < prev.timestamp || curr.start_timestamp < lastModelEnd) {
                   return false;
@@ -731,6 +732,7 @@ export function evaluateRowChecks(
         // Check sibling agent handoffs in the same trace.
         let ordered = true;
         const checkedIds: string[] = [];
+        const missingSourceModelIds: string[] = [];
         for (const [traceId, traceSpans] of tree.aiTraces.entries()) {
           const topAgents = traceSpans
             .filter((s) => isAgentSpan(s) && !findAncestors(s, tree.byKey).some(isAgentSpan))
@@ -746,20 +748,35 @@ export function evaluateRowChecks(
                 s.trace_id === traceId &&
                 findAncestors(s, tree.byKey).some((a) => a.span_id === prev.span_id),
             );
+            if (prevModelCalls.length === 0) {
+              missingSourceModelIds.push(prev.span_id);
+              continue;
+            }
             const lastModelEnd = prevModelCalls.reduce(
               (max, m) => Math.max(max, m.timestamp),
-              prev.start_timestamp,
+              -Infinity,
             );
             if (curr.start_timestamp < lastModelEnd) ordered = false;
           }
         }
         if (checkedIds.length === 0) {
           results.push(makeResult(def, "skipped", "No sibling handoff agent spans."));
+        } else if (!ordered) {
+          results.push(
+            makeResult(def, "fail", "Target agent started before source agent's last model call.", checkedIds),
+          );
+        } else if (missingSourceModelIds.length > 0) {
+          results.push(
+            makeResult(
+              def,
+              "inconclusive",
+              "Source agent span(s) have no descendant model-call spans to verify handoff ordering.",
+              missingSourceModelIds,
+            ),
+          );
         } else {
           results.push(
-            ordered
-              ? makeResult(def, "pass", "Target agent starts after source agent's last model call.", checkedIds)
-              : makeResult(def, "fail", "Target agent started before source agent's last model call.", checkedIds),
+            makeResult(def, "pass", "Target agent starts after source agent's last model call.", checkedIds),
           );
         }
         break;
