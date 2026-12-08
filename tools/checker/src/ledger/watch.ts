@@ -95,7 +95,7 @@ export function runLedgerWatch(
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       if (!entry.tracking || entry.tracking.startsWith("draft:")) continue;
-      if (entry.status !== "worked-around" && entry.status !== "visible") continue;
+      if (entry.status !== "worked-around") continue;
       const ghRef = parseGitHubTrackingUrl(entry.tracking);
       if (!ghRef) continue;
 

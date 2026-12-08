@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import YAML from "yaml";
+import { runLedgerLint } from "../src/ledger/lint.ts";
 import { parseManualMarkers } from "../src/ledger/markers.ts";
 import { scanFileSentryPatterns } from "../src/ledger/patterns.ts";
 import { runLedgerWatch } from "../src/ledger/watch.ts";
@@ -86,9 +87,46 @@ test("ledger marker and pattern scanners handle block comments, inner trailing m
     isBaselineFile: true,
   });
   assert.deepEqual(laravelHits, []);
+
+  // JS private fields with trailing markers are code lines, not # comments; zero-line standalone markers retain IDs.
+  const jsPrivateCode = [
+    "class Client {",
+    "  #client = Sentry.getClient(); // sentry-manual: private-field",
+    "}",
+    "// sentry-manual: dangling-unknown",
+    "// sentry-manual-end",
+  ].join("\n");
+  const jsPrivateMarkers = parseManualMarkers(jsPrivateCode, { column: "js" });
+  assert.deepEqual(jsPrivateMarkers.idToCodeLines.get("private-field"), [2]);
+  assert.equal(jsPrivateMarkers.lineToIds.get(2)?.has("private-field"), true);
+  assert.equal(
+    jsPrivateMarkers.markerOccurrences.some((m) => m.id === "dangling-unknown" && m.line === 4),
+    true,
+  );
+
+  // Python baseline scan catches non-baseline options on the same line as valid traces_sample_rate=1.0.
+  const pySameLineHits = scanFileSentryPatterns({
+    column: "python",
+    framework: "pydantic-ai",
+    relPath: "sentry_init.py",
+    content: "  sentry_sdk.init(dsn=dsn, traces_sample_rate=1.0, integrations=[TypeSafeIntegration()])\n",
+    isBaselineFile: true,
+  });
+  assert.equal(pySameLineHits.length, 1);
+  assert.match(pySameLineHits[0].pattern, /non-baseline sentry_sdk\.init option/);
+
+  // Laravel .env.example strips inline comments before validating SENTRY_TRACES_SAMPLE_RATE.
+  const envCommentHits = scanFileSentryPatterns({
+    column: "laravel",
+    framework: "laravel-ai",
+    relPath: ".env.example",
+    content: "SENTRY_TRACES_SAMPLE_RATE=1.0 # full capture\n",
+    isBaselineFile: true,
+  });
+  assert.deepEqual(envCommentHits, []);
 });
 
-test("runLedgerWatch marks closed unmerged PRs declined, merged PRs fixed-upstream, and fails on lookup errors", () => {
+test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skips visible entries, and fails on lookup errors", () => {
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-watch-test-"));
   try {
     const cellDir = path.join(tmpRepo, "examples", "chat", "demo");
@@ -101,10 +139,23 @@ test("runLedgerWatch marks closed unmerged PRs declined, merged PRs fixed-upstre
         "framework: ai-sdk",
         'sdk: "@sentry/nextjs"',
         "entry: http",
+        "expected-failures:",
+        "  - check: agents-named",
+        "    ledger: visible-gap",
         "scenarios:",
         "  one:",
         '    run: "true"',
         "    turns: 1",
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(cellDir, "app.ts"),
+      [
+        "export class Tracker {",
+        "  #client = Sentry.getClient(); // sentry-manual: pr-unmerged",
+        "  run() { Sentry.setTag('a', 'b'); } // sentry-manual: pr-merged",
+        "}",
       ].join("\n") + "\n",
       "utf8",
     );
@@ -119,7 +170,7 @@ test("runLedgerWatch marks closed unmerged PRs declined, merged PRs fixed-upstre
           class: "sdk",
           owner: "sentry-javascript",
           tracking: "https://github.com/getsentry/sentry-javascript/pull/100",
-          status: "visible",
+          status: "worked-around",
           checks: ["agents-named"],
           since: "2026-12-07",
         },
@@ -130,6 +181,17 @@ test("runLedgerWatch marks closed unmerged PRs declined, merged PRs fixed-upstre
           class: "sdk",
           owner: "sentry-javascript",
           tracking: "https://github.com/getsentry/sentry-javascript/pull/101",
+          status: "worked-around",
+          checks: ["agents-named"],
+          since: "2026-12-07",
+        },
+        {
+          id: "visible-gap",
+          what: "visible gap stays visible",
+          why: "test",
+          class: "sdk",
+          owner: "sentry-javascript",
+          tracking: "https://github.com/getsentry/sentry-javascript/issues/102",
           status: "visible",
           checks: ["agents-named"],
           since: "2026-12-07",
@@ -149,6 +211,17 @@ test("runLedgerWatch marks closed unmerged PRs declined, merged PRs fixed-upstre
     assert.equal(changes.length, 2);
     assert.equal(changes[0].newStatus, "declined");
     assert.equal(changes[1].newStatus, "fixed-upstream");
+    const afterLint = runLedgerLint({ repoRoot: tmpRepo });
+    assert.equal(afterLint.ok, true);
+
+    // Standalone marker with zero covered lines naming an unknown id must fail lint Rule 2.
+    fs.appendFileSync(path.join(cellDir, "app.ts"), "// sentry-manual: unknown-empty\n", "utf8");
+    const badMarkerLint = runLedgerLint({ repoRoot: tmpRepo });
+    assert.equal(badMarkerLint.ok, false);
+    assert.equal(
+      badMarkerLint.results[0].errors.some((e) => e.includes("unknown-empty")),
+      true,
+    );
 
     fs.writeFileSync(
       ledgerPath,
@@ -160,7 +233,7 @@ test("runLedgerWatch marks closed unmerged PRs declined, merged PRs fixed-upstre
           class: "sdk",
           owner: "sentry-javascript",
           tracking: "https://github.com/getsentry/sentry-javascript/issues/202",
-          status: "visible",
+          status: "worked-around",
           checks: ["agents-named"],
           since: "2026-12-07",
         },

@@ -126,6 +126,23 @@ test("every shared required check is seen failing on mutated real captures", () 
     mc2.data["gen_ai.usage.cache_read.input_tokens"] = 999999;
     const res2 = evalFixture(fxCache.manifest, "two-turns", fxCache.capture, fxCache.calls);
     assert.equal(checkStatus(res2, "token-math").status, "fail");
+
+    // Embeddings span without output_tokens still validates total_tokens === input_tokens.
+    const fxEmbed = loadJsSpanV2Fixture("two-turns");
+    const embedSpan = structuredClone(fxEmbed.capture.spans.find(isModelCallSpan)!);
+    embedSpan.span_id = "embed00000000001";
+    embedSpan.op = "gen_ai.embeddings";
+    embedSpan.data["gen_ai.operation.name"] = "embeddings";
+    embedSpan.data["gen_ai.usage.input_tokens"] = 10;
+    delete embedSpan.data["gen_ai.usage.output_tokens"];
+    embedSpan.data["gen_ai.usage.total_tokens"] = 999;
+    const resEmbedFail = evalFixture(
+      fxEmbed.manifest,
+      "two-turns",
+      { ...fxEmbed.capture, spans: [...fxEmbed.capture.spans, embedSpan] },
+      fxEmbed.calls,
+    );
+    assert.equal(checkStatus(resEmbedFail, "token-math").status, "fail");
   }
 
   {
@@ -975,6 +992,21 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
   );
   assert.equal(checkStatus(linearTicket, "conversation-is-ticket").status, "pass");
 
+  // Mutate 1c-2: lowercase attempt-style id (`attempt-1`) must FAIL conversation-is-ticket.
+  const attemptSpans = structuredClone(combinedSpans).map((s) => {
+    if (s.data["gen_ai.conversation.id"] !== undefined) {
+      s.data["gen_ai.conversation.id"] = "attempt-1";
+    }
+    return s;
+  });
+  const attemptTicketFail = evalFixture(
+    factoryManifest,
+    "ticket",
+    { spans: attemptSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
+    base.calls.slice(0, 2),
+  );
+  assert.equal(checkStatus(attemptTicketFail, "conversation-is-ticket").status, "fail");
+
   // Mutate 1d: multi-root agent trace (2 unparented roots inside agentTraceId) fails turn-is-one-trace.
   const secondAgentRoot = structuredClone(agentSpans.find(isAgentSpan)!);
   secondAgentRoot.span_id = "eeeeeeeeeeeeeeee";
@@ -1143,6 +1175,17 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(boardLinkedPass, "cross-process-link").status, "pass");
+
+    // Linking to a non-lead span in the lead's trace (e.g. HTTP root) fails cross-process-link.
+    const wrongSpanLinkedWorker = structuredClone(linkedWorker);
+    wrongSpanLinkedWorker.links = [{ trace_id: root1.trace_id, span_id: root1.span_id }];
+    const boardWrongLinkFail = evalFixture(
+      { ...multiManifest, framework: "board" },
+      "handoff",
+      { spans: [root1, leadAgent, wrongSpanLinkedWorker], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(boardWrongLinkFail, "cross-process-link").status, "fail");
   }
 
   // 2. background: delivered-before-exit, job-root
@@ -1305,6 +1348,21 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(mcpSeparateAiFail, "server-in-client-trace").status, "fail");
 
+    // mcp.server under a disconnected root in the same trace as client AI spans fails server-in-client-trace.
+    const disconnectedRoot = structuredClone(turn1.roots[0]);
+    disconnectedRoot.span_id = "dddddddddddddddd";
+    disconnectedRoot.parent_span_id = undefined;
+    const mcpUnderDisconnected = structuredClone(separateMcpServer);
+    mcpUnderDisconnected.trace_id = turn1.roots[0].trace_id;
+    mcpUnderDisconnected.parent_span_id = disconnectedRoot.span_id;
+    const mcpDisconnectedFail = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...noTools, disconnectedRoot, mcpUnderDisconnected], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mcpDisconnectedFail, "server-in-client-trace").status, "fail");
+
     // mcp.server descending from client execute_tool span passes server-in-client-trace.
     const clientTool = turn1.spans.find(isToolSpan)!;
     const nestedMcpServer = structuredClone(separateMcpServer);
@@ -1453,5 +1511,20 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       loopbackCalls,
     );
     assert.equal(checkStatus(modelChildFail, "app-spans-under-tool").status, "fail");
+
+    // App HTTP span (api.acmepay.test) nested directly under a model-call span also fails app-spans-under-tool.
+    const acmeSpan = structuredClone(ghSpan);
+    acmeSpan.span_id = "8888888888888888";
+    acmeSpan.parent_span_id = turn1.spans.find(isModelCallSpan)!.span_id;
+    acmeSpan.data["server.address"] = "api.acmepay.test";
+    delete acmeSpan.data["server.port"];
+    acmeSpan.data["url.full"] = "https://api.acmepay.test/v1/refunds";
+    const acmeModelChildFail = evalFixture(
+      base.manifest,
+      "two-turns",
+      { spans: [...turn1.spans, acmeSpan], ...emptyExtras },
+      base.calls.slice(0, 2),
+    );
+    assert.equal(checkStatus(acmeModelChildFail, "app-spans-under-tool").status, "fail");
   }
 });

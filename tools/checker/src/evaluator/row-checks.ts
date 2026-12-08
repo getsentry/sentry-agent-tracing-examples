@@ -89,7 +89,6 @@ function getUpstreamInfo(ctx: EvaluationContext): UpstreamInfo {
 
 function isModelApiHttpSpan(
   span: CapturedSpan,
-  ctx: EvaluationContext,
   info: UpstreamInfo,
 ): boolean {
   if (!isHttpClientSpan(span)) return false;
@@ -117,6 +116,7 @@ function isModelApiHttpSpan(
       ? `:${rawPort}`
       : "";
   const spanOrigin = parsedSpanUrl?.host ?? (serverAddr ? `${serverAddr}${portSuffix}` : undefined);
+  const spanHostname = parsedSpanUrl?.hostname ?? serverAddr;
 
   if (spanOrigin && info.nonModelOrigins.has(spanOrigin)) {
     return false;
@@ -124,10 +124,7 @@ function isModelApiHttpSpan(
   if (spanOrigin && info.modelOrigins.has(spanOrigin)) {
     return true;
   }
-  if (findAncestors(span, ctx.tree.byKey).some(isModelCallSpan)) {
-    return true;
-  }
-  if (serverAddr && info.remoteHosts.has(serverAddr) && serverAddr !== "api.acmepay.test") {
+  if (spanHostname && info.remoteHosts.has(spanHostname) && spanHostname !== "api.acmepay.test") {
     return true;
   }
 
@@ -555,7 +552,7 @@ function validateCodingFactoryTicket(
       asNonEmptyString(s.data["factory.ticket_key"]);
     if (explicit) return convId === explicit;
   }
-  return /^(?:[a-z0-9_.-]+:)?[A-Z][A-Z0-9_.-]*-\d+$|^(?:[a-z0-9_.-]+:)?[a-z0-9_.-]+\/[a-z0-9_.-]+#\d+$/i.test(
+  return /^(?:[a-z0-9_.-]+:)?[A-Z][A-Z0-9_.-]*-\d+$|^(?:[a-z0-9_.-]+:)?[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+$/.test(
     convId,
   );
 }
@@ -581,7 +578,7 @@ export function evaluateRowChecks(
         const candidateAppSpans = turnSpans.filter(
           (s) =>
             isDbSpan(s) ||
-            (isHttpClientSpan(s) && !isModelApiHttpSpan(s, ctx, upstreamInfo)),
+            (isHttpClientSpan(s) && !isModelApiHttpSpan(s, upstreamInfo)),
         );
         if (candidateAppSpans.length === 0) {
           if (scenarioName === "provider-error") {
@@ -767,10 +764,11 @@ export function evaluateRowChecks(
         }
         const leadSet = new Set(leadAgents);
         const leadTraceIds = new Set(leadAgents.map((a) => a.trace_id));
-        const leadSpanKeys = new Set<string>();
-        for (const tid of leadTraceIds) {
-          for (const s of tree.traces.get(tid) ?? []) {
-            leadSpanKeys.add(spanKey(s.trace_id, s.span_id));
+        const leadAgentSpanKeys = new Set(leadAgents.map((a) => spanKey(a.trace_id, a.span_id)));
+        const leadTreeAnchorKeys = new Set<string>(leadAgentSpanKeys);
+        for (const lead of leadAgents) {
+          for (const anc of findAncestors(lead, tree.byKey)) {
+            leadTreeAnchorKeys.add(spanKey(anc.trace_id, anc.span_id));
           }
         }
         const workerAgents = agents.filter((a) => !leadSet.has(a));
@@ -786,13 +784,15 @@ export function evaluateRowChecks(
           break;
         }
         const unlinked = workerAgents.filter((w) => {
+          const workerAncestors = findAncestors(w, tree.byKey);
           const continuesLeadTrace =
             leadTraceIds.has(w.trace_id) &&
-            typeof w.parent_span_id === "string" &&
-            leadSpanKeys.has(spanKey(w.trace_id, w.parent_span_id));
+            workerAncestors.some((anc) =>
+              leadTreeAnchorKeys.has(spanKey(anc.trace_id, anc.span_id)),
+            );
           if (continuesLeadTrace) return false;
-          const hasLeadLink = [w, ...findAncestors(w, tree.byKey)].some((sp) =>
-            (sp.links ?? []).some((l) => leadSpanKeys.has(spanKey(l.trace_id, l.span_id))),
+          const hasLeadLink = [w, ...workerAncestors].some((sp) =>
+            (sp.links ?? []).some((l) => leadAgentSpanKeys.has(spanKey(l.trace_id, l.span_id))),
           );
           return !hasLeadLink;
         });
@@ -984,6 +984,8 @@ export function evaluateRowChecks(
         }
         const isUnderMcpServer = (sp: CapturedSpan): boolean =>
           findAncestors(sp, tree.byKey).some((a) => a.op === "mcp.server");
+        const rootOf = (sp: CapturedSpan): CapturedSpan =>
+          findAncestors(sp, tree.byKey).at(-1) ?? sp;
         const badServerIds: string[] = [];
         for (const s of mcpServers) {
           const ancestors = findAncestors(s, tree.byKey);
@@ -993,7 +995,8 @@ export function evaluateRowChecks(
             continue;
           }
           const traceSpans = tree.traces.get(s.trace_id) ?? [];
-          const clientAiSpans = traceSpans.filter(
+          const sameRootSpans = traceSpans.filter((x) => rootOf(x) === root);
+          const clientAiSpans = sameRootSpans.filter(
             (x) =>
               (isAgentSpan(x) || isModelCallSpan(x) || isToolSpan(x)) &&
               !isUnderMcpServer(x),
@@ -1002,7 +1005,7 @@ export function evaluateRowChecks(
             badServerIds.push(s.span_id);
             continue;
           }
-          const clientTools = traceSpans.filter((x) => isToolSpan(x) && !isUnderMcpServer(x));
+          const clientTools = sameRootSpans.filter((x) => isToolSpan(x) && !isUnderMcpServer(x));
           if (clientTools.length > 0 && !ancestors.some((a) => clientTools.includes(a))) {
             badServerIds.push(s.span_id);
           }

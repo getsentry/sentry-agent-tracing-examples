@@ -225,16 +225,14 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     const relFromCell = path.relative(cell.absPath, absFile).replaceAll(path.sep, "/");
     const relFromRepo = path.relative(repoRoot, absFile).replaceAll(path.sep, "/");
     const content = fs.readFileSync(absFile, "utf8");
-    const markers = parseManualMarkers(content);
+    const markers = parseManualMarkers(content, { column: cell.manifest.column });
 
     // Rule 2: every marker id exists in ledger
-    for (const [lineNum, ids] of markers.lineToIds.entries()) {
-      for (const id of ids) {
-        if (!entryById.has(id)) {
-          errors.push(
-            `${relFromRepo}:${lineNum}: marker "sentry-manual: ${id}" has no entry in sentry-manual.yaml`,
-          );
-        }
+    for (const { line: lineNum, id } of markers.markerOccurrences) {
+      if (!entryById.has(id)) {
+        errors.push(
+          `${relFromRepo}:${lineNum}: marker "sentry-manual: ${id}" has no entry in sentry-manual.yaml`,
+        );
       }
     }
 

@@ -130,9 +130,6 @@ jobs:
             passed = summary.passed;
             unexpectedPasses = [...new Set(summary.scenarios.flatMap((s) => s.unexpectedPasses || []))];
           }
-          if (passed && unexpectedPasses.length === 0) {
-            process.exit(0);
-          }
           fs.mkdirSync("/tmp/latest-notices", { recursive: true });
           const outPath = path.join("/tmp/latest-notices", `notice-${process.env.JOB_INDEX}.json`);
           fs.writeFileSync(

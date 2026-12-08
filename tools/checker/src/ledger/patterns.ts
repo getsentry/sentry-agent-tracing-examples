@@ -517,6 +517,48 @@ function extractPythonKeywordArgExpr(
   return parts.join(" ");
 }
 
+function stripInlineHashComment(raw: string): string {
+  let out = "";
+  let inSingle = false;
+  let inDouble = false;
+  for (let c = 0; c < raw.length; c++) {
+    const ch = raw[c];
+    if (inSingle || inDouble) {
+      out += ch;
+      if (ch === "\\" && c + 1 < raw.length) {
+        out += raw[c + 1];
+        c++;
+        continue;
+      }
+      if (ch === "'" && inSingle) inSingle = false;
+      else if (ch === '"' && inDouble) inDouble = false;
+      continue;
+    }
+    if (ch === "#") break;
+    out += ch;
+    if (ch === "'") inSingle = true;
+    else if (ch === '"') inDouble = true;
+  }
+  return out;
+}
+
+function parseDotenvValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+    const quote = trimmed[0];
+    for (let i = 1; i < trimmed.length; i++) {
+      if (trimmed[i] === "\\" && quote === '"') {
+        i++;
+        continue;
+      }
+      if (trimmed[i] === quote) {
+        return trimmed.slice(1, i).trim();
+      }
+    }
+  }
+  return stripInlineHashComment(trimmed).trim();
+}
+
 function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
@@ -528,7 +570,8 @@ function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] 
     if (!isBaselineFile && (/\bsentry_sdk\b/.test(line) || /\bfrom\s+sentry_sdk\b/.test(line))) {
       hits.push({ line: i + 1, pattern: "sentry_sdk", snippet: trimmed });
     } else if (isBaselineFile) {
-      const ratePrefix = /\btraces_sample_rate\s*=\s*/.exec(line);
+      const codeOnly = stripInlineHashComment(line);
+      const ratePrefix = /\btraces_sample_rate\s*=\s*/.exec(codeOnly);
       if (ratePrefix) {
         const expr = extractPythonKeywordArgExpr(
           lines,
@@ -543,9 +586,10 @@ function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] 
             snippet: trimmed,
           });
         }
-      } else if (
+      }
+      if (
         /\b(integrations|before_send|before_send_span|traces_sampler|ignore_spans|data_collection)\s*=/.test(
-          line,
+          codeOnly,
         )
       ) {
         hits.push({ line: i + 1, pattern: "non-baseline sentry_sdk.init option", snippet: trimmed });
@@ -661,7 +705,7 @@ function scanPhpOrLaravelFile(
     if (relPath.endsWith(".env.example") && column === "laravel") {
       const m = /^(SENTRY_[A-Z0-9_]+)=(.*)$/.exec(trimmed);
       if (m) {
-        if (m[1] === "SENTRY_TRACES_SAMPLE_RATE" && !isRateOne(m[2])) {
+        if (m[1] === "SENTRY_TRACES_SAMPLE_RATE" && !isRateOne(parseDotenvValue(m[2]))) {
           hits.push({
             line: i + 1,
             pattern: "non-baseline SENTRY_TRACES_SAMPLE_RATE (baseline must be 1.0)",

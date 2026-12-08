@@ -3,6 +3,8 @@ export interface ParsedMarkers {
   lineToIds: Map<number, Set<string>>;
   /** entry ID -> 1-based non-blank, non-comment code line numbers covered */
   idToCodeLines: Map<string, number[]>;
+  /** Every sentry-manual: ID reference found on its marker line, even if covering 0 code lines */
+  markerOccurrences: Array<{ line: number; id: string }>;
   /** 1-based line numbers of standalone/block marker lines themselves */
   markerCommentLines: Set<number>;
   /** 1-based lines that are blank or comment-only */
@@ -12,7 +14,14 @@ export interface ParsedMarkers {
 const MANUAL_TAG_RE = /sentry-manual:\s*([a-z0-9][a-z0-9-]*(?:\s*,\s*[a-z0-9][a-z0-9-]*)*)/i;
 const MANUAL_END_RE = /\bsentry-manual-end\b/i;
 
-function splitCommentSuffix(line: string): { codePart: string; commentPart: string } {
+function columnSupportsHashComments(column?: string): boolean {
+  return column === undefined || column === "python" || column === "laravel" || column === "php";
+}
+
+function splitCommentSuffix(
+  line: string,
+  hashComments: boolean,
+): { codePart: string; commentPart: string } {
   // Handle common comment styles without breaking URLs like https:// inside strings
   let inSingle = false;
   let inDouble = false;
@@ -35,7 +44,7 @@ function splitCommentSuffix(line: string): { codePart: string; commentPart: stri
       if (ch === "/" && next === "*") {
         return { codePart: line.slice(0, i), commentPart: line.slice(i) };
       }
-      if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+      if (hashComments && ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
         return { codePart: line.slice(0, i), commentPart: line.slice(i) };
       }
       if (line.startsWith("<!--", i) || line.startsWith("{{--", i)) {
@@ -46,7 +55,12 @@ function splitCommentSuffix(line: string): { codePart: string; commentPart: stri
   return { codePart: line, commentPart: "" };
 }
 
-function isCommentOnlyOrBlank(line: string, inBlockComment: boolean): {
+function isCommentOnlyOrBlank(
+  line: string,
+  inBlockComment: boolean,
+  hashComments: boolean,
+  isFirstLine: boolean,
+): {
   nonCode: boolean;
   nextInBlock: boolean;
 } {
@@ -60,8 +74,9 @@ function isCommentOnlyOrBlank(line: string, inBlockComment: boolean): {
   }
   if (
     trimmed.startsWith("//") ||
-    trimmed.startsWith("#") ||
-    trimmed.startsWith("*")
+    trimmed.startsWith("*") ||
+    (hashComments && trimmed.startsWith("#")) ||
+    (isFirstLine && trimmed.startsWith("#!"))
   ) {
     return { nonCode: true, nextInBlock: false };
   }
@@ -93,15 +108,20 @@ function parseIds(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function parseManualMarkers(content: string): ParsedMarkers {
+export function parseManualMarkers(
+  content: string,
+  options: { column?: string } = {},
+): ParsedMarkers {
+  const hashComments = columnSupportsHashComments(options.column);
   const lines = content.split(/\r?\n/);
   const lineToIds = new Map<number, Set<string>>();
+  const markerOccurrences: Array<{ line: number; id: string }> = [];
   const markerCommentLines = new Set<number>();
   const nonCodeLines = new Set<number>();
 
   let inBlock = false;
   for (let i = 0; i < lines.length; i++) {
-    const state = isCommentOnlyOrBlank(lines[i], inBlock);
+    const state = isCommentOnlyOrBlank(lines[i], inBlock, hashComments, i === 0);
     if (state.nonCode) nonCodeLines.add(i + 1);
     inBlock = state.nextInBlock;
   }
@@ -118,11 +138,14 @@ export function parseManualMarkers(content: string): ParsedMarkers {
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
     const line = lines[i];
-    const { codePart, commentPart } = splitCommentSuffix(line);
+    const { codePart, commentPart } = splitCommentSuffix(line, hashComments);
     const match = MANUAL_TAG_RE.exec(commentPart);
     if (!match) continue;
 
     const ids = parseIds(match[1]);
+    for (const id of ids) {
+      markerOccurrences.push({ line: lineNum, id });
+    }
     if (codePart.trim() !== "") {
       // Trailing marker covers only this line.
       addCoverage(lineNum, ids);
@@ -135,7 +158,7 @@ export function parseManualMarkers(content: string): ParsedMarkers {
     // Check if there is an explicit sentry-manual-end before another standalone sentry-manual marker.
     let explicitEndIdx = -1;
     for (let j = i + 1; j < lines.length; j++) {
-      const nextSplit = splitCommentSuffix(lines[j]);
+      const nextSplit = splitCommentSuffix(lines[j], hashComments);
       if (nextSplit.codePart.trim() === "" && MANUAL_TAG_RE.test(nextSplit.commentPart)) {
         break;
       }
@@ -153,7 +176,7 @@ export function parseManualMarkers(content: string): ParsedMarkers {
     } else {
       for (let j = i + 1; j < lines.length; j++) {
         if (lines[j].trim() === "") break;
-        const nextSplit = splitCommentSuffix(lines[j]);
+        const nextSplit = splitCommentSuffix(lines[j], hashComments);
         if (nextSplit.codePart.trim() === "" && MANUAL_TAG_RE.test(nextSplit.commentPart)) {
           break;
         }
@@ -178,5 +201,5 @@ export function parseManualMarkers(content: string): ParsedMarkers {
     arr.sort((a, b) => a - b);
   }
 
-  return { lineToIds, idToCodeLines, markerCommentLines, nonCodeLines };
+  return { lineToIds, idToCodeLines, markerOccurrences, markerCommentLines, nonCodeLines };
 }

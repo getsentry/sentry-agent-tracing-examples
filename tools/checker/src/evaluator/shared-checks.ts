@@ -208,9 +208,19 @@ export function evaluateSharedChecks(
             bad.push(s.span_id);
             issues.push(`${s.span_id}: reasoning (${reasoning}) > output (${out})`);
           }
-          if (total !== undefined && inp !== undefined && out !== undefined && total !== inp + out) {
+          const effectiveOut = out ?? (getOperationName(s) === "embeddings" ? 0 : undefined);
+          if (
+            total !== undefined &&
+            inp !== undefined &&
+            effectiveOut !== undefined &&
+            total !== inp + effectiveOut
+          ) {
             bad.push(s.span_id);
-            issues.push(`${s.span_id}: total (${total}) != input (${inp}) + output (${out})`);
+            issues.push(
+              out !== undefined
+                ? `${s.span_id}: total (${total}) != input (${inp}) + output (${out})`
+                : `${s.span_id}: total (${total}) != input (${inp}) for embeddings`,
+            );
           }
         }
         results.push(
