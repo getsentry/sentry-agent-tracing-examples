@@ -8,6 +8,7 @@ import {
   isAiSpan,
   isDbSpan,
   isDecideSpan,
+  isEmbeddingsSpan,
   isErrorStatus,
   isHttpClientSpan,
   isModelCallSpan,
@@ -660,10 +661,63 @@ export function evaluateRowChecks(
         }
         const roots = agents.filter((a) => !findAncestors(a, tree.byKey).some(isAgentSpan));
         const subagents = agents.filter((a) => findAncestors(a, tree.byKey).some(isAgentSpan));
+        if (roots.length >= 1 && subagents.length >= 1) {
+          results.push(
+            makeResult(def, "pass", `${subagents.length} subagent span(s) nested under orchestrator.`, subagents.map((s) => s.span_id)),
+          );
+          break;
+        }
+        if (subagents.length === 0 && roots.length >= 2) {
+          const distinctNames = new Set(
+            agents
+              .map((a) => asNonEmptyString(a.data["gen_ai.agent.name"]))
+              .filter((n): n is string => Boolean(n)),
+          );
+          const agentTraces = [...tree.aiTraces.entries()].filter(([, traceSpans]) =>
+            traceSpans.some(isAgentSpan),
+          );
+          const isSequentialSiblingHandoff =
+            distinctNames.size >= 2 &&
+            agentTraces.length >= 1 &&
+            agentTraces.every(([, traceSpans]) => {
+              const topAgents = traceSpans
+                .filter(isAgentSpan)
+                .sort((a, b) => a.start_timestamp - b.start_timestamp);
+              if (topAgents.length < 2) return false;
+              const parentIds = new Set(topAgents.map((a) => a.parent_span_id ?? ""));
+              if (parentIds.size !== 1) return false;
+              for (let i = 1; i < topAgents.length; i++) {
+                const prev = topAgents[i - 1];
+                const curr = topAgents[i];
+                const prevModels = traceSpans.filter(
+                  (s) =>
+                    isModelCallSpan(s) &&
+                    findAncestors(s, tree.byKey).some((a) => a.span_id === prev.span_id),
+                );
+                const lastModelEnd = prevModels.reduce(
+                  (max, m) => Math.max(max, m.timestamp),
+                  prev.start_timestamp,
+                );
+                if (curr.start_timestamp < prev.timestamp || curr.start_timestamp < lastModelEnd) {
+                  return false;
+                }
+              }
+              return true;
+            });
+          if (isSequentialSiblingHandoff) {
+            results.push(
+              makeResult(
+                def,
+                "skipped",
+                "Sibling handoff topology (no nested subagents; checked by handoff-order).",
+                roots.map((s) => s.span_id),
+              ),
+            );
+            break;
+          }
+        }
         results.push(
-          roots.length >= 1 && subagents.length >= 1
-            ? makeResult(def, "pass", `${subagents.length} subagent span(s) nested under orchestrator.`, subagents.map((s) => s.span_id))
-            : makeResult(def, "fail", `Subagent spans are not nested under an orchestrator invoke_agent span.`, agents.map((s) => s.span_id)),
+          makeResult(def, "fail", `Subagent spans are not nested under an orchestrator invoke_agent span.`, agents.map((s) => s.span_id)),
         );
         break;
       }
@@ -899,9 +953,7 @@ export function evaluateRowChecks(
 
       // --- rag ---
       case "query-embedded": {
-        const embeds = tree.spans.filter(
-          (s) => getOperationName(s) === "embeddings" || s.op === "gen_ai.embeddings",
-        );
+        const embeds = tree.spans.filter(isEmbeddingsSpan);
         results.push(
           embeds.length > 0
             ? makeResult(def, "pass", `${embeds.length} embeddings span(s) captured.`, embeds.map((s) => s.span_id))
@@ -923,7 +975,7 @@ export function evaluateRowChecks(
       case "retrieval-before-answer": {
         const retrievals = tree.spans.filter(isRetrievalSpan);
         const answerCalls = tree.spans.filter(
-          (s) => isModelCallSpan(s) && getOperationName(s) !== "embeddings",
+          (s) => isModelCallSpan(s) && !isEmbeddingsSpan(s),
         );
         if (retrievals.length === 0 || answerCalls.length === 0) {
           results.push(makeResult(def, "inconclusive", "Missing retrieval or answer model-call spans."));
@@ -934,7 +986,7 @@ export function evaluateRowChecks(
         const badSpans: string[] = [];
         for (const t of tree.turns) {
           const r = t.spans.filter(isRetrievalSpan);
-          const a = t.spans.filter((s) => isModelCallSpan(s) && getOperationName(s) !== "embeddings");
+          const a = t.spans.filter((s) => isModelCallSpan(s) && !isEmbeddingsSpan(s));
           if (r.length === 0 || a.length === 0) continue;
           matchedTurns++;
           const earliestRetEnd = Math.min(...r.map((x) => x.timestamp));

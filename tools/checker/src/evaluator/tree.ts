@@ -58,6 +58,10 @@ export function isToolSpan(span: CapturedSpan): boolean {
   return getOperationName(span) === "execute_tool" || span.op === "gen_ai.execute_tool";
 }
 
+export function isEmbeddingsSpan(span: CapturedSpan): boolean {
+  return getOperationName(span) === "embeddings" || span.op === "gen_ai.embeddings";
+}
+
 export function isDecideSpan(span: CapturedSpan): boolean {
   const opName = getOperationName(span);
   return (

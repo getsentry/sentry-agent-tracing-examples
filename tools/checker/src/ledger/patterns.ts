@@ -20,66 +20,75 @@ const JS_BASELINE_WITH_SENTRY_OPTIONS = new Set([
   "sourcemaps",
 ]);
 
-function stripCommentsAndBlank(lines: string[], column: string): boolean[] {
+function stripPythonCommentsAndBlank(lines: string[]): boolean[] {
   const nonCode = Array.from({ length: lines.length }, () => false);
-  if (column === "python") {
-    let pyBlockDelim: '"""' | "'''" | null = null;
-    for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      if (trimmed === "" || (!pyBlockDelim && trimmed.startsWith("#"))) {
-        nonCode[i] = true;
-        continue;
-      }
-      if (pyBlockDelim) {
-        const closeIdx = trimmed.indexOf(pyBlockDelim);
-        if (closeIdx === -1) {
-          nonCode[i] = true;
-        } else {
-          const rest = trimmed.slice(closeIdx + 3).trim();
-          pyBlockDelim = null;
-          nonCode[i] = rest === "" || rest.startsWith("#");
-        }
-        continue;
-      }
-      if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
-        const delim = trimmed.slice(0, 3) as '"""' | "'''";
-        const closeIdx = trimmed.indexOf(delim, 3);
-        if (closeIdx === -1) {
-          pyBlockDelim = delim;
-          nonCode[i] = true;
-        } else {
-          const rest = trimmed.slice(closeIdx + 3).trim();
-          nonCode[i] = rest === "" || rest.startsWith("#");
-        }
-      }
-    }
-    return nonCode;
-  }
-
-  let inBlock = false;
+  let pyBlockDelim: '"""' | "'''" | null = null;
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.trim() === "") {
+    const trimmed = lines[i].trim();
+    if (trimmed === "" || (!pyBlockDelim && trimmed.startsWith("#"))) {
       nonCode[i] = true;
       continue;
     }
-    let hasCode = false;
+    if (pyBlockDelim) {
+      const closeIdx = trimmed.indexOf(pyBlockDelim);
+      if (closeIdx === -1) {
+        nonCode[i] = true;
+      } else {
+        const rest = trimmed.slice(closeIdx + 3).trim();
+        pyBlockDelim = null;
+        nonCode[i] = rest === "" || rest.startsWith("#");
+      }
+      continue;
+    }
+    if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
+      const delim = trimmed.slice(0, 3) as '"""' | "'''";
+      const closeIdx = trimmed.indexOf(delim, 3);
+      if (closeIdx === -1) {
+        pyBlockDelim = delim;
+        nonCode[i] = true;
+      } else {
+        const rest = trimmed.slice(closeIdx + 3).trim();
+        nonCode[i] = rest === "" || rest.startsWith("#");
+      }
+    }
+  }
+  return nonCode;
+}
+
+function maskComments(
+  lines: string[],
+  column: string,
+): { nonCode: boolean[]; codeLines: string[] } {
+  const allowBacktick = column === "js" || column === "go";
+  const escapeInBacktick = column === "js";
+  const allowHash = column === "laravel" || column === "php";
+  const nonCode: boolean[] = [];
+  const codeLines: string[] = [];
+  let inBlock = false;
+
+  for (const line of lines) {
+    let out = "";
     let inSingle = false;
     let inDouble = false;
     let inBacktick = false;
+
     for (let c = 0; c < line.length; c++) {
       const ch = line[c];
       const next = line[c + 1];
       if (inBlock) {
         if (ch === "*" && next === "/") {
           inBlock = false;
+          out += "  ";
           c++;
+        } else {
+          out += " ";
         }
         continue;
       }
       if (inSingle || inDouble || inBacktick) {
-        hasCode = true;
-        if (ch === "\\" && !(column === "go" && inBacktick)) {
+        out += ch;
+        if (ch === "\\" && !(inBacktick && !escapeInBacktick) && c + 1 < line.length) {
+          out += line[c + 1];
           c++;
           continue;
         }
@@ -88,22 +97,29 @@ function stripCommentsAndBlank(lines: string[], column: string): boolean[] {
         else if (ch === "`" && inBacktick) inBacktick = false;
         continue;
       }
-      if (/\s/.test(ch)) continue;
-      if (ch === "/" && next === "/") break;
-      if ((column === "laravel" || column === "php") && ch === "#") break;
+      if (ch === "/" && next === "/") {
+        break;
+      }
+      if (allowHash && ch === "#") {
+        break;
+      }
       if (ch === "/" && next === "*") {
         inBlock = true;
+        out += "  ";
         c++;
         continue;
       }
-      hasCode = true;
+      out += ch;
       if (ch === "'") inSingle = true;
       else if (ch === '"') inDouble = true;
-      else if (ch === "`" && (column === "js" || column === "go")) inBacktick = true;
+      else if (allowBacktick && ch === "`") inBacktick = true;
     }
-    nonCode[i] = !hasCode;
+
+    codeLines.push(out);
+    nonCode.push(out.trim() === "");
   }
-  return nonCode;
+
+  return { nonCode, codeLines };
 }
 
 function isRateOne(rawValue: string | undefined): boolean {
@@ -312,64 +328,6 @@ function findCallArgObjectStart(
   return undefined;
 }
 
-function maskJsComments(lines: string[]): { nonCode: boolean[]; codeLines: string[] } {
-  const nonCode: boolean[] = [];
-  const codeLines: string[] = [];
-  let inBlock = false;
-
-  for (const line of lines) {
-    let out = "";
-    let inSingle = false;
-    let inDouble = false;
-    let inBacktick = false;
-
-    for (let c = 0; c < line.length; c++) {
-      const ch = line[c];
-      const next = line[c + 1];
-      if (inBlock) {
-        if (ch === "*" && next === "/") {
-          inBlock = false;
-          out += "  ";
-          c++;
-        } else {
-          out += " ";
-        }
-        continue;
-      }
-      if (inSingle || inDouble || inBacktick) {
-        out += ch;
-        if (ch === "\\" && c + 1 < line.length) {
-          out += line[c + 1];
-          c++;
-          continue;
-        }
-        if (ch === "'" && inSingle) inSingle = false;
-        else if (ch === '"' && inDouble) inDouble = false;
-        else if (ch === "`" && inBacktick) inBacktick = false;
-        continue;
-      }
-      if (ch === "/" && next === "/") {
-        break;
-      }
-      if (ch === "/" && next === "*") {
-        inBlock = true;
-        out += "  ";
-        c++;
-        continue;
-      }
-      out += ch;
-      if (ch === "'") inSingle = true;
-      else if (ch === '"') inDouble = true;
-      else if (ch === "`") inBacktick = true;
-    }
-
-    codeLines.push(out);
-    nonCode.push(out.trim() === "");
-  }
-
-  return { nonCode, codeLines };
-}
-
 function scanJsFile(
   relPath: string,
   content: string,
@@ -378,7 +336,7 @@ function scanJsFile(
 ): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
-  const { nonCode, codeLines } = maskJsComments(lines);
+  const { nonCode, codeLines } = maskComments(lines, "js");
   const normalizedRel = relPath.replaceAll(path.sep, "/");
 
   const allowedBaselineLines = new Set<number>();
@@ -620,15 +578,15 @@ function parseDotenvValue(raw: string): string {
 function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
-  const nonCode = stripCommentsAndBlank(lines, "python");
+  const nonCode = stripPythonCommentsAndBlank(lines);
   for (let i = 0; i < lines.length; i++) {
     if (nonCode[i]) continue;
     const line = lines[i];
     const trimmed = line.trim();
-    if (!isBaselineFile && (/\bsentry_sdk\b/.test(line) || /\bfrom\s+sentry_sdk\b/.test(line))) {
+    const codeOnly = stripInlineHashComment(line);
+    if (!isBaselineFile && (/\bsentry_sdk\b/.test(codeOnly) || /\bfrom\s+sentry_sdk\b/.test(codeOnly))) {
       hits.push({ line: i + 1, pattern: "sentry_sdk", snippet: trimmed });
     } else if (isBaselineFile) {
-      const codeOnly = stripInlineHashComment(line);
       const ratePrefix = /\btraces_sample_rate\s*=\s*/.exec(codeOnly);
       if (ratePrefix) {
         const expr = extractPythonKeywordArgExpr(
@@ -753,13 +711,13 @@ function scanPhpOrLaravelFile(
 ): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
-  const nonCode = stripCommentsAndBlank(lines, column);
+  const { nonCode, codeLines } = maskComments(lines, column);
   const isLaravelSentryConfig =
     column === "laravel" && relPath.replaceAll(path.sep, "/").endsWith("config/sentry.php");
   for (let i = 0; i < lines.length; i++) {
     if (nonCode[i]) continue;
-    const line = lines[i];
-    const trimmed = line.trim();
+    const codeLine = codeLines[i];
+    const trimmed = lines[i].trim();
     if (relPath.endsWith(".env.example") && column === "laravel") {
       const m = /^(SENTRY_[A-Z0-9_]+)=(.*)$/.exec(trimmed);
       if (m) {
@@ -780,10 +738,10 @@ function scanPhpOrLaravelFile(
       continue;
     }
     if (isBaselineFile) {
-      const ratePrefix = /['"]traces_sample_rate['"]\s*=>\s*/.exec(line);
+      const ratePrefix = /['"]traces_sample_rate['"]\s*=>\s*/.exec(codeLine);
       if (ratePrefix) {
         const cleanExpr = extractPhpArrayValueExpr(
-          lines,
+          codeLines,
           nonCode,
           i,
           ratePrefix.index + ratePrefix[0].length,
@@ -800,7 +758,7 @@ function scanPhpOrLaravelFile(
         }
       }
     }
-    if (!isBaselineFile && (/\\Sentry\\/.test(line) || /\bSentrySdk\b/.test(line) || /Sentry\\Laravel\\/.test(line))) {
+    if (!isBaselineFile && (/\\Sentry\\/.test(codeLine) || /\bSentrySdk\b/.test(codeLine) || /Sentry\\Laravel\\/.test(codeLine))) {
       hits.push({ line: i + 1, pattern: "Sentry PHP call", snippet: trimmed });
     }
   }
@@ -810,16 +768,16 @@ function scanPhpOrLaravelFile(
 function scanGoFile(content: string, isBaselineFile: boolean): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
-  const nonCode = stripCommentsAndBlank(lines, "go");
+  const { nonCode, codeLines } = maskComments(lines, "go");
   for (let i = 0; i < lines.length; i++) {
     if (nonCode[i]) continue;
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!isBaselineFile && /\b(sentry|sentryotlp|sentryhttp)\./.test(line)) {
+    const codeLine = codeLines[i];
+    const trimmed = lines[i].trim();
+    if (!isBaselineFile && /\b(sentry|sentryotlp|sentryhttp)\./.test(codeLine)) {
       hits.push({ line: i + 1, pattern: "sentry Go SDK", snippet: trimmed });
     } else if (isBaselineFile) {
-      const rateMatch = /\bTracesSampleRate\s*:\s*([^,}\n]+)/.exec(line);
-      if (rateMatch && !isRateOne(rateMatch[1].replace(/\/\/.*$/, ""))) {
+      const rateMatch = /\bTracesSampleRate\s*:\s*([^,}\n]+)/.exec(codeLine);
+      if (rateMatch && !isRateOne(rateMatch[1])) {
         hits.push({
           line: i + 1,
           pattern: "non-baseline TracesSampleRate (baseline must be 1.0)",
@@ -827,7 +785,7 @@ function scanGoFile(content: string, isBaselineFile: boolean): PatternHit[] {
         });
       }
     }
-    if (/["'](?:gen_ai|sentry)\.[^"']+["']/.test(line)) {
+    if (/["'](?:gen_ai|sentry)\.[^"']+["']/.test(codeLine)) {
       hits.push({ line: i + 1, pattern: "gen_ai/sentry OTel attribute", snippet: trimmed });
     }
   }
@@ -837,16 +795,16 @@ function scanGoFile(content: string, isBaselineFile: boolean): PatternHit[] {
 function scanRustFile(content: string, isBaselineFile: boolean): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
-  const nonCode = stripCommentsAndBlank(lines, "rust");
+  const { nonCode, codeLines } = maskComments(lines, "rust");
   for (let i = 0; i < lines.length; i++) {
     if (nonCode[i]) continue;
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!isBaselineFile && /\bsentry::/.test(line)) {
+    const codeLine = codeLines[i];
+    const trimmed = lines[i].trim();
+    if (!isBaselineFile && /\bsentry::/.test(codeLine)) {
       hits.push({ line: i + 1, pattern: "sentry::", snippet: trimmed });
     } else if (isBaselineFile) {
-      const rateMatch = /\btraces_sample_rate\s*:\s*([^,}\n]+)/.exec(line);
-      if (rateMatch && !isRateOne(rateMatch[1].replace(/\/\/.*$/, ""))) {
+      const rateMatch = /\btraces_sample_rate\s*:\s*([^,}\n]+)/.exec(codeLine);
+      if (rateMatch && !isRateOne(rateMatch[1])) {
         hits.push({
           line: i + 1,
           pattern: "non-baseline traces_sample_rate (baseline must be 1.0)",
@@ -854,7 +812,7 @@ function scanRustFile(content: string, isBaselineFile: boolean): PatternHit[] {
         });
       }
     }
-    if (/["']?(?:sentry\.op|gen_ai\.[a-z0-9_.]+)["']?\s*=/.test(line)) {
+    if (/["']?(?:sentry\.op|gen_ai\.[a-z0-9_.]+)["']?\s*=/.test(codeLine)) {
       hits.push({ line: i + 1, pattern: "gen_ai/sentry tracing field", snippet: trimmed });
     }
   }

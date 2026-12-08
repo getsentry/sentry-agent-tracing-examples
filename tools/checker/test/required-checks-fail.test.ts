@@ -1140,6 +1140,29 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(badMulti, "subagent-nested").status, "fail");
     assert.equal(checkStatus(badMulti, "handoff-order").status, "fail");
 
+    // Valid sequential P7 sibling handoff topology skips subagent-nested and passes handoff-order.
+    const handoffLead = structuredClone(agent1);
+    handoffLead.parent_span_id = root1.span_id;
+    const handoffAgent = structuredClone(handoffLead);
+    handoffAgent.span_id = "2222222222222223";
+    handoffAgent.start_timestamp = handoffLead.timestamp + 0.05;
+    handoffAgent.timestamp = handoffLead.timestamp + 0.35;
+    handoffAgent.data["gen_ai.agent.name"] = "researcher";
+    const handoffModel = structuredClone(model1);
+    handoffModel.span_id = "2222222222222224";
+    handoffModel.parent_span_id = handoffAgent.span_id;
+    handoffModel.start_timestamp = handoffAgent.start_timestamp + 0.02;
+    handoffModel.timestamp = handoffAgent.timestamp - 0.02;
+    handoffModel.data["gen_ai.agent.name"] = "researcher";
+    const p7Handoff = evalFixture(
+      multiManifest,
+      "handoff",
+      { spans: [root1, handoffLead, model1, handoffAgent, handoffModel], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(p7Handoff, "subagent-nested").status, "skipped");
+    assert.equal(checkStatus(p7Handoff, "handoff-order").status, "pass");
+
     // Nested subagent with mismatched gen_ai.conversation.id fails subagent-conversation.
     const nestedBadConv = structuredClone(agent2);
     nestedBadConv.parent_span_id = agent1.span_id;
@@ -1314,6 +1337,21 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(orderFail, "retrieval-before-answer").status, "fail");
+
+    // Op-only gen_ai.embeddings span starting after lateRetrieval must NOT count as an answer span.
+    const lateEmbed = structuredClone(answerSpan);
+    lateEmbed.span_id = "ebeb000011112222";
+    lateEmbed.op = "gen_ai.embeddings";
+    delete lateEmbed.data["gen_ai.operation.name"];
+    lateEmbed.start_timestamp = lateRetrieval.timestamp + 0.1;
+    lateEmbed.timestamp = lateRetrieval.timestamp + 0.2;
+    const opOnlyEmbedFail = evalFixture(
+      ragManifest,
+      "ask",
+      { spans: [noRagSpans[0], answerSpan, lateRetrieval, lateEmbed], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(opOnlyEmbedFail, "retrieval-before-answer").status, "fail");
 
     // Retrieval in Turn 1 and answer model call in Turn 2 fails retrieval-before-answer.
     const sepRetRoot = structuredClone(turn1.roots[0]);

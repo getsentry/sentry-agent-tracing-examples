@@ -8,6 +8,7 @@ import {
   isAgentSpan,
   isAiSpan,
   isDecideSpan,
+  isEmbeddingsSpan,
   isErrorStatus,
   isModelCallSpan,
   isToolSpan,
@@ -159,7 +160,7 @@ export function evaluateSharedChecks(
             if (!asNonEmptyString(s.data["gen_ai.response.model"])) missing.push("gen_ai.response.model");
             const inTok = asNumber(s.data["gen_ai.usage.input_tokens"]);
             if (inTok === undefined || inTok <= 0) missing.push("gen_ai.usage.input_tokens>0");
-            if (getOperationName(s) !== "embeddings") {
+            if (!isEmbeddingsSpan(s)) {
               const outTok = asNumber(s.data["gen_ai.usage.output_tokens"]);
               if (outTok === undefined || outTok <= 0) missing.push("gen_ai.usage.output_tokens>0");
             }
@@ -208,7 +209,7 @@ export function evaluateSharedChecks(
             bad.push(s.span_id);
             issues.push(`${s.span_id}: reasoning (${reasoning}) > output (${out})`);
           }
-          const effectiveOut = out ?? (getOperationName(s) === "embeddings" ? 0 : undefined);
+          const effectiveOut = out ?? (isEmbeddingsSpan(s) ? 0 : undefined);
           if (
             total !== undefined &&
             inp !== undefined &&

@@ -227,11 +227,11 @@ jobs:
                 "--search",
                 `in:title "${title}"`,
                 "--json",
-                "number",
+                "number,title",
               ],
               { encoding: "utf8" },
             );
-            const existing = JSON.parse(existingRaw);
+            const existing = JSON.parse(existingRaw).filter((issue) => issue && issue.title === title);
             if (existing.length > 0) {
               execFileSync(
                 "gh",

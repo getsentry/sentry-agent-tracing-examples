@@ -149,6 +149,16 @@ test("ledger marker and pattern scanners handle block comments, inner trailing m
     isBaselineFile: true,
   });
   assert.deepEqual(commentedInitHits, []);
+
+  // Non-baseline Python file ignores sentry_sdk inside trailing # comments.
+  const pyCommentHits = scanFileSentryPatterns({
+    column: "python",
+    framework: "pydantic-ai",
+    relPath: "helpers.py",
+    content: 'print("ok")  # see sentry_sdk docs\n',
+    isBaselineFile: false,
+  });
+  assert.deepEqual(pyCommentHits, []);
 });
 
 test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skips visible entries, and fails on lookup errors", () => {
