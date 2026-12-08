@@ -659,30 +659,84 @@ export function evaluateRowChecks(
           results.push(makeResult(def, "inconclusive", "Fewer than 2 invoke_agent spans captured."));
           break;
         }
-        const roots = agents.filter((a) => !findAncestors(a, tree.byKey).some(isAgentSpan));
-        const subagents = agents.filter((a) => findAncestors(a, tree.byKey).some(isAgentSpan));
-        if (roots.length >= 1 && subagents.length >= 1) {
+        const expectedTurns = manifest.scenarios[ctx.scenarioName]?.turns;
+        const agentTraces = [...tree.aiTraces.entries()].filter(([, traceSpans]) =>
+          traceSpans.some(isAgentSpan),
+        );
+        const traceSummaries = agentTraces.map(([, traceSpans]) => {
+          const traceAgents = traceSpans.filter(isAgentSpan);
+          const traceRoots = traceAgents.filter((a) => !findAncestors(a, tree.byKey).some(isAgentSpan));
+          const traceSubagents = traceAgents.filter((a) => findAncestors(a, tree.byKey).some(isAgentSpan));
+          return { traceSpans, traceAgents, traceRoots, traceSubagents };
+        });
+        const roots = traceSummaries.flatMap((t) => t.traceRoots);
+        const subagents = traceSummaries.flatMap((t) => t.traceSubagents);
+        if (subagents.length >= 1 && traceSummaries.length >= 1) {
+          const unnestedRootTraces = traceSummaries.filter((t) => t.traceRoots.length !== 1);
+          const extraTraceRoots =
+            expectedTurns !== undefined && traceSummaries.length > expectedTurns
+              ? traceSummaries.slice(expectedTurns).flatMap((t) => t.traceRoots)
+              : [];
+          const orchestratorNames = new Set(
+            traceSummaries
+              .filter((t) => t.traceRoots.length === 1 && t.traceSubagents.length >= 1)
+              .map((t) => asNonEmptyString(t.traceRoots[0]?.data["gen_ai.agent.name"]))
+              .filter((n): n is string => Boolean(n)),
+          );
+          const straySingleRootTraces =
+            orchestratorNames.size > 0
+              ? traceSummaries.filter((t) => {
+                  if (t.traceRoots.length !== 1 || t.traceSubagents.length > 0) return false;
+                  const rootName = asNonEmptyString(t.traceRoots[0]?.data["gen_ai.agent.name"]);
+                  return !rootName || !orchestratorNames.has(rootName);
+                })
+              : [];
+
+          if (
+            unnestedRootTraces.length === 0 &&
+            extraTraceRoots.length === 0 &&
+            straySingleRootTraces.length === 0
+          ) {
+            results.push(
+              makeResult(
+                def,
+                "pass",
+                `${subagents.length} subagent span(s) nested under orchestrator.`,
+                subagents.map((s) => s.span_id),
+              ),
+            );
+            break;
+          }
+
+          const offendingIds = [
+            ...unnestedRootTraces.flatMap((t) => t.traceRoots.map((r) => r.span_id)),
+            ...straySingleRootTraces.flatMap((t) => t.traceRoots.map((r) => r.span_id)),
+            ...extraTraceRoots.map((r) => r.span_id),
+          ];
           results.push(
-            makeResult(def, "pass", `${subagents.length} subagent span(s) nested under orchestrator.`, subagents.map((s) => s.span_id)),
+            makeResult(
+              def,
+              "fail",
+              "Found un-nested top-level agent span(s); every in-process subagent must descend from the orchestrator in the same trace.",
+              offendingIds.length > 0 ? offendingIds : agents.map((s) => s.span_id),
+            ),
           );
           break;
         }
         if (subagents.length === 0 && roots.length >= 2) {
-          const distinctNames = new Set(
-            agents
-              .map((a) => asNonEmptyString(a.data["gen_ai.agent.name"]))
-              .filter((n): n is string => Boolean(n)),
-          );
-          const agentTraces = [...tree.aiTraces.entries()].filter(([, traceSpans]) =>
-            traceSpans.some(isAgentSpan),
-          );
+          const withinTurnBudget =
+            expectedTurns === undefined || traceSummaries.length <= expectedTurns;
           const isSequentialSiblingHandoff =
-            distinctNames.size >= 2 &&
-            agentTraces.length >= 1 &&
-            agentTraces.every(([, traceSpans]) => {
-              const topAgents = traceSpans
-                .filter(isAgentSpan)
-                .sort((a, b) => a.start_timestamp - b.start_timestamp);
+            withinTurnBudget &&
+            traceSummaries.length >= 1 &&
+            traceSummaries.every(({ traceSpans, traceAgents, traceRoots }) => {
+              const traceDistinctNames = new Set(
+                traceAgents
+                  .map((a) => asNonEmptyString(a.data["gen_ai.agent.name"]))
+                  .filter((n): n is string => Boolean(n)),
+              );
+              if (traceDistinctNames.size < 2) return false;
+              const topAgents = [...traceRoots].sort((a, b) => a.start_timestamp - b.start_timestamp);
               if (topAgents.length < 2) return false;
               const parentIds = new Set(topAgents.map((a) => a.parent_span_id ?? ""));
               if (parentIds.size !== 1) return false;
@@ -699,7 +753,7 @@ export function evaluateRowChecks(
                   (max, m) => Math.max(max, m.timestamp),
                   -Infinity,
                 );
-                if (curr.start_timestamp < prev.timestamp || curr.start_timestamp < lastModelEnd) {
+                if (curr.start_timestamp < lastModelEnd) {
                   return false;
                 }
               }

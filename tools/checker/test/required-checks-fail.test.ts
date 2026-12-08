@@ -1164,6 +1164,25 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(p7Handoff, "subagent-nested").status, "skipped");
     assert.equal(checkStatus(p7Handoff, "handoff-order").status, "pass");
 
+    // Overlapping P7 sibling handoff after source's last model call (before source agent ends) still skips subagent-nested.
+    const overlappingTarget = structuredClone(handoffAgent);
+    overlappingTarget.span_id = "2222222222222225";
+    overlappingTarget.start_timestamp = model1.timestamp + 0.02;
+    overlappingTarget.timestamp = handoffLead.timestamp + 0.35;
+    const overlappingModel = structuredClone(handoffModel);
+    overlappingModel.span_id = "2222222222222226";
+    overlappingModel.parent_span_id = overlappingTarget.span_id;
+    overlappingModel.start_timestamp = overlappingTarget.start_timestamp + 0.02;
+    overlappingModel.timestamp = overlappingTarget.timestamp - 0.02;
+    const p7Overlapping = evalFixture(
+      multiManifest,
+      "handoff",
+      { spans: [root1, handoffLead, model1, overlappingTarget, overlappingModel], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(p7Overlapping, "subagent-nested").status, "skipped");
+    assert.equal(checkStatus(p7Overlapping, "handoff-order").status, "pass");
+
     // Sibling handoff without descendant model calls on source agent must not false-pass.
     const p7MissingSourceModel = evalFixture(
       multiManifest,
@@ -1189,6 +1208,22 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(subConvFail, "subagent-conversation").status, "fail");
     // Orchestrator conversation-boundary must ignore nested subagent's gen_ai.conversation.id.
     assert.equal(checkStatus(subConvFail, "conversation-boundary").status, "pass");
+
+    // Partial nesting (one nested worker + one sibling root worker) must fail subagent-nested.
+    const nestedWorker = structuredClone(handoffAgent);
+    nestedWorker.span_id = "2222222222222227";
+    nestedWorker.parent_span_id = handoffLead.span_id;
+    const siblingWorker = structuredClone(handoffAgent);
+    siblingWorker.span_id = "2222222222222228";
+    siblingWorker.parent_span_id = root1.span_id;
+    const partialNested = evalFixture(
+      multiManifest,
+      "handoff",
+      { spans: [root1, handoffLead, model1, nestedWorker, siblingWorker], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(partialNested, "subagent-nested").status, "fail");
+    assert.equal(partialNested.passed, false);
 
     // Board framework worker with neither parent_span_id nor links fails cross-process-link.
     const unlinkedWorker = structuredClone(agent1);
