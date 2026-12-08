@@ -159,6 +159,49 @@ test("ledger marker and pattern scanners handle block comments, inner trailing m
     isBaselineFile: false,
   });
   assert.deepEqual(pyCommentHits, []);
+
+  // Assigned multiline Python strings do not desync block state and hide subsequent sentry_sdk calls.
+  const pyMultilineHits = scanFileSentryPatterns({
+    column: "python",
+    framework: "pydantic-ai",
+    relPath: "helpers.py",
+    content: 'query = """\nSELECT 1\n"""\nsentry_sdk.capture_message("leak")\n',
+    isBaselineFile: false,
+  });
+  assert.equal(pyMultilineHits.length, 1);
+  assert.equal(pyMultilineHits[0].line, 4);
+  assert.equal(pyMultilineHits[0].pattern, "sentry_sdk");
+
+  // Baseline Python and PHP files flag non-init SDK calls while keeping init clean.
+  const pyBaselineNonInitHits = scanFileSentryPatterns({
+    column: "python",
+    framework: "pydantic-ai",
+    relPath: "app.py",
+    content: [
+      "import sentry_sdk",
+      "sentry_sdk.init(dsn=dsn, traces_sample_rate=1.0)",
+      'sentry_sdk.start_span(op="gen_ai.chat")',
+    ].join("\n"),
+    isBaselineFile: true,
+  });
+  assert.equal(pyBaselineNonInitHits.length, 1);
+  assert.equal(pyBaselineNonInitHits[0].line, 3);
+  assert.equal(pyBaselineNonInitHits[0].pattern, "sentry_sdk outside baseline init");
+
+  const phpBaselineNonInitHits = scanFileSentryPatterns({
+    column: "php",
+    framework: "openai-php",
+    relPath: "index.php",
+    content: [
+      "<?php",
+      "\\Sentry\\init(['traces_sample_rate' => 1.0]);",
+      "\\Sentry\\captureMessage('leak');",
+    ].join("\n"),
+    isBaselineFile: true,
+  });
+  assert.equal(phpBaselineNonInitHits.length, 1);
+  assert.equal(phpBaselineNonInitHits[0].line, 3);
+  assert.equal(phpBaselineNonInitHits[0].pattern, "Sentry PHP call outside baseline init");
 });
 
 test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skips visible entries, and fails on lookup errors", () => {
