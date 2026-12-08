@@ -649,6 +649,7 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
       scenarios: {
         route: { name: "route", run: "", turns: 1 },
         "out-of-scope": { name: "out-of-scope", run: "", turns: 1 },
+        "provider-error": { name: "provider-error", run: "", turns: 1, modes: ["emulated"] },
       },
       privacy: [],
       expectedFailures: [],
@@ -1521,6 +1522,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       scenarios: {
         route: { name: "route", run: "", turns: 1 },
         "out-of-scope": { name: "out-of-scope", run: "", turns: 1 },
+        "provider-error": { name: "provider-error", run: "", turns: 1, modes: ["emulated"] },
       },
       privacy: [],
       expectedFailures: [],
@@ -1601,6 +1603,40 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(oosPass, "agent-name-on-children").status, "skipped");
     assert.equal(checkStatus(oosPass, "out-of-scope-no-agent").status, "pass");
     assert.equal(oosPass.passed, true);
+
+    // Provider error on gate decide (no agent spans, no output messages) skips agent/content checks and passes classifier provider-error.
+    const failedDecide = structuredClone(validOosDecide);
+    failedDecide.status = "error";
+    delete failedDecide.data["gen_ai.output.messages"];
+    delete failedDecide.data["gen_ai.usage.input_tokens"];
+    delete failedDecide.data["gen_ai.usage.output_tokens"];
+    delete failedDecide.data["gen_ai.usage.total_tokens"];
+    delete failedDecide.data["gen_ai.usage.cache_read.input_tokens"];
+    delete failedDecide.data["gen_ai.usage.reasoning.output_tokens"];
+    const clsErrPass = evalFixture(
+      clsManifest,
+      "provider-error",
+      {
+        spans: [turn1.roots[0], failedDecide],
+        events: [
+          {
+            event_id: "ev-decide-err",
+            trace_id: turn1.roots[0].trace_id,
+            tags: { "gen_ai.conversation.id": String(failedDecide.data["gen_ai.conversation.id"]) },
+          },
+        ],
+        logs: [],
+        checkIns: [],
+        rawTexts: [],
+        failures: [],
+        forwardingErrors: [],
+      },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(clsErrPass, "decision-before-agent").status, "skipped");
+    assert.equal(checkStatus(clsErrPass, "decision-content").status, "skipped");
+    assert.equal(checkStatus(clsErrPass, "provider-error-is-issue").status, "pass");
+    assert.equal(clsErrPass.passed, true);
   }
 
   // Loopback HTTP spans to non-model emulators (distinct port) are classified as app spans, not model API calls.

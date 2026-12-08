@@ -28,6 +28,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: pnpm --dir tools/checker ledger watch
+      - name: Regenerate ledger reports
+        run: pnpm --dir tools/checker ledger report
       - name: Open PR for closed upstream items
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:

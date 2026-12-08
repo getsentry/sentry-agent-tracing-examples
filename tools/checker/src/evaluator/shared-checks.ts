@@ -289,8 +289,11 @@ export function evaluateSharedChecks(
 
       case "agents-named": {
         if (agentSpans.length === 0) {
-          if (scenarioName === "out-of-scope") {
-            results.push(makeResult(def, "skipped", "No invoke_agent spans expected in out-of-scope."));
+          if (
+            scenarioName === "out-of-scope" ||
+            (manifest.row === "classifier" && scenarioName === "provider-error")
+          ) {
+            results.push(makeResult(def, "skipped", `No invoke_agent spans expected in ${scenarioName}.`));
           } else {
             results.push(makeResult(def, "inconclusive", "No invoke_agent spans captured."));
           }
@@ -322,8 +325,11 @@ export function evaluateSharedChecks(
           .map((s) => ({ span: s, agent: nearestAncestor(s, tree.byKey, isAgentSpan) }))
           .filter((pair): pair is { span: CapturedSpan; agent: CapturedSpan } => Boolean(pair.agent));
         if (childrenWithAgent.length === 0) {
-          if (scenarioName === "out-of-scope") {
-            results.push(makeResult(def, "skipped", "No agent children expected in out-of-scope."));
+          if (
+            scenarioName === "out-of-scope" ||
+            (manifest.row === "classifier" && scenarioName === "provider-error")
+          ) {
+            results.push(makeResult(def, "skipped", `No agent children expected in ${scenarioName}.`));
           } else {
             results.push(makeResult(def, "inconclusive", "No model-call or tool spans under an invoke_agent ancestor."));
           }

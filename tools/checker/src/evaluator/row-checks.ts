@@ -1158,8 +1158,8 @@ export function evaluateRowChecks(
       }
 
       case "decision-before-agent": {
-        if (scenarioName === "out-of-scope") {
-          results.push(makeResult(def, "skipped", "No agent runs in out-of-scope."));
+        if (scenarioName === "out-of-scope" || scenarioName === "provider-error") {
+          results.push(makeResult(def, "skipped", `No agent or routed call expected in ${scenarioName}.`));
           break;
         }
         const decides = tree.spans.filter(isDecideSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
@@ -1197,6 +1197,10 @@ export function evaluateRowChecks(
       }
 
       case "decision-content": {
+        if (scenarioName === "provider-error") {
+          results.push(makeResult(def, "skipped", "Applies only to non-error decide spans (provider-error checked by provider-error-is-issue)."));
+          break;
+        }
         const decides = tree.spans.filter(isDecideSpan);
         if (decides.length === 0) {
           results.push(makeResult(def, "inconclusive", "No decide spans captured."));
