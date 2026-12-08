@@ -1312,6 +1312,15 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(boardLinkedPass, "cross-process-link").status, "pass");
 
+    // Listing a worker name first in manifest.agents must not misidentify the worker as the lead.
+    const boardSwappedAgentsPass = evalFixture(
+      { ...multiManifest, framework: "board", agents: ["researcher", "orchestrator"] },
+      "handoff",
+      { spans: [root1, leadAgent, linkedWorker], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(boardSwappedAgentsPass, "cross-process-link").status, "pass");
+
     // Linking to a non-lead span in the lead's trace (e.g. HTTP root) fails cross-process-link.
     const wrongSpanLinkedWorker = structuredClone(linkedWorker);
     wrongSpanLinkedWorker.links = [{ trace_id: root1.trace_id, span_id: root1.span_id }];
@@ -1449,6 +1458,32 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(sepTurnFail, "retrieval-before-answer").status, "fail");
+
+    // An early retrieval does not mask a second late retrieval ending after the answer model call starts.
+    const earlyRetrieval = structuredClone(lateRetrieval);
+    earlyRetrieval.span_id = "1111222233339991";
+    earlyRetrieval.start_timestamp = answerSpan.start_timestamp - 0.5;
+    earlyRetrieval.timestamp = answerSpan.start_timestamp - 0.2;
+    const mixedRetrievalFail = evalFixture(
+      ragManifest,
+      "ask",
+      { spans: [noRagSpans[0], earlyRetrieval, answerSpan, lateRetrieval], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mixedRetrievalFail, "retrieval-before-answer").status, "fail");
+
+    // Agentic RAG: an initial tool-selection model call before retrieval followed by a final answer call after retrieval passes.
+    const finalAnswerSpan = structuredClone(answerSpan);
+    finalAnswerSpan.span_id = "1111222233339992";
+    finalAnswerSpan.start_timestamp = lateRetrieval.timestamp + 0.1;
+    finalAnswerSpan.timestamp = lateRetrieval.timestamp + 0.3;
+    const agenticRagPass = evalFixture(
+      ragManifest,
+      "ask",
+      { spans: [noRagSpans[0], answerSpan, lateRetrieval, finalAnswerSpan], ...emptyExtras },
+      base.calls.slice(0, 2),
+    );
+    assert.equal(checkStatus(agenticRagPass, "retrieval-before-answer").status, "pass");
   }
 
   // 5. mcp: client-tool-span, server-in-client-trace, mcp-tool-error

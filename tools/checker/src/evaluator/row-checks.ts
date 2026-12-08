@@ -934,21 +934,61 @@ export function evaluateRowChecks(
           results.push(makeResult(def, "fail", "No agent spans captured."));
           break;
         }
-        const leadNameHint = manifest.agents[0];
-        const namedLeads = leadNameHint
-          ? agents.filter((a) => asNonEmptyString(a.data["gen_ai.agent.name"]) === leadNameHint)
-          : [];
+        const agentByKey = new Map(agents.map((a) => [spanKey(a.trace_id, a.span_id), a]));
+        const hasOutgoingAgentLink = new Set<CapturedSpan>();
+        const linkTargetAgents = new Set<CapturedSpan>();
+        const ancestorAgents = new Set<CapturedSpan>();
+
+        for (const agent of agents) {
+          const ancestors = findAncestors(agent, tree.byKey);
+          for (const anc of ancestors) {
+            if (isAgentSpan(anc)) ancestorAgents.add(anc);
+          }
+          for (const sp of [agent, ...ancestors]) {
+            for (const link of sp.links ?? []) {
+              const target = agentByKey.get(spanKey(link.trace_id, link.span_id));
+              if (target && target !== agent) {
+                linkTargetAgents.add(target);
+                hasOutgoingAgentLink.add(agent);
+              }
+            }
+          }
+        }
+
+        const structuralLeads = agents.filter(
+          (a) =>
+            (linkTargetAgents.has(a) || ancestorAgents.has(a)) &&
+            !findAncestors(a, tree.byKey).some(isAgentSpan) &&
+            !hasOutgoingAgentLink.has(a),
+        );
+
         let leadAgents: CapturedSpan[];
-        if (namedLeads.length > 0) {
-          leadAgents = namedLeads;
+        if (structuralLeads.length > 0) {
+          const leadNames = new Set(
+            structuralLeads
+              .map((a) => asNonEmptyString(a.data["gen_ai.agent.name"]))
+              .filter((n): n is string => n !== undefined),
+          );
+          const structuralSet = new Set(structuralLeads);
+          leadAgents = agents.filter((a) => {
+            if (structuralSet.has(a)) return true;
+            if (findAncestors(a, tree.byKey).some(isAgentSpan) || hasOutgoingAgentLink.has(a)) {
+              return false;
+            }
+            const name = asNonEmptyString(a.data["gen_ai.agent.name"]);
+            return name !== undefined && leadNames.has(name);
+          });
         } else {
-          const firstLead = agents[0];
+          const topLevelAgents = agents.filter(
+            (a) => !findAncestors(a, tree.byKey).some(isAgentSpan),
+          );
+          const firstLead = topLevelAgents[0] ?? agents[0];
           const firstName = asNonEmptyString(firstLead.data["gen_ai.agent.name"]);
           leadAgents = agents.filter(
             (a) =>
               a === firstLead ||
-              (a.trace_id === firstLead.trace_id &&
-                firstName !== undefined &&
+              (firstName !== undefined &&
+                !findAncestors(a, tree.byKey).some(isAgentSpan) &&
                 asNonEmptyString(a.data["gen_ai.agent.name"]) === firstName),
           );
         }
@@ -1125,9 +1165,9 @@ export function evaluateRowChecks(
           const a = t.spans.filter((s) => isModelCallSpan(s) && !isEmbeddingsSpan(s));
           if (r.length === 0 || a.length === 0) continue;
           matchedTurns++;
-          const earliestRetEnd = Math.min(...r.map((x) => x.timestamp));
+          const latestRetEnd = Math.max(...r.map((x) => x.timestamp));
           const latestAnsStart = Math.max(...a.map((x) => x.start_timestamp));
-          if (earliestRetEnd > latestAnsStart) {
+          if (latestRetEnd > latestAnsStart) {
             ordered = false;
             badSpans.push(...r.map((x) => x.span_id), ...a.map((x) => x.span_id));
           }
