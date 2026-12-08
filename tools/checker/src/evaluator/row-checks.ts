@@ -966,7 +966,11 @@ export function evaluateRowChecks(
       // --- mcp ---
       case "client-tool-span": {
         const clientTools = tree.spans.filter(
-          (s) => isToolSpan(s) && Boolean(asNonEmptyString(s.data["gen_ai.tool.name"])),
+          (s) =>
+            isToolSpan(s) &&
+            s.op !== "mcp.server" &&
+            Boolean(asNonEmptyString(s.data["gen_ai.tool.name"])) &&
+            !findAncestors(s, tree.byKey).some((a) => a.op === "mcp.server"),
         );
         results.push(
           clientTools.length > 0

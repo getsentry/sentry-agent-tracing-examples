@@ -288,7 +288,11 @@ export function evaluateSharedChecks(
 
       case "agents-named": {
         if (agentSpans.length === 0) {
-          results.push(makeResult(def, "inconclusive", "No invoke_agent spans captured."));
+          if (scenarioName === "out-of-scope") {
+            results.push(makeResult(def, "skipped", "No invoke_agent spans expected in out-of-scope."));
+          } else {
+            results.push(makeResult(def, "inconclusive", "No invoke_agent spans captured."));
+          }
           break;
         }
         const allowed = new Set(manifest.agents);
@@ -317,7 +321,11 @@ export function evaluateSharedChecks(
           .map((s) => ({ span: s, agent: nearestAncestor(s, tree.byKey, isAgentSpan) }))
           .filter((pair): pair is { span: CapturedSpan; agent: CapturedSpan } => Boolean(pair.agent));
         if (childrenWithAgent.length === 0) {
-          results.push(makeResult(def, "inconclusive", "No model-call or tool spans under an invoke_agent ancestor."));
+          if (scenarioName === "out-of-scope") {
+            results.push(makeResult(def, "skipped", "No agent children expected in out-of-scope."));
+          } else {
+            results.push(makeResult(def, "inconclusive", "No model-call or tool spans under an invoke_agent ancestor."));
+          }
           break;
         }
         const bad: string[] = [];

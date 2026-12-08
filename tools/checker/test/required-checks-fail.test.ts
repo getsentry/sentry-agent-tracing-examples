@@ -89,6 +89,27 @@ test("expected failure that now passes yields passed:true and populates unexpect
   assert.equal(res.passed, true);
   assert.equal(res.unexpectedPasses.includes("agents-named"), true);
   assert.equal(res.unexpectedPasses.includes("agent-name-on-children"), true);
+
+  // expected-failures must NOT exempt inconclusive required checks from failing the scenario.
+  const fxInconclusive = loadJsSpanV2Fixture("provider-error");
+  const errRoot = fxInconclusive.capture.spans.find((s) => s.op.startsWith("http.server"))!;
+  fxInconclusive.capture.spans = fxInconclusive.capture.spans
+    .filter((s) => !isAgentSpan(s))
+    .map((s) => {
+      if (isModelCallSpan(s)) {
+        s.parent_span_id = errRoot.span_id;
+      }
+      return s;
+    });
+  const resInconclusive = evalFixture(
+    fxInconclusive.manifest,
+    "provider-error",
+    fxInconclusive.capture,
+    fxInconclusive.calls,
+  );
+  assert.equal(checkStatus(resInconclusive, "agents-named").status, "inconclusive");
+  assert.equal(resInconclusive.inconclusiveChecks.includes("agents-named"), true);
+  assert.equal(resInconclusive.passed, false);
 });
 
 test("every shared required check is seen failing on mutated real captures", () => {
@@ -1376,6 +1397,19 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(mcpNestedPass, "server-in-client-trace").status, "pass");
 
+    // Server-side execute_tool beneath mcp.server must NOT satisfy client-tool-span.
+    const serverSideTool = structuredClone(clientTool);
+    serverSideTool.span_id = "abab000011112222";
+    serverSideTool.trace_id = separateMcpServer.trace_id;
+    serverSideTool.parent_span_id = separateMcpServer.span_id;
+    const serverOnlyToolFail = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...noTools, separateMcpServer, serverSideTool], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(serverOnlyToolFail, "client-tool-span").status, "fail");
+
     separateMcpServer.trace_id = turn1.roots[0].trace_id;
     separateMcpServer.status = "ok";
     const mcpErrFail = evalFixture(
@@ -1454,6 +1488,27 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(inAgentPass, "decision-before-agent").status, "pass");
+
+    // Valid out-of-scope capture (no invoke_agent spans) skips agents-named and agent-name-on-children and passes.
+    const validOosDecide = structuredClone(lateGate);
+    validOosDecide.status = "ok";
+    validOosDecide.parent_span_id = turn1.roots[0].span_id;
+    validOosDecide.data["gen_ai.input.messages"] = JSON.stringify({
+      questions: [{ id: "in_scope", choices: ["yes", "no"] }],
+    });
+    validOosDecide.data["gen_ai.output.messages"] = JSON.stringify({
+      answers: [{ id: "in_scope", answer: "no", confidence: 0.99 }],
+    });
+    const oosPass = evalFixture(
+      clsManifest,
+      "out-of-scope",
+      { spans: [turn1.roots[0], validOosDecide], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(oosPass, "agents-named").status, "skipped");
+    assert.equal(checkStatus(oosPass, "agent-name-on-children").status, "skipped");
+    assert.equal(checkStatus(oosPass, "out-of-scope-no-agent").status, "pass");
+    assert.equal(oosPass.passed, true);
   }
 
   // Loopback HTTP spans to non-model emulators (distinct port) are classified as app spans, not model API calls.

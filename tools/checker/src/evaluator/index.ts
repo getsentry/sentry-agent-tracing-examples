@@ -78,7 +78,7 @@ export function evaluateScenario(
       check.ledgerId = ledgerId;
     }
 
-    if (check.status === "inconclusive" && check.level === "required" && !check.expectedFailure) {
+    if (check.status === "inconclusive" && check.level === "required") {
       inconclusiveChecks.push(check.id);
     }
 
