@@ -136,6 +136,29 @@ function isModelApiHttpSpan(
   return false;
 }
 
+function isMcpToolCallSpan(span: CapturedSpan): boolean {
+  if (span.op !== "mcp.server") return false;
+  const method = asNonEmptyString(span.data["mcp.method.name"]);
+  if (method) return method === "tools/call";
+  const desc = span.description?.trim() ?? "";
+  if (desc) {
+    if (desc.startsWith("tools/call")) return true;
+    if (
+      /^(?:resources|prompts|notifications|logging|completion|roots|sampling)\//i.test(desc) ||
+      /^(?:tools\/list|initialize|ping)\b/i.test(desc)
+    ) {
+      return false;
+    }
+  }
+  if (
+    asNonEmptyString(span.data["gen_ai.tool.name"]) ||
+    asNonEmptyString(span.data["mcp.tool.name"])
+  ) {
+    return true;
+  }
+  return true;
+}
+
 function isRetrievalSpan(span: CapturedSpan): boolean {
   if (span.op === "gen_ai.memory.client" || getOperationName(span) === "search_memory") {
     return Boolean(asNonEmptyString(span.data["gen_ai.memory.store.id"]));
@@ -1137,11 +1160,37 @@ export function evaluateRowChecks(
             Boolean(asNonEmptyString(s.data["gen_ai.tool.name"])) &&
             !findAncestors(s, tree.byKey).some((a) => a.op === "mcp.server"),
         );
-        results.push(
-          clientTools.length > 0
-            ? makeResult(def, "pass", `${clientTools.length} client tool span(s) captured.`, clientTools.map((s) => s.span_id))
-            : makeResult(def, "fail", "No client-side execute_tool span with gen_ai.tool.name."),
+        const mcpToolCalls = tree.spans.filter(isMcpToolCallSpan);
+        const recordedToolCalls = countRecordedModelToolCalls(ctx.recordedCalls);
+        const minExpected = scenarioName === "call-tools" ? 2 : 1;
+        const expectedToolCalls = Math.max(
+          minExpected,
+          mcpToolCalls.length,
+          recordedToolCalls,
         );
+        if (clientTools.length === 0) {
+          results.push(
+            makeResult(def, "fail", "No client-side execute_tool span with gen_ai.tool.name."),
+          );
+        } else if (clientTools.length < expectedToolCalls) {
+          results.push(
+            makeResult(
+              def,
+              "fail",
+              `Captured ${clientTools.length} client tool span(s) for ${expectedToolCalls} expected MCP tool call(s).`,
+              clientTools.map((s) => s.span_id),
+            ),
+          );
+        } else {
+          results.push(
+            makeResult(
+              def,
+              "pass",
+              `${clientTools.length} client tool span(s) captured for ${expectedToolCalls} expected MCP tool call(s).`,
+              clientTools.map((s) => s.span_id),
+            ),
+          );
+        }
         break;
       }
 

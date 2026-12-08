@@ -1540,6 +1540,31 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(serverOnlyToolFail, "client-tool-span").status, "fail");
 
+    // Partial client instrumentation: two mcp.server tool calls with only one client execute_tool span fails client-tool-span.
+    const secondMcpServer = structuredClone(nestedMcpServer);
+    secondMcpServer.span_id = "3333333333333334";
+    secondMcpServer.data["mcp.method.name"] = "tools/call";
+    nestedMcpServer.data["mcp.method.name"] = "tools/call";
+    const partialClientToolFail = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...turn1.spans, nestedMcpServer, secondMcpServer], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(partialClientToolFail, "client-tool-span").status, "fail");
+
+    // Non-tool MCP protocol spans (like tools/list) do not inflate expected MCP tool calls.
+    const listToolsMcpServer = structuredClone(secondMcpServer);
+    listToolsMcpServer.span_id = "3333333333333335";
+    listToolsMcpServer.data["mcp.method.name"] = "tools/list";
+    const mcpWithListPass = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...turn1.spans, nestedMcpServer, listToolsMcpServer], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mcpWithListPass, "client-tool-span").status, "pass");
+
     separateMcpServer.trace_id = turn1.roots[0].trace_id;
     separateMcpServer.status = "ok";
     const mcpErrFail = evalFixture(
