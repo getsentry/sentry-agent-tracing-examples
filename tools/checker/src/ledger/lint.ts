@@ -191,7 +191,7 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
       }
     }
 
-    if (e.class === "app" && e.status !== "app-choice") {
+    if (e.class === "app" && e.status !== "app-choice" && e.status !== "todo") {
       errors.push(`${prefix}: class "app" entries must have status "app-choice"`);
     }
     if (e.class !== "app" && e.status === "app-choice") {
@@ -273,10 +273,10 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     }
   }
 
-  // Rule 3: ledger entries without markers must be `visible`
+  // Rule 3: ledger entries without markers must be `visible` (or `todo` while in progress)
   for (const e of entries) {
     const covered = coveredLinesByEntry.get(e.id) ?? [];
-    if (covered.length === 0 && e.status !== "visible") {
+    if (covered.length === 0 && e.status !== "visible" && e.status !== "todo") {
       errors.push(
         `${cell.relPath}/sentry-manual.yaml: entry "${e.id}" has status "${e.status}" but no markers in code (use status: visible if there is no code)`,
       );

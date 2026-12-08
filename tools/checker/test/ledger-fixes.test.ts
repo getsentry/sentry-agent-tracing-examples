@@ -274,6 +274,16 @@ test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skip
           checks: ["agents-named"],
           since: "2026-12-07",
         },
+        {
+          id: "wip-todo-gap",
+          what: "in-progress todo entry without markers",
+          why: "test",
+          class: "sdk",
+          owner: "sentry-javascript",
+          status: "todo",
+          checks: ["agents-named"],
+          since: "2026-12-07",
+        },
       ]),
       "utf8",
     );
@@ -291,6 +301,10 @@ test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skip
     assert.equal(changes[1].newStatus, "fixed-upstream");
     const afterLint = runLedgerLint({ repoRoot: tmpRepo });
     assert.equal(afterLint.ok, true);
+    assert.equal(
+      afterLint.results[0].warnings.some((w) => w.includes("wip-todo-gap")),
+      true,
+    );
 
     // Standalone marker with zero covered lines naming an unknown id must fail lint Rule 2.
     fs.appendFileSync(path.join(cellDir, "app.ts"), "// sentry-manual: unknown-empty\n", "utf8");

@@ -592,16 +592,38 @@ function validateDecisionSpan(span: CapturedSpan): string | undefined {
   if (answers.list.length < questions.list.length) {
     return `${span.span_id}: expected ${questions.list.length} answer(s), got ${answers.list.length}`;
   }
+  const anyAnswerHasKey = answers.list.some(
+    (a) =>
+      isPlainObject(a) &&
+      (asNonEmptyString(a.id) !== undefined || asNonEmptyString(a.key) !== undefined),
+  );
+  const questionKeys = new Set(
+    questions.list
+      .map((q) => asNonEmptyString(q.id) ?? asNonEmptyString(q.key))
+      .filter((k): k is string => k !== undefined),
+  );
   for (let i = 0; i < questions.list.length; i++) {
     const q = questions.list[i];
     const qKey = asNonEmptyString(q.id) ?? asNonEmptyString(q.key);
-    const matchedByKey =
-      qKey !== undefined
-        ? answers.list.find(
-            (a) => isPlainObject(a) && (asNonEmptyString(a.id) === qKey || asNonEmptyString(a.key) === qKey),
-          )
+    let ans: unknown;
+    if (qKey !== undefined && anyAnswerHasKey) {
+      ans = answers.list.find(
+        (a) =>
+          isPlainObject(a) &&
+          (asNonEmptyString(a.id) === qKey || asNonEmptyString(a.key) === qKey),
+      );
+    } else {
+      const candidate = answers.list[i];
+      const candidateKey = isPlainObject(candidate)
+        ? (asNonEmptyString(candidate.id) ?? asNonEmptyString(candidate.key))
         : undefined;
-    const ans = matchedByKey ?? answers.list[i];
+      ans =
+        candidateKey !== undefined &&
+        ((qKey !== undefined && candidateKey !== qKey) ||
+          (qKey === undefined && questionKeys.has(candidateKey)))
+          ? undefined
+          : candidate;
+    }
     const err = validateSingleAnswer(span.span_id, qKey ?? String(i + 1), q, ans);
     if (err) return err;
   }

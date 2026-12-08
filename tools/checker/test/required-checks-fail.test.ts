@@ -781,6 +781,28 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
       ).status,
       "pass",
     );
+
+    // Array decide payload with keyed questions must fail when one question's id is missing from keyed answers instead of reusing another question's slot.
+    const missingKeyArrayDecide = structuredClone(decideTemplate);
+    missingKeyArrayDecide.data["gen_ai.input.messages"] = JSON.stringify({
+      questions: [
+        { id: "a", choices: ["x", "y"] },
+        { id: "b", choices: ["x", "y"] },
+      ],
+    });
+    missingKeyArrayDecide.data["gen_ai.output.messages"] = JSON.stringify({
+      answers: [
+        { id: "b", answer: "x", confidence: 0.9 },
+        { id: "b", answer: "y", confidence: 0.9 },
+      ],
+    });
+    assert.equal(
+      checkStatus(
+        evalFixture(classifierManifest, "route", { ...base.capture, spans: [...base.capture.spans, missingKeyArrayDecide] }, base.calls),
+        "decision-content",
+      ).status,
+      "fail",
+    );
   }
 });
 
