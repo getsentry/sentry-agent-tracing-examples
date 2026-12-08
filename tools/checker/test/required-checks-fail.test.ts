@@ -335,6 +335,20 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     const res2 = evalFixture(fxNoZdr.manifest, "zdr-tenant", fxNoZdr.capture, fxNoZdr.calls);
     assert.equal(checkStatus(res2, "content-off-keeps-spans").status, "fail");
 
+    // Custom manifest key pointing to OpenRouter must still enforce provider.zdr: true.
+    const fxCustomKey = loadJsSpanV2Fixture("zdr-tenant");
+    fxCustomKey.manifest.upstreams = {
+      llm: { name: "llm", env: "MODEL_BASE_URL", url: "https://openrouter.ai/api/v1" },
+    };
+    for (const call of fxCustomKey.calls) {
+      call.upstream = "llm";
+      if (call.jsonBody && typeof call.jsonBody.provider === "object" && call.jsonBody.provider !== null) {
+        delete (call.jsonBody.provider as Record<string, unknown>).zdr;
+      }
+    }
+    const resCustomZdr = evalFixture(fxCustomKey.manifest, "zdr-tenant", fxCustomKey.capture, fxCustomKey.calls);
+    assert.equal(checkStatus(resCustomZdr, "content-off-keeps-spans").status, "fail");
+
     const fxNoContentOn = loadJsSpanV2Fixture("regular-tenant");
     for (const s of fxNoContentOn.capture.spans) {
       for (const attr of CONTENT_ATTRIBUTES) delete s.data[attr];
@@ -1419,6 +1433,46 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(mcpErrFail, "mcp-tool-error").status, "fail");
+
+    // In tool-failure, an errored mcp.server with an ok client execute_tool ancestor must fail mcp-tool-error, and pass when both carry tool_error.
+    const errServerChild = structuredClone(separateMcpServer);
+    errServerChild.span_id = "cdcd000011112222";
+    errServerChild.trace_id = clientTool.trace_id;
+    errServerChild.parent_span_id = clientTool.span_id;
+    errServerChild.status = "error";
+    errServerChild.data["error.type"] = "tool_error";
+    const okClientTool = structuredClone(clientTool);
+    okClientTool.status = "ok";
+    const mcpClientOkFail = evalFixture(
+      mcpManifest,
+      "tool-failure",
+      {
+        spans: [
+          ...turn1.spans.map((s) => (s.span_id === clientTool.span_id ? okClientTool : s)),
+          errServerChild,
+        ],
+        ...emptyExtras,
+      },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mcpClientOkFail, "mcp-tool-error").status, "fail");
+
+    const errClientTool = structuredClone(clientTool);
+    errClientTool.status = "error";
+    errClientTool.data["error.type"] = "tool_error";
+    const mcpClientErrPass = evalFixture(
+      mcpManifest,
+      "tool-failure",
+      {
+        spans: [
+          ...turn1.spans.map((s) => (s.span_id === clientTool.span_id ? errClientTool : s)),
+          errServerChild,
+        ],
+        ...emptyExtras,
+      },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(mcpClientErrPass, "mcp-tool-error").status, "pass");
   }
 
   // 6. classifier: decision-span, decision-before-agent, judge-after-agent, out-of-scope-no-agent

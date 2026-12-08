@@ -1,4 +1,5 @@
 import type { CapturedSpan } from "../receiver/types.ts";
+import { isOpenRouterCall } from "./request-rules.ts";
 import { isAiSpan, isErrorStatus, isModelCallSpan } from "./tree.ts";
 import type { CheckResult, EvaluationContext } from "./types.ts";
 
@@ -550,7 +551,9 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
           // For pattern 2 (per-customer-opt-out), verify provider.zdr: true was sent to OpenRouter.
           let zdrMissing = false;
           if (spec.pattern === "per-customer-opt-out") {
-            const openRouterCalls = ctx.recordedCalls.filter((c) => c.upstream === "openrouter");
+            const openRouterCalls = ctx.recordedCalls.filter(
+              (c) => c.method === "POST" && isOpenRouterCall(c, ctx.manifest.upstreams),
+            );
             if (openRouterCalls.length > 0) {
               zdrMissing = openRouterCalls.some((c) => {
                 const provider = c.jsonBody?.provider as Record<string, unknown> | undefined;

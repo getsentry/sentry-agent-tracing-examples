@@ -15,6 +15,19 @@ export function isModelInferenceCall(call: RecordedHttpCall): boolean {
   );
 }
 
+export function isOpenRouterCall(
+  call: RecordedHttpCall,
+  upstreams: Record<string, { env: string; url: string }>,
+): boolean {
+  if (call.upstream === "github" || call.upstream === "slack" || call.upstream === "sentry") {
+    return false;
+  }
+  if (call.upstream === "openrouter") return true;
+  const manifestUrl = upstreams[call.upstream]?.url;
+  if (manifestUrl && manifestUrl.toLowerCase().includes("openrouter.ai")) return true;
+  return call.targetUrl.toLowerCase().includes("openrouter.ai");
+}
+
 export function evaluateRequestRules(
   calls: RecordedHttpCall[],
   upstreams: Record<string, { env: string; url: string }>,
@@ -28,15 +41,8 @@ export function evaluateRequestRules(
     Object.keys(call.headers).some((h) => h.toLowerCase() === "x-openrouter-cache"),
   );
 
-  const openRouterUpstreams = new Set<string>(
-    Object.entries(upstreams)
-      .filter(([, u]) => u.url.includes("openrouter.ai"))
-      .map(([name]) => name),
-  );
   // Default to checking OpenRouter rules on "openrouter" upstream calls if present.
-  const openRouterCalls = modelCalls.filter(
-    (c) => c.upstream === "openrouter" || openRouterUpstreams.has(c.upstream),
-  );
+  const openRouterCalls = modelCalls.filter((c) => isOpenRouterCall(c, upstreams));
 
   const missingDataCollectionDeny = openRouterCalls.filter((c) => {
     if (c.method !== "POST") return false;

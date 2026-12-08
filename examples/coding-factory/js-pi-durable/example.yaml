@@ -11,7 +11,8 @@ scenarios:
   stuck: { run: pnpm scenario stuck, turns: 2 }
   decline: { run: pnpm scenario decline, turns: 1 }
   tool-failure: { run: pnpm scenario tool-failure, turns: 1 }
-ci: emulated
+# Step 1 scaffold: switch to emulated once Step 3 adds emulate.yaml and scenario scripts.
+ci: live-only
 emulate: [ai, github]
 upstreams:
   openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }

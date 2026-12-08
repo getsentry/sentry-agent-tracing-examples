@@ -312,6 +312,64 @@ function findCallArgObjectStart(
   return undefined;
 }
 
+function maskJsComments(lines: string[]): { nonCode: boolean[]; codeLines: string[] } {
+  const nonCode: boolean[] = [];
+  const codeLines: string[] = [];
+  let inBlock = false;
+
+  for (const line of lines) {
+    let out = "";
+    let inSingle = false;
+    let inDouble = false;
+    let inBacktick = false;
+
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c];
+      const next = line[c + 1];
+      if (inBlock) {
+        if (ch === "*" && next === "/") {
+          inBlock = false;
+          out += "  ";
+          c++;
+        } else {
+          out += " ";
+        }
+        continue;
+      }
+      if (inSingle || inDouble || inBacktick) {
+        out += ch;
+        if (ch === "\\" && c + 1 < line.length) {
+          out += line[c + 1];
+          c++;
+          continue;
+        }
+        if (ch === "'" && inSingle) inSingle = false;
+        else if (ch === '"' && inDouble) inDouble = false;
+        else if (ch === "`" && inBacktick) inBacktick = false;
+        continue;
+      }
+      if (ch === "/" && next === "/") {
+        break;
+      }
+      if (ch === "/" && next === "*") {
+        inBlock = true;
+        out += "  ";
+        c++;
+        continue;
+      }
+      out += ch;
+      if (ch === "'") inSingle = true;
+      else if (ch === '"') inDouble = true;
+      else if (ch === "`") inBacktick = true;
+    }
+
+    codeLines.push(out);
+    nonCode.push(out.trim() === "");
+  }
+
+  return { nonCode, codeLines };
+}
+
 function scanJsFile(
   relPath: string,
   content: string,
@@ -320,7 +378,7 @@ function scanJsFile(
 ): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
-  const nonCode = stripCommentsAndBlank(lines, "js");
+  const { nonCode, codeLines } = maskJsComments(lines);
   const normalizedRel = relPath.replaceAll(path.sep, "/");
 
   const allowedBaselineLines = new Set<number>();
@@ -328,26 +386,26 @@ function scanJsFile(
   if (isBaselineFile) {
     for (let i = 0; i < lines.length; i++) {
       if (nonCode[i]) continue;
-      const line = lines[i];
+      const codeLine = codeLines[i];
 
       // Allow Sentry imports inside baseline files.
-      if (/from\s+["']@sentry\//.test(line)) {
+      if (/from\s+["']@sentry\//.test(codeLine)) {
         allowedBaselineLines.add(i + 1);
       }
 
       // Allow Sentry.init / withSentryConfig baseline options (single-line or multiline).
-      const initMatch = /\bSentry\.init\s*\(/.exec(line);
+      const initMatch = /\bSentry\.init\s*\(/.exec(codeLine);
       if (initMatch) {
         allowedBaselineLines.add(i + 1);
         const objStart = findCallArgObjectStart(
-          lines,
+          codeLines,
           i,
           initMatch.index + initMatch[0].length - 1,
           0,
         );
         if (objStart) {
           allowedBaselineLines.add(objStart.lineIdx + 1);
-          const props = findObjectTopLevelPropertyLines(lines, objStart.lineIdx, objStart.col);
+          const props = findObjectTopLevelPropertyLines(codeLines, objStart.lineIdx, objStart.col);
           for (const prop of props) {
             if (prop.key === "tracesSampleRate") {
               if (isRateOne(prop.valueText)) {
@@ -356,7 +414,7 @@ function scanJsFile(
                 hits.push({
                   line: prop.line,
                   pattern: 'non-baseline Sentry.init option "tracesSampleRate" (baseline must be 1.0)',
-                  snippet: prop.text,
+                  snippet: lines[prop.line - 1].trim(),
                 });
               }
             } else if (JS_BASELINE_INIT_OPTIONS.has(prop.key)) {
@@ -365,25 +423,25 @@ function scanJsFile(
               hits.push({
                 line: prop.line,
                 pattern: `non-baseline Sentry.init option "${prop.key}"`,
-                snippet: prop.text,
+                snippet: lines[prop.line - 1].trim(),
               });
             }
           }
         }
       }
 
-      const withSentryMatch = /\bwithSentryConfig\s*\(/.exec(line);
+      const withSentryMatch = /\bwithSentryConfig\s*\(/.exec(codeLine);
       if (withSentryMatch) {
         allowedBaselineLines.add(i + 1);
         const objStart = findCallArgObjectStart(
-          lines,
+          codeLines,
           i,
           withSentryMatch.index + withSentryMatch[0].length - 1,
           1,
         );
         if (objStart) {
           allowedBaselineLines.add(objStart.lineIdx + 1);
-          const props = findObjectTopLevelPropertyLines(lines, objStart.lineIdx, objStart.col);
+          const props = findObjectTopLevelPropertyLines(codeLines, objStart.lineIdx, objStart.col);
           for (const prop of props) {
             if (JS_BASELINE_WITH_SENTRY_OPTIONS.has(prop.key)) {
               allowedBaselineLines.add(prop.line);
@@ -391,7 +449,7 @@ function scanJsFile(
               hits.push({
                 line: prop.line,
                 pattern: `non-baseline withSentryConfig option "${prop.key}"`,
-                snippet: prop.text,
+                snippet: lines[prop.line - 1].trim(),
               });
             }
           }
@@ -400,26 +458,26 @@ function scanJsFile(
 
       if (
         normalizedRel.endsWith("instrumentation.ts") &&
-        /Sentry\.captureRequestError/.test(line)
+        /Sentry\.captureRequestError/.test(codeLine)
       ) {
         allowedBaselineLines.add(i + 1);
       }
       if (
         normalizedRel.endsWith("instrumentation-client.ts") &&
-        /Sentry\.captureRouterTransitionStart/.test(line)
+        /Sentry\.captureRouterTransitionStart/.test(codeLine)
       ) {
         allowedBaselineLines.add(i + 1);
       }
       if (
         normalizedRel.endsWith("global-error.tsx") &&
-        /Sentry\.captureException/.test(line)
+        /Sentry\.captureException/.test(codeLine)
       ) {
         allowedBaselineLines.add(i + 1);
       }
-      if (framework === "eve" && /Sentry\.eveInstrumentation\s*\(/.test(line)) {
+      if (framework === "eve" && /Sentry\.eveInstrumentation\s*\(/.test(codeLine)) {
         allowedBaselineLines.add(i + 1);
       }
-      if (framework === "flue" && /Sentry\.createFlueInstrumentation\s*\(/.test(line)) {
+      if (framework === "flue" && /Sentry\.createFlueInstrumentation\s*\(/.test(codeLine)) {
         allowedBaselineLines.add(i + 1);
       }
     }
@@ -430,26 +488,26 @@ function scanJsFile(
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
     if (nonCode[i]) continue;
-    const line = lines[i];
-    const trimmed = line.trim();
+    const codeLine = codeLines[i];
+    const trimmed = lines[i].trim();
 
     if (!isBaselineFile) {
-      if (/from\s+["']@sentry\//.test(line)) {
+      if (/from\s+["']@sentry\//.test(codeLine)) {
         hits.push({ line: lineNum, pattern: 'from "@sentry/', snippet: trimmed });
         continue;
       }
-      if (/\bSentry\.[A-Za-z_$]/.test(line)) {
+      if (/\bSentry\.[A-Za-z_$]/.test(codeLine)) {
         hits.push({ line: lineNum, pattern: "Sentry.", snippet: trimmed });
         continue;
       }
     } else {
-      if (/\bSentry\.[A-Za-z_$]/.test(line) && !allowedBaselineLines.has(lineNum)) {
+      if (/\bSentry\.[A-Za-z_$]/.test(codeLine) && !allowedBaselineLines.has(lineNum)) {
         hits.push({ line: lineNum, pattern: "Sentry. outside baseline init", snippet: trimmed });
         continue;
       }
     }
 
-    const swMatch = switchRegex.exec(line);
+    const swMatch = switchRegex.exec(codeLine);
     if (swMatch && !hits.some((h) => h.line === lineNum)) {
       hits.push({
         line: lineNum,

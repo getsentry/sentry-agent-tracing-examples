@@ -30,7 +30,7 @@ const tenantStorage =
   (globalForTenant.__acmeTenantStorage = new AsyncLocalStorage<Tenant>());
 
 export function resolveTenant(tenantId?: string | null): Tenant {
-  if (tenantId && tenantId in TENANTS) {
+  if (tenantId && Object.hasOwn(TENANTS, tenantId)) {
     return TENANTS[tenantId as keyof typeof TENANTS];
   }
   return DEFAULT_TENANT;

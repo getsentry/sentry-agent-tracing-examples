@@ -124,6 +124,31 @@ test("ledger marker and pattern scanners handle block comments, inner trailing m
     isBaselineFile: true,
   });
   assert.deepEqual(envCommentHits, []);
+
+  // Prefix block comment before code with trailing marker still covers that line; JSX block marker covers following code.
+  const inlinePrefixMarkers = parseManualMarkers(
+    "/* eslint-disable */ Sentry.captureException(err); // sentry-manual: inline-prefix\n",
+    { column: "js" },
+  );
+  assert.equal(inlinePrefixMarkers.lineToIds.get(1)?.has("inline-prefix"), true);
+  assert.deepEqual(inlinePrefixMarkers.idToCodeLines.get("inline-prefix"), [1]);
+
+  const jsxBlockMarkers = parseManualMarkers(
+    "{/* sentry-manual: jsx-block */}\n<div>{Sentry.foo()}</div>\n",
+    { column: "js" },
+  );
+  assert.equal(jsxBlockMarkers.nonCodeLines.has(1), true);
+  assert.deepEqual(jsxBlockMarkers.idToCodeLines.get("jsx-block"), [2]);
+
+  // Baseline JS file ignores Sentry.init( inside trailing // comments.
+  const commentedInitHits = scanFileSentryPatterns({
+    column: "js",
+    framework: "ai-sdk",
+    relPath: "sentry.server.config.ts",
+    content: 'setup(); // Sentry.init({ environment: "prod" })\n',
+    isBaselineFile: true,
+  });
+  assert.deepEqual(commentedInitHits, []);
 });
 
 test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skips visible entries, and fails on lookup errors", () => {

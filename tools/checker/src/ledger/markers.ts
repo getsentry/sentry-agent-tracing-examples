@@ -18,87 +18,130 @@ function columnSupportsHashComments(column?: string): boolean {
   return column === undefined || column === "python" || column === "laravel" || column === "php";
 }
 
-function splitCommentSuffix(
+type BlockDelimiter = "*/}" | "*/" | "-->" | "--}}" | null;
+
+interface ScannedLine {
+  codePart: string;
+  commentPart: string;
+  nonCode: boolean;
+  nextBlock: BlockDelimiter;
+}
+
+function scanLine(
   line: string,
+  inBlockComment: BlockDelimiter,
   hashComments: boolean,
-): { codePart: string; commentPart: string } {
-  // Handle common comment styles without breaking URLs like https:// inside strings
+  isFirstLine: boolean,
+): ScannedLine {
+  if (isFirstLine && !inBlockComment && line.trim().startsWith("#!")) {
+    return { codePart: "", commentPart: line, nonCode: true, nextBlock: null };
+  }
+
+  let codePart = "";
+  const comments: string[] = [];
+  let block: BlockDelimiter = inBlockComment;
   let inSingle = false;
   let inDouble = false;
   let inBacktick = false;
+  let i = 0;
 
-  for (let i = 0; i < line.length; i++) {
+  while (i < line.length) {
+    if (block) {
+      const closeIdx = line.indexOf(block, i);
+      if (closeIdx === -1) {
+        comments.push(line.slice(i));
+        i = line.length;
+      } else {
+        const endPos = closeIdx + block.length;
+        comments.push(line.slice(i, endPos));
+        i = endPos;
+        block = null;
+      }
+      continue;
+    }
+
     const ch = line[i];
     const next = line[i + 1];
-    if (ch === "\\" && (inSingle || inDouble || inBacktick)) {
+    if (inSingle || inDouble || inBacktick) {
+      codePart += ch;
+      if (ch === "\\" && i + 1 < line.length) {
+        codePart += line[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === "'" && inSingle) inSingle = false;
+      else if (ch === '"' && inDouble) inDouble = false;
+      else if (ch === "`" && inBacktick) inBacktick = false;
       i++;
       continue;
     }
-    if (ch === "'" && !inDouble && !inBacktick) inSingle = !inSingle;
-    else if (ch === '"' && !inSingle && !inBacktick) inDouble = !inDouble;
-    else if (ch === "`" && !inSingle && !inDouble) inBacktick = !inBacktick;
-    else if (!inSingle && !inDouble && !inBacktick) {
-      if (ch === "/" && next === "/") {
-        return { codePart: line.slice(0, i), commentPart: line.slice(i) };
-      }
-      if (ch === "/" && next === "*") {
-        return { codePart: line.slice(0, i), commentPart: line.slice(i) };
-      }
-      if (hashComments && ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
-        return { codePart: line.slice(0, i), commentPart: line.slice(i) };
-      }
-      if (line.startsWith("<!--", i) || line.startsWith("{{--", i)) {
-        return { codePart: line.slice(0, i), commentPart: line.slice(i) };
-      }
-    }
-  }
-  return { codePart: line, commentPart: "" };
-}
 
-function isCommentOnlyOrBlank(
-  line: string,
-  inBlockComment: boolean,
-  hashComments: boolean,
-  isFirstLine: boolean,
-): {
-  nonCode: boolean;
-  nextInBlock: boolean;
-} {
-  const trimmed = line.trim();
-  if (trimmed === "") {
-    return { nonCode: true, nextInBlock: inBlockComment };
+    if (line.startsWith("{/*", i)) {
+      const closeIdx = line.indexOf("*/}", i + 3);
+      if (closeIdx === -1) {
+        comments.push(line.slice(i));
+        block = "*/}";
+        break;
+      }
+      comments.push(line.slice(i, closeIdx + 3));
+      i = closeIdx + 3;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const closeIdx = line.indexOf("*/", i + 2);
+      if (closeIdx === -1) {
+        comments.push(line.slice(i));
+        block = "*/";
+        break;
+      }
+      comments.push(line.slice(i, closeIdx + 2));
+      i = closeIdx + 2;
+      continue;
+    }
+    if (line.startsWith("<!--", i)) {
+      const closeIdx = line.indexOf("-->", i + 4);
+      if (closeIdx === -1) {
+        comments.push(line.slice(i));
+        block = "-->";
+        break;
+      }
+      comments.push(line.slice(i, closeIdx + 3));
+      i = closeIdx + 3;
+      continue;
+    }
+    if (line.startsWith("{{--", i)) {
+      const closeIdx = line.indexOf("--}}", i + 4);
+      if (closeIdx === -1) {
+        comments.push(line.slice(i));
+        block = "--}}";
+        break;
+      }
+      comments.push(line.slice(i, closeIdx + 4));
+      i = closeIdx + 4;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      comments.push(line.slice(i));
+      break;
+    }
+    if (hashComments && ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+      comments.push(line.slice(i));
+      break;
+    }
+
+    codePart += ch;
+    if (ch === "'") inSingle = true;
+    else if (ch === '"') inDouble = true;
+    else if (ch === "`") inBacktick = true;
+    i++;
   }
-  if (inBlockComment) {
-    const ends = trimmed.includes("*/") || trimmed.includes("-->") || trimmed.includes("--}}");
-    return { nonCode: true, nextInBlock: !ends };
-  }
-  if (
-    trimmed.startsWith("//") ||
-    trimmed.startsWith("*") ||
-    (hashComments && trimmed.startsWith("#")) ||
-    (isFirstLine && trimmed.startsWith("#!"))
-  ) {
-    return { nonCode: true, nextInBlock: false };
-  }
-  if (trimmed.startsWith("/*")) {
-    const endsOnSameLine = trimmed.includes("*/") && trimmed.indexOf("*/") > 1;
-    const rest = endsOnSameLine ? trimmed.slice(trimmed.indexOf("*/") + 2).trim() : "";
-    if (!endsOnSameLine) return { nonCode: true, nextInBlock: true };
-    return { nonCode: rest === "", nextInBlock: false };
-  }
-  if (trimmed.startsWith("<!--")) {
-    const endsOnSameLine = trimmed.includes("-->");
-    const rest = endsOnSameLine ? trimmed.slice(trimmed.indexOf("-->") + 3).trim() : "";
-    if (!endsOnSameLine) return { nonCode: true, nextInBlock: true };
-    return { nonCode: rest === "", nextInBlock: false };
-  }
-  if (trimmed.startsWith("{{--")) {
-    const endsOnSameLine = trimmed.includes("--}}");
-    const rest = endsOnSameLine ? trimmed.slice(trimmed.indexOf("--}}") + 4).trim() : "";
-    if (!endsOnSameLine) return { nonCode: true, nextInBlock: true };
-    return { nonCode: rest === "", nextInBlock: false };
-  }
-  return { nonCode: false, nextInBlock: false };
+
+  return {
+    codePart,
+    commentPart: comments.join(" "),
+    nonCode: codePart.trim() === "",
+    nextBlock: block,
+  };
 }
 
 function parseIds(raw: string): string[] {
@@ -119,11 +162,13 @@ export function parseManualMarkers(
   const markerCommentLines = new Set<number>();
   const nonCodeLines = new Set<number>();
 
-  let inBlock = false;
+  const scanned: ScannedLine[] = [];
+  let inBlock: BlockDelimiter = null;
   for (let i = 0; i < lines.length; i++) {
-    const state = isCommentOnlyOrBlank(lines[i], inBlock, hashComments, i === 0);
+    const state = scanLine(lines[i], inBlock, hashComments, i === 0);
+    scanned.push(state);
     if (state.nonCode) nonCodeLines.add(i + 1);
-    inBlock = state.nextInBlock;
+    inBlock = state.nextBlock;
   }
 
   const addCoverage = (lineNum: number, ids: string[]) => {
@@ -137,8 +182,7 @@ export function parseManualMarkers(
 
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
-    const line = lines[i];
-    const { codePart, commentPart } = splitCommentSuffix(line, hashComments);
+    const { codePart, commentPart } = scanned[i];
     const match = MANUAL_TAG_RE.exec(commentPart);
     if (!match) continue;
 
@@ -158,11 +202,11 @@ export function parseManualMarkers(
     // Check if there is an explicit sentry-manual-end before another standalone sentry-manual marker.
     let explicitEndIdx = -1;
     for (let j = i + 1; j < lines.length; j++) {
-      const nextSplit = splitCommentSuffix(lines[j], hashComments);
-      if (nextSplit.codePart.trim() === "" && MANUAL_TAG_RE.test(nextSplit.commentPart)) {
+      const nextScan = scanned[j];
+      if (nextScan.codePart.trim() === "" && MANUAL_TAG_RE.test(nextScan.commentPart)) {
         break;
       }
-      if (MANUAL_END_RE.test(lines[j])) {
+      if (MANUAL_END_RE.test(nextScan.commentPart)) {
         explicitEndIdx = j;
         break;
       }
@@ -176,8 +220,8 @@ export function parseManualMarkers(
     } else {
       for (let j = i + 1; j < lines.length; j++) {
         if (lines[j].trim() === "") break;
-        const nextSplit = splitCommentSuffix(lines[j], hashComments);
-        if (nextSplit.codePart.trim() === "" && MANUAL_TAG_RE.test(nextSplit.commentPart)) {
+        const nextScan = scanned[j];
+        if (nextScan.codePart.trim() === "" && MANUAL_TAG_RE.test(nextScan.commentPart)) {
           break;
         }
         addCoverage(j + 1, ids);

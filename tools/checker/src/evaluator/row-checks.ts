@@ -1033,11 +1033,62 @@ export function evaluateRowChecks(
             isErrorStatus(s) &&
             s.data["error.type"] === "tool_error",
         );
-        results.push(
-          mcpError.length > 0
-            ? makeResult(def, "pass", "mcp.server span has error status and error.type='tool_error'.", mcpError.map((s) => s.span_id))
-            : makeResult(def, "fail", "Expected mcp.server span with error status and error.type='tool_error'."),
+        if (mcpError.length === 0) {
+          results.push(makeResult(def, "fail", "Expected mcp.server span with error status and error.type='tool_error'."));
+          break;
+        }
+        const isUnderMcpServer = (sp: CapturedSpan): boolean =>
+          findAncestors(sp, tree.byKey).some((a) => a.op === "mcp.server");
+        const clientTools = tree.spans.filter(
+          (s) => isToolSpan(s) && s.op !== "mcp.server" && !isUnderMcpServer(s),
         );
+        if (clientTools.length === 0) {
+          results.push(
+            makeResult(def, "pass", "mcp.server span has error status and error.type='tool_error'.", mcpError.map((s) => s.span_id)),
+          );
+          break;
+        }
+        const clientToolSet = new Set(clientTools);
+        const parentTools = mcpError.flatMap((s) =>
+          findAncestors(s, tree.byKey).filter((a) => clientToolSet.has(a)),
+        );
+        const isValidClientTool = (t: CapturedSpan): boolean =>
+          isErrorStatus(t) && t.data["error.type"] === "tool_error";
+        if (parentTools.length > 0) {
+          const badClientTools = parentTools.filter((t) => !isValidClientTool(t));
+          results.push(
+            badClientTools.length === 0
+              ? makeResult(
+                  def,
+                  "pass",
+                  "mcp.server and client execute_tool spans have error status and error.type='tool_error'.",
+                  [...mcpError.map((s) => s.span_id), ...parentTools.map((s) => s.span_id)],
+                )
+              : makeResult(
+                  def,
+                  "fail",
+                  "Client execute_tool span missing error status or error.type='tool_error'.",
+                  badClientTools.map((s) => s.span_id),
+                ),
+          );
+        } else {
+          const validClientTools = clientTools.filter(isValidClientTool);
+          results.push(
+            validClientTools.length > 0
+              ? makeResult(
+                  def,
+                  "pass",
+                  "mcp.server and client execute_tool spans have error status and error.type='tool_error'.",
+                  [...mcpError.map((s) => s.span_id), ...validClientTools.map((s) => s.span_id)],
+                )
+              : makeResult(
+                  def,
+                  "fail",
+                  "Client execute_tool span missing error status or error.type='tool_error'.",
+                  clientTools.map((s) => s.span_id),
+                ),
+          );
+        }
         break;
       }
 
