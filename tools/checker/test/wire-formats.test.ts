@@ -5,7 +5,7 @@ import test from "node:test";
 import zlib from "node:zlib";
 import { evaluateScenario } from "../src/evaluator/index.ts";
 import type { ScenarioEvaluation } from "../src/evaluator/types.ts";
-import { isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan } from "../src/evaluator/tree.ts";
+import { deduplicateSpans, isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan } from "../src/evaluator/tree.ts";
 import type { ExampleManifest } from "../src/manifest.ts";
 import { LocalReceiver } from "../src/receiver/server.ts";
 import { checkerFixturesDir, loadCaptureFile, loadJsSpanV2Fixture } from "./fixture-loader.ts";
@@ -505,4 +505,66 @@ test("LocalReceiver + evaluator handles OTLP JSON and real OpenTelemetry OTLP Pr
     const evaluated = evalCapture(probeManifest, "scrub-probe", cap, [], 1);
     assert.equal(checkStatus(evaluated, "seeded-values-absent").status, variant.expectedStatus);
   }
+});
+
+test("deduplicateSpans preserves parent_span_id, links, tags, user, and is_segment when a later duplicate omits them", () => {
+  const traceId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const merged = deduplicateSpans([
+    {
+      span_id: "1111111111111111",
+      trace_id: traceId,
+      parent_span_id: "0000000000000001",
+      op: "gen_ai.invoke_agent",
+      description: "invoke_agent worker",
+      start_timestamp: 100,
+      timestamp: 101,
+      data: { "gen_ai.agent.name": "worker", "keep.me": "yes" },
+      tags: { env: "test" },
+      user: { id: "u-1" },
+      status: "ok",
+      is_segment: true,
+      links: [
+        {
+          trace_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          span_id: "2222222222222222",
+          attributes: { role: "lead" },
+        },
+      ],
+      source: "span.v2",
+    },
+    {
+      span_id: "1111111111111111",
+      trace_id: traceId,
+      parent_span_id: undefined,
+      op: "",
+      description: undefined,
+      start_timestamp: 100,
+      timestamp: 102,
+      data: { "keep.me": undefined, "extra.attr": 42 },
+      tags: undefined,
+      user: undefined,
+      status: undefined,
+      is_segment: undefined,
+      links: undefined,
+      source: "transaction",
+    },
+  ]);
+
+  assert.equal(merged.length, 1);
+  const [span] = merged;
+  assert.equal(span.parent_span_id, "0000000000000001");
+  assert.equal(span.op, "gen_ai.invoke_agent");
+  assert.equal(span.description, "invoke_agent worker");
+  assert.equal(span.status, "ok");
+  assert.equal(span.is_segment, true);
+  assert.deepEqual(span.tags, { env: "test" });
+  assert.deepEqual(span.user, { id: "u-1" });
+  assert.deepEqual(span.data, { "gen_ai.agent.name": "worker", "keep.me": "yes", "extra.attr": 42 });
+  assert.deepEqual(span.links, [
+    {
+      trace_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      span_id: "2222222222222222",
+      attributes: { role: "lead" },
+    },
+  ]);
 });

@@ -1,5 +1,5 @@
 import { loadConventions } from "../conventions/load.ts";
-import type { CapturedEvent, CapturedLog, CapturedSpan } from "../receiver/types.ts";
+import type { CapturedEvent, CapturedLog, CapturedSpan, SpanLink } from "../receiver/types.ts";
 
 export interface LogicalTurn {
   id: string;
@@ -91,18 +91,81 @@ export function isHttpClientSpan(span: CapturedSpan): boolean {
   return span.op === "http.client" || span.op.startsWith("http.client.");
 }
 
+function mergeDefinedRecord(
+  existing: Record<string, unknown> | undefined,
+  incoming: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!existing && !incoming) return undefined;
+  const merged: Record<string, unknown> = {};
+  if (existing) {
+    for (const [k, v] of Object.entries(existing)) {
+      if (v !== undefined) merged[k] = v;
+    }
+  }
+  if (incoming) {
+    for (const [k, v] of Object.entries(incoming)) {
+      if (v !== undefined) merged[k] = v;
+    }
+  }
+  return merged;
+}
+
+function mergeSpanLinks(
+  existing: SpanLink[] | undefined,
+  incoming: SpanLink[] | undefined,
+): SpanLink[] | undefined {
+  if (!existing?.length && !incoming?.length) return undefined;
+  const byKey = new Map<string, SpanLink>();
+  for (const link of existing ?? []) {
+    const attrs = mergeDefinedRecord(link.attributes, undefined);
+    byKey.set(spanKey(link.trace_id, link.span_id), {
+      trace_id: link.trace_id,
+      span_id: link.span_id,
+      ...(attrs ? { attributes: attrs } : {}),
+    });
+  }
+  for (const link of incoming ?? []) {
+    const key = spanKey(link.trace_id, link.span_id);
+    const prev = byKey.get(key);
+    const attrs = mergeDefinedRecord(prev?.attributes, link.attributes);
+    byKey.set(key, {
+      trace_id: link.trace_id,
+      span_id: link.span_id,
+      ...(attrs ? { attributes: attrs } : {}),
+    });
+  }
+  return [...byKey.values()];
+}
+
 export function deduplicateSpans(rawSpans: CapturedSpan[]): CapturedSpan[] {
   const map = new Map<string, CapturedSpan>();
   for (const span of rawSpans) {
     const key = spanKey(span.trace_id, span.span_id);
     const existing = map.get(key);
     if (!existing) {
-      map.set(key, { ...span, data: { ...span.data } });
+      const tags = mergeDefinedRecord(span.tags, undefined);
+      const user = mergeDefinedRecord(span.user, undefined);
+      const links = mergeSpanLinks(span.links, undefined);
+      map.set(key, {
+        ...span,
+        data: mergeDefinedRecord(span.data, undefined) ?? {},
+        ...(tags ? { tags } : {}),
+        ...(user ? { user } : {}),
+        ...(links ? { links } : {}),
+      });
     } else {
+      const tags = mergeDefinedRecord(existing.tags, span.tags);
+      const user = mergeDefinedRecord(existing.user, span.user);
+      const links = mergeSpanLinks(existing.links, span.links);
       map.set(key, {
         ...existing,
         ...span,
-        data: { ...existing.data, ...span.data },
+        parent_span_id: span.parent_span_id || existing.parent_span_id,
+        data: mergeDefinedRecord(existing.data, span.data) ?? {},
+        tags,
+        user,
+        links,
+        is_segment: span.is_segment ?? existing.is_segment,
         op: span.op || existing.op,
         description: span.description ?? existing.description,
         status: span.status ?? existing.status,
