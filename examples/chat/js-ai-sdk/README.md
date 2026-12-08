@@ -51,10 +51,10 @@ Expected capture per `POST /api/chat` turn:
 
 ## Gotchas
 
-- Run `pnpm build` before `pnpm scenario <name>` or `pnpm --dir tools/checker check examples/chat/js-ai-sdk`; `scripts/scenario.ts` boots `next start`.
+- Run `pnpm build` before `pnpm scenario <name>` or `pnpm --dir tools/checker check examples/chat/js-ai-sdk`; `scripts/scenario.mts` boots `next start`.
 - `knex` must stay in `serverExternalPackages` in `next.config.ts` so Next.js bundling does not hide `knex` from Sentry's runtime orchestrion hook.
 - `lib/tenant.ts` stores its `AsyncLocalStorage` instance on `globalThis.__acmeTenantStorage` so Next.js Turbopack does not split the store between `instrumentation` (`sentry.server.config.ts`) and route handlers (`app/api/chat`).
-- Node.js >= 24.0.0 is required (`node:sqlite` built-in module and native TypeScript execution for `scripts/scenario.ts`).
+- Node.js >= 24.0.0 is required (`node:sqlite` built-in module and native TypeScript execution for `scripts/scenario.mts`).
 
 ## Last live run
 

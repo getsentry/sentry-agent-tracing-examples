@@ -343,26 +343,36 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 function unwrapEvaluationPayload(parsed: unknown): unknown {
   if (!Array.isArray(parsed) || parsed.length === 0) return parsed;
   const first = parsed[0];
+  let current: unknown = parsed;
   if (isPlainObject(first) && "role" in first && "content" in first) {
     const unwrapped: unknown[] = [];
+    let sawArrayContent = false;
     for (const msg of parsed) {
       if (!isPlainObject(msg) || !("content" in msg)) return undefined;
       const content = msg.content;
       const inner = typeof content === "string" ? parseJsonValue(content) : content;
       if (inner === undefined) return undefined;
-      if (Array.isArray(inner)) unwrapped.push(...inner);
-      else unwrapped.push(inner);
+      if (Array.isArray(inner)) {
+        sawArrayContent = true;
+        unwrapped.push(...inner);
+      } else {
+        unwrapped.push(inner);
+      }
     }
-    return unwrapped.length === 1 ? unwrapped[0] : unwrapped;
+    current = sawArrayContent || unwrapped.length !== 1 ? unwrapped : unwrapped[0];
   }
   if (
-    parsed.length === 1 &&
-    isPlainObject(first) &&
-    ("questions" in first || "answers" in first || "decisions" in first || "results" in first)
+    Array.isArray(current) &&
+    current.length === 1 &&
+    isPlainObject(current[0]) &&
+    ("questions" in current[0] ||
+      "answers" in current[0] ||
+      "decisions" in current[0] ||
+      "results" in current[0])
   ) {
-    return first;
+    return current[0];
   }
-  return parsed;
+  return current;
 }
 
 function extractQuestionsContainer(
@@ -376,10 +386,30 @@ function extractQuestionsContainer(
 
   if (isPlainObject(parsed)) {
     const qField = parsed.questions ?? parsed;
-    if (isPlainObject(qField) && !("type" in qField && typeof qField.type === "string" && !("questions" in parsed))) {
+    if (isPlainObject(qField)) {
       const entries = Object.entries(qField);
-      if (entries.length === 0 || !entries.every(([, v]) => isPlainObject(v))) return undefined;
-      return { kind: "keyed", map: qField as Record<string, Record<string, unknown>> };
+      const isTypedSingle = !("questions" in parsed) && typeof qField.type === "string";
+      if (!isTypedSingle && entries.length > 0 && entries.every(([, v]) => isPlainObject(v))) {
+        if (
+          !("questions" in parsed) &&
+          entries.length === 1 &&
+          entries[0][0] === "criteria" &&
+          !Object.values(entries[0][1] as Record<string, unknown>).some(isPlainObject)
+        ) {
+          return { kind: "array", list: [qField] };
+        }
+        return { kind: "keyed", map: qField as Record<string, Record<string, unknown>> };
+      }
+      if (
+        !("questions" in parsed) &&
+        (typeof qField.type === "string" ||
+          Array.isArray(qField.choices) ||
+          Array.isArray(qField.options) ||
+          isPlainObject(qField.criteria))
+      ) {
+        return { kind: "array", list: [qField] };
+      }
+      return undefined;
     }
     if (Array.isArray(qField)) {
       if (qField.length === 0 || !qField.every(isPlainObject)) return undefined;
@@ -409,6 +439,18 @@ function extractAnswersContainer(
       return aField.length > 0 ? { kind: "array", list: aField } : undefined;
     }
     if (isPlainObject(aField)) {
+      if (
+        !("answers" in parsed || "decisions" in parsed || "results" in parsed) &&
+        ("confidence" in aField ||
+          "choice" in aField ||
+          "answer" in aField ||
+          "decision" in aField ||
+          "noul" in aField ||
+          "score" in aField) &&
+        !Object.values(aField).every(isPlainObject)
+      ) {
+        return { kind: "array", list: [aField] };
+      }
       return Object.keys(aField).length > 0 ? { kind: "keyed", map: aField } : undefined;
     }
     return { kind: "array", list: [aField] };
@@ -1234,7 +1276,9 @@ export function evaluateRowChecks(
           break;
         }
         const decides = tree.spans.filter(isDecideSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
-        const agents = tree.spans.filter(isAgentSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
+        const agents = tree.spans
+          .filter((s) => isAgentSpan(s) && !findAncestors(s, tree.byKey).some(isAgentSpan))
+          .sort((a, b) => a.start_timestamp - b.start_timestamp);
         if (decides.length === 0 || agents.length === 0) {
           results.push(makeResult(def, "inconclusive", "Missing decide or agent span."));
           break;
@@ -1300,17 +1344,23 @@ export function evaluateRowChecks(
           break;
         }
         const decides = tree.spans.filter(isDecideSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
-        const agents = tree.spans.filter(isAgentSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
-        if (decides.length < 2 || agents.length === 0) {
+        const rootAgents = tree.spans
+          .filter((s) => isAgentSpan(s) && !findAncestors(s, tree.byKey).some(isAgentSpan))
+          .sort((a, b) => a.start_timestamp - b.start_timestamp);
+        if (decides.length < 2 || rootAgents.length === 0) {
           results.push(makeResult(def, "fail", "Expected gate and judge decide spans around agent span."));
           break;
         }
         const judge = decides[decides.length - 1];
-        const agent = agents[agents.length - 1];
+        const sameTraceRootAgents = rootAgents.filter((a) => a.trace_id === judge.trace_id);
+        const agent = (sameTraceRootAgents.length > 0 ? sameTraceRootAgents : rootAgents).at(-1)!;
+        const judgeConv = asNonEmptyString(judge.data["gen_ai.conversation.id"]);
+        const agentConv = asNonEmptyString(agent.data["gen_ai.conversation.id"]);
         const ok =
+          judge.trace_id === agent.trace_id &&
           judge.start_timestamp >= agent.timestamp &&
           judge.parent_span_id === agent.parent_span_id &&
-          judge.data["gen_ai.conversation.id"] === agent.data["gen_ai.conversation.id"];
+          Boolean(judgeConv && agentConv && judgeConv === agentConv);
         results.push(
           ok
             ? makeResult(def, "pass", "Judge decide span started after agent ended with matching parent & conversation.", [judge.span_id, agent.span_id])

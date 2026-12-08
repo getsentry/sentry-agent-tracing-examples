@@ -82,7 +82,7 @@ function collectLintableFiles(cellDir: string, column: string): string[] {
   const out: string[] = [];
   const exts =
     column === "js"
-      ? /\.(ts|tsx|js|jsx|mjs|cjs)$/
+      ? /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
       : column === "python"
         ? /\.py$/
         : column === "laravel" || column === "php"

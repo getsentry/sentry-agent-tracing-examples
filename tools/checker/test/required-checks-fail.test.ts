@@ -750,6 +750,37 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
       base.calls,
     );
     assert.equal(checkStatus(keyedBadRes, "decision-content").status, "fail");
+
+    // Single-question role/content array and bare single question/answer object (without `type`) both pass decision-content.
+    const singleArrayRoleDecide = structuredClone(decideTemplate);
+    singleArrayRoleDecide.data["gen_ai.input.messages"] = JSON.stringify([
+      { role: "user", content: JSON.stringify([{ id: "dept", choices: ["billing", "support"] }]) },
+    ]);
+    singleArrayRoleDecide.data["gen_ai.output.messages"] = JSON.stringify([
+      { role: "assistant", content: JSON.stringify([{ id: "dept", choice: "billing", confidence: 0.91 }]) },
+    ]);
+    assert.equal(
+      checkStatus(
+        evalFixture(classifierManifest, "route", { ...base.capture, spans: [...base.capture.spans, singleArrayRoleDecide] }, base.calls),
+        "decision-content",
+      ).status,
+      "pass",
+    );
+
+    const bareSingleRoleDecide = structuredClone(decideTemplate);
+    bareSingleRoleDecide.data["gen_ai.input.messages"] = JSON.stringify([
+      { role: "user", content: JSON.stringify({ id: "dept", choices: ["billing", "support"] }) },
+    ]);
+    bareSingleRoleDecide.data["gen_ai.output.messages"] = JSON.stringify([
+      { role: "assistant", content: JSON.stringify({ id: "dept", choice: "billing", confidence: 0.88 }) },
+    ]);
+    assert.equal(
+      checkStatus(
+        evalFixture(classifierManifest, "route", { ...base.capture, spans: [...base.capture.spans, bareSingleRoleDecide] }, base.calls),
+        "decision-content",
+      ).status,
+      "pass",
+    );
   }
 });
 
@@ -1603,6 +1634,29 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(orderClsFail, "decision-before-agent").status, "fail");
     assert.equal(checkStatus(orderClsFail, "judge-after-agent").status, "fail");
+
+    // Valid gate -> root agent (with nested subagent) -> sibling judge topology passes both ordering checks.
+    const gateBefore = structuredClone(lateGate);
+    gateBefore.span_id = "6666666666666661";
+    gateBefore.start_timestamp = agent.start_timestamp - 0.1;
+    gateBefore.timestamp = agent.start_timestamp - 0.01;
+    const nestedChildAgent = structuredClone(agent);
+    nestedChildAgent.span_id = "6666666666666662";
+    nestedChildAgent.parent_span_id = agent.span_id;
+    nestedChildAgent.start_timestamp = agent.start_timestamp + 0.02;
+    nestedChildAgent.timestamp = agent.timestamp - 0.02;
+    const validJudge = structuredClone(lateGate);
+    validJudge.span_id = "6666666666666663";
+    validJudge.start_timestamp = agent.timestamp + 0.01;
+    validJudge.timestamp = agent.timestamp + 0.1;
+    const nestedSubagentClsPass = evalFixture(
+      clsManifest,
+      "route",
+      { spans: [...turn1.spans, gateBefore, nestedChildAgent, validJudge], ...emptyExtras },
+      base.calls.slice(0, 2),
+    );
+    assert.equal(checkStatus(nestedSubagentClsPass, "decision-before-agent").status, "pass");
+    assert.equal(checkStatus(nestedSubagentClsPass, "judge-after-agent").status, "pass");
 
     const oosAgentFail = evalFixture(
       clsManifest,

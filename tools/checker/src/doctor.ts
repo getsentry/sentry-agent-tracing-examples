@@ -41,7 +41,7 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       collectSourceFiles(full, out);
-    } else if (/\.(ts|tsx|js|jsx|mjs|cjs|py|php|go|rs)$/.test(entry.name)) {
+    } else if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|php|go|rs)$/.test(entry.name)) {
       out.push(full);
     }
   }

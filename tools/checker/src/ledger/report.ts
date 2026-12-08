@@ -27,6 +27,7 @@ interface CellReportRow {
 function frameworkHookForCell(cell: DiscoveredCell): string {
   const { framework, column, sdk } = cell.manifest;
   if (sdk === "@sentry/nextjs") return "yes (`withSentryConfig`)";
+  if (sdk === "@sentry/cloudflare") return "yes (`withSentry`)";
   if (framework === "eve") return "yes (`eveInstrumentation`)";
   if (framework === "flue") return "yes (`createFlueInstrumentation`)";
   if (column === "laravel") return "yes (`sentry:publish`)";

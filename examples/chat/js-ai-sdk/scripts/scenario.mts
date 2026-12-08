@@ -204,7 +204,7 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
 async function main(): Promise<void> {
   const scenarioName = process.argv[2];
   if (!scenarioName) {
-    console.error("Usage: node scripts/scenario.ts <scenario>");
+    console.error("Usage: node scripts/scenario.mts <scenario>");
     process.exit(1);
   }
 

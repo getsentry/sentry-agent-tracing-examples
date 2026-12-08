@@ -7,7 +7,7 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "scenario": "node scripts/scenario.ts",
+    "scenario": "node scripts/scenario.mts",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit",
     "prettier": "prettier --write --ignore-unknown .",
