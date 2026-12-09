@@ -33,10 +33,13 @@ async function slack<T = Record<string, unknown>>(
   token: string,
   body: Record<string, unknown>,
 ): Promise<T & { ok: boolean; error?: string }> {
+  // Form-encoded, because Slack rejects JSON bodies on some methods, such as conversations.replies.
+  const form = new URLSearchParams();
+  for (const [key, value] of Object.entries(body)) form.set(key, String(value));
   const res = await fetch(new URL(`/api/${method}`, slackBase ?? "https://slack.com"), {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=utf-8" },
-    body: JSON.stringify(body),
+    headers: { authorization: `Bearer ${token}` },
+    body: form,
   });
   const json = (await res.json()) as T & { ok: boolean; error?: string };
   if (!json.ok) throw new Error(`Slack ${method} failed: ${json.error ?? res.status}`);
@@ -157,13 +160,13 @@ async function workspace(): Promise<Workspace> {
   const auth = await slack<{ user_id: string }>("auth.test", botToken, {});
   const list = await slack<{ channels: Array<{ id: string; name: string }> }>(
     "conversations.list",
-    botToken,
+    userToken,
     { types: "public_channel" },
   );
   const channel = list.channels.find((c) => c.name === publicChannelName);
   if (!channel) throw new Error(`No #${publicChannelName} channel in the workspace`);
-  // The bot has to be in the channel, as after `/invite @mealbot`.
-  await slack("conversations.join", botToken, { channel: channel.id });
+  // The bot has to be in the channel. In a real workspace, `/invite @mealbot` once.
+  if (emulated) await slack("conversations.join", botToken, { channel: channel.id });
   return { botUserId: auth.user_id, publicChannel: channel.id };
 }
 

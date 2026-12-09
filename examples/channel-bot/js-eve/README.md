@@ -90,7 +90,7 @@ What a live run needs:
 3. These values in the environment:
    - `SLACK_BOT_TOKEN`: the app's bot token (`xoxb-…`)
    - `SLACK_SIGNING_SECRET`: Basic Information → App Credentials
-   - `SLACK_USER_TOKEN`: a user token (`xoxp-…`, `chat:write`, `channels:history`, `im:write`, `im:history`) for the test person the scenarios post as
+   - `SLACK_USER_TOKEN`: a user token (`xoxp-…` with `chat:write`, `channels:read`, `channels:history`, `im:write` and `im:history`) for the test person the scenarios post as
    - `OPENROUTER_API_KEY`
    - `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
    - `SENTRY_AUTH_TOKEN`: lets the checker confirm Sentry stored the spans, `sentry auth token | tail -1`
