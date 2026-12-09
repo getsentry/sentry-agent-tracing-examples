@@ -1,0 +1,153 @@
+slack:
+  signing_secret: emulate-signing-secret
+  team:
+    name: Lunch Co
+    domain: lunchco
+  users:
+    - name: jane
+      real_name: Jane Doe
+      email: jane@lunchco.example
+  channels:
+    - name: lunch
+      topic: Food orders
+  oauth_apps:
+    - app_id: A0MEALBOT01
+      client_id: "1000.mealbot"
+      client_secret: emulate-client-secret
+      name: Mealbot
+      redirect_uris: []
+      bot_id: B0MEALBOT01
+      bot_user_id: U0MEALBOT01
+      bot_name: mealbot
+  tokens:
+    - token: xoxb-emulate-mealbot
+      type: bot
+      user_id: U0MEALBOT01
+      app_id: A0MEALBOT01
+      bot_id: B0MEALBOT01
+      bot_user_id: U0MEALBOT01
+    - token: xoxp-emulate-jane
+      type: user
+      user: jane
+
+thread:
+  rules:
+    - id: a1-find-restaurants
+      times: 1
+      match:
+        textContains: "find me ramen for dinner"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: find_restaurants
+          arguments:
+            query: ramen
+    - id: a1-answer
+      times: 1
+      match:
+        textContains: "find me ramen for dinner"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Ramen Koda delivers to the office in about 25 minutes. Want to see its menu?
+    - id: a2-get-menu
+      times: 1
+      match:
+        textContains: "show me the menu at Ramen Koda"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: get_menu
+          arguments:
+            storeId: fx-ramen
+    - id: a2-answer
+      times: 1
+      match:
+        textContains: "show me the menu at Ramen Koda"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Ramen Koda has Shoyu Ramen, Spicy Miso Ramen and Vegetable Gyoza. Which one sounds good?
+    - id: b1-find-restaurants
+      times: 1
+      match:
+        textContains: "find me tacos for lunch"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: find_restaurants
+          arguments:
+            query: tacos
+    - id: b1-answer
+      times: 1
+      match:
+        textContains: "find me tacos for lunch"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Taqueria Norte delivers in about 20 minutes. Want to see its menu?
+
+tool-failure:
+  rules:
+    - id: item-details-call
+      times: 1
+      match:
+        textContains: "what options does the Shoyu Ramen"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: get_item_details
+          arguments:
+            storeId: fx-ramen
+            menuId: fx-menu-fx-ramen
+            itemId: fx-ramen-9
+    - id: item-details-apology
+      times: 1
+      match:
+        textContains: "what options does the Shoyu Ramen"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Sorry, DoorDash could not load that item's options right now.
+
+dm:
+  rules:
+    - id: dm-find-restaurants
+      times: 1
+      match:
+        textContains: "find me ramen near the office"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: find_restaurants
+          arguments:
+            query: ramen
+    - id: dm-answer
+      times: 1
+      match:
+        textContains: "find me ramen near the office"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Ramen Koda delivers to the office in about 25 minutes.
+
+public-channel:
+  rules:
+    - id: public-find-restaurants
+      times: 1
+      match:
+        textContains: "find me ramen near the office"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: find_restaurants
+          arguments:
+            query: ramen
+    - id: public-answer
+      times: 1
+      match:
+        textContains: "find me ramen near the office"
+        hasToolResult: true
+      reply:
+        - type: text
+          text: Ramen Koda delivers to the office in about 25 minutes.

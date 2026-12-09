@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: slack-user, conversation-on-errors
 import { defineHook } from "eve/hooks";
 import { activeConversation } from "../lib/conversation";
 import { setSlackUser } from "../lib/slack-user";
@@ -14,12 +14,12 @@ import { setSlackUser } from "../lib/slack-user";
 // wrote to it.
 export default defineHook({
   events: {
-    "step.started": (_event, ctx) => {
+    "model.started": (_event, ctx) => {
       const { conversationId, userId } = activeConversation(ctx);
-      const scope = Sentry.getIsolationScope();
-      scope.setTag("gen_ai.conversation.id", conversationId);
-      if (userId === undefined) scope.setUser(null);
-      else setSlackUser(scope, userId);
+      const scope = Sentry.getIsolationScope(); // sentry-manual: slack-user, conversation-on-errors
+      scope.setTag("gen_ai.conversation.id", conversationId); // sentry-manual: conversation-on-errors
+      if (userId === undefined) scope.setUser(null); // sentry-manual: slack-user
+      else setSlackUser(scope, userId); // sentry-manual: slack-user
     },
   },
 });

@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: meal-logs
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { activeConversation, activeSlackThread } from "../lib/conversation";
@@ -106,9 +106,9 @@ export default defineTool({
         "meal.store": choice.name,
         "meal.store_id": choice.storeId,
       };
-      attributes["gen_ai.conversation.id"] = conv.conversationId;
+      attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
       if (conv.userId) attributes["user.id"] = conv.userId;
-      Sentry.logger.info("meal.restaurant.presented", attributes);
+      Sentry.logger.info("meal.restaurant.presented", attributes); // sentry-manual: meal-logs
     }
 
     return { posted: true, messageTs: posted.ts };

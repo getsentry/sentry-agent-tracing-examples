@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: meal-logs
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { activeConversation } from "../lib/conversation";
@@ -36,9 +36,9 @@ export default defineTool({
     const attributes: CheckoutOfferedLog = { "meal.store": storeName };
     if (total != null) attributes["meal.total"] = total;
     if (currency) attributes["meal.currency"] = currency;
-    attributes["gen_ai.conversation.id"] = conv.conversationId;
+    attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
     if (conv.userId) attributes["user.id"] = conv.userId;
-    Sentry.logger.info("meal.checkout.offered", attributes);
+    Sentry.logger.info("meal.checkout.offered", attributes); // sentry-manual: meal-logs
 
     return { ready: true, checkoutUrl: url };
   },

@@ -9,12 +9,3 @@ export function envFlag(name: string, fallback: boolean): boolean {
   if (raw === undefined || raw.trim() === "") return fallback;
   return !DISABLED_FLAG_VALUES.has(raw.trim().toLowerCase());
 }
-
-export function envRate(name: string, fallback: number): number {
-  const raw = process.env[name];
-  // `Number("")` is 0, so an empty assignment would otherwise read as "sample
-  // nothing" and silently switch tracing off.
-  if (raw === undefined || raw === "") return fallback;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : fallback;
-}

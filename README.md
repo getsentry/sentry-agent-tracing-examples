@@ -9,13 +9,14 @@ See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-
 | Cell | Framework | Status | Description |
 | --- | --- | --- | --- |
 | [`examples/chat/js-ai-sdk/`](examples/chat/js-ai-sdk/) | Vercel AI SDK 7 + Next.js 16 | Migrated (Wave 0) | Acme Store shopping assistant with automatic Knex SQLite DB spans, tool failures, and `per-customer-opt-out` ZDR privacy pattern. |
+| [`examples/channel-bot/js-eve/`](examples/channel-bot/js-eve/) | eve 1.10 | Migrated (Wave 1), live run pending | Mealbot, a DoorDash ordering Slack bot: threads as conversations across restarts, and the `per-channel-audience` privacy pattern. |
 
 ## Existing demos (being migrated into `examples/`)
 
 | Directory | Framework | Status | Notes |
 | --- | --- | --- | --- |
 | [`storefront-commerce/`](storefront-commerce/) | — | Redirect stub | Moved to [`examples/chat/js-ai-sdk/`](examples/chat/js-ai-sdk/). |
-| [`slack-agent-eve/`](slack-agent-eve/) | Eve | Migrating in Wave 1 | DoorDash ordering Slack bot (`examples/channel-bot/js-eve/`). |
+| [`slack-agent-eve/`](slack-agent-eve/) | — | Redirect stub | Moved to [`examples/channel-bot/js-eve/`](examples/channel-bot/js-eve/). |
 | [`github-harness-flue/`](github-harness-flue/) | Flue | Migrating in Wave 1 | Headless GitHub Action PR reviewer (`examples/background/js-flue/`). |
 | [`slack-agent-eve-otel/`](slack-agent-eve-otel/) | Eve (OTel) | Retiring in Wave 1 | OTLP baseline moves to Go and Rust cells. |
 | [`mistral-support/`](mistral-support/) | `@mistralai/mistralai` | Stays at current path | Linked from the sentry.io Mistral cookbook page. |

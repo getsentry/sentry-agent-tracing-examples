@@ -5,5 +5,6 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 
 | Cell | SDK | Version | Framework hook | Gap lines | App lines | Items (app / sdk / framework / product) | Checks passed | Expected failures |
 | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
+| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.23.0` | yes (`eveInstrumentation`) | 14 | 20 | 13 (5 / 6 / 1 / 1) | 11 | 5 |
 | [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.23.0` | yes (`withSentryConfig`) | 7 | 55 | 15 (8 / 5 / 1 / 1) | 15 | 3 |
 | [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.23.0` | yes (`withSentry`) | 0 | 0 | 0 (0 / 0 / 0 / 0) | — | 0 |

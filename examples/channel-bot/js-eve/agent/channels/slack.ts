@@ -1,20 +1,31 @@
-import * as Sentry from "@sentry/node";
-import { slackChannel } from "eve/channels/slack";
+import * as Sentry from "@sentry/node"; // sentry-manual: pick-dispatch-errors
+import { defineSlackRenderer, slackChannel } from "eve/channels/slack";
 import { CART_LINK_RE } from "../lib/dd";
 import { rememberSlackSession } from "../lib/conversation";
+import { slackApi } from "../lib/slack-api";
 
 // Credentials fall back to SLACK_BOT_TOKEN / SLACK_SIGNING_SECRET from the
 // environment. Slack delivers events to /eve/v1/slack on the deployment.
 export default slackChannel({
+  api: slackApi,
   threadContext: { since: "last-agent-reply" },
   // eve hydrates `channel.state` from the session's durable state on every
   // event, so a continuation step that lands in a cold process still learns
-  // its thread before its tools run: actions.requested precedes every tool call.
-  events: {
-    "turn.started": (_data, channel, ctx) => rememberSlackSession(ctx.session.id, channel.state),
-    "actions.requested": (_data, channel, ctx) =>
-      rememberSlackSession(ctx.session.id, channel.state),
-  },
+  // its thread before its tools run: call.requested precedes every tool call.
+  renderers: [
+    defineSlackRenderer({
+      events: {
+        "turn.started": async (_event, ctx, next) => {
+          rememberSlackSession(ctx.session.id, ctx.channel.state);
+          await next();
+        },
+        "call.requested": async (_event, ctx, next) => {
+          rememberSlackSession(ctx.session.id, ctx.channel.state);
+          await next();
+        },
+      },
+    }),
+  ],
   // Mentions and DMs dispatch anonymously ({auth: null}) instead of through
   // eve's defaults, which attach a Slack auth context: mentions on that
   // default path were dropped without a turn or a log line, while every
@@ -56,7 +67,7 @@ export default slackChannel({
         // The click was already acked, so a failure here is silent to the
         // person: nothing else would ever report it. The console integration
         // only makes a breadcrumb, hence the explicit capture.
-        Sentry.captureException(error);
+        Sentry.captureException(error); // sentry-manual: pick-dispatch-errors
         console.error("[slack] pick dispatch failed", error);
       });
   },

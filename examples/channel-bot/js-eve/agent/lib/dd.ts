@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: probe-errors
 import { APIError, Sandbox } from "@vercel/sandbox";
 import { z } from "zod";
 import { fixtureResult } from "./dd-fixtures";
@@ -411,7 +411,7 @@ export async function storeIsOpen(storeId: string): Promise<boolean | null> {
   } catch (error) {
     // Deliberate capture: the caller degrades to "unknown, keep the store",
     // so without this the probe failure would never reach Sentry.
-    Sentry.captureException(error);
+    Sentry.captureException(error); // sentry-manual: probe-errors
     return null;
   }
 }

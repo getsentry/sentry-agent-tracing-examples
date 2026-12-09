@@ -1,4 +1,5 @@
 import { callSlackApi } from "eve/channels/slack";
+import { slackApi } from "./slack-api";
 import { z } from "zod";
 import type { SlackThread } from "./conversation";
 
@@ -97,6 +98,7 @@ export async function postCard(
   fallbackText: string,
 ): Promise<PostedCard> {
   const response = await callSlackApi({
+    api: slackApi,
     botToken: undefined, // resolves process.env.SLACK_BOT_TOKEN, same as the channel
     operation: "chat.postMessage",
     body: { channel: thread.channelId, thread_ts: thread.threadTs, blocks, text: fallbackText },

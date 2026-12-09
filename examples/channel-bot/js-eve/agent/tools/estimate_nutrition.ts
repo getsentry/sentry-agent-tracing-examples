@@ -1,11 +1,7 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { Output, generateText } from "ai";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
-
-const openrouter = createOpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY!,
-});
+import { openrouterChat } from "../lib/openrouter";
 
 const estimatesSchema = z.object({
   estimates: z.array(
@@ -50,8 +46,8 @@ export default defineTool({
     // gen_ai.agent.name stays empty on every span on this path
     // (getsentry/sentry-javascript#20041).
     const { output } = await generateText({
-      model: openrouter.chat(process.env.NUTRITION_MODEL ?? "openai/gpt-5.6-luna"),
-      telemetry: { functionId: "nutrition-estimator" },
+      model: openrouterChat(process.env.NUTRITION_MODEL ?? "openai/gpt-5.6-luna"),
+      telemetry: { functionId: "nutrition-estimator" }, // sentry-manual: nutrition-function-id
       output: Output.object({ schema: estimatesSchema }),
       prompt: [
         "Estimate the nutrition of each restaurant menu item below as typically served (one serving, as delivered).",

@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: meal-logs
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { activeConversation } from "../lib/conversation";
@@ -196,9 +196,9 @@ export default defineTool({
     if (proteinGEstimate != null) {
       attributes["meal.protein_g"] = Math.round(proteinGEstimate * quantity);
     }
-    attributes["gen_ai.conversation.id"] = conv.conversationId;
+    attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
     if (conv.userId) attributes["user.id"] = conv.userId;
-    Sentry.logger.info("meal.pick.added", attributes);
+    Sentry.logger.info("meal.pick.added", attributes); // sentry-manual: meal-logs
 
     return { added: true, itemTotalUsd, budgetUsd, cart: outcome.cart };
   },

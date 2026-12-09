@@ -1,5 +1,6 @@
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: slack-user
 import { callSlackApi } from "eve/channels/slack";
+import { slackApi } from "./slack-api";
 import { z } from "zod";
 
 interface SlackUserProfile {
@@ -13,7 +14,7 @@ interface SlackUserProfile {
 const slackUserProfiles = new Map<string, SlackUserProfile | null>();
 
 // Isolation scopes whose users.info call has not come back yet.
-const slackProfileWaiters = new Map<string, Set<Sentry.Scope>>();
+const slackProfileWaiters = new Map<string, Set<Sentry.Scope>>(); // sentry-manual: slack-user
 
 const usersInfoSchema = z.looseObject({
   ok: z.boolean(),
@@ -41,7 +42,7 @@ type SlackUserContext = {
   email?: string;
 };
 
-function applySlackUser(scope: Sentry.Scope, userId: string): void {
+function applySlackUser(scope: Sentry.Scope, userId: string): void { // sentry-manual: slack-user
   const profile = slackUserProfiles.get(userId);
   const user: SlackUserContext = { id: userId };
   // `username` is what the Logs pipeline emits as user.name and what the
@@ -59,7 +60,7 @@ function applySlackUser(scope: Sentry.Scope, userId: string): void {
 // handles — Explore > Conversations takes its User column from the earliest
 // span alone, so losing that one span shows the whole conversation under a
 // raw Slack id.
-export function setSlackUser(scope: Sentry.Scope, userId: string): void {
+export function setSlackUser(scope: Sentry.Scope, userId: string): void { // sentry-manual: slack-user
   applySlackUser(scope, userId);
   if (slackUserProfiles.has(userId)) return;
 
@@ -71,6 +72,7 @@ export function setSlackUser(scope: Sentry.Scope, userId: string): void {
   slackProfileWaiters.set(userId, new Set([scope]));
 
   void callSlackApi({
+    api: slackApi,
     botToken: undefined, // falls back to env SLACK_BOT_TOKEN
     operation: "users.info",
     body: { user: userId },
@@ -90,7 +92,7 @@ export function setSlackUser(scope: Sentry.Scope, userId: string): void {
       // Non-fatal: id-only user context still applies. Captured because a
       // missing users:read scope is otherwise invisible — every user would
       // just keep showing up under a raw Slack id.
-      Sentry.captureException(error);
+      Sentry.captureException(error); // sentry-manual: slack-user
     })
     .finally(() => {
       if (!slackUserProfiles.has(userId)) slackUserProfiles.set(userId, null);
