@@ -113,7 +113,7 @@ thread:
           arguments:
             cartUuid: fx-cart-0001
             storeName: Ramen Koda
-            total: 20.85
+            total: 20.91
             currency: USD
     - id: a2-answer
       times: 1
@@ -122,7 +122,7 @@ thread:
         hasToolResult: true
       reply:
         - type: text
-          text: Your Shoyu Ramen is in the cart. Check out and pay here https://drd.sh/cart/fx-cart-0001/checkout
+          text: Your Shoyu Ramen is in the cart, USD 20.91 with fees and tax. Check out and pay here https://drd.sh/cart/fx-cart-0001/checkout
     - id: b1-find-restaurants
       times: 1
       match:
@@ -193,11 +193,19 @@ dm:
               - storeId: fx-greens
                 name: Greenhouse Bowls
                 blurb: Lighter grain bowls if ramen feels heavy.
-    - id: dm-get-menu
+    - id: dm-ask-pick
       times: 1
       match:
         textContains: "find me ramen near the office, no peanuts please"
         hasToolResult: true
+      reply:
+        - type: text
+          text: Which one do you want?
+    - id: dm-get-menu
+      times: 1
+      match:
+        textContains: "let's go with Ramen Koda"
+        hasToolResult: false
       reply:
         - type: tool_call
           name: get_menu
@@ -206,7 +214,7 @@ dm:
     - id: dm-estimate-nutrition
       times: 1
       match:
-        textContains: "find me ramen near the office, no peanuts please"
+        textContains: "let's go with Ramen Koda"
         hasToolResult: true
       reply:
         - type: tool_call
@@ -217,17 +225,18 @@ dm:
                 description: "Soy-based broth, chashu pork, soft egg, scallions. Needs to be no peanuts please."
               - name: Vegetable Gyoza (6)
                 description: "Pan-fried dumplings, ponzu dipping sauce. Needs to be no peanuts please."
+    # The tool's own call, matched on its prompt, so a NUTRITION_MODEL override still matches.
     - id: dm-nutrition-model
       times: 1
       match:
-        model: openai/gpt-5.6-luna
+        textContains: "Estimate the nutrition of each restaurant menu item below"
       reply:
         - type: text
           text: '{"estimates":[{"name":"Shoyu Ramen","calories":620,"proteinG":32,"carbsG":70,"fatG":22,"confidence":"medium"},{"name":"Vegetable Gyoza (6)","calories":300,"proteinG":8,"carbsG":40,"fatG":11,"confidence":"medium"}]}'
     - id: dm-answer
       times: 1
       match:
-        textContains: "find me ramen near the office, no peanuts please"
+        textContains: "let's go with Ramen Koda"
         hasToolResult: true
       reply:
         - type: text
@@ -263,11 +272,19 @@ public-channel:
               - storeId: fx-greens
                 name: Greenhouse Bowls
                 blurb: Lighter grain bowls if ramen feels heavy.
-    - id: public-get-menu
+    - id: public-ask-pick
       times: 1
       match:
         textContains: "find me ramen near the office, no peanuts please"
         hasToolResult: true
+      reply:
+        - type: text
+          text: Which one do you want?
+    - id: public-get-menu
+      times: 1
+      match:
+        textContains: "let's go with Ramen Koda"
+        hasToolResult: false
       reply:
         - type: tool_call
           name: get_menu
@@ -276,7 +293,7 @@ public-channel:
     - id: public-estimate-nutrition
       times: 1
       match:
-        textContains: "find me ramen near the office, no peanuts please"
+        textContains: "let's go with Ramen Koda"
         hasToolResult: true
       reply:
         - type: tool_call
@@ -287,17 +304,18 @@ public-channel:
                 description: "Soy-based broth, chashu pork, soft egg, scallions. Needs to be no peanuts please."
               - name: Vegetable Gyoza (6)
                 description: "Pan-fried dumplings, ponzu dipping sauce. Needs to be no peanuts please."
+    # The tool's own call, matched on its prompt, so a NUTRITION_MODEL override still matches.
     - id: public-nutrition-model
       times: 1
       match:
-        model: openai/gpt-5.6-luna
+        textContains: "Estimate the nutrition of each restaurant menu item below"
       reply:
         - type: text
           text: '{"estimates":[{"name":"Shoyu Ramen","calories":620,"proteinG":32,"carbsG":70,"fatG":22,"confidence":"medium"},{"name":"Vegetable Gyoza (6)","calories":300,"proteinG":8,"carbsG":40,"fatG":11,"confidence":"medium"}]}'
     - id: public-answer
       times: 1
       match:
-        textContains: "find me ramen near the office, no peanuts please"
+        textContains: "let's go with Ramen Koda"
         hasToolResult: true
       reply:
         - type: text

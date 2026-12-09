@@ -4,6 +4,8 @@
  * eve's audiences are "public", "private" and "unknown"; anything not
  * public is treated as private.
  */
+// sentry-manual: per-channel-audience
 export function recordsContent(audience: string | undefined): boolean {
   return audience === "public";
 }
+// sentry-manual-end

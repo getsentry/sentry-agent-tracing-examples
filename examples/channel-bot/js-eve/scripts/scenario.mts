@@ -180,7 +180,8 @@ interface Workspace {
 }
 
 async function findPublicChannel(): Promise<string> {
-  if (process.env.SLACK_CHANNEL_ID) return process.env.SLACK_CHANNEL_ID;
+  // Against the emulator, always the seeded #lunch.
+  if (!emulated && process.env.SLACK_CHANNEL_ID) return process.env.SLACK_CHANNEL_ID;
   let cursor = "";
   do {
     const page = await slack<{
@@ -242,6 +243,103 @@ async function say(
   throw new Error(`No bot reply to "${text}" within 90s\n${bot.log}`);
 }
 
+interface CapturedSpan {
+  description?: string;
+  data: Record<string, unknown>;
+}
+
+interface CapturedLog {
+  body?: string;
+  attributes?: Record<string, unknown>;
+}
+
+const captureFile = process.env.CHECKER_CAPTURE_FILE;
+
+function readCapture(): { spans: CapturedSpan[]; logs: CapturedLog[] } {
+  const spans: CapturedSpan[] = [];
+  const logs: CapturedLog[] = [];
+  const text = captureFile && fs.existsSync(captureFile) ? fs.readFileSync(captureFile, "utf8") : "";
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const item = JSON.parse(line) as { spans?: CapturedSpan[]; logs?: CapturedLog[] };
+    spans.push(...(item.spans ?? []));
+    logs.push(...(item.logs ?? []));
+  }
+  return { spans, logs };
+}
+
+/**
+ * Waits until what the app sent to Sentry (the checker's capture, written as
+ * items arrive) holds `find`'s answer. Outside the checker there is no
+ * capture, so the assertion is skipped.
+ */
+async function expectCaptured<T>(
+  what: string,
+  find: (capture: ReturnType<typeof readCapture>) => T | undefined,
+): Promise<T | undefined> {
+  if (!captureFile) {
+    console.warn(`skipped (no CHECKER_CAPTURE_FILE): ${what}`);
+    return undefined;
+  }
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const found = find(readCapture());
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) throw new Error(`Not in the capture after 20s: ${what}`);
+    await sleep(500);
+  }
+}
+
+const hasValue = (value: unknown) => typeof value === "string" && !["", "{}", "[]", "null"].includes(value.trim());
+
+function toolResult(capture: ReturnType<typeof readCapture>, tool: string): Record<string, unknown> | undefined {
+  const span = capture.spans.find((s) => s.description === `execute_tool ${tool}` && hasValue(s.data["gen_ai.tool.call.result"]));
+  return span ? (JSON.parse(String(span.data["gen_ai.tool.call.result"])) as Record<string, unknown>) : undefined;
+}
+
+const logNamed = (capture: ReturnType<typeof readCapture>, body: string) => capture.logs.find((l) => l.body === body);
+
+/** The nested nutrition call and the restaurant card's log happened, in either audience. */
+async function expectNutritionAndCardLog(withContent: boolean): Promise<void> {
+  await expectCaptured("invoke_agent nutrition-estimator span", ({ spans }) => {
+    const span = spans.find((s) => s.description === "invoke_agent nutrition-estimator");
+    if (!span) return undefined;
+    const content = hasValue(span.data["gen_ai.input.messages"]) && hasValue(span.data["gen_ai.output.messages"]);
+    if (withContent && !content) throw new Error("invoke_agent nutrition-estimator carries no prompt or reply in a public channel");
+    return span;
+  });
+  await expectCaptured("meal.restaurant.presented log", (capture) => {
+    const log = logNamed(capture, "meal.restaurant.presented");
+    if (log && withContent && !hasValue(log.attributes?.["meal.craving"])) {
+      throw new Error("meal.restaurant.presented has no meal.craving in a public channel");
+    }
+    return log;
+  });
+}
+
+/**
+ * The order turn really reached checkout: the link Mealbot posted is the one
+ * get_checkout_link returned, and the total it quoted and logged is the one
+ * preview_order priced.
+ */
+async function expectCheckout(reply: string): Promise<void> {
+  const priced = await expectCaptured("a preview_order result", (c) => toolResult(c, "preview_order"));
+  const checkout = await expectCaptured("a get_checkout_link result", (c) => toolResult(c, "get_checkout_link"));
+  const log = await expectCaptured("meal.checkout.offered log", (c) => logNamed(c, "meal.checkout.offered"));
+  if (!priced || !checkout || !log) return;
+  if (checkout.ready !== true || typeof checkout.checkoutUrl !== "string") {
+    throw new Error(`get_checkout_link did not return a link: ${JSON.stringify(checkout)}`);
+  }
+  if (!reply.includes(checkout.checkoutUrl)) {
+    throw new Error(`Mealbot's reply does not carry the checkout link ${checkout.checkoutUrl}: ${reply}`);
+  }
+  const total = Number(priced.total).toFixed(2);
+  if (!reply.includes(total)) throw new Error(`Mealbot's reply does not quote the priced total ${total}: ${reply}`);
+  if (Number(log.attributes?.["meal.total"]).toFixed(2) !== total) {
+    throw new Error(`meal.checkout.offered logs ${String(log.attributes?.["meal.total"])}, priced ${total}`);
+  }
+}
+
 async function openDm(botUserId: string): Promise<string> {
   const opened = await slack<{ channel: { id: string } }>("conversations.open", userToken, {
     users: botUserId,
@@ -260,13 +358,14 @@ async function runScenario(name: string, bot: Mealbot): Promise<void> {
       // would after a deploy or on another serverless instance.
       await bot.stop();
       await bot.start();
-      await say(
+      const a2 = await say(
         bot,
         ws,
         ws.publicChannel,
         `${mention} order the Shoyu Ramen from Ramen Koda and send me the checkout link`,
         a1.threadTs,
       );
+      await expectCheckout(a2.reply);
       await say(bot, ws, ws.publicChannel, `${mention} find me tacos for lunch`);
       return;
     }
@@ -277,12 +376,18 @@ async function runScenario(name: string, bot: Mealbot): Promise<void> {
       return;
     }
     case "dm": {
+      // Two turns: the search posts the restaurant card, then the pick builds
+      // the options, which is when the nutrition call runs.
       const dm = await openDm(ws.botUserId);
-      await say(bot, ws, dm, "find me ramen near the office, no peanuts please, my email is jane.doe@example.com");
+      const first = await say(bot, ws, dm, "find me ramen near the office, no peanuts please, my email is jane.doe@example.com");
+      await say(bot, ws, dm, "let's go with Ramen Koda", first.threadTs);
+      await expectNutritionAndCardLog(false);
       return;
     }
     case "public-channel": {
-      await say(bot, ws, ws.publicChannel, `${mention} find me ramen near the office, no peanuts please`);
+      const first = await say(bot, ws, ws.publicChannel, `${mention} find me ramen near the office, no peanuts please`);
+      await say(bot, ws, ws.publicChannel, `${mention} let's go with Ramen Koda`, first.threadTs);
+      await expectNutritionAndCardLog(true);
       return;
     }
     default:

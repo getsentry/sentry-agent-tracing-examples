@@ -15,10 +15,10 @@ scenarios:
     turns: 1
   dm:
     run: pnpm scenario dm
-    turns: 1
+    turns: 2
   public-channel:
     run: pnpm scenario public-channel
-    turns: 1
+    turns: 2
 ci: emulated
 emulate: [ai, slack]
 upstreams:

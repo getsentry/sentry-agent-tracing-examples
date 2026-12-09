@@ -588,6 +588,8 @@ export async function checkCell(
         }
       }
       childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
+      // The capture so far, one JSON line per item, for scenarios that assert on what was sent.
+      childEnv.CHECKER_CAPTURE_FILE = capturePath;
 
       let execResult: { exitCode: number | null; stdout: string; stderr: string };
       let extraCalls: RecordedHttpCall[] = [];
