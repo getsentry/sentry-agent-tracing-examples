@@ -1,7 +1,8 @@
 # Software factory: plan
 
-**Status:** agreed 2026-12-06. Next: step 1 (section 15). Each step is its own
-PR and stops for review.
+**Status:** agreed 2026-12-06. Step 1 merged; step 2's prototype results are
+in section 21. Next: step 3 (section 15). Each step is its own PR and stops for
+review.
 
 ## 1. What it is, and why
 
@@ -100,10 +101,10 @@ It exists for four reasons:
   in a Container.
 - **The Standard Agents spec** is a shared shape for writing an agent: its
   prompt, model, tools, hooks and stop rules.
-- **Effect UI** (`@effect/ui`, continuing **Foldkit**, `ui.effect.website`) is
+- **Effect UI** (`effect/ui`, continuing **Foldkit**, `ui.effect.website`) is
   Effect's Elm Architecture UI library (`Model` + pure `update` + explicit
   `Commands`) with SSR + DOM rendering, routing, and zero third-party runtime
-  dependencies.
+  dependencies. It ships inside `effect` 4.2.x.
 
 ### 4.2 How we use them
 
@@ -112,7 +113,7 @@ It exists for four reasons:
 | Alchemy deploys the Worker, Durable Objects, Container, secrets and preview stages | Use | Its core job |
 | Alchemy custom resources for Sentry objects: hand-off alerts, the `factory` team, the factory's own project and monitors, later your monitors and code mappings | Use | Providers over an API are what infrastructure-as-code tools are for, as Terraform providers are |
 | Effect inside adapters: Sentry, GitHub and model calls; checking webhook payloads | Use | Typed errors, retries, timeouts and schema checks at the boundary are what Effect is best at |
-| Effect UI (`@effect/ui` or `foldkit` fallback) for the Worker's setup wizard and live factory floor | Prototype in P3 | Same Elm Architecture (`Model` + pure `update` + explicit commands) as our state machines, with zero runtime deps. Not yet on npm (`pkg.pr.new` snapshots only; `foldkit` `0.171.1` is on npm), so P3 checks Sentry's npm proxy / Socket Security checks and Vite bundling under Alchemy; fallback is `foldkit` or plain SSR HTML + minimal script. |
+| Effect UI (`effect/ui` from `effect` 4.2.1) for the Worker's setup wizard and live factory floor | Use (P3) | Same Elm Architecture (`Model` + pure `update` + explicit commands) as our state machines, with zero runtime deps. It is part of the `effect` package on npm, which installs through Sentry's npm proxy and pnpm's release-age policy, and Alchemy's `Website.EffectUI` builds it in the same Vite build as the Worker (section 21). |
 | Plain `async` public API; state machines as pure functions | Use | A pure function has no effects to manage |
 | Effect's workflow module (`effect/workflow`) on Alchemy's Durable Object engine | Dropped | Every export in `effect` 4.2.0's `src/workflow/` is marked `@stability unstable`, and the engine is in a beta package. A saved workflow journal is data replayed by later versions, so an unstable format can strand tickets in progress. And once states are explicit, a journal is a second copy of the same progress. |
 | Alchemy's `Sandbox` types as our runner seam | Dropped | Its own source says "These are names and shapes, not an abstraction over sandboxes", and Cloudflare Containers aren't among its providers. |
@@ -712,9 +713,10 @@ Loop 2's PRs go through the same path.
 ## 12. Details that came out of review
 
 1. **The Sentry build plugin under Alchemy.** Sentry's pi-durable integration
-   needs Sentry's Vite plugin, and Alchemy builds the Worker itself.
-   Prototype P3 proves the plugin works there; fallback: build with Vite first
-   and hand Alchemy the bundle.
+   needs Sentry's Vite plugin. Alchemy's `Website.EffectUI` (and
+   `Website.Vite`) build the Worker with the project's own `vite.config.ts`, so
+   `sentryCloudflareVitePlugin()` runs there; prototype P3 confirmed it, with
+   two workarounds (section 21).
 2. **Who may steer a PR by comment.** Only comments from users with write
    access to the target repo count. Comments are untrusted text either way.
 3. **Duplicate tickets.** One Durable Object per ticket key; a repeat is an
@@ -763,10 +765,9 @@ are the ones in `docs/system/ledger.md`.
 | One conversation per ticket key, across attempts | The choice of boundary | `conversation-is-ticket`, `app` |
 | Setting that conversation id on pi-durable's spans | pi-durable's `conversationCreated` hook stores the key as the session id; the integration has no option for it | `conversation-id-hook`, `sdk` |
 | Agent names `triager`, `fixer`, `reviewer` on agent spans and their children | `onSpanStart` reads the conversation's role | `agent-name-per-role`, `sdk` |
-| Webhook, transition and agent spans join up | Trace propagation options | `trace-propagation-bindings`, `app` |
 | `factory.loop`, `factory.repo`, `factory.ticket_state`, `factory.ticket_spend`, `factory.delivery_id` on spans | Scope attributes | `ticket-attributes`, `app` |
 | One log per transition | `Sentry.logger.info` | `transition-logs`, `app` |
-| Worker built with Sentry's Vite plugin under Alchemy | Prototype P3 | `vite-build-under-alchemy`, `framework` |
+| Durable Object bindings listed for trace propagation, because the Vite plugin reads them from a wrangler config Alchemy doesn't have | `rpcTracePropagationBindings` | `trace-propagation-bindings`, `sdk` |
 
 ### The cell
 
@@ -950,10 +951,9 @@ Skipped as rare (overrule if you disagree):
   alerts also create issues.
 - **Budgets are counted after each command.** A ticket can go over its budget,
   and a day over its cap, by the cost of the commands already running.
-- **Effect UI (`@effect/ui`) is pre-npm.** It currently installs from `pkg.pr.new`
-  snapshots rather than the npm registry; Prototype P3 checks Sentry's npm
-  proxy and Socket Security checks before committing to it, with `foldkit` on
-  npm or plain SSR HTML as fallback.
+- **Effect UI is new.** It shipped inside `effect` 4.2.0 on 2026-12-02. Pinned
+  with `effect`; the factory floor is one page, so a break is cheap to replace
+  with plain server-rendered HTML.
 
 ## 18. Requests to the system
 
@@ -974,7 +974,11 @@ For the examples-system work, which owns `docs/system/`:
    run to the webhook span would be the cleaner join; pi-durable's
    integration doesn't create one today.
 3. Say in the baseline how Sentry's Vite plugin is used when Alchemy, not
-   Wrangler, builds a Worker.
+   Wrangler, builds a Worker: the plugin is `sentryCloudflareVitePlugin` from
+   `@sentry/cloudflare/vite` (not `@sentry/vite-plugin`), `wrangler` must be
+   installed for it to load, and `withSentry` plus
+   `instrumentDurableObjectWithSentry` are the baseline wrap. Teach the ledger
+   lint those two calls (today the cell marks them `cloudflare-baseline-wrap`).
 4. Allow the live run for a cell whose owner runs nothing locally to run on a
    GitHub Actions runner with repository secrets, instead of on a
    maintainer's machine. The app still runs next to the checker, as in
@@ -1019,3 +1023,46 @@ For the examples-system work, which owns `docs/system/`:
 - Checked 2026-12-07: Effect UI (`ui.effect.website`, `Effect-TS/ui`) — `@effect/ui`
   returns 404 on Sentry's npm registry (`pkg.pr.new` snapshots only); its
   predecessor `foldkit` is published on npm at `0.171.1`.
+- Checked 2026-12-09: `effect` 4.2.0 (2026-12-02) exports `effect/ui`, and
+  Alchemy's docs deploy it with `Website.EffectUI`; `@cloudflare/sandbox` 1.0.3
+  provides `Files`, `S3Mount` and `DirectoryBackup` only; `agents` 0.35.1 pins
+  `@earendil-works/pi-durable` `~1.8.0`.
+
+## 21. Step 2 results, 2026-12-09
+
+The prototypes ran on the `pr-39` stage in the Sentry Dev Cloudflare account,
+sending to the cell's project `coding-factory-js-pi-durable` in
+`sentry-developer-experience`. Their code is in `src/proto/` and goes away in
+step 3. Every question below came back yes.
+
+| Question | Answer | Proof |
+| --- | --- | --- |
+| P1: does a pi-durable agent in its own Durable Object, sent a command by the ticket's object, trace with the ticket key as the conversation id? | Yes. `gen_ai.invoke_agent` and `gen_ai.chat` carry `gen_ai.conversation.id` = the ticket key, across runs in separate traces. | `PROTO-1` round 1 and round 2 are two traces, both conversation `PROTO-1`: [f21ea2e9](https://sentry-developer-experience.sentry.io/explore/traces/trace/f21ea2e94d8d4960bd40578b70a61bff/), [2d535b3e](https://sentry-developer-experience.sentry.io/explore/traces/trace/2d535b3e81424a9d84e25891e039f5db/) |
+| P1: does it resume when the command is sent again? | Yes. The command id is pi's operation id; a resend returns `accepted: false` and the stored answer, the transcript keeps one user entry, and no second `invoke_agent` span is made. | `PROTO-6`: one run, [b10b0cb9](https://sentry-developer-experience.sentry.io/explore/traces/trace/b10b0cb914b44eae8a132c29eabe1193/) |
+| P1: is an alarm set in the same transaction kept when the object restarts right after the commit, with no further webhook? | Yes, once the commit is durable: the alarm fired 5 s later, sent the command once (`lastSentBy: alarm`), and cleared itself. Without `storage.sync()` before the reset, the command and its alarm were both lost, 5 times out of 5, never one without the other. | `PROTO-5` and `PROTO-7` (with sync), `PROTO-3`, `PROTO-41..43`, `PROTO-8` (without); alarm run [4ed94c0a](https://sentry-developer-experience.sentry.io/explore/traces/trace/4ed94c0af533478c9a2e5651396b1ecf/) |
+| P1: which Sentry webhook arrives for a regression? | `issue.unresolved`, the same one as a manual unresolve and escalation, with the issue's `substatus: "regressed"`. A hand-off alert with the `regression_event` trigger and a Sentry App action also sends `event_alert`. | The probe issue went resolved → `set_regression` → unresolved/regressed: [CODING-FACTORY-JS-PI-DURABLE-2](https://sentry-developer-experience.sentry.io/issues/7891622965/). The webhook name is from Sentry's source (`handle_regression` sends `issue_unresolved`; `receivers/sentry_apps.py` maps it to `issue.unresolved`, getsentry/sentry at 03e6d27). Seeing the webhook arrive needs an internal integration, which needs an `org:write` token; step 3's setup creates one anyway. |
+| P1: is creating monitors and alerts through Sentry's API public? | Yes. Both are documented: `POST /organizations/{org}/projects/{project}/detectors/` (monitors) and `POST /organizations/{org}/workflows/` (alerts). A user token with `alerts:write` created a metric monitor and an alert wired to it and the project's issue stream, then deleted both. The older alert rules API isn't needed. | API responses 201 and 204 |
+| P2: does `@cloudflare/sandbox` pass pi-durable's `registerEnvConformance`? | Yes, with pi-env's daemon in the sandbox image. `@cloudflare/sandbox` 1.0 is no longer an execution environment by itself: it gives files, S3 mounts and backups, and the Container's own `exec` runs commands. `pi-env serve` in the container, reached through `exec` stdin and stdout, makes pi-env's `RemoteExecutionEnv` the factory's `ExecutionEnv`. | 29 of 29 cases passed against a Cloudflare Container (`pnpm proto:p2`), and against a local copy of the image. The same env runs inside the Sandbox Durable Object: [0b62a9ee](https://sentry-developer-experience.sentry.io/explore/traces/trace/0b62a9eef24047b0a0acd358b0187510/) |
+| P3: does Sentry's Vite plugin work when Alchemy builds the Worker? | Yes. `Website.EffectUI` with `main` builds the Worker through the project's `vite.config.ts`, and `sentryCloudflareVitePlugin()` injects the pi-durable and pi-ai channels, which is where the P1 spans come from. Two gaps: the plugin won't load unless `wrangler` is installed, and without a wrangler config it doesn't wrap the entry or list the Durable Object bindings. | Draft: `docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md`; ledger `trace-propagation-bindings` |
+| P3: does Effect UI pass lockfile and supply-chain checks and render from that Worker build? | Yes. It's `effect/ui` in `effect` 4.2.1 on npm, not a separate package. The factory-floor page renders live ticket state from the Ticket objects. | The stage's `/` page |
+
+What changes for step 3:
+
+- **Commands wait for durability before answering.** The webhook's 2xx must
+  come after the commit is on disk. A Durable Object's output gate already
+  holds the response until then, so the plain path is safe; a reset in the
+  same moment drops the command and alarm together, and the sender retries.
+- **The sandbox is pi-env.** Section 6.4's sandbox seam is pi-env's
+  `RemoteExecutionEnv` over the Container's `exec`, one sandbox Durable Object
+  per ticket. The image pins `pi-env` and checks its SHA-256.
+- **The hand-off alert is a workflow** (`POST .../workflows/`) on the project's
+  issue stream monitor, with `first_seen_event` and `regression_event`
+  triggers; regressions also arrive as `issue.unresolved`.
+- **Agent names are still unset.** `piDurableIntegration` doesn't set
+  `gen_ai.agent.name`; `PiHarness`'s `agentName` only applies to the agents
+  SDK's own tracing. `agent-name-per-role` (section 14) is still needed.
+- **State store.** Alchemy's Cloudflare state store needs an account Secrets
+  Store, which the Sentry Dev account doesn't have and our account role can't
+  create. The prototype kept Alchemy state on the deploying machine; CI
+  deploys need a Sentry Dev admin to add the store, or another state backend.
+
