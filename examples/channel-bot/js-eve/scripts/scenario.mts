@@ -17,7 +17,7 @@ const emulated = slackBase !== undefined;
 const botToken = emulated ? "xoxb-emulate-mealbot" : (process.env.SLACK_BOT_TOKEN ?? "");
 const signingSecret = emulated ? "emulate-signing-secret" : (process.env.SLACK_SIGNING_SECRET ?? "");
 const userToken = emulated ? "xoxp-emulate-jane" : (process.env.SLACK_USER_TOKEN ?? "");
-const publicChannelName = process.env.SLACK_CHANNEL_NAME ?? "lunch";
+const publicChannelName = emulated ? "lunch" : (process.env.SLACK_CHANNEL_NAME ?? "lunch");
 
 const SLACK_EVENT_SUBSCRIPTION_PATH = "/_checker/slack/event-subscription";
 
@@ -297,6 +297,27 @@ function toolResult(capture: ReturnType<typeof readCapture>, tool: string): Reco
   return span ? (JSON.parse(String(span.data["gen_ai.tool.call.result"])) as Record<string, unknown>) : undefined;
 }
 
+/** True when a gen_ai messages attribute holds at least one non-empty text part. */
+function hasMessageText(raw: unknown): boolean {
+  const walk = (v: unknown, key?: string): boolean => {
+    if (typeof v === "string") return (key === "content" || key === "text") && v.trim() !== "";
+    if (Array.isArray(v)) return v.some((x) => walk(x, key));
+    if (v && typeof v === "object") return Object.entries(v).some(([k, x]) => walk(x, k));
+    return false;
+  };
+  if (typeof raw !== "string") return walk(raw);
+  try {
+    return walk(JSON.parse(raw));
+  } catch {
+    return raw.trim() !== "";
+  }
+}
+
+/** The link targets in a Slack message: <url|label>, <url>, or a bare URL. */
+function slackLinks(text: string): string[] {
+  return [...text.matchAll(/<(https?:[^|>]+)(?:\|[^>]*)?>|(https?:\/\/[^\s<>|)]+)/g)].map((m) => m[1] ?? m[2]);
+}
+
 const logNamed = (capture: ReturnType<typeof readCapture>, body: string) => capture.logs.find((l) => l.body === body);
 
 /** The nested nutrition call and the restaurant card's log happened, in either audience. */
@@ -304,7 +325,7 @@ async function expectNutritionAndCardLog(withContent: boolean): Promise<void> {
   await expectCaptured("invoke_agent nutrition-estimator span", ({ spans }) => {
     const span = spans.find((s) => s.description === "invoke_agent nutrition-estimator");
     if (!span) return undefined;
-    const content = hasValue(span.data["gen_ai.input.messages"]) && hasValue(span.data["gen_ai.output.messages"]);
+    const content = hasMessageText(span.data["gen_ai.input.messages"]) && hasMessageText(span.data["gen_ai.output.messages"]);
     if (withContent && !content) throw new Error("invoke_agent nutrition-estimator carries no prompt or reply in a public channel");
     return span;
   });
@@ -330,11 +351,11 @@ async function expectCheckout(reply: string): Promise<void> {
   if (checkout.ready !== true || typeof checkout.checkoutUrl !== "string") {
     throw new Error(`get_checkout_link did not return a link: ${JSON.stringify(checkout)}`);
   }
-  if (!reply.includes(checkout.checkoutUrl)) {
+  if (!slackLinks(reply).includes(checkout.checkoutUrl)) {
     throw new Error(`Mealbot's reply does not carry the checkout link ${checkout.checkoutUrl}: ${reply}`);
   }
   const total = Number(priced.total).toFixed(2);
-  if (!reply.includes(total)) throw new Error(`Mealbot's reply does not quote the priced total ${total}: ${reply}`);
+  if (!new RegExp(`(?<![\\d.])${total.replace(".", "\\.")}(?!\\d)`).test(reply)) throw new Error(`Mealbot's reply does not quote the priced total ${total}: ${reply}`);
   if (Number(log.attributes?.["meal.total"]).toFixed(2) !== total) {
     throw new Error(`meal.checkout.offered logs ${String(log.attributes?.["meal.total"])}, priced ${total}`);
   }

@@ -81,7 +81,7 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 - `@emulators/slack` has no `assistant.threads.setStatus`, so eve's "Thinking…" status calls get a 404 in emulated mode. eve carries on.
 - Real Slack needs a public URL for the webhook. Locally that means a tunnel, and the scenario script needs `EVE_PORT` set to the port the tunnel forwards.
 - The app needs `channels:read` and `groups:read` (in the manifest): an `app_mention` event has no `channel_type`, so eve looks the channel up, and a failed lookup counts as private, which records no content in public channels either.
-- When `SLACK_API_BASE_URL` is set (the checker's emulator), the script always uses the tokens and `#lunch` seeded in `emulate.yaml` and ignores exported live Slack variables, `SLACK_CHANNEL_ID` included.
+- When `SLACK_API_BASE_URL` is set (the checker's emulator), the script always uses the tokens and `#lunch` seeded in `emulate.yaml` and ignores exported live Slack variables, `SLACK_CHANNEL_ID` and `SLACK_CHANNEL_NAME` included.
 - The emulated nutrition call is matched on its prompt, not its model, so a `NUTRITION_MODEL` override still finds its rule.
 - Node.js 24 or later.
 
