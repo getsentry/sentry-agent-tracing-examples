@@ -21,8 +21,9 @@ A Next.js 16 storefront with an embedded AI shopping assistant (`chat` row, `js`
 
 ## Driving it
 
-1. Install and build:
+1. Install and build, with Node.js 24 or later. No Sentry or model credentials are needed to build:
    ```bash
+   pnpm --dir tools/checker install
    pnpm --dir examples/chat/js-ai-sdk install
    pnpm --dir examples/chat/js-ai-sdk build
    ```
@@ -30,10 +31,14 @@ A Next.js 16 storefront with an embedded AI shopping assistant (`chat` row, `js`
    ```bash
    pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode emulated
    ```
-3. Run live against OpenRouter and the `storefront-commerce` project in `sentry-developer-experience` (`OPENROUTER_API_KEY`, `SENTRY_DSN` and a `SENTRY_AUTH_TOKEN` that can read the project required):
+3. Run live against OpenRouter and the `storefront-commerce` project in `sentry-developer-experience`. It costs about $0.05. The Sentry values come from a logged-in [`sentry` CLI](https://cli.sentry.dev/):
    ```bash
+   export OPENROUTER_API_KEY=sk-or-v1-...
+   export SENTRY_DSN=$(sentry dsn list sentry-developer-experience/storefront-commerce --json | jq -r '.data[0].dsn')
+   export SENTRY_AUTH_TOKEN=$(sentry auth token | tail -1)   # lets the checker confirm Sentry stored the spans
    pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode live
    ```
+   Each scenario prints more trace IDs than it has turns: the extra ones are the server's startup (`load instrumentation module`) and the storefront page the scenario script loads first (`GET /`). The `live-sentry-readback` row counts only the AI traces, one per turn.
 
 Expected capture per `POST /api/chat` turn:
 - `http.server` root (`POST /api/chat`) -> `gen_ai.invoke_agent` (`invoke_agent shopping-assistant`) -> `gen_ai.generate_content`, `gen_ai.execute_tool` -> `db` (`sqlite` spans from Knex).
@@ -62,7 +67,7 @@ Expected capture per `POST /api/chat` turn:
 - **SDK:** `@sentry/nextjs` 11.23.0
 - **Result:** `PASS` (4 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed in every scenario: Sentry stored every captured span of each AI trace.
 - **Cost:** $0.049 on OpenRouter
-- **Run by:** the cell's author, not a second person (step 10 of [Adding a cell](../../../docs/system/README.md#adding-a-cell) is still open)
+- **Run by:** the cell's author. Then repeated from this README alone by a fresh agent with no other context, as a stand-in for step 10 of [Adding a cell](../../../docs/system/README.md#adding-a-cell): `PASS` (4 scenarios, $0.0496), conversations `chat-a-mxggk90t`, `chat-b-mxggk90t`, `chat-tool-fail-mxggm2j0`, `chat-zdr-mxggndrr`, `chat-reg-mxggofvj`. Its notes on missing steps are folded into "Driving it" above. No human has run it yet.
 - **Command:** `SENTRY_AUTH_TOKEN=... OPENROUTER_API_KEY=... SENTRY_DSN=<storefront-commerce DSN> pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode live`
 - **Traces** (in `sentry-developer-experience/storefront-commerce`):
   - `two-turns`: [dd898bbc](https://sentry-developer-experience.sentry.io/explore/traces/trace/dd898bbc0de24f0994581882473edfe0/), [c12c78ee](https://sentry-developer-experience.sentry.io/explore/traces/trace/c12c78ee50a44190b4fbf8de6b46ed9a/), [fb733761](https://sentry-developer-experience.sentry.io/explore/traces/trace/fb733761de1f4eb0a0f508ae73571a21/); conversations `chat-a-mxgbzce1` (2 turns) and `chat-b-mxgbzce1`
