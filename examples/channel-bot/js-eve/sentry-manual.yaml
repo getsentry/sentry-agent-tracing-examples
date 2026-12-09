@@ -47,16 +47,6 @@
   checks: [failed-tool-is-error]
   since: 2026-12-09
 
-- id: stripped-tool-result
-  what: Leaves the empty gen_ai.tool.call.result "{}" that the SDK writes on tool spans in DMs.
-  why: "With content off, ai 7.1.4 strips the tool output, but eveIntegration in @sentry/node 11.23.0 ignores the per-call recordOutputs flag and records the stripped placeholder as gen_ai.tool.call.result: \"{}\". No real content leaks, but a content attribute is present where the audience turned content off."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/eve-stripped-tool-result-recorded.md
-  status: visible
-  checks: [content-off-keeps-spans]
-  since: 2026-12-09
-
 - id: conversation-on-errors
   what: Copies the conversation id onto the isolation scope as the gen_ai.conversation.id tag before each model call.
   why: "Sentry.eveInstrumentation() sets the conversation id through setConversationId, which stamps only gen_ai spans; error events, such as a failed tool's, would not carry it (@sentry/node 11.23.0)."
@@ -87,12 +77,21 @@
   since: 2026-12-09
 
 - id: meal-logs
-  what: Emits meal.restaurant.presented, meal.option.presented, meal.pick.added and meal.checkout.offered logs with price, calories and protein.
+  what: Emits meal.restaurant.presented, meal.option.presented, meal.pick.added and meal.checkout.offered logs with price, calories and protein; meal.restaurant.presented carries the person's craving only in public conversations.
   why: The business record a dashboard sums over a day; the spans stay the mechanical record.
   class: app
   owner: this-repo
   status: app-choice
   checks: [logs-carry-conversation]
+  since: 2026-12-09
+
+- id: nested-call-audience
+  what: Sets recordInputs and recordOutputs on the estimate_nutrition tool's own model call from the conversation's audience.
+  why: "eve 1.10.0 applies its trace policy only to the model calls it makes; a tool's own generateText gets no per-call flags, and @sentry/node 11.23.0 under eveIntegration then records its prompt and reply in DMs too. This app's tool decides it the same way as its tracePolicy."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [content-off-keeps-spans, seeded-values-absent]
   since: 2026-12-09
 
 - id: nutrition-function-id

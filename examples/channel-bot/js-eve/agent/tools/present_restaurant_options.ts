@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/node"; // sentry-manual: meal-logs
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { recordsContent } from "../lib/audience";
 import { activeConversation, activeSlackThread } from "../lib/conversation";
 import {
   imageAccessory,
@@ -25,7 +26,7 @@ const postedCards = new Map<string, string>();
 // Alias, not interface: only aliases get the implicit index signature that
 // Sentry.logger's Record<string, unknown> attribute bag requires.
 type RestaurantOptionLog = {
-  "meal.craving": string;
+  "meal.craving"?: string;
   "meal.option_index": number;
   "meal.store": string;
   "meal.store_id": string;
@@ -100,15 +101,18 @@ export default defineTool({
 
     const conv = activeConversation(ctx);
     for (const [index, choice] of choices.entries()) {
+      // sentry-manual: meal-logs
       const attributes: RestaurantOptionLog = {
-        "meal.craving": craving,
         "meal.option_index": index + 1,
         "meal.store": choice.name,
         "meal.store_id": choice.storeId,
       };
+      // The craving is the person's own words, copied by the model.
+      if (recordsContent(ctx.conversation?.audience)) attributes["meal.craving"] = craving;
       attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
       if (conv.userId) attributes["user.id"] = conv.userId;
-      Sentry.logger.info("meal.restaurant.presented", attributes); // sentry-manual: meal-logs
+      Sentry.logger.info("meal.restaurant.presented", attributes);
+      // sentry-manual-end
     }
 
     return { posted: true, messageTs: posted.ts };

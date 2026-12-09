@@ -33,12 +33,14 @@ export default defineTool({
     }
 
     const conv = activeConversation(ctx);
+    // sentry-manual: meal-logs
     const attributes: CheckoutOfferedLog = { "meal.store": storeName };
     if (total != null) attributes["meal.total"] = total;
     if (currency) attributes["meal.currency"] = currency;
     attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
     if (conv.userId) attributes["user.id"] = conv.userId;
-    Sentry.logger.info("meal.checkout.offered", attributes); // sentry-manual: meal-logs
+    Sentry.logger.info("meal.checkout.offered", attributes);
+    // sentry-manual-end
 
     return { ready: true, checkoutUrl: url };
   },

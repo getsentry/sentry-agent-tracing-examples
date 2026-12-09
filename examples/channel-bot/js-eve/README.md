@@ -8,12 +8,12 @@ A Slack bot built with [eve](https://eve.dev) 1.10.0 (`channel-bot` row, `js` co
 
 ## Scenarios
 
-Each scenario starts `eve start` on the built app, posts as a person through the Slack Web API, and waits for the bot's reply in the thread. Slack then delivers its signed event to the app, as it would in production. `dd-cli` answers from fixtures (`DD_CLI_FIXTURES=1`), so no DoorDash account is needed.
+Each scenario starts the built app (what `eve start` runs, from a temporary working directory so it gets its own durable store), posts as a person through the Slack Web API, and waits for Mealbot's reply in the thread: its first message after the person's that is not a card with Pick buttons. Slack delivers its signed event to the app, as it would in production. `dd-cli` answers from fixtures (`DD_CLI_FIXTURES=1`), so no DoorDash account is needed.
 
-- **`thread`** (`pnpm scenario thread`, 3 turns): in `#lunch`, thread A message 1 ("find me ramen for dinner" → `find_restaurants`); then the server is stopped and a fresh one started, and thread A message 2 ("show me the menu at Ramen Koda" → `get_menu`) lands on it; then thread B message 1 ("find me tacos for lunch" → `find_restaurants`). Proves thread A's two turns share a conversation id across processes and thread B gets its own.
-- **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn): asks for the options of an item; the model passes an item id the menu doesn't have, and `get_item_details` throws the way `dd-cli` does for an unknown item.
-- **`dm`** (`pnpm scenario dm`, 1 turn): a DM to the bot that contains the seeded email `jane.doe@example.com`. Content must be off: AI spans keep model, tokens and timing, and the email appears nowhere in the capture.
-- **`public-channel`** (`pnpm scenario public-channel`, 1 turn): the same request as a mention in `#lunch`. Content must be on.
+- **`thread`** (`pnpm scenario thread`, 3 turns): in `#lunch`, thread A message 1 ("find me ramen for dinner" → `find_restaurants`, `present_restaurant_options` posts the restaurant card). The server is then stopped and a fresh one started, and thread A message 2 lands on it: "order the Shoyu Ramen from Ramen Koda and send me the checkout link" → `get_menu`, `add_to_cart`, `preview_order`, `get_checkout_link`, the app's main flow. Then thread B message 1 ("find me tacos for lunch" → `find_restaurants`). Proves thread A's two turns share a conversation id across processes and thread B gets its own.
+- **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn): the DoorDash account has no saved delivery address yet (`DD_CLI_FIXTURES=no-address`), so `find_restaurants`, which every food request starts with, throws "No saved DoorDash delivery address" as it does for a new account. A real model reaches it the same way.
+- **`dm`** (`pnpm scenario dm`, 1 turn): a DM, "find me ramen near the office, no peanuts please, my email is jane.doe@example.com", that runs `find_restaurants`, the restaurant card (whose log would carry the craving), `get_menu` and `estimate_nutrition` (its own model call, given the "no peanuts" hint). Content must be off everywhere: AI spans keep model, tokens and timing, and neither seeded value (`jane.doe@example.com`, `no peanuts`) appears in the capture.
+- **`public-channel`** (`pnpm scenario public-channel`, 1 turn): the same request as a mention in `#lunch`, minus the email. Content must be on, including on the nested `invoke_agent nutrition-estimator`.
 
 ## Entry points
 
@@ -49,9 +49,10 @@ http.server POST /eve/v1/slack                       Slack's event callback
 
 - Every AI span carries `gen_ai.conversation.id` (eve's session id, `wrun_…`) and `user.id` (the Slack user). Each Slack message also produces a few short `http.server` traces with no AI spans: the `message` event that arrives next to `app_mention`, and the bot's own reply echoed back.
 - `thread`: 3 AI traces; turns 1 and 2 share one conversation id, turn 3 has another.
-- `tool-failure`: `execute_tool get_item_details` has error status, and one error event (`dd-cli fixtures: no fixture item fx-ramen-9 …`) sits in the same trace, tagged with the conversation id.
-- `dm`: AI spans with model and tokens, no `gen_ai.input.messages`, `gen_ai.output.messages` or `gen_ai.system_instructions`; no request body on the `http.server` span; `jane.doe@example.com` nowhere.
-- `public-channel`: the same spans with their content.
+- `thread`: turn 2 also has `meal.pick.added` and `meal.checkout.offered` logs.
+- `tool-failure`: `execute_tool find_restaurants` has error status, and one error event ("No saved DoorDash delivery address …") sits in the same trace, tagged with the conversation id.
+- `dm`: AI spans with model and tokens, the nested `invoke_agent nutrition-estimator` included, and no `gen_ai.input.messages`, `gen_ai.output.messages` or `gen_ai.system_instructions`; the tool spans' `gen_ai.tool.call.result` is the empty `"{}"` the SDK leaves after `ai` strips it, which the checker counts as no content; no request body on the `http.server` span; `meal.restaurant.presented` logs without `meal.craving`; neither seeded value anywhere.
+- `public-channel`: the same spans with their content, and `meal.craving` on the logs.
 - In Sentry (project `slack-agent-eve` in `sentry-developer-experience`): **Insights → AI Agents**, and **Explore → Conversations**, where each Slack thread is one row with the Slack user in the User column.
 
 ## Gaps
@@ -60,23 +61,25 @@ http.server POST /eve/v1/slack                       Slack's event callback
 | --- | --- | --- | --- |
 | `agents-named`, `agent-name-on-children` | `no-agent-name` (visible) | eve's agent name reaches spans only as `gen_ai.function_id: "mealbot"` and the span name; `gen_ai.agent.name` stays empty. Same gap as `chat/js-ai-sdk`. | [`ai-sdk-agent-name.md`](../../../docs/system/drafts/ai-sdk-agent-name.md) |
 | `tools-under-agent` | `tools-outside-agent` (visible) | eve runs one `streamText` per model step and executes tools between steps, so each turn has one `invoke_agent` per model call and the `execute_tool` spans have no agent parent. | [`eve-tools-outside-agent-span.md`](../../../docs/system/drafts/eve-tools-outside-agent-span.md) |
-| `failed-tool-is-error` | `no-tool-error-type` (visible) | The failed `execute_tool` span has error status but no `error.type`. Same gap as `chat/js-ai-sdk`. | [`vercel-ai-tool-error-type.md`](../../../docs/system/drafts/vercel-ai-tool-error-type.md) |
-| `content-off-keeps-spans` (in `dm`) | `stripped-tool-result` (visible) | The DM's tool span carries `gen_ai.tool.call.result: "{}"`, the placeholder `ai` leaves after stripping the output. No content leaks; `seeded-values-absent` still guards the DM text. | [`eve-stripped-tool-result-recorded.md`](../../../docs/system/drafts/eve-stripped-tool-result-recorded.md) |
+| `failed-tool-is-error` | `no-tool-error-type` (visible, `missing: error.type`) | The failed `execute_tool` span has error status but no `error.type`. Same gap as `chat/js-ai-sdk`. Only a missing `error.type` is expected; a tool span without error status still fails. | [`vercel-ai-tool-error-type.md`](../../../docs/system/drafts/vercel-ai-tool-error-type.md) |
 
 Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
 
 - **`per-channel-audience`:** `Sentry.eveInstrumentation()` asks eve for full content in every audience, which records Slack DMs. `agent/instrumentation/sentry.ts` puts back a `tracePolicy` that records content only for `public` audiences ([`eve-instrumentation-records-dms.md`](../../../docs/system/drafts/eve-instrumentation-records-dms.md)).
 - **`no-request-bodies`:** `@sentry/node` 11.23.0 records incoming request bodies, and Slack's event body carries the DM text. `dataCollection: { httpBodies: [] }` turns bodies off everywhere.
+- **`nested-call-audience`** (app choice): eve applies its trace policy only to its own model calls, so `estimate_nutrition`'s own `generateText` sets `recordInputs`/`recordOutputs` from the conversation's audience, through the same `recordsContent()` in `agent/lib/audience.ts` as the trace policy. The restaurant card's log adds `meal.craving`, the person's own words, only in public conversations.
 - **`conversation-on-errors`, `conversation-on-logs`:** the conversation id stamps only `gen_ai` spans, so `agent/hooks/sentry.ts` copies it onto the scope as a tag and the `meal.*` logs pass it explicitly ([`conversation-id-on-errors-and-logs.md`](../../../docs/system/drafts/conversation-id-on-errors-and-logs.md)).
 
-Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: the extra `vercelAIIntegration({ recordInputs, recordOutputs })` (`eveIntegration()` now keeps eve's per-call flags from hiding content), the custom `flush` (with `eve start` the spans arrived even when the server was stopped right after the reply), `traceLifecycle: "stream"` (the v11 default), and the `environment` and `dataCollection` tuning. A one-shot `eve invoke` run was not re-checked.
+Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: the extra `vercelAIIntegration({ recordInputs, recordOutputs })` (`eveIntegration()` now keeps eve's per-call flags from hiding content), the custom `flush` (every scenario stops the server with SIGTERM as soon as Mealbot's reply is in the thread, with no wait, and the capture still holds every AI span; `thread` does that mid-scenario too), `traceLifecycle: "stream"` (the v11 default), and the `environment` and `dataCollection` tuning. A one-shot `eve invoke` run was not re-checked.
 
 ## Gotchas
 
-- Run `pnpm build` before `pnpm scenario <name>`; the script starts `eve start` on `.output/`.
-- The scenario script deletes `.eve/.workflow-data` before it starts, so runs a previous scenario left unfinished don't resume inside the next one. Thread A survives the restart because the store is kept within one scenario.
+- Run `pnpm build` before `pnpm scenario <name>`; the script starts `.output/server/index.mjs`.
+- eve 1.10's built server keeps its durable store in `<working directory>/.eve/.workflow-data` and has no option to move it (`WORKFLOW_LOCAL_DATA_DIR` is ignored, `EVE_DEV_STATE_DIR` applies only to `eve dev`). So the script runs the server the way `eve start` does, but from a temporary directory it deletes afterwards; both server starts in `thread` share it. Your own `.eve` store is never touched. Unlike `eve start`, this does not load `.env` files: export the variables instead.
 - `@emulators/slack` has no `assistant.threads.setStatus`, so eve's "Thinking…" status calls get a 404 in emulated mode. eve carries on.
 - Real Slack needs a public URL for the webhook. Locally that means a tunnel, and the scenario script needs `EVE_PORT` set to the port the tunnel forwards.
+- The app needs `channels:read` and `groups:read` (in the manifest): an `app_mention` event has no `channel_type`, so eve looks the channel up, and a failed lookup counts as private, which records no content in public channels either.
+- When `SLACK_API_BASE_URL` is set (the checker's emulator), the script always uses the tokens seeded in `emulate.yaml` and ignores exported live Slack variables.
 - Node.js 24 or later.
 
 ## Last live run
@@ -85,7 +88,7 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 
 What a live run needs:
 
-1. A Slack app created from [`slack-app-manifest.yaml`](slack-app-manifest.yaml) ("From a manifest" at api.slack.com/apps), installed in a test workspace, invited to a public channel named `lunch` (or set `SLACK_CHANNEL_NAME`), with both request URLs (Event Subscriptions and Interactivity) set to `https://<tunnel-host>/eve/v1/slack`.
+1. A Slack app created from [`slack-app-manifest.yaml`](slack-app-manifest.yaml) ("From a manifest" at api.slack.com/apps), installed in a test workspace, invited to a public channel named `lunch` (or set `SLACK_CHANNEL_NAME`, or `SLACK_CHANNEL_ID`), with both request URLs (Event Subscriptions and Interactivity) set to `https://<tunnel-host>/eve/v1/slack`.
 2. A tunnel to a fixed local port, for example `cloudflared tunnel --url http://localhost:3000`, and `EVE_PORT=3000`.
 3. These values in the environment:
    - `SLACK_BOT_TOKEN`: the app's bot token (`xoxb-…`)

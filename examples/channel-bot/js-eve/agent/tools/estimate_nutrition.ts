@@ -1,6 +1,7 @@
 import { Output, generateText } from "ai";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { recordsContent } from "../lib/audience";
 import { openrouterChat } from "../lib/openrouter";
 
 const estimatesSchema = z.object({
@@ -35,7 +36,7 @@ export default defineTool({
       .min(1)
       .max(10),
   }),
-  async execute({ items }) {
+  async execute({ items }, ctx) {
     // A separate cheap model call, nested inside this tool's execute_tool
     // span. Sentry's vercelAI integration listens on the AI SDK's telemetry
     // tracing channel; in ai 7.0.x generateText publishes to it and
@@ -47,7 +48,15 @@ export default defineTool({
     // (getsentry/sentry-javascript#20041).
     const { output } = await generateText({
       model: openrouterChat(process.env.NUTRITION_MODEL ?? "openai/gpt-5.6-luna"),
-      telemetry: { functionId: "nutrition-estimator" }, // sentry-manual: nutrition-function-id
+      // eve applies its trace policy only to its own model calls, so this one
+      // follows the conversation's audience itself.
+      // sentry-manual: nutrition-function-id, nested-call-audience
+      telemetry: {
+        functionId: "nutrition-estimator",
+        recordInputs: recordsContent(ctx.conversation?.audience),
+        recordOutputs: recordsContent(ctx.conversation?.audience),
+      },
+      // sentry-manual-end
       output: Output.object({ schema: estimatesSchema }),
       prompt: [
         "Estimate the nutrition of each restaurant menu item below as typically served (one serving, as delivered).",

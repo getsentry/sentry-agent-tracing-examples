@@ -19,6 +19,11 @@ oauth_config:
       - im:write # eve delivers HITL/auth prompts via DM
       - channels:history # message.channels events — the post-a-link-no-mention trigger + thread context
       - groups:history # same, for private channels
+      # conversations.info: an app_mention event carries no channel_type, so eve looks the
+      # channel up to classify its audience, and treats a failed lookup as private. Without
+      # these, a public channel records no prompts or replies.
+      - channels:read
+      - groups:read
       - users:read # users.info — real display name on Sentry user context (add users:read.email too if email is wanted)
 settings:
   interactivity: # "Pick N" buttons on the options card; payloads POST to the same eve route

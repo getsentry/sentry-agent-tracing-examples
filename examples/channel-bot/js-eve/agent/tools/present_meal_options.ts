@@ -147,6 +147,7 @@ export default defineTool({
     // trace, so it always matches the spans.
     const conv = activeConversation(ctx);
     for (const [index, option] of options.entries()) {
+      // sentry-manual: meal-logs
       const attributes: MealOptionLog = {
         "meal.store": storeName,
         "meal.option_index": index + 1,
@@ -159,7 +160,8 @@ export default defineTool({
       if (option.proteinG != null) attributes["meal.protein_g"] = Math.round(option.proteinG);
       attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
       if (conv.userId) attributes["user.id"] = conv.userId;
-      Sentry.logger.info("meal.option.presented", attributes); // sentry-manual: meal-logs
+      Sentry.logger.info("meal.option.presented", attributes);
+      // sentry-manual-end
     }
 
     return { posted: true, messageTs: posted.ts };

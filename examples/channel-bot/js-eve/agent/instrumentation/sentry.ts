@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/node";
 import { defineInstrumentation } from "eve/instrumentation";
+import { recordsContent } from "../lib/audience";
 
 // eve loads this file at server startup. The provider's setup runs Sentry.init,
 // and its turn and model handlers set the eve session id (one per Slack
@@ -18,7 +19,7 @@ export default defineInstrumentation({
   // sentry-manual: per-channel-audience
   tracePolicy: ({ audience }) => ({
     emit: true,
-    recordInputs: audience === "public",
-    recordOutputs: audience === "public",
+    recordInputs: recordsContent(audience),
+    recordOutputs: recordsContent(audience),
   }),
 });

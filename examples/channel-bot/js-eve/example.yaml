@@ -29,7 +29,7 @@ privacy:
   - pattern: per-channel-audience
     off: dm
     on: public-channel
-    seeded: ["jane.doe@example.com"]
+    seeded: ["jane.doe@example.com", "no peanuts"]
 expected-failures:
   - check: agents-named
     ledger: no-agent-name
@@ -39,5 +39,4 @@ expected-failures:
     ledger: tools-outside-agent
   - check: failed-tool-is-error
     ledger: no-tool-error-type
-  - check: content-off-keeps-spans
-    ledger: stripped-tool-result
+    missing: error.type

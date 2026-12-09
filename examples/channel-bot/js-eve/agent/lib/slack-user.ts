@@ -42,7 +42,8 @@ type SlackUserContext = {
   email?: string;
 };
 
-function applySlackUser(scope: Sentry.Scope, userId: string): void { // sentry-manual: slack-user
+// sentry-manual: slack-user
+function applySlackUser(scope: Sentry.Scope, userId: string): void {
   const profile = slackUserProfiles.get(userId);
   const user: SlackUserContext = { id: userId };
   // `username` is what the Logs pipeline emits as user.name and what the
@@ -51,6 +52,7 @@ function applySlackUser(scope: Sentry.Scope, userId: string): void { // sentry-m
   if (profile?.email) user.email = profile.email;
   scope.setUser(user);
 }
+// sentry-manual-end
 
 // The step hook runs before the step's model call and does not await, so
 // users.info cannot be awaited before the turn's first spans open. It does
@@ -99,7 +101,7 @@ export function setSlackUser(scope: Sentry.Scope, userId: string): void { // sen
       for (const waiter of slackProfileWaiters.get(userId) ?? []) {
         // A scope that has moved on to another turn is left alone: the step
         // hook rewrites the user on every step, and this reply can land after it.
-        if (waiter.getUser()?.id !== userId) continue;
+        if (waiter.getUser()?.id !== userId) continue; // sentry-manual: slack-user
         applySlackUser(waiter, userId);
       }
       slackProfileWaiters.delete(userId);

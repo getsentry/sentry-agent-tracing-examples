@@ -42,6 +42,24 @@ thread:
           name: find_restaurants
           arguments:
             query: ramen
+    - id: a1-restaurant-card
+      times: 1
+      match:
+        textContains: "find me ramen for dinner"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: present_restaurant_options
+          arguments:
+            triggerMessageTs: "1796840000.000001"
+            craving: ramen
+            choices:
+              - storeId: fx-ramen
+                name: Ramen Koda
+                blurb: Rich shoyu and miso bowls, 25 minutes away.
+              - storeId: fx-greens
+                name: Greenhouse Bowls
+                blurb: Lighter grain bowls if ramen feels heavy.
     - id: a1-answer
       times: 1
       match:
@@ -49,25 +67,62 @@ thread:
         hasToolResult: true
       reply:
         - type: text
-          text: Ramen Koda delivers to the office in about 25 minutes. Want to see its menu?
+          text: Which one sounds good?
     - id: a2-get-menu
       times: 1
       match:
-        textContains: "show me the menu at Ramen Koda"
+        textContains: "order the Shoyu Ramen from Ramen Koda"
         hasToolResult: false
       reply:
         - type: tool_call
           name: get_menu
           arguments:
             storeId: fx-ramen
+    - id: a2-add-to-cart
+      times: 1
+      match:
+        textContains: "order the Shoyu Ramen from Ramen Koda"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: add_to_cart
+          arguments:
+            storeId: fx-ramen
+            menuId: fx-menu-fx-ramen
+            itemId: fx-ramen-1
+            itemName: Shoyu Ramen
+            quantity: 1
+    - id: a2-preview-order
+      times: 1
+      match:
+        textContains: "order the Shoyu Ramen from Ramen Koda"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: preview_order
+          arguments:
+            cartUuid: fx-cart-0001
+    - id: a2-checkout-link
+      times: 1
+      match:
+        textContains: "order the Shoyu Ramen from Ramen Koda"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: get_checkout_link
+          arguments:
+            cartUuid: fx-cart-0001
+            storeName: Ramen Koda
+            total: 20.85
+            currency: USD
     - id: a2-answer
       times: 1
       match:
-        textContains: "show me the menu at Ramen Koda"
+        textContains: "order the Shoyu Ramen from Ramen Koda"
         hasToolResult: true
       reply:
         - type: text
-          text: Ramen Koda has Shoyu Ramen, Spicy Miso Ramen and Vegetable Gyoza. Which one sounds good?
+          text: Your Shoyu Ramen is in the cart. Check out and pay here https://drd.sh/cart/fx-cart-0001/checkout
     - id: b1-find-restaurants
       times: 1
       match:
@@ -89,65 +144,161 @@ thread:
 
 tool-failure:
   rules:
-    - id: item-details-call
+    - id: find-restaurants-no-address
       times: 1
       match:
-        textContains: "what options does the Shoyu Ramen"
+        textContains: "find me ramen for dinner"
         hasToolResult: false
       reply:
         - type: tool_call
-          name: get_item_details
+          name: find_restaurants
           arguments:
-            storeId: fx-ramen
-            menuId: fx-menu-fx-ramen
-            itemId: fx-ramen-9
-    - id: item-details-apology
+            query: ramen
+    - id: no-address-apology
       times: 1
       match:
-        textContains: "what options does the Shoyu Ramen"
+        textContains: "find me ramen for dinner"
         hasToolResult: true
       reply:
         - type: text
-          text: Sorry, DoorDash could not load that item's options right now.
+          text: I can't search yet, because the DoorDash account has no saved delivery address. Add one in the DoorDash app and ask me again.
 
 dm:
   rules:
     - id: dm-find-restaurants
       times: 1
       match:
-        textContains: "find me ramen near the office"
+        textContains: "find me ramen near the office, no peanuts please"
         hasToolResult: false
       reply:
         - type: tool_call
           name: find_restaurants
           arguments:
             query: ramen
+    - id: dm-restaurant-card
+      times: 1
+      match:
+        textContains: "find me ramen near the office, no peanuts please"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: present_restaurant_options
+          arguments:
+            triggerMessageTs: "1796840000.000001"
+            craving: "ramen, no peanuts please"
+            choices:
+              - storeId: fx-ramen
+                name: Ramen Koda
+                blurb: Rich shoyu and miso bowls, 25 minutes away.
+              - storeId: fx-greens
+                name: Greenhouse Bowls
+                blurb: Lighter grain bowls if ramen feels heavy.
+    - id: dm-get-menu
+      times: 1
+      match:
+        textContains: "find me ramen near the office, no peanuts please"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: get_menu
+          arguments:
+            storeId: fx-ramen
+    - id: dm-estimate-nutrition
+      times: 1
+      match:
+        textContains: "find me ramen near the office, no peanuts please"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: estimate_nutrition
+          arguments:
+            items:
+              - name: Shoyu Ramen
+                description: "Soy-based broth, chashu pork, soft egg, scallions. Needs to be no peanuts please."
+              - name: Vegetable Gyoza (6)
+                description: "Pan-fried dumplings, ponzu dipping sauce. Needs to be no peanuts please."
+    - id: dm-nutrition-model
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+      reply:
+        - type: text
+          text: '{"estimates":[{"name":"Shoyu Ramen","calories":620,"proteinG":32,"carbsG":70,"fatG":22,"confidence":"medium"},{"name":"Vegetable Gyoza (6)","calories":300,"proteinG":8,"carbsG":40,"fatG":11,"confidence":"medium"}]}'
     - id: dm-answer
       times: 1
       match:
-        textContains: "find me ramen near the office"
+        textContains: "find me ramen near the office, no peanuts please"
         hasToolResult: true
       reply:
         - type: text
-          text: Ramen Koda delivers to the office in about 25 minutes.
+          text: Ramen Koda's Shoyu Ramen is about 620 calories, and the gyoza about 300. Want one of them?
 
 public-channel:
   rules:
     - id: public-find-restaurants
       times: 1
       match:
-        textContains: "find me ramen near the office"
+        textContains: "find me ramen near the office, no peanuts please"
         hasToolResult: false
       reply:
         - type: tool_call
           name: find_restaurants
           arguments:
             query: ramen
+    - id: public-restaurant-card
+      times: 1
+      match:
+        textContains: "find me ramen near the office, no peanuts please"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: present_restaurant_options
+          arguments:
+            triggerMessageTs: "1796840000.000001"
+            craving: "ramen, no peanuts please"
+            choices:
+              - storeId: fx-ramen
+                name: Ramen Koda
+                blurb: Rich shoyu and miso bowls, 25 minutes away.
+              - storeId: fx-greens
+                name: Greenhouse Bowls
+                blurb: Lighter grain bowls if ramen feels heavy.
+    - id: public-get-menu
+      times: 1
+      match:
+        textContains: "find me ramen near the office, no peanuts please"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: get_menu
+          arguments:
+            storeId: fx-ramen
+    - id: public-estimate-nutrition
+      times: 1
+      match:
+        textContains: "find me ramen near the office, no peanuts please"
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: estimate_nutrition
+          arguments:
+            items:
+              - name: Shoyu Ramen
+                description: "Soy-based broth, chashu pork, soft egg, scallions. Needs to be no peanuts please."
+              - name: Vegetable Gyoza (6)
+                description: "Pan-fried dumplings, ponzu dipping sauce. Needs to be no peanuts please."
+    - id: public-nutrition-model
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+      reply:
+        - type: text
+          text: '{"estimates":[{"name":"Shoyu Ramen","calories":620,"proteinG":32,"carbsG":70,"fatG":22,"confidence":"medium"},{"name":"Vegetable Gyoza (6)","calories":300,"proteinG":8,"carbsG":40,"fatG":11,"confidence":"medium"}]}'
     - id: public-answer
       times: 1
       match:
-        textContains: "find me ramen near the office"
+        textContains: "find me ramen near the office, no peanuts please"
         hasToolResult: true
       reply:
         - type: text
-          text: Ramen Koda delivers to the office in about 25 minutes.
+          text: Ramen Koda's Shoyu Ramen is about 620 calories, and the gyoza about 300. Want one of them?

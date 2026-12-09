@@ -282,6 +282,8 @@ function round2(amount: number): number {
 }
 
 function addressListFixture(): unknown {
+  // DD_CLI_FIXTURES=no-address plays an account with no saved delivery address yet.
+  if (process.env.DD_CLI_FIXTURES === "no-address") return { addresses: [] };
   return { addresses: [DELIVERY_POINT] };
 }
 

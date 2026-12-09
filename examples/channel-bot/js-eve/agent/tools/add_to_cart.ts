@@ -184,6 +184,7 @@ export default defineTool({
     // this log wide event is the business record, with numeric attributes
     // so Explore/dashboards/alerts can sum calories and protein per user.
     const conv = activeConversation(ctx);
+    // sentry-manual: meal-logs
     const attributes: MealPickLog = {
       "meal.item": itemName,
       "meal.quantity": quantity,
@@ -198,7 +199,8 @@ export default defineTool({
     }
     attributes["gen_ai.conversation.id"] = conv.conversationId; // sentry-manual: conversation-on-logs
     if (conv.userId) attributes["user.id"] = conv.userId;
-    Sentry.logger.info("meal.pick.added", attributes); // sentry-manual: meal-logs
+    Sentry.logger.info("meal.pick.added", attributes);
+    // sentry-manual-end
 
     return { added: true, itemTotalUsd, budgetUsd, cart: outcome.cart };
   },
