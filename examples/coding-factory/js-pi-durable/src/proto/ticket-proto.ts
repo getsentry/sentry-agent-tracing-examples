@@ -8,7 +8,8 @@ const RETRY_AFTER_MS = 5_000;
 export interface CommandRecord {
   readonly commandId: string;
   readonly prompt: string;
-  readonly status: "pending" | "done";
+  /** `unanswered` when pi ended the run without an answer, such as a model error or the turn limit. */
+  readonly status: "pending" | "done" | "unanswered";
   /** How many times this object sent the command to the agent. */
   readonly sends: number;
   /** What sent it the last time: a request, or the alarm after a restart. */
@@ -16,10 +17,12 @@ export interface CommandRecord {
   readonly result?: AgentRunResult;
 }
 
-export interface WebhookDelivery {
-  readonly receivedAt: string;
-  readonly resource: string | null;
-  readonly body: string;
+export const CRASH_REASON = "P1: reset right after the commit, before the command was sent";
+
+export interface TicketStatus {
+  readonly ticketKey: string;
+  readonly alarm: number | null;
+  readonly commands: CommandRecord[];
 }
 
 export interface CommandInput {
@@ -44,7 +47,7 @@ export class TicketProto extends DurableObject<ProtoEnv> {
   /** Saves the command with its alarm if it is new, then sends it. A finished command is returned as stored. */
   async runCommand(input: CommandInput): Promise<CommandRecord> {
     const existing = await this.ctx.storage.get<CommandRecord>(commandKey(input.commandId));
-    if (existing?.status === "done") {
+    if (existing && existing.status !== "pending") {
       return existing;
     }
     if (!existing) {
@@ -63,28 +66,18 @@ export class TicketProto extends DurableObject<ProtoEnv> {
     if (durable) {
       await this.ctx.storage.sync();
     }
-    this.ctx.abort("P1: reset right after the commit, before the command was sent");
+    this.ctx.abort(CRASH_REASON);
     throw new Error("unreachable: ctx.abort() resets the object");
   }
 
   /** Reads stored state only; it never sends a command or touches the alarm. */
-  async status(): Promise<{ ticketKey: string; alarm: number | null; commands: CommandRecord[] }> {
+  async status(): Promise<TicketStatus> {
     const commands = await this.ctx.storage.list<CommandRecord>({ prefix: "command:" });
     return {
       ticketKey: this.ticketKey(),
       alarm: await this.ctx.storage.getAlarm(),
       commands: [...commands.values()],
     };
-  }
-
-  /** Keeps the newest 50 Sentry webhook deliveries, for the regression question in P1. */
-  async recordDelivery(delivery: WebhookDelivery): Promise<void> {
-    const deliveries = (await this.ctx.storage.get<WebhookDelivery[]>("deliveries")) ?? [];
-    await this.ctx.storage.put("deliveries", [...deliveries, delivery].slice(-50));
-  }
-
-  async deliveries(): Promise<WebhookDelivery[]> {
-    return (await this.ctx.storage.get<WebhookDelivery[]>("deliveries")) ?? [];
   }
 
   override async alarm(): Promise<void> {
@@ -114,12 +107,18 @@ export class TicketProto extends DurableObject<ProtoEnv> {
     if (!pending) {
       throw new Error(`No command ${commandId}`);
     }
-    const sending: CommandRecord = { ...pending, sends: pending.sends + 1, lastSentBy: sentBy };
-    await this.ctx.storage.put(commandKey(commandId), sending);
+    await this.ctx.storage.put(commandKey(commandId), {
+      ...pending,
+      sends: pending.sends + 1,
+      lastSentBy: sentBy,
+    });
     const agent = this.env.AGENT.getByName(this.ticketKey());
     const result = await agent.run({ commandId, prompt: pending.prompt });
-    const done: CommandRecord = { ...sending, status: "done", result };
+    let done!: CommandRecord;
     await this.ctx.storage.transaction(async (txn) => {
+      // Finish from the stored record: an alarm may have resent the command while this send ran.
+      const current = (await txn.get<CommandRecord>(commandKey(commandId))) ?? pending;
+      done = { ...current, status: result.status, result };
       await txn.put(commandKey(commandId), done);
       const all = await txn.list<CommandRecord>({ prefix: "command:" });
       if (![...all.values()].some((command) => command.status === "pending")) {

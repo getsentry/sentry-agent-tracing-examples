@@ -37,7 +37,7 @@ export class AgentProto extends DurableObject<ProtoEnv> {
         instrument({
           models: protoModels(this.env),
           registry: this.registry,
-          conversationCreated: useTicketKeyAsConversationId(this.ticketKey()),
+          conversationCreated: useTicketKeyAsConversationId(this.ticketKey()), // sentry-manual: conversation-id-hook
         }),
         context,
       ),

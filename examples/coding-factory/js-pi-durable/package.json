@@ -15,7 +15,6 @@
     "proto:p2": "FACTORY_LIVE_TESTS=1 vitest run src/proto/p2-conformance.live.test.ts"
   },
   "dependencies": {
-    "@cloudflare/sandbox": "1.0.3",
     "@earendil-works/chord": "1.8.0",
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-durable": "1.8.0",

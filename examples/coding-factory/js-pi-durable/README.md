@@ -48,7 +48,7 @@ P2_WORKER_URL=$PROTO_URL pnpm proto:p2   # 29 conformance cases against the Clou
 pnpm stage:destroy --stage pr-<N>
 ```
 
-End state: the command returns `status: "done"`, and Sentry shows a `gen_ai.invoke_agent` span with `gen_ai.conversation.id: PROTO-1`; `proto:p2` reports 29 passed.
+End state: the command returns `status: "done"` with `result.accepted: true` and an answer in `result.text`, and Sentry shows a `gen_ai.invoke_agent` span with `gen_ai.conversation.id: PROTO-1`; `proto:p2` reports 29 passed.
 
 Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/coding-factory/js-pi-durable`) will drive the Worker webhook entry point and verify `gen_ai.conversation.id = <ticket-key>`, `restart-no-repeat`, and `stuck-not-error`.
 
