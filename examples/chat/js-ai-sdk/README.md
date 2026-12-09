@@ -30,7 +30,7 @@ A Next.js 16 storefront with an embedded AI shopping assistant (`chat` row, `js`
    ```bash
    pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode emulated
    ```
-3. Run live against OpenRouter and the `storefront-commerce` project in `sentry-developer-experience` (`OPENROUTER_API_KEY` and `SENTRY_DSN` required):
+3. Run live against OpenRouter and the `storefront-commerce` project in `sentry-developer-experience` (`OPENROUTER_API_KEY`, `SENTRY_DSN` and a `SENTRY_AUTH_TOKEN` that can read the project required):
    ```bash
    pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode live
    ```
@@ -58,5 +58,14 @@ Expected capture per `POST /api/chat` turn:
 
 ## Last live run
 
-- **Status:** Pending live proof (`OPENROUTER_API_KEY` and `SENTRY_DSN` for `storefront-commerce` in `sentry-developer-experience` are not present in this environment).
-- **Command to verify:** `pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode live`
+- **Date:** 2026-12-09, from commit `cf678c4` plus the forwarding fix in the same PR
+- **SDK:** `@sentry/nextjs` 11.23.0
+- **Result:** `PASS` (4 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed in every scenario: Sentry stored every captured span of each AI trace.
+- **Cost:** $0.049 on OpenRouter
+- **Run by:** the cell's author, not a second person (step 10 of [Adding a cell](../../../docs/system/README.md#adding-a-cell) is still open)
+- **Command:** `SENTRY_AUTH_TOKEN=... OPENROUTER_API_KEY=... SENTRY_DSN=<storefront-commerce DSN> pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode live`
+- **Traces** (in `sentry-developer-experience/storefront-commerce`):
+  - `two-turns`: [dd898bbc](https://sentry-developer-experience.sentry.io/explore/traces/trace/dd898bbc0de24f0994581882473edfe0/), [c12c78ee](https://sentry-developer-experience.sentry.io/explore/traces/trace/c12c78ee50a44190b4fbf8de6b46ed9a/), [fb733761](https://sentry-developer-experience.sentry.io/explore/traces/trace/fb733761de1f4eb0a0f508ae73571a21/); conversations `chat-a-mxgbzce1` (2 turns) and `chat-b-mxgbzce1`
+  - `tool-failure`: [effe962c](https://sentry-developer-experience.sentry.io/explore/traces/trace/effe962c54db4037b7951527523b892f/); conversation `chat-tool-fail-mxgc1umr`
+  - `zdr-tenant`: [4813b0fd](https://sentry-developer-experience.sentry.io/explore/traces/trace/4813b0fd4ec2465d95fed301fd36d31a/); conversation `chat-zdr-mxgc3ry7` shows no title and no first input, because content is off for that tenant
+  - `regular-tenant`: [0738ed10](https://sentry-developer-experience.sentry.io/explore/traces/trace/0738ed10333744f5bce61ff9699b5d5a/); conversation `chat-reg-mxgc4mpr`

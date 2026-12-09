@@ -66,8 +66,19 @@ function rewriteEnvelopeHeaderDsn(decompressed: Buffer, targetDsn: string): Buff
   const firstLine = (nlIndex === -1 ? decompressed : decompressed.subarray(0, nlIndex)).toString("utf8");
   try {
     const parsed = JSON.parse(firstLine) as Record<string, unknown>;
-    if (parsed && typeof parsed === "object" && "dsn" in parsed) {
-      parsed.dsn = targetDsn;
+    if (parsed && typeof parsed === "object") {
+      let changed = false;
+      if ("dsn" in parsed) {
+        parsed.dsn = targetDsn;
+        changed = true;
+      }
+      // Relay drops spans as missing_dsc when the trace header's public_key isn't a key of the target project.
+      const trace = parsed.trace;
+      if (trace && typeof trace === "object" && "public_key" in trace) {
+        (trace as Record<string, unknown>).public_key = parseSentryDsn(targetDsn).publicKey;
+        changed = true;
+      }
+      if (!changed) return decompressed;
       const rewrittenLine = Buffer.from(JSON.stringify(parsed), "utf8");
       if (nlIndex === -1) return rewrittenLine;
       return Buffer.concat([rewrittenLine, decompressed.subarray(nlIndex)]);

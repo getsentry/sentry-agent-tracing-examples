@@ -308,6 +308,66 @@ export async function verifyServerScrubbingReadback(
   };
 }
 
+export async function verifyLiveTracesInSentry(
+  liveDsnRaw: string,
+  capture: { spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }> },
+  options: { apiBaseUrl?: string; retryDelayMs?: number; attempts?: number } = {},
+): Promise<{ ok: boolean; detail: string }> {
+  const token = process.env.SENTRY_AUTH_TOKEN;
+  if (!token) {
+    return { ok: false, detail: "Missing SENTRY_AUTH_TOKEN, so the checker can't confirm Sentry kept the forwarded spans." };
+  }
+  const expected = new Map<string, Set<string>>();
+  const aiTraces = new Set<string>();
+  for (const span of capture.spans) {
+    if (!expected.has(span.trace_id)) expected.set(span.trace_id, new Set());
+    expected.get(span.trace_id)!.add(span.span_id);
+    if (isAiSpan(span as Parameters<typeof isAiSpan>[0])) aiTraces.add(span.trace_id);
+  }
+  if (aiTraces.size === 0) {
+    return { ok: false, detail: "No AI traces captured to read back from Sentry." };
+  }
+
+  const parsed = parseSentryDsn(liveDsnRaw);
+  const org = process.env.SENTRY_ORG || "sentry-developer-experience";
+  const hostBase = parsed.host.startsWith("o") && parsed.host.includes(".ingest.")
+    ? parsed.host.replace(/^[^.]+\.ingest\./, "")
+    : parsed.host;
+  const apiOrigin = (options.apiBaseUrl ?? process.env.SENTRY_BASE_URL ?? `https://${hostBase}`).replace(/\/+$/, "");
+  const query = [...aiTraces].map((t) => `trace:${t}`).join(" OR ");
+  const url = `${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/events/?dataset=spans&field=trace&field=count()&project=${encodeURIComponent(parsed.projectId)}&statsPeriod=1h&query=${encodeURIComponent(query)}`;
+  const attempts = options.attempts ?? 12;
+  const retryDelayMs = options.retryDelayMs ?? 10_000;
+
+  let short: string[] = [];
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const body = (await res.json()) as { data?: Array<{ trace?: string; "count()"?: number }> };
+        const stored = new Map((body.data ?? []).map((r) => [r.trace ?? "", r["count()"] ?? 0]));
+        short = [...aiTraces]
+          .filter((t) => (stored.get(t) ?? 0) < expected.get(t)!.size)
+          .map((t) => `${t} (${stored.get(t) ?? 0}/${expected.get(t)!.size} spans)`);
+        if (short.length === 0) {
+          return { ok: true, detail: `Sentry stored every captured span of ${aiTraces.size} AI trace(s).` };
+        }
+      } else {
+        short = [`Sentry API returned HTTP ${res.status}`];
+      }
+    } catch (err) {
+      short = [`Sentry API request failed: ${String(err)}`];
+    }
+    if (attempt < attempts - 1 && retryDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, retryDelayMs));
+    }
+  }
+  return {
+    ok: false,
+    detail: `Sentry is missing forwarded spans: ${short.join(", ")}. Check the project's stats for dropped outcomes.`,
+  };
+}
+
 export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
   if (!fs.existsSync(filePath)) return [];
   let parsed: unknown;
@@ -611,6 +671,22 @@ export async function checkCell(
           costUsd: Number(scenarioCost.toFixed(6)),
         },
       );
+
+      if (options.mode === "live" && liveDsnRaw && evaluation.didHappen) {
+        const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture);
+        evaluation.checks.push({
+          id: "live-sentry-readback",
+          level: "required",
+          status: readback.ok ? "pass" : "fail",
+          expectedFailure: false,
+          detail: readback.detail,
+          spanIds: [],
+        });
+        if (!readback.ok) {
+          evaluation.unexpectedFailures.push("live-sentry-readback");
+          evaluation.passed = false;
+        }
+      }
 
       fs.writeFileSync(resultsPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8");
       evaluations.push(evaluation);

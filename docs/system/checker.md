@@ -101,7 +101,7 @@ pnpm --dir tools/checker check <cell> --mode live
   - migrated cells keep their demo's project: `storefront-commerce`, `slack-agent-eve`, `github-harness-flue`
   - a new cell gets a project named after its path, such as `chat-python-pydantic-ai`, created when the cell is built
 
-  The SDK sends to the receiver, which forwards to the project's DSN.
+  The SDK sends to the receiver, which forwards to the project's DSN. It rewrites the envelope header's `dsn` and `trace.public_key` to the project's, because Relay drops every span as `missing_dsc` when the trace header carries the receiver's key (seen on a live run, 2026-12-09). Sentry answers 200 before it drops anything, so after each scenario the `live-sentry-readback` check asks the Sentry API (`SENTRY_AUTH_TOKEN`) how many spans it stored for each AI trace, and fails unless it stored every captured one.
 - **Credentials:** kept in 1Password or a local `.env`, never in the repo. A maintainer runs `op run --env-file=.env.op -- pnpm --dir tools/checker check <cell> --mode live`, where the gitignored `.env.op` holds `op://` references.
 - **Where it runs:** on a maintainer's machine. The repo has no GitHub secrets (checked 2026-12-05), so there is no scheduled `live` workflow in CI. A cell whose owner runs nothing locally (such as `coding-factory`) may run `--mode live` manually through `workflow_dispatch` on a GitHub Actions runner with repository secrets, with the app still running next to the checker.
 - **Output:** the run's cost and the trace and conversation links in Sentry.
