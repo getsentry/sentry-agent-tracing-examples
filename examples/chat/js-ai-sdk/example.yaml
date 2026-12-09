@@ -47,3 +47,4 @@ expected-failures:
     ledger: no-agent-name
   - check: failed-tool-is-error
     ledger: no-tool-error-type
+    missing: error.type

@@ -12,6 +12,8 @@ export interface CheckResult {
   ledgerId?: string;
   detail: string;
   spanIds: string[];
+  /** On a fail: the attributes or signals the check found missing, for `missing:` on expected-failures. */
+  missing?: string[];
 }
 
 export interface ScenarioEvaluation {
