@@ -63,6 +63,8 @@ const KNOWN_OWNERS = new Set<string>([
 const IGNORED_DIRS = new Set([
   "node_modules",
   ".next",
+  ".output",
+  ".eve",
   "dist",
   "build",
   ".git",

@@ -12,6 +12,7 @@ import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
   discoverCells,
+  loadEmulateSeeds,
   loadEmulateYaml,
   loadExampleManifest,
   repoRootDir,
@@ -469,6 +470,7 @@ export async function checkCell(
           isOpenRouter:
             Object.values(manifest.upstreams).some((u) => u.url.includes("openrouter.ai")) ||
             Object.keys(manifest.upstreams).length === 0,
+          slackSeed: loadEmulateSeeds(cellDir).slack,
         })
       : null;
 

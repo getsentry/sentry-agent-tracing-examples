@@ -192,6 +192,20 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
   };
 }
 
+// Top-level emulate.yaml keys that seed an emulated service instead of naming a scenario.
+// They use emulate's own seed format, e.g. `slack:` takes @emulators/slack's SlackSeedConfig.
+const EMULATE_SEED_KEYS = new Set(["slack"]);
+
+export function loadEmulateSeeds(cellDir: string): { slack?: Record<string, unknown> } {
+  const emulatePath = path.join(cellDir, "emulate.yaml");
+  if (!fs.existsSync(emulatePath)) return {};
+  const raw = YAML.parse(fs.readFileSync(emulatePath, "utf8")) as Record<string, unknown> | null;
+  const slack = raw?.slack;
+  return slack && typeof slack === "object" && !Array.isArray(slack)
+    ? { slack: slack as Record<string, unknown> }
+    : {};
+}
+
 export function loadEmulateYaml(cellDir: string): Record<string, EmulateRulesPayload> {
   const emulatePath = path.join(cellDir, "emulate.yaml");
   if (!fs.existsSync(emulatePath)) {
@@ -209,6 +223,7 @@ export function loadEmulateYaml(cellDir: string): Record<string, EmulateRulesPay
 
   const out: Record<string, EmulateRulesPayload> = {};
   for (const [scenarioName, val] of Object.entries(rawScenarios)) {
+    if (EMULATE_SEED_KEYS.has(scenarioName)) continue;
     if (Array.isArray(val)) {
       out[scenarioName] = {
         strict: true,
