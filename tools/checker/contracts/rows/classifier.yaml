@@ -1,0 +1,52 @@
+id: classifier
+title: "a fixed-answer decision that gates an agent, plus a judge"
+summary: >-
+  One app covers gates, routers, guardrails and judges: each one asks a fixed-answer question
+  and then branches. The cell uses a decision API, such as the AI SDK
+  `experimental_decide`, OpenAI `decisions.create`, or `laravel/ai` `Classification`, because
+  only those produce a `gen_ai.decide` span. A structured-output classifier, such as
+  `Output.choice` or instructor, shows up as an ordinary chat span. The cell's README
+  explains this difference.
+entry: http
+entryDescription: "`http`."
+scenarios:
+  - name: route
+    description: "classify, then run the chosen department's agent, then judge the reply."
+  - name: out-of-scope
+    description: "the gate says no, so no agent runs and a canned reply is sent."
+  - name: provider-error
+    description: "an emulate rule returns one HTTP 500 from the model API. Emulated mode only."
+    modes: [emulated]
+conversationBoundary: "as `chat`."
+checks:
+  - id: decision-span
+    level: required
+    passesWhen: >-
+      Exactly one decide span runs before the agent: op `gen_ai.decide` and
+      `gen_ai.operation.name = decide`. Laravel emits the deprecated `gen_ai.evaluate`; its
+      cell lists this check as an expected failure.
+  - id: decision-before-agent
+    level: required
+    passesWhen: >-
+      The decide span is a sibling of the agent span under the request span, and ends before
+      the agent span starts. If a router runs inside the agent, the decide span is instead a
+      child of the agent span, next to the chat span it routes to.
+  - id: decision-content
+    level: required
+    passesWhen: >-
+      `gen_ai.input.messages` parses to the questions, and `gen_ai.output.messages` parses to
+      an answer for every question. A choice answer is one of the allowed options, and
+      confidence is between 0 and 1.
+  - id: judge-after-agent
+    level: required
+    passesWhen: >-
+      A second decide span starts after the agent span ends, with the same parent and the
+      same conversation id.
+  - id: out-of-scope-no-agent
+    level: required
+    passesWhen: >-
+      In `out-of-scope`, the decide span has ok status, there is no agent span, and there is
+      no error event. A "no" answer is not an error.
+  - id: provider-error-is-issue
+    level: required
+    passesWhen: "As in `chat`, for the decide span."

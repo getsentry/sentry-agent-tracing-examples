@@ -1,0 +1,2002 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "storefront-commerce"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "sentry.ai.otlp"
+          },
+          "spans": [
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "8bb24efbd6412dde",
+              "name": "POST /api/chat",
+              "kind": "SPAN_KIND_SERVER",
+              "startTimeUnixNano": "1796602908451742000",
+              "endTimeUnixNano": "1796602908612935000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name.source",
+                  "value": {
+                    "stringValue": "route"
+                  }
+                },
+                {
+                  "key": "sentry.sample_rate",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "next.span_category",
+                  "value": {
+                    "stringValue": "nextjs"
+                  }
+                },
+                {
+                  "key": "next.span_name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "next.span_type",
+                  "value": {
+                    "stringValue": "BaseServer.handleRequest"
+                  }
+                },
+                {
+                  "key": "http.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.target",
+                  "value": {
+                    "stringValue": "/api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.kind",
+                  "value": {
+                    "stringValue": "server"
+                  }
+                },
+                {
+                  "key": "http.request.header.host",
+                  "value": {
+                    "stringValue": "[\"127.0.0.1:54029\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.connection",
+                  "value": {
+                    "stringValue": "[\"keep-alive\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.content-type",
+                  "value": {
+                    "stringValue": "[\"application/json\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.accept",
+                  "value": {
+                    "stringValue": "[\"*/*\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.accept-language",
+                  "value": {
+                    "stringValue": "[\"*\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.sec-fetch-mode",
+                  "value": {
+                    "stringValue": "[\"cors\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.user-agent",
+                  "value": {
+                    "stringValue": "[\"node\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.accept-encoding",
+                  "value": {
+                    "stringValue": "[\"gzip, deflate\"]"
+                  }
+                },
+                {
+                  "key": "http.request.header.content-length",
+                  "value": {
+                    "stringValue": "[\"115\"]"
+                  }
+                },
+                {
+                  "key": "http.route",
+                  "value": {
+                    "stringValue": "/api/chat"
+                  }
+                },
+                {
+                  "key": "next.route",
+                  "value": {
+                    "stringValue": "/api/chat"
+                  }
+                },
+                {
+                  "key": "http.status_code",
+                  "value": {
+                    "intValue": "200"
+                  }
+                },
+                {
+                  "key": "next.rsc",
+                  "value": {
+                    "boolValue": false
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "http.server"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "200"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.sdk.integrations",
+                  "value": {
+                    "stringValue": "[\"EventFilters\",\"FunctionToString\",\"LinkedErrors\",\"Dedupe\",\"RequestData\",\"NodeSystemError\",\"ConversationId\",\"Console\",\"NodeFetch\",\"OnUncaughtException\",\"OnUnhandledRejection\",\"ContextLines\",\"LocalVariablesAsync\",\"AwsLambdaWeb\",\"Context\",\"ChildProcess\",\"WorkerThreads\",\"ProcessSession\",\"Modules\",\"Express\",\"Fastify\",\"Hapi\",\"Hono\",\"Koa\",\"Nitro\",\"Graphql\",\"Mongo\",\"Mongoose\",\"Mysql\",\"Mysql2\",\"Redis\",\"Postgres\",\"Prisma\",\"Tedious\",\"Knex\",\"GenericPool\",\"Kafka\",\"Amqplib\",\"LruMemoizer\",\"Dataloader\",\"Aws\",\"LangChain\",\"LangGraph\",\"Mastra\",\"PiAi\",\"PiDurable\",\"VercelAI\",\"OpenAI\",\"Anthropic_AI\",\"Google_GenAI\",\"Mistral\",\"Groq\",\"TogetherAI\",\"TypeSafe\",\"PostgresJs\",\"Neon\",\"ClickHouse\",\"Firebase\",\"McpServer\",\"Http\",\"DistDirRewriteFrames\",\"NextjsUseCache\",\"SpanStreaming\"]"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "http://127.0.0.1:54029/api/chat"
+                  }
+                },
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "user.ip_address",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "process.runtime.engine.name",
+                  "value": {
+                    "stringValue": "v8"
+                  }
+                },
+                {
+                  "key": "process.runtime.engine.version",
+                  "value": {
+                    "stringValue": "13.6.233.17-node.48"
+                  }
+                },
+                {
+                  "key": "app.start_time",
+                  "value": {
+                    "stringValue": "2026-12-07T00:21:45.992Z"
+                  }
+                },
+                {
+                  "key": "device.archs",
+                  "value": {
+                    "stringValue": "[\"arm64\"]"
+                  }
+                },
+                {
+                  "key": "device.boot_time",
+                  "value": {
+                    "stringValue": "2026-12-04T21:24:04.713Z"
+                  }
+                },
+                {
+                  "key": "device.memory_size",
+                  "value": {
+                    "intValue": "38654705664"
+                  }
+                },
+                {
+                  "key": "device.processor_count",
+                  "value": {
+                    "intValue": "14"
+                  }
+                },
+                {
+                  "key": "device.cpu_description",
+                  "value": {
+                    "stringValue": "Apple M3 Max"
+                  }
+                },
+                {
+                  "key": "device.processor_frequency",
+                  "value": {
+                    "intValue": "2400"
+                  }
+                },
+                {
+                  "key": "culture.locale",
+                  "value": {
+                    "stringValue": "en-US"
+                  }
+                },
+                {
+                  "key": "culture.timezone",
+                  "value": {
+                    "stringValue": "America/Toronto"
+                  }
+                },
+                {
+                  "key": "os.name",
+                  "value": {
+                    "stringValue": "macOS"
+                  }
+                },
+                {
+                  "key": "os.version",
+                  "value": {
+                    "stringValue": "26.7"
+                  }
+                },
+                {
+                  "key": "os.kernel_version",
+                  "value": {
+                    "stringValue": "25.6.0"
+                  }
+                },
+                {
+                  "key": "os.build",
+                  "value": {
+                    "stringValue": "25G229"
+                  }
+                },
+                {
+                  "key": "app.memory",
+                  "value": {
+                    "intValue": "274726912"
+                  }
+                },
+                {
+                  "key": "app.free_memory",
+                  "value": {
+                    "intValue": "762380288"
+                  }
+                },
+                {
+                  "key": "device.free_memory",
+                  "value": {
+                    "intValue": "762380288"
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "93d846d656342224",
+              "parentSpanId": "8bb24efbd6412dde",
+              "name": "resolve page components",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908452679000",
+              "endTimeUnixNano": "1796602908452773000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto"
+                  }
+                },
+                {
+                  "key": "next.span_category",
+                  "value": {
+                    "stringValue": "nextjs"
+                  }
+                },
+                {
+                  "key": "next.span_name",
+                  "value": {
+                    "stringValue": "resolve page components"
+                  }
+                },
+                {
+                  "key": "next.span_type",
+                  "value": {
+                    "stringValue": "NextNodeServer.findPageComponents"
+                  }
+                },
+                {
+                  "key": "next.route",
+                  "value": {
+                    "stringValue": "/api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "b59ec161b62a2e9c",
+              "parentSpanId": "8bb24efbd6412dde",
+              "name": "executing api route (app) /api/chat",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908516575000",
+              "endTimeUnixNano": "1796602908527730000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto"
+                  }
+                },
+                {
+                  "key": "next.span_category",
+                  "value": {
+                    "stringValue": "nextjs"
+                  }
+                },
+                {
+                  "key": "next.span_name",
+                  "value": {
+                    "stringValue": "executing api route (app) /api/chat"
+                  }
+                },
+                {
+                  "key": "next.span_type",
+                  "value": {
+                    "stringValue": "AppRouteRouteHandlers.runHandler"
+                  }
+                },
+                {
+                  "key": "next.route",
+                  "value": {
+                    "stringValue": "/api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "88f27b024f533de0",
+              "parentSpanId": "b59ec161b62a2e9c",
+              "name": "invoke_agent shopping-assistant",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908526890000",
+              "endTimeUnixNano": "1796602908612263000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.ai.vercelai"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "gen_ai.invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openrouter"
+                  }
+                },
+                {
+                  "key": "vercel.ai.model.provider",
+                  "value": {
+                    "stringValue": "openrouter"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "anthropic/claude-sonnet-5"
+                  }
+                },
+                {
+                  "key": "vercel.ai.settings.maxRetries",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "vercel.ai.operationId",
+                  "value": {
+                    "stringValue": "ai.streamText"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.streaming",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "gen_ai.function_id",
+                  "value": {
+                    "stringValue": "shopping-assistant"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"text\",\"content\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Find me a hoodie\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "chat-a-mxcizg9r"
+                  }
+                },
+                {
+                  "key": "tenant.id",
+                  "value": {
+                    "stringValue": "acme-retail"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "1445"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "21"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "1466"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.reasoning.output_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Here is the Acme Hoodie from our storefront catalog.\"}],\"finish_reason\":\"stop\"}]"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "881fa7b10ae82a51",
+              "parentSpanId": "b59ec161b62a2e9c",
+              "name": "start response",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908534658000",
+              "endTimeUnixNano": "1796602908534766000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto"
+                  }
+                },
+                {
+                  "key": "next.span_category",
+                  "value": {
+                    "stringValue": "nextjs"
+                  }
+                },
+                {
+                  "key": "next.span_name",
+                  "value": {
+                    "stringValue": "start response"
+                  }
+                },
+                {
+                  "key": "next.span_type",
+                  "value": {
+                    "stringValue": "NextNodeServer.startResponse"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "b83c35e09834b626",
+              "parentSpanId": "88f27b024f533de0",
+              "name": "generate_content anthropic/claude-sonnet-5",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908535312000",
+              "endTimeUnixNano": "1796602908582180000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.ai.vercelai"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "gen_ai.generate_content"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "generate_content"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openrouter"
+                  }
+                },
+                {
+                  "key": "vercel.ai.model.provider",
+                  "value": {
+                    "stringValue": "openrouter"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "anthropic/claude-sonnet-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "chat-a-mxcizg9r"
+                  }
+                },
+                {
+                  "key": "vercel.ai.operationId",
+                  "value": {
+                    "stringValue": "ai.streamText.doStream"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"text\",\"content\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Find me a hoodie\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.definitions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"function\",\"name\":\"searchProducts\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false},\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\"},{\"type\":\"function\",\"name\":\"getProduct\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false},\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\"},{\"type\":\"function\",\"name\":\"getAccountInfo\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false},\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\"},{\"type\":\"function\",\"name\":\"refundOrder\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false},\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\"}]"
+                  }
+                },
+                {
+                  "key": "tenant.id",
+                  "value": {
+                    "stringValue": "acme-retail"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.039246559143066406
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "658"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "666"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.reasoning.output_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "stringValue": "[\"tool-calls\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-2"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "anthropic/claude-sonnet-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"searchProducts\",\"arguments\":\"{\\\"query\\\":\\\"hoodie\\\"}\"}],\"finish_reason\":\"tool_call\"}]"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "9d26388968095bbc",
+              "parentSpanId": "b83c35e09834b626",
+              "name": "POST 127.0.0.1",
+              "kind": "SPAN_KIND_CLIENT",
+              "startTimeUnixNano": "1796602908542374000",
+              "endTimeUnixNano": "1796602908568222000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.http.node_fetch"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "http.client"
+                  }
+                },
+                {
+                  "key": "sentry.kind",
+                  "value": {
+                    "stringValue": "client"
+                  }
+                },
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.request.method_original",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "http://127.0.0.1:54024/chat/completions"
+                  }
+                },
+                {
+                  "key": "url.domain",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "url.path",
+                  "value": {
+                    "stringValue": "/chat/completions"
+                  }
+                },
+                {
+                  "key": "url.scheme",
+                  "value": {
+                    "stringValue": "http"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "54024"
+                  }
+                },
+                {
+                  "key": "user_agent.original",
+                  "value": {
+                    "stringValue": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24"
+                  }
+                },
+                {
+                  "key": "network.peer.address",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "network.peer.port",
+                  "value": {
+                    "intValue": "54024"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "200"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "99325dba39a57d33",
+              "parentSpanId": "88f27b024f533de0",
+              "name": "execute_tool searchProducts",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908582985000",
+              "endTimeUnixNano": "1796602908585298000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.ai.vercelai"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "gen_ai.execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "searchProducts"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_1"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.description",
+                  "value": {
+                    "stringValue": "Search the Acme Store catalog. Search by product-type keywords (e.g. \"hoodie\", \"mug\", \"stickers\") and/or filter by collection. Results render as product cards in the chat."
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.arguments",
+                  "value": {
+                    "stringValue": "{\"query\":\"hoodie\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "chat-a-mxcizg9r"
+                  }
+                },
+                {
+                  "key": "tenant.id",
+                  "value": {
+                    "stringValue": "acme-retail"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.result",
+                  "value": {
+                    "stringValue": "{\"type\":\"tool-result\",\"toolCallId\":\"call_1\",\"toolName\":\"searchProducts\",\"input\":{\"query\":\"hoodie\"},\"output\":{\"products\":[{\"handle\":\"acme-hoodie\",\"title\":\"Acme Hoodie\",\"description\":\"Heavyweight fleece hoodie with a double-lined hood, front pouch pocket, and embroidered Acme circles.\",\"price\":\"50.00\",\"currencyCode\":\"USD\",\"image\":\"/products/acme-hoodie.jpg\",\"sizes\":[\"S\",\"M\",\"L\",\"XL\"]}]},\"dynamic\":false,\"providerMetadata\":{\"openrouter\":{\"reasoning_details\":[]}}}"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "86fb391992db31e0",
+              "parentSpanId": "99325dba39a57d33",
+              "name": "select `products`",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908584340000",
+              "endTimeUnixNano": "1796602908584814000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.db.knex"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "db"
+                  }
+                },
+                {
+                  "key": "sentry.kind",
+                  "value": {
+                    "stringValue": "client"
+                  }
+                },
+                {
+                  "key": "db.query.text",
+                  "value": {
+                    "stringValue": "select `payload_json` from `products` where (LOWER(title) LIKE ? or LOWER(description) LIKE ? or LOWER(tags_json) LIKE ?) order by `id` asc"
+                  }
+                },
+                {
+                  "key": "db.query.summary",
+                  "value": {
+                    "stringValue": "select `products`"
+                  }
+                },
+                {
+                  "key": "db.operation.name",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                },
+                {
+                  "key": "knex.version",
+                  "value": {
+                    "stringValue": "3.3.0"
+                  }
+                },
+                {
+                  "key": "db.system.name",
+                  "value": {
+                    "stringValue": "sqlite"
+                  }
+                },
+                {
+                  "key": "db.sql.table",
+                  "value": {
+                    "stringValue": "products"
+                  }
+                },
+                {
+                  "key": "db.namespace",
+                  "value": {
+                    "stringValue": ":memory:"
+                  }
+                },
+                {
+                  "key": "network.transport",
+                  "value": {
+                    "stringValue": "inproc"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "9d12177e81f4f295",
+              "parentSpanId": "88f27b024f533de0",
+              "name": "generate_content anthropic/claude-sonnet-5",
+              "kind": "SPAN_KIND_INTERNAL",
+              "startTimeUnixNano": "1796602908586970000",
+              "endTimeUnixNano": "1796602908610103000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.ai.vercelai"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "gen_ai.generate_content"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "generate_content"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openrouter"
+                  }
+                },
+                {
+                  "key": "vercel.ai.model.provider",
+                  "value": {
+                    "stringValue": "openrouter"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "anthropic/claude-sonnet-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "chat-a-mxcizg9r"
+                  }
+                },
+                {
+                  "key": "vercel.ai.operationId",
+                  "value": {
+                    "stringValue": "ai.streamText.doStream"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"text\",\"content\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Find me a hoodie\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool-call\",\"toolCallId\":\"call_1\",\"toolName\":\"searchProducts\",\"input\":{\"query\":\"hoodie\"},\"providerOptions\":{\"openrouter\":{\"reasoning_details\":[]}}}]},{\"role\":\"tool\",\"content\":[{\"type\":\"tool-result\",\"toolCallId\":\"call_1\",\"toolName\":\"searchProducts\",\"output\":{\"type\":\"json\",\"value\":{\"products\":[{\"handle\":\"acme-hoodie\",\"title\":\"Acme Hoodie\",\"description\":\"Heavyweight fleece hoodie with a double-lined hood, front pouch pocket, and embroidered Acme circles.\",\"price\":\"50.00\",\"currencyCode\":\"USD\",\"image\":\"/products/acme-hoodie.jpg\",\"sizes\":[\"S\",\"M\",\"L\",\"XL\"]}]}},\"providerOptions\":{\"openrouter\":{\"reasoning_details\":[]}}}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.definitions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"function\",\"name\":\"searchProducts\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false},\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\"},{\"type\":\"function\",\"name\":\"getProduct\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false},\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\"},{\"type\":\"function\",\"name\":\"getAccountInfo\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false},\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\"},{\"type\":\"function\",\"name\":\"refundOrder\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false},\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\"}]"
+                  }
+                },
+                {
+                  "key": "tenant.id",
+                  "value": {
+                    "stringValue": "acme-retail"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.time_to_first_chunk",
+                  "value": {
+                    "doubleValue": 0.02084660530090332
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "787"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "13"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "800"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_read.input_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.reasoning.output_tokens",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "stringValue": "[\"stop\"]"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-3"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "anthropic/claude-sonnet-5"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Here is the Acme Hoodie from our storefront catalog.\"}],\"finish_reason\":\"stop\"}]"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            },
+            {
+              "traceId": "3b9d2060dff24109b638eb33b2a66f92",
+              "spanId": "a6bb228ca9937ffa",
+              "parentSpanId": "9d12177e81f4f295",
+              "name": "POST 127.0.0.1",
+              "kind": "SPAN_KIND_CLIENT",
+              "startTimeUnixNano": "1796602908588038000",
+              "endTimeUnixNano": "1796602908606106000",
+              "attributes": [
+                {
+                  "key": "sentry.origin",
+                  "value": {
+                    "stringValue": "auto.http.node_fetch"
+                  }
+                },
+                {
+                  "key": "sentry.op",
+                  "value": {
+                    "stringValue": "http.client"
+                  }
+                },
+                {
+                  "key": "sentry.kind",
+                  "value": {
+                    "stringValue": "client"
+                  }
+                },
+                {
+                  "key": "http.request.method",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "http.request.method_original",
+                  "value": {
+                    "stringValue": "POST"
+                  }
+                },
+                {
+                  "key": "url.full",
+                  "value": {
+                    "stringValue": "http://127.0.0.1:54024/chat/completions"
+                  }
+                },
+                {
+                  "key": "url.domain",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "url.path",
+                  "value": {
+                    "stringValue": "/chat/completions"
+                  }
+                },
+                {
+                  "key": "url.scheme",
+                  "value": {
+                    "stringValue": "http"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "54024"
+                  }
+                },
+                {
+                  "key": "user_agent.original",
+                  "value": {
+                    "stringValue": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24"
+                  }
+                },
+                {
+                  "key": "network.peer.address",
+                  "value": {
+                    "stringValue": "127.0.0.1"
+                  }
+                },
+                {
+                  "key": "network.peer.port",
+                  "value": {
+                    "intValue": "54024"
+                  }
+                },
+                {
+                  "key": "http.response.status_code",
+                  "value": {
+                    "intValue": "200"
+                  }
+                },
+                {
+                  "key": "sentry.trace_lifecycle",
+                  "value": {
+                    "stringValue": "stream"
+                  }
+                },
+                {
+                  "key": "sentry.segment.name",
+                  "value": {
+                    "stringValue": "POST /api/chat"
+                  }
+                },
+                {
+                  "key": "sentry.segment.id",
+                  "value": {
+                    "stringValue": "8bb24efbd6412dde"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.name",
+                  "value": {
+                    "stringValue": "sentry.javascript.nextjs"
+                  }
+                },
+                {
+                  "key": "sentry.sdk.version",
+                  "value": {
+                    "stringValue": "11.23.0"
+                  }
+                },
+                {
+                  "key": "sentry.release",
+                  "value": {
+                    "stringValue": "1ed0ed97c2586e5d6adbb8b1fb01180816b44a69"
+                  }
+                },
+                {
+                  "key": "sentry.environment",
+                  "value": {
+                    "stringValue": "production"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "cust_01"
+                  }
+                },
+                {
+                  "key": "user.email",
+                  "value": {
+                    "stringValue": "ada@example.com"
+                  }
+                },
+                {
+                  "key": "user.name",
+                  "value": {
+                    "stringValue": "ada"
+                  }
+                },
+                {
+                  "key": "turbopack",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "sentry.is_localhost",
+                  "value": {
+                    "boolValue": true
+                  }
+                }
+              ],
+              "status": {
+                "code": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # The checker
 
-**Status:** draft design, 2026-12-05. Not built.
+**Status:** implemented in Wave 0, 2026-12-06.
 
 One tool, `tools/checker/`, checks every cell in every language:
 
@@ -101,9 +101,9 @@ pnpm --dir tools/checker check <cell> --mode live
   - migrated cells keep their demo's project: `storefront-commerce`, `slack-agent-eve`, `github-harness-flue`
   - a new cell gets a project named after its path, such as `chat-python-pydantic-ai`, created when the cell is built
 
-  The SDK sends to the receiver, which forwards to the project's DSN.
+  The SDK sends to the receiver, which forwards to the project's DSN. It rewrites the envelope header's `dsn` and `trace.public_key` to the project's, because Relay drops every span as `missing_dsc` when the trace header carries the receiver's key (seen on a live run, 2026-12-09). Sentry answers 200 before it drops anything, so after each scenario the `live-sentry-readback` check asks the Sentry API (`SENTRY_AUTH_TOKEN`) how many spans it stored for each AI trace, and fails unless it stored every captured one.
 - **Credentials:** kept in 1Password or a local `.env`, never in the repo. A maintainer runs `op run --env-file=.env.op -- pnpm --dir tools/checker check <cell> --mode live`, where the gitignored `.env.op` holds `op://` references.
-- **Where it runs:** on a maintainer's machine. The repo has no GitHub secrets (checked 2026-12-05), so there is no `live` workflow in CI yet.
+- **Where it runs:** on a maintainer's machine. The repo has no GitHub secrets (checked 2026-12-05), so there is no scheduled `live` workflow in CI. A cell whose owner runs nothing locally (such as `coding-factory`) may run `--mode live` manually through `workflow_dispatch` on a GitHub Actions runner with repository secrets, with the app still running next to the checker.
 - **Output:** the run's cost and the trace and conversation links in Sentry.
 
 The cell's `README.md` records the last live run: date, SDK version, result, cost, and links. A cell lands only after one passing live run.
@@ -170,7 +170,7 @@ The checker also reads sentry-conventions' attribute and op files, pinned by com
 | --- | --- | --- | --- |
 | `ledger` | every pull request | `ledger lint`, `ledger report --check` | yes |
 | `cell:<id>` | pull requests touching the cell or `tools/checker/` | install with locked versions, build; for `emulated` cells, `check --mode emulated`; uploads `runs/<cell>/` as a CI artifact | build: yes; checks: regressions only |
-| `live` | not in CI yet; runs locally (see [Live mode](#3-live-mode)) | — | — |
+| `live` | local by default; `workflow_dispatch` with repo secrets only for cells whose owner runs nothing locally | `check --mode live` | no |
 | `latest` | weekly | every `emulated` cell with dependencies updated to latest, ignoring lockfiles. A failure, or an expected failure that now passes, opens or updates one issue per cell in this repo. | no |
 | `upstream-watch` | weekly | reads each ledger `tracking` link, read-only; opens a pull request here for closed upstream items | no |
 | `metrics` | weekly, after `latest` | `ledger report`; opens a pull request here when tables or `metrics.csv` change | no |

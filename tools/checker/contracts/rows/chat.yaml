@@ -1,0 +1,28 @@
+id: chat
+title: a chat assistant inside a web app
+summary: The agent runs inside an ordinary web app, beside its normal request tracing.
+entry: http
+entryDescription: >-
+  an HTTP request (`http.server` root). With a browser frontend, the browser's request span
+  is the parent, through distributed tracing.
+scenarios:
+  - name: two-turns
+    description: "chat A turn 1, chat A turn 2, chat B turn 1."
+  - name: tool-failure
+    description: one tool call fails the way that tool really fails in the app.
+  - name: provider-error
+    description: "an emulate rule returns one HTTP 500 from the model API. Emulated mode only."
+    modes: [emulated]
+conversationBoundary: >-
+  one conversation per chat session id from the client. Turns 1 and 2 share an id; turn 3
+  has a different one.
+checks:
+  - id: app-spans-under-tool
+    level: required
+    passesWhen: >-
+      The database and HTTP spans a tool's code opens are descendants of that tool's span.
+  - id: provider-error-is-issue
+    level: required
+    passesWhen: >-
+      In `provider-error`, the failed model-call span has error status, and an error event
+      is in the same trace.

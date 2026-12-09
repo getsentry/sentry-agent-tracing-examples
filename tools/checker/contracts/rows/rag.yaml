@@ -1,0 +1,24 @@
+id: rag
+title: an agent that retrieves before it answers
+entry: http
+entryDescription: "`http` or `cli`."
+scenarios:
+  - name: answer
+    description: "the question needs retrieved documents"
+  - name: tool-failure
+    description: "the vector store is unreachable"
+conversationBoundary: "as `chat`."
+checks:
+  - id: query-embedded
+    level: required
+    passesWhen: "An `embeddings` model-call span for the user's query is in the turn's trace."
+  - id: retrieval-traced
+    level: required
+    passesWhen: >-
+      A retrieval span is in the trace: preferably a memory span (op `gen_ai.memory.client`,
+      `gen_ai.operation.name = search_memory`, `gen_ai.memory.store.id` set). Otherwise a
+      database span with `db.system.name`. The conventions have no retrieval or
+      vector-database span (decision P6).
+  - id: retrieval-before-answer
+    level: required
+    passesWhen: "The retrieval span ends before the model call that uses its results starts."

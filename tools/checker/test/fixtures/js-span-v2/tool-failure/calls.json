@@ -1,0 +1,298 @@
+[
+  {
+    "seq": 1,
+    "time": "2026-12-07T15:51:42.173Z",
+    "upstream": "openrouter",
+    "method": "POST",
+    "path": "/chat/completions",
+    "targetUrl": "http://127.0.0.1:49775/chat/completions",
+    "headers": {
+      "host": "127.0.0.1:49775",
+      "connection": "keep-alive",
+      "authorization": "[REDACTED]",
+      "content-type": "application/json",
+      "user-agent": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24",
+      "accept": "*/*",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "accept-encoding": "gzip, deflate",
+      "sentry-trace": "27ab5806d9314da8a5354450c87566f6-b5c693ff087f05b0-1",
+      "baggage": "sentry-environment=production,sentry-release=1ed0ed97c2586e5d6adbb8b1fb01180816b44a69,sentry-public_key=public,sentry-trace_id=27ab5806d9314da8a5354450c87566f6,sentry-transaction=POST%20%2Fapi%2Fchat,sentry-sampled=true,sentry-sample_rand=0.46760859317179104,sentry-sample_rate=1",
+      "content-length": "2891"
+    },
+    "rawBody": "{\"model\":\"anthropic/claude-sonnet-5\",\"temperature\":0,\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]},{\"role\":\"user\",\"content\":\"Please refund order 1029\"}],\"usage\":{\"include\":true},\"provider\":{\"data_collection\":\"deny\"},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"searchProducts\",\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getProduct\",\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getAccountInfo\",\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\",\"stream\":true}",
+    "jsonBody": {
+      "model": "anthropic/claude-sonnet-5",
+      "temperature": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \"hoodie\" or \"mug\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Please refund order 1029"
+        }
+      ],
+      "usage": {
+        "include": true
+      },
+      "provider": {
+        "data_collection": "deny"
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "searchProducts",
+            "description": "Search the Acme Store catalog. Search by product-type keywords (e.g. \"hoodie\", \"mug\", \"stickers\") and/or filter by collection. Results render as product cards in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "query": {
+                  "description": "Keywords matched against title, description, and tags",
+                  "type": "string"
+                },
+                "collection": {
+                  "description": "Limit results to one collection",
+                  "type": "string",
+                  "enum": [
+                    "apparel",
+                    "accessories",
+                    "desk"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getProduct",
+            "description": "Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "type": "string",
+                  "description": "The product handle, e.g. \"acme-hoodie\""
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getAccountInfo",
+            "description": "Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "refundOrder",
+            "description": "Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string",
+                  "description": "The order id, e.g. \"1036\""
+                }
+              },
+              "required": [
+                "orderId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "stream": true
+    },
+    "status": 200,
+    "responseText": "data: {\"id\":\"chatcmpl-11\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-11\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_10\",\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"arguments\":\"\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-11\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"orderId\\\":\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-11\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"1029\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-11\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-11\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[],\"usage\":{\"prompt_tokens\":660,\"completion_tokens\":8,\"total_tokens\":668,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}}}\n\ndata: [DONE]\n\n",
+    "costUsd": 0,
+    "strictMiss": false
+  },
+  {
+    "seq": 2,
+    "time": "2026-12-07T15:51:42.196Z",
+    "upstream": "openrouter",
+    "method": "POST",
+    "path": "/chat/completions",
+    "targetUrl": "http://127.0.0.1:49775/chat/completions",
+    "headers": {
+      "host": "127.0.0.1:49775",
+      "connection": "keep-alive",
+      "authorization": "[REDACTED]",
+      "content-type": "application/json",
+      "user-agent": "ai-sdk/openrouter/3.1.0 ai-sdk/provider-utils/5.0.42 runtime/node.js/24",
+      "accept": "*/*",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "accept-encoding": "gzip, deflate",
+      "sentry-trace": "27ab5806d9314da8a5354450c87566f6-917ee4424db66539-1",
+      "baggage": "sentry-environment=production,sentry-release=1ed0ed97c2586e5d6adbb8b1fb01180816b44a69,sentry-public_key=public,sentry-trace_id=27ab5806d9314da8a5354450c87566f6,sentry-transaction=POST%20%2Fapi%2Fchat,sentry-sampled=true,sentry-sample_rand=0.46760859317179104,sentry-sample_rate=1",
+      "content-length": "3197"
+    },
+    "rawBody": "{\"model\":\"anthropic/claude-sonnet-5\",\"temperature\":0,\"messages\":[{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \\\"hoodie\\\" or \\\"mug\\\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly.\"}]},{\"role\":\"user\",\"content\":\"Please refund order 1029\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_10\",\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"arguments\":\"{\\\"orderId\\\":\\\"1029\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_10\",\"content\":\"Error: Order 1029 predates the payments launch and has no charge to refund\",\"name\":\"refundOrder\"}],\"usage\":{\"include\":true},\"provider\":{\"data_collection\":\"deny\"},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"searchProducts\",\"description\":\"Search the Acme Store catalog. Search by product-type keywords (e.g. \\\"hoodie\\\", \\\"mug\\\", \\\"stickers\\\") and/or filter by collection. Results render as product cards in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"query\":{\"description\":\"Keywords matched against title, description, and tags\",\"type\":\"string\"},\"collection\":{\"description\":\"Limit results to one collection\",\"type\":\"string\",\"enum\":[\"apparel\",\"accessories\",\"desk\"]}},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getProduct\",\"description\":\"Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"handle\":{\"type\":\"string\",\"description\":\"The product handle, e.g. \\\"acme-hoodie\\\"\"}},\"required\":[\"handle\"],\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"getAccountInfo\",\"description\":\"Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}},{\"type\":\"function\",\"function\":{\"name\":\"refundOrder\",\"description\":\"Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.\",\"parameters\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\",\"description\":\"The order id, e.g. \\\"1036\\\"\"}},\"required\":[\"orderId\"],\"additionalProperties\":false}}}],\"tool_choice\":\"auto\",\"stream\":true}",
+    "jsonBody": {
+      "model": "anthropic/claude-sonnet-5",
+      "temperature": 0,
+      "messages": [
+        {
+          "role": "system",
+          "content": [
+            {
+              "type": "text",
+              "text": "You are the shopping assistant for Acme Store. Use searchProducts to find products (search with product-type keywords like \"hoodie\" or \"mug\", or browse a collection), getProduct for one specific product, and getAccountInfo for anything about the customer's account, orders, or loyalty points. Use refundOrder when the customer asks to refund or return an order - confirm which order first, then call it with the order id. If refundOrder errors, apologize briefly and say the team has been notified; never retry it. Tool results render as rich cards in the chat, so never repeat prices or product details in your text - add one short, helpful sentence around the cards instead. Prices are in USD. Be concise and friendly."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "Please refund order 1029"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_10",
+              "type": "function",
+              "function": {
+                "name": "refundOrder",
+                "arguments": "{\"orderId\":\"1029\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_10",
+          "content": "Error: Order 1029 predates the payments launch and has no charge to refund",
+          "name": "refundOrder"
+        }
+      ],
+      "usage": {
+        "include": true
+      },
+      "provider": {
+        "data_collection": "deny"
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "searchProducts",
+            "description": "Search the Acme Store catalog. Search by product-type keywords (e.g. \"hoodie\", \"mug\", \"stickers\") and/or filter by collection. Results render as product cards in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "query": {
+                  "description": "Keywords matched against title, description, and tags",
+                  "type": "string"
+                },
+                "collection": {
+                  "description": "Limit results to one collection",
+                  "type": "string",
+                  "enum": [
+                    "apparel",
+                    "accessories",
+                    "desk"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getProduct",
+            "description": "Get one product by its handle, e.g. after a search turned it up. Renders as a product card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "handle": {
+                  "type": "string",
+                  "description": "The product handle, e.g. \"acme-hoodie\""
+                }
+              },
+              "required": [
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "getAccountInfo",
+            "description": "Get the signed-in customer's profile, loyalty status, and recent orders. Use for questions about the customer's account, orders, deliveries, or points. Renders as an account card in the chat.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "refundOrder",
+            "description": "Refund one of the signed-in customer's orders in full. Use when the customer asks to refund or return an order. Confirm which order (getAccountInfo lists recent orders with their ids) before calling.",
+            "parameters": {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "orderId": {
+                  "type": "string",
+                  "description": "The order id, e.g. \"1036\""
+                }
+              },
+              "required": [
+                "orderId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "stream": true
+    },
+    "status": 200,
+    "responseText": "data: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"I \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"am \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"sorry, \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"order \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"1029 \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"cannot \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"be \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"refunded \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"because \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"no \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"payment \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"record \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"exists. \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Our \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"team \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"has \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"been \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"notified.\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":null}\n\ndata: {\"id\":\"chatcmpl-12\",\"object\":\"chat.completion.chunk\",\"created\":1730000000,\"model\":\"anthropic/claude-sonnet-5\",\"system_fingerprint\":\"fp_emulate\",\"choices\":[],\"usage\":{\"prompt_tokens\":729,\"completion_tokens\":26,\"total_tokens\":755,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}}}\n\ndata: [DONE]\n\n",
+    "costUsd": 0,
+    "strictMiss": false
+  }
+]

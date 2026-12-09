@@ -1,0 +1,287 @@
+name: cells
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Checker run mode
+        required: false
+        default: emulated
+        type: choice
+        options:
+          - emulated
+          - live
+      cell:
+        description: Optional cell path or id filter (e.g. examples/chat/js-ai-sdk)
+        required: false
+        type: string
+      max_cost:
+        description: Spend cap USD for live mode runs
+        required: false
+        default: "2.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+      has_cells: ${{ steps.find.outputs.has_cells }}
+      run_checker_tests: ${{ steps.find.outputs.run_checker_tests }}
+      run_mode: ${{ steps.find.outputs.run_mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - id: find
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || 'main' }}
+          BEFORE_SHA: ${{ github.event.before }}
+          INPUT_MODE: ${{ inputs.mode || 'emulated' }}
+          INPUT_CELL: ${{ inputs.cell || '' }}
+        run: |
+          node << 'EOF'
+          const { execFileSync } = require("node:child_process");
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const allCells = [];
+          if (fs.existsSync("examples")) {
+            for (const row of fs.readdirSync("examples", { withFileTypes: true })) {
+              if (!row.isDirectory()) continue;
+              for (const cell of fs.readdirSync(path.join("examples", row.name), { withFileTypes: true })) {
+                if (!cell.isDirectory()) continue;
+                const cellPath = `examples/${row.name}/${cell.name}`;
+                const manifestPath = path.join(cellPath, "example.yaml");
+                if (!fs.existsSync(manifestPath)) continue;
+                const raw = fs.readFileSync(manifestPath, "utf8");
+                const colMatch = /^column:\s*(\S+)/m.exec(raw);
+                const ciMatch = /^ci:\s*(\S+)/m.exec(raw);
+                let isNew = false;
+                try {
+                  execFileSync("git", ["cat-file", "-e", `origin/${process.env.BASE_REF}:${manifestPath}`], { stdio: "ignore" });
+                } catch {
+                  isNew = true;
+                }
+                allCells.push({
+                  id: `${row.name}/${cell.name}`,
+                  path: cellPath,
+                  column: colMatch ? colMatch[1] : "js",
+                  ci: ciMatch ? ciMatch[1] : "emulated",
+                  is_new: isNew,
+                });
+              }
+            }
+          }
+
+          let changedFiles = [];
+          if (process.env.EVENT_NAME === "pull_request") {
+            const diffOut = execFileSync(
+              "git",
+              ["diff", "--name-only", `origin/${process.env.BASE_REF}...HEAD`],
+              { encoding: "utf8" },
+            );
+            changedFiles = diffOut.split("\n").filter(Boolean);
+          } else if (process.env.EVENT_NAME === "push" && process.env.BEFORE_SHA && !/^0+$/.test(process.env.BEFORE_SHA)) {
+            const diffOut = execFileSync(
+              "git",
+              ["diff", "--name-only", `${process.env.BEFORE_SHA}...HEAD`],
+              { encoding: "utf8" },
+            );
+            changedFiles = diffOut.split("\n").filter(Boolean);
+          }
+
+          const infraChanged =
+            process.env.EVENT_NAME === "workflow_dispatch" ||
+            changedFiles.length === 0 ||
+            changedFiles.some(
+              (f) =>
+                f.startsWith("tools/checker/") ||
+                f === "docs/system/contracts.md" ||
+                f === ".github/workflows/cells.yml",
+            );
+
+          const runMode =
+            process.env.EVENT_NAME === "workflow_dispatch" && process.env.INPUT_MODE === "live"
+              ? "live"
+              : "emulated";
+          const inputCell = (process.env.INPUT_CELL || "").trim().replace(/\/+$/, "");
+
+          const selectedBase = infraChanged
+            ? allCells
+            : allCells.filter((c) => changedFiles.some((f) => f.startsWith(`${c.path}/`)));
+          const selected = inputCell
+            ? allCells.filter((c) => c.id === inputCell || c.path === inputCell)
+            : selectedBase;
+          if (inputCell && selected.length === 0) {
+            console.error(
+              `Unknown cell "${inputCell}". Available: ${allCells.map((c) => c.id).join(", ")}`,
+            );
+            process.exit(1);
+          }
+
+          const runCheckerTests =
+            runMode !== "live" &&
+            (infraChanged || changedFiles.some((f) => f.startsWith("examples/chat/js-ai-sdk/")));
+
+          const outFile = process.env.GITHUB_OUTPUT;
+          fs.appendFileSync(outFile, `matrix=${JSON.stringify(selected)}\n`);
+          fs.appendFileSync(outFile, `has_cells=${selected.length > 0}\n`);
+          fs.appendFileSync(outFile, `run_checker_tests=${runCheckerTests}\n`);
+          fs.appendFileSync(outFile, `run_mode=${runMode}\n`);
+          EOF
+
+  checker-tests:
+    name: checker-tests
+    needs: discover
+    if: needs.discover.outputs.run_checker_tests == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            tools/checker/pnpm-lock.yaml
+            examples/chat/js-ai-sdk/pnpm-lock.yaml
+      - run: pnpm --dir tools/checker install --frozen-lockfile
+      - run: pnpm --dir examples/chat/js-ai-sdk install --frozen-lockfile
+      - run: pnpm --dir examples/chat/js-ai-sdk build
+      - run: pnpm --dir tools/checker typecheck
+      - run: pnpm --dir tools/checker lint
+      - run: pnpm --dir tools/checker test
+
+  cell:
+    name: cell:${{ matrix.id }}
+    needs: discover
+    if: needs.discover.outputs.has_cells == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.column == 'js'
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            tools/checker/pnpm-lock.yaml
+            ${{ matrix.path }}/pnpm-lock.yaml
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.column != 'js'
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: tools/checker/pnpm-lock.yaml
+
+      - name: Install and build cell (JS)
+        if: matrix.column == 'js'
+        run: |
+          pnpm --dir "${{ matrix.path }}" install --frozen-lockfile
+          pnpm --dir "${{ matrix.path }}" typecheck
+          pnpm --dir "${{ matrix.path }}" lint
+          pnpm --dir "${{ matrix.path }}" build
+
+      - name: Install cell (Python)
+        if: matrix.column == 'python'
+        run: |
+          python3 -m venv /tmp/uv-venv
+          /tmp/uv-venv/bin/pip install -q uv
+          echo "/tmp/uv-venv/bin" >> "$GITHUB_PATH"
+          /tmp/uv-venv/bin/uv --directory "${{ matrix.path }}" sync --frozen
+
+      - name: Install cell (PHP / Laravel)
+        if: matrix.column == 'laravel' || matrix.column == 'php'
+        run: |
+          composer --working-dir="${{ matrix.path }}" install --no-interaction --prefer-dist --no-progress
+
+      - name: Install and build cell (Go)
+        if: matrix.column == 'go'
+        run: |
+          (cd "${{ matrix.path }}" && go mod download && go build ./...)
+
+      - name: Install and build cell (Rust)
+        if: matrix.column == 'rust'
+        run: |
+          cargo build --manifest-path "${{ matrix.path }}/Cargo.toml" --locked
+
+      - name: Install checker
+        run: pnpm --dir tools/checker install --frozen-lockfile
+
+      - name: Run contract checks (emulated)
+        if: needs.discover.outputs.run_mode != 'live' && matrix.ci == 'emulated'
+        continue-on-error: ${{ matrix.is_new == true }}
+        run: pnpm --dir tools/checker check "${{ matrix.path }}" --mode emulated
+
+      - name: Run contract checks (live)
+        if: needs.discover.outputs.run_mode == 'live'
+        env:
+          CELL_PATH: ${{ matrix.path }}
+          MAX_COST: ${{ inputs.max_cost || '2.0' }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+        run: pnpm --dir tools/checker check "$CELL_PATH" --mode live --max-cost "$MAX_COST"
+
+      - name: Post summary and notices
+        if: always() && (matrix.ci == 'emulated' || needs.discover.outputs.run_mode == 'live')
+        run: |
+          node << 'EOF'
+          const fs = require("node:fs");
+          const summaryPath = `runs/${process.env.CELL_PATH}/summary.json`;
+          const stepSummary = process.env.GITHUB_STEP_SUMMARY;
+          if (!fs.existsSync(summaryPath)) {
+            fs.appendFileSync(stepSummary, `### cell:${process.env.CELL_ID}\n\nNo summary.json generated.\n`);
+            process.exit(0);
+          }
+          const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+          const lines = [
+            `### cell:${process.env.CELL_ID} (${summary.passed ? "PASS" : "FAIL"})`,
+            "",
+            "| Scenario | Passed | Unexpected failures | Unexpected passes | Inconclusive |",
+            "| --- | --- | --- | --- | --- |",
+          ];
+          for (const s of summary.scenarios) {
+            lines.push(
+              `| \`${s.scenario}\` | ${s.passed} | ${s.unexpectedFailures.join(", ") || "—"} | ${s.unexpectedPasses.join(", ") || "—"} | ${s.inconclusiveChecks.join(", ") || "—"} |`,
+            );
+          }
+          const allUnexpectedPasses = summary.scenarios.flatMap((s) => s.unexpectedPasses);
+          if (allUnexpectedPasses.length > 0) {
+            lines.push("", `> **Notice:** expected-failure check(s) now pass (${[...new Set(allUnexpectedPasses)].join(", ")}). Remove the workaround and expected-failure entry.`);
+          }
+          fs.appendFileSync(stepSummary, lines.join("\n") + "\n\n");
+          EOF
+        env:
+          CELL_ID: ${{ matrix.id }}
+          CELL_PATH: ${{ matrix.path }}
+
+      - name: Upload run evidence
+        if: always() && (matrix.ci == 'emulated' || needs.discover.outputs.run_mode == 'live')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runs-${{ matrix.column }}-${{ strategy.job-index }}
+          path: runs/${{ matrix.path }}/
+          if-no-files-found: ignore

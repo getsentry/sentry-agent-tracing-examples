@@ -1,0 +1,45 @@
+id: coding-factory
+title: a durable software factory running agents in sandboxes
+summary: >-
+  Owned by the factory work (`examples/coding-factory/js-pi-durable/`). A webhook turn
+  triggers one or more durable agent runs, joined into one logical turn by
+  `factory.delivery_id`.
+entry: webhook
+entryDescription: >-
+  `webhook`. One webhook trace (`http.server` root) plus the agent-run traces whose
+  `gen_ai.invoke_agent` roots carry the same `factory.delivery_id` join into one turn.
+scenarios:
+  - name: ticket
+    description: "hand-off alert to merged PR to regression"
+  - name: ticket-restart
+    description: >-
+      `ticket` with workerd killed and the sandbox container stopped during `fixer`'s run,
+      then workerd started again
+    modes: [emulated]
+  - name: stuck
+    description: "a tiny budget runs out, then a reassignment resumes it"
+  - name: decline
+    description: "triager declines a ticket cleanly"
+  - name: tool-failure
+    description: "a sandbox command fails"
+conversationBoundary: >-
+  one conversation per ticket key, across many traces and days, all agents, rounds,
+  resumes and attempts included.
+turnJoinAttribute: factory.delivery_id
+checks:
+  - id: conversation-is-ticket
+    level: required
+    passesWhen: >-
+      Every AI span of a ticket has `gen_ai.conversation.id` = the ticket key, across all its
+      traces.
+  - id: restart-no-repeat
+    level: required
+    passesWhen: >-
+      In `ticket-restart`, the new process loads the pending `fixer` command from storage and
+      completes it, the run finishes, and the GitHub and Sentry emulators recorded one push
+      per round, one PR and one note per command.
+  - id: stuck-not-error
+    level: required
+    passesWhen: >-
+      In `stuck` and `decline`, no span has error status and no error event is sent. Running
+      out of budget and declining are outcomes, not errors.

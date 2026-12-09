@@ -1,0 +1,338 @@
+import http from "node:http";
+import { aiPlugin } from "@emulators/ai";
+import { createCustomRuntime, createServer, type CustomRuntime } from "@emulators/core";
+import githubPlugin from "@emulators/github";
+import slackPlugin from "@emulators/slack";
+import { embeddingsEmulator } from "../../emulators/embeddings.ts";
+import { redactSensitiveHeaders, redactSensitiveUrl } from "../proxy/headers.ts";
+import type { RecordedHttpCall } from "../receiver/types.ts";
+
+export interface EmulateRulesPayload {
+  strict?: boolean;
+  timing?: { ttftMs?: number; chunkDelayMs?: number | number[] };
+  random?: { seed?: number };
+  models?: string[];
+  rules: Array<Record<string, unknown>>;
+}
+
+function readStreamText(req: http.IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function normalizeHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    out[key.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  return out;
+}
+
+export class EmulateHarness {
+  private aiInstance: ReturnType<typeof createServer> | null = null;
+  private embeddingsRuntime: CustomRuntime | null = null;
+  private proxyServer: http.Server | null = null;
+  private slackServer: http.Server | null = null;
+  private githubServer: http.Server | null = null;
+  private aiPort = 0;
+  private slackPort = 0;
+  private githubPort = 0;
+  private recordedCalls: RecordedHttpCall[] = [];
+  private seqCounter = 0;
+  private readonly services: Set<string>;
+  private readonly isOpenRouter: boolean;
+
+  constructor(options: { services: string[]; isOpenRouter?: boolean }) {
+    this.services = new Set(options.services);
+    this.isOpenRouter = options.isOpenRouter ?? true;
+  }
+
+  get modelBaseUrl(): string {
+    return `http://127.0.0.1:${this.aiPort}`;
+  }
+
+  get slackBaseUrl(): string | undefined {
+    return this.slackPort > 0 ? `http://127.0.0.1:${this.slackPort}` : undefined;
+  }
+
+  get githubBaseUrl(): string | undefined {
+    return this.githubPort > 0 ? `http://127.0.0.1:${this.githubPort}` : undefined;
+  }
+
+  async start(): Promise<void> {
+    this.aiInstance = createServer(aiPlugin, { port: 0, baseUrl: "http://127.0.0.1" });
+    this.embeddingsRuntime = await createCustomRuntime(embeddingsEmulator, {
+      baseUrl: "http://127.0.0.1",
+    });
+
+    this.proxyServer = http.createServer((req, res) => {
+      void this.handleAiOrEmbeddingsRequest(req, res);
+    });
+
+    await new Promise<void>((resolve) => {
+      this.proxyServer!.listen(0, "127.0.0.1", () => {
+        const addr = this.proxyServer!.address();
+        if (addr && typeof addr === "object") {
+          this.aiPort = addr.port;
+        }
+        resolve();
+      });
+    });
+
+    if (this.services.has("slack")) {
+      this.slackServer = await this.startPluginServer("slack", slackPlugin, (p) => {
+        this.slackPort = p;
+      });
+    }
+    if (this.services.has("github")) {
+      this.githubServer = await this.startPluginServer("github", githubPlugin, (p) => {
+        this.githubPort = p;
+      });
+    }
+  }
+
+  private async startPluginServer(
+    serviceName: "slack" | "github",
+    plugin: Parameters<typeof createServer>[0],
+    onPort: (port: number) => void,
+  ): Promise<http.Server> {
+    const instance = createServer(plugin, { port: 0, baseUrl: "http://127.0.0.1" });
+    let listeningPort = 0;
+    const server = http.createServer(async (req, res) => {
+      const origin = listeningPort > 0 ? `http://127.0.0.1:${listeningPort}` : "http://127.0.0.1";
+      const url = new URL(req.url ?? "/", origin);
+      const method = req.method ?? "GET";
+      const headers = normalizeHeaders(req.headers);
+      const bodyText = method === "GET" || method === "HEAD" ? undefined : await readStreamText(req);
+      let jsonBody: Record<string, unknown> | undefined;
+      if (bodyText) {
+        try {
+          const parsed = JSON.parse(bodyText);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            jsonBody = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // ignore non-json request
+        }
+      }
+      const webReq = new Request(url.toString(), {
+        method,
+        headers,
+        ...(bodyText !== undefined ? { body: bodyText } : {}),
+      });
+      const response = await instance.app.fetch(webReq);
+      const responseBuf = Buffer.from(await response.arrayBuffer());
+      const responseText = responseBuf.toString("utf8");
+
+      if (!url.pathname.startsWith("/_") && url.pathname !== "/health") {
+        this.recordedCalls.push({
+          seq: ++this.seqCounter,
+          time: new Date().toISOString(),
+          upstream: serviceName,
+          method,
+          path: url.pathname,
+          targetUrl: redactSensitiveUrl(url.toString()),
+          headers: redactSensitiveHeaders(headers),
+          rawBody: bodyText ?? "",
+          jsonBody,
+          status: response.status,
+          responseText,
+          costUsd: 0,
+        });
+      }
+
+      const outHeaders: Record<string, string> = {};
+      for (const [k, v] of response.headers.entries()) {
+        if (k.toLowerCase() === "content-length" || k.toLowerCase() === "transfer-encoding") {
+          continue;
+        }
+        outHeaders[k] = v;
+      }
+      res.writeHead(response.status, outHeaders);
+      res.end(responseBuf);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const addr = server.address();
+        if (addr && typeof addr === "object") {
+          listeningPort = addr.port;
+          onPort(addr.port);
+        }
+        resolve();
+      });
+    });
+    return server;
+  }
+
+  private async handleAiOrEmbeddingsRequest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    const url = new URL(req.url ?? "/", this.modelBaseUrl);
+    const method = req.method ?? "GET";
+    const headers = normalizeHeaders(req.headers);
+    const bodyText = method === "GET" || method === "HEAD" ? undefined : await readStreamText(req);
+
+    const isEmbeddings =
+      method === "POST" &&
+      (url.pathname === "/embeddings" ||
+        url.pathname === "/v1/embeddings" ||
+        url.pathname === "/api/v1/embeddings");
+    const isEmbeddingsControl = url.pathname.startsWith("/_embeddings");
+    const isAiControl = url.pathname.startsWith("/_ai");
+
+    let jsonBody: Record<string, unknown> | undefined;
+    if (bodyText) {
+      try {
+        const parsed = JSON.parse(bodyText);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          jsonBody = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // ignore non-json request
+      }
+    }
+
+    // Translate OpenRouter's `usage: { include: true }` to OpenAI's `stream_options.include_usage`
+    // when forwarding to @emulators/ai, while keeping the raw recorded request untouched.
+    let forwardedBody = bodyText;
+    if (
+      !isEmbeddings &&
+      !isEmbeddingsControl &&
+      !isAiControl &&
+      jsonBody &&
+      jsonBody.stream === true &&
+      typeof jsonBody.usage === "object" &&
+      jsonBody.usage !== null &&
+      (jsonBody.usage as Record<string, unknown>).include === true
+    ) {
+      const existingStreamOpts =
+        typeof jsonBody.stream_options === "object" && jsonBody.stream_options !== null
+          ? (jsonBody.stream_options as Record<string, unknown>)
+          : {};
+      if (existingStreamOpts.include_usage === undefined) {
+        forwardedBody = JSON.stringify({
+          ...jsonBody,
+          stream_options: { ...existingStreamOpts, include_usage: true },
+        });
+      }
+    }
+
+    const forwardHeaders = { ...headers };
+    if (forwardedBody !== bodyText) {
+      delete forwardHeaders["content-length"];
+    }
+
+    const webReq = new Request(url.toString(), {
+      method,
+      headers: forwardHeaders,
+      ...(forwardedBody !== undefined ? { body: forwardedBody } : {}),
+    });
+
+    const response =
+      isEmbeddings || isEmbeddingsControl
+        ? await this.embeddingsRuntime!.fetch(webReq)
+        : await this.aiInstance!.app.fetch(webReq);
+
+    const responseBuf = Buffer.from(await response.arrayBuffer());
+    const responseText = responseBuf.toString("utf8");
+
+    if (!isAiControl && !isEmbeddingsControl && url.pathname !== "/health") {
+      const strictMiss =
+        response.status === 400 &&
+        (responseText.includes("No matching rule") ||
+          responseText.includes("strict") ||
+          responseText.includes("rules:"));
+
+      this.recordedCalls.push({
+        seq: ++this.seqCounter,
+        time: new Date().toISOString(),
+        upstream: this.isOpenRouter ? "openrouter" : "model",
+        method,
+        path: url.pathname,
+        targetUrl: redactSensitiveUrl(url.toString()),
+        headers: redactSensitiveHeaders(headers),
+        rawBody: bodyText ?? "",
+        jsonBody,
+        status: response.status,
+        responseText,
+        costUsd: 0,
+        strictMiss,
+      });
+    }
+
+    const outHeaders: Record<string, string> = {};
+    for (const [k, v] of response.headers.entries()) {
+      if (k.toLowerCase() === "content-length" || k.toLowerCase() === "transfer-encoding") {
+        continue;
+      }
+      outHeaders[k] = v;
+    }
+    res.writeHead(response.status, outHeaders);
+    res.end(responseBuf);
+  }
+
+  async resetForScenario(): Promise<void> {
+    this.recordedCalls = [];
+    this.seqCounter = 0;
+    await fetch(`${this.modelBaseUrl}/_ai/calls`, { method: "DELETE" });
+    await fetch(`${this.modelBaseUrl}/_embeddings/calls`, { method: "DELETE" });
+  }
+
+  async loadScenarioRules(payload: EmulateRulesPayload): Promise<void> {
+    const body = {
+      ...payload,
+      strict: true, // Always enforced per docs/system/checker.md
+    };
+    const res = await fetch(`${this.modelBaseUrl}/_ai/rules`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Failed to load emulate rules: HTTP ${res.status} ${errText}`);
+    }
+  }
+
+  async getRules(): Promise<{ strict: boolean; rules: Array<{ id: string }> }> {
+    const res = await fetch(`${this.modelBaseUrl}/_ai/rules`);
+    if (!res.ok) {
+      throw new Error(`GET /_ai/rules failed: HTTP ${res.status}`);
+    }
+    return (await res.json()) as { strict: boolean; rules: Array<{ id: string }> };
+  }
+
+  async getAiCalls(): Promise<unknown[]> {
+    const res = await fetch(`${this.modelBaseUrl}/_ai/calls`);
+    if (!res.ok) return [];
+    return (await res.json()) as unknown[];
+  }
+
+  getRecordedCalls(): RecordedHttpCall[] {
+    return [...this.recordedCalls];
+  }
+
+  async close(): Promise<void> {
+    const closeServer = (srv: http.Server | null) =>
+      srv
+        ? new Promise<void>((resolve) => srv.close(() => resolve()))
+        : Promise.resolve();
+    await Promise.all([
+      closeServer(this.proxyServer),
+      closeServer(this.slackServer),
+      closeServer(this.githubServer),
+      this.embeddingsRuntime ? this.embeddingsRuntime.close() : Promise.resolve(),
+    ]);
+    this.proxyServer = null;
+    this.slackServer = null;
+    this.githubServer = null;
+    this.embeddingsRuntime = null;
+    this.aiInstance = null;
+  }
+}
