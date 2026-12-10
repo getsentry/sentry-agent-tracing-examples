@@ -1,28 +1,18 @@
-// The install check (docs/system/checker.md, "3a. Install check"): proves that
-// what the README tells a user to copy, the app plus github-workflow/review.yml,
-// works on the real GitHub Actions, the real model and the real Sentry project.
-//   1. makes the sandbox repository's default branch exactly the copied files
-//      (commits and pushes only when they changed),
-//   2. pushes a branch with a real bug and opens a pull request,
-//   3. waits for the workflow run on that pull request's head commit and
-//      requires it to succeed and a comment by github-actions[bot],
-//   4. reads the run's trace back from Sentry: found by the head SHA in the
-//      reviewer's GitHub compare request, it must hold invoke_agent review-lead
-//      and model calls with provider, model and tokens,
-//   5. closes the pull request and deletes the branch, also on failure.
-// Needs `gh` logged in with push access to the sandbox, which has the Actions
-// secrets OPENROUTER_API_KEY and SENTRY_DSN, and `sentry` logged in (or
-// SENTRY_AUTH_TOKEN) to read the project back.
+// The install check for this cell (docs/system/checker.md, "3a. Install check").
+// What it does and needs: the README's "Install check" section.
 import { execFileSync, execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleepFor } from "node:timers/promises";
 
 const cellDir = path.resolve(import.meta.dirname, "..");
-const repo = process.env.INSTALL_CHECK_REPO || "sergical/flue-review-sandbox";
-const org = process.env.SENTRY_ORG || "sentry-developer-experience";
-const project = process.env.SENTRY_PROJECT || "github-harness-flue";
-const sentryApi = (process.env.SENTRY_BASE_URL || "https://sentry.io").replace(/\/+$/, "");
+// Pinned: the script overwrites this repository's default branch.
+const repo = "sergical/flue-review-sandbox";
+const org = "sentry-developer-experience";
+const project = "github-harness-flue";
+// Pinned, so the Sentry token only ever goes to the project's Sentry.
+const sentryApi = "https://sentry.io";
 
 /** What the README's "Run it for real" tells a user to copy: [path in this folder, path in their repository]. */
 const COPIED: Array<[string, string]> = [
@@ -34,12 +24,25 @@ const COPIED: Array<[string, string]> = [
   [".gitignore", ".gitignore"],
   ["github-workflow/review.yml", ".github/workflows/review.yml"],
 ];
+/** The package.json scripts the README tells the user to delete: they need this folder's scripts/ and fixtures/. */
+const MAINTAINER_SCRIPTS = ["scenario", "install-check"];
+const BUG_FIXTURES = "fixtures/first-push";
 
 const RUN_APPEAR_TIMEOUT_MS = 3 * 60_000;
 const RUN_FINISH_TIMEOUT_MS = 20 * 60_000;
 const SENTRY_TIMEOUT_MS = 5 * 60_000;
+const CLOCK_SLACK_MS = 30_000;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// SIGINT or SIGTERM aborts the current wait, so the cleanup in main() still runs.
+const interrupt = new AbortController();
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    if (interrupt.signal.aborted) return;
+    console.error(`${signal}: stopping, then cleaning up.`);
+    interrupt.abort(new Error(`Interrupted by ${signal}.`));
+  });
+}
+const sleep = (ms: number) => sleepFor(ms, undefined, { signal: interrupt.signal });
 
 function gh(args: string[]): string {
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -58,8 +61,21 @@ function sentryToken(): string {
   return token;
 }
 
+/** Extracts this folder's committed files at HEAD, so untracked or uncommitted local files never reach the sandbox. */
+function exportCommitted(dest: string): string {
+  const paths = [...COPIED.map(([from]) => from), BUG_FIXTURES];
+  const commit = git(cellDir, ["rev-parse", "--short", "HEAD"]);
+  if (git(cellDir, ["status", "--porcelain", "--", ...paths]) !== "") {
+    console.warn(`Uncommitted changes in the copied files are not tested: this copies commit ${commit}.`);
+  }
+  const prefix = git(cellDir, ["rev-parse", "--show-prefix"]);
+  const tar = execFileSync("git", ["archive", "--format=tar", `HEAD:${prefix}`, "--", ...paths], { cwd: cellDir, maxBuffer: 64 * 1024 * 1024 });
+  execFileSync("tar", ["-x", "-C", dest], { input: tar });
+  return commit;
+}
+
 /** Makes the default branch hold exactly the copied files. Returns its tip. */
-function syncDefaultBranch(work: string, defaultBranch: string): string {
+function syncDefaultBranch(work: string, exported: string, defaultBranch: string): string {
   const hasCommits = git(work, ["ls-remote", "--heads", "origin", defaultBranch]) !== "";
   if (hasCommits) git(work, ["checkout", "-B", defaultBranch, `origin/${defaultBranch}`]);
   else git(work, ["symbolic-ref", "HEAD", `refs/heads/${defaultBranch}`]);
@@ -68,8 +84,12 @@ function syncDefaultBranch(work: string, defaultBranch: string): string {
   }
   for (const [from, to] of COPIED) {
     fs.mkdirSync(path.dirname(path.join(work, to)), { recursive: true });
-    fs.cpSync(path.join(cellDir, from), path.join(work, to), { recursive: true });
+    fs.cpSync(path.join(exported, from), path.join(work, to), { recursive: true });
   }
+  const pkgPath = path.join(work, "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { scripts: Record<string, string> };
+  for (const name of MAINTAINER_SCRIPTS) delete pkg.scripts[name];
+  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
   git(work, ["add", "-A"]);
   if (git(work, ["status", "--porcelain"]) === "") {
     console.log(`${defaultBranch} already holds the copied files.`);
@@ -82,13 +102,11 @@ function syncDefaultBranch(work: string, defaultBranch: string): string {
 }
 
 /** A branch that adds a retry helper with an off-by-one loop and a dropped `response.ok` check. */
-function pushBuggyBranch(work: string, branch: string): string {
+function pushBuggyBranch(work: string, exported: string, branch: string): string {
   git(work, ["checkout", "-b", branch]);
   const dest = path.join(work, "src", "lib");
   fs.mkdirSync(dest, { recursive: true });
-  for (const name of fs.readdirSync(path.join(cellDir, "fixtures", "first-push"))) {
-    fs.copyFileSync(path.join(cellDir, "fixtures", "first-push", name), path.join(dest, name));
-  }
+  fs.cpSync(path.join(exported, BUG_FIXTURES), dest, { recursive: true });
   git(work, ["add", "-A"]);
   git(work, ["commit", "-m", "Retry failed JSON requests"]);
   git(work, ["push", "origin", `HEAD:refs/heads/${branch}`]);
@@ -100,26 +118,28 @@ interface Run {
   status: string;
   conclusion: string;
   url: string;
-  createdAt: string;
-  updatedAt: string;
+  jobs: Array<{ startedAt: string; completedAt: string }>;
 }
 
-async function waitForRun(headSha: string): Promise<Run> {
+/** The run of the copied workflow on this branch's head commit. */
+async function waitForRun(branch: string, headSha: string): Promise<Run> {
+  const fields = "databaseId,status,conclusion,url,jobs";
   const started = Date.now();
   let run: Run | undefined;
   while (!run) {
     if (Date.now() - started > RUN_APPEAR_TIMEOUT_MS) throw new Error(`No workflow run for ${headSha} after 3 minutes.`);
     await sleep(5_000);
     const runs = JSON.parse(
-      gh(["run", "list", "-R", repo, "--commit", headSha, "--event", "pull_request", "--json", "databaseId,status,conclusion,url,createdAt,updatedAt"]),
-    ) as Run[];
-    run = runs[0];
+      gh(["run", "list", "-R", repo, "--workflow", "review.yml", "--branch", branch, "--commit", headSha, "--event", "pull_request", "--json", "databaseId"]),
+    ) as Array<{ databaseId: number }>;
+    if (runs.length > 1) throw new Error(`${runs.length} runs of review.yml for ${headSha}, expected 1.`);
+    if (runs[0]) run = JSON.parse(gh(["run", "view", String(runs[0].databaseId), "-R", repo, "--json", fields])) as Run;
   }
   console.log(`Workflow run: ${run.url}`);
   while (run.status !== "completed") {
     if (Date.now() - started > RUN_FINISH_TIMEOUT_MS) throw new Error(`Workflow run ${run.url} did not finish in 20 minutes.`);
     await sleep(10_000);
-    run = JSON.parse(gh(["run", "view", String(run.databaseId), "-R", repo, "--json", "databaseId,status,conclusion,url,createdAt,updatedAt"])) as Run;
+    run = JSON.parse(gh(["run", "view", String(run.databaseId), "-R", repo, "--json", fields])) as Run;
   }
   return run;
 }
@@ -129,7 +149,10 @@ type Row = Record<string, unknown>;
 async function sentryQuery(token: string, projectId: string, search: string, fields: string[], window: { start: string; end: string }): Promise<Row[]> {
   const params = new URLSearchParams({ dataset: "spans", project: projectId, per_page: "100", query: search, ...window });
   for (const f of fields) params.append("field", f);
-  const res = await fetch(`${sentryApi}/api/0/organizations/${org}/events/?${params}`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await fetch(`${sentryApi}/api/0/organizations/${org}/events/?${params}`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: interrupt.signal,
+  });
   if (!res.ok) throw new Error(`Sentry API returned HTTP ${res.status} for "${search}"`);
   return ((await res.json()) as { data?: Row[] }).data ?? [];
 }
@@ -139,17 +162,21 @@ interface TraceResult {
   agentSpans: number;
   modelCalls: Row[];
   cost: number;
+  /** The comment URL the trace's post_review tool returned. */
+  postedUrl: string;
 }
 
-/** The run's trace: the one whose reviewer read the pull request's diff at this head SHA. */
+/** The run's trace: the one whose reviewer read the pull request's diff at this head SHA, while the run's job ran. */
 async function readBackTrace(headSha: string, run: Run): Promise<TraceResult> {
   const token = sentryToken();
-  const res = await fetch(`${sentryApi}/api/0/projects/${org}/${project}/`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await fetch(`${sentryApi}/api/0/projects/${org}/${project}/`, { headers: { authorization: `Bearer ${token}` }, signal: interrupt.signal });
   if (!res.ok) throw new Error(`Sentry API returned HTTP ${res.status} for project ${org}/${project}`);
   const projectId = String(((await res.json()) as { id: string }).id);
+  const job = run.jobs[0];
+  if (!job || run.jobs.length !== 1) throw new Error(`Workflow run ${run.url} has ${run.jobs.length} jobs, expected 1.`);
   const window = {
-    start: new Date(Date.parse(run.createdAt) - 60_000).toISOString(),
-    end: new Date(Date.parse(run.updatedAt) + 5 * 60_000).toISOString(),
+    start: new Date(Date.parse(job.startedAt) - CLOCK_SLACK_MS).toISOString(),
+    end: new Date(Date.parse(job.completedAt) + CLOCK_SLACK_MS).toISOString(),
   };
   const modelFields = ["id", "span.description", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.cost.total_tokens"];
   const started = Date.now();
@@ -162,37 +189,70 @@ async function readBackTrace(headSha: string, run: Run): Promise<TraceResult> {
       const trace = traces[0]!;
       const agents = await sentryQuery(token, projectId, `trace:${trace} span.op:gen_ai.invoke_agent span.description:"invoke_agent review-lead"`, ["id"], window);
       const calls = await sentryQuery(token, projectId, `trace:${trace} span.op:gen_ai.chat`, modelFields, window);
+      const posts = await sentryQuery(token, projectId, `trace:${trace} span.op:gen_ai.execute_tool gen_ai.tool.name:post_review`, ["id", "gen_ai.tool.call.result"], window);
       const incomplete = calls.filter(
         (c) => !c["gen_ai.provider.name"] || !c["gen_ai.request.model"] || !c["gen_ai.response.model"] || !(Number(c["gen_ai.usage.input_tokens"]) > 0) || !(Number(c["gen_ai.usage.output_tokens"]) > 0),
       );
-      if (agents.length > 0 && calls.length > 0 && incomplete.length === 0) {
+      // review.ts's post_review returns "Review posted: <comment URL>".
+      const postedUrl = /Review posted: (\S+)/.exec(String(posts[0]?.["gen_ai.tool.call.result"] ?? ""))?.[1];
+      if (agents.length > 0 && calls.length > 0 && incomplete.length === 0 && posts.length === 1 && postedUrl) {
         const cost = calls.reduce((sum, c) => sum + (Number(c["gen_ai.cost.total_tokens"]) || 0), 0);
-        return { trace, agentSpans: agents.length, modelCalls: calls, cost };
+        return { trace, agentSpans: agents.length, modelCalls: calls, cost, postedUrl };
       }
-      last = `trace ${trace}: ${agents.length} invoke_agent review-lead span(s), ${calls.length} model call(s), ${incomplete.length} without provider, models or tokens`;
+      last = `trace ${trace}: ${agents.length} invoke_agent review-lead span(s), ${calls.length} model call(s), ${incomplete.length} without provider, models or tokens, ${posts.length} post_review span(s), posted URL ${postedUrl ?? "(none)"}`;
     }
     await sleep(15_000);
   }
   throw new Error(`Sentry readback failed after 5 minutes: ${last}`);
 }
 
+/** Closes every open pull request from the branch and deletes the branch if it exists, whatever state the run left. */
+function cleanUp(branch: string): string[] {
+  const errors: string[] = [];
+  const done: string[] = [];
+  const [owner] = repo.split("/");
+  try {
+    const open = JSON.parse(gh(["api", `repos/${repo}/pulls?state=open&head=${owner}:${branch}`, "--jq", "[.[] | {number, url: .html_url}]"])) as Array<{ number: number; url: string }>;
+    for (const pr of open) {
+      try {
+        gh(["api", "-X", "PATCH", `repos/${repo}/pulls/${pr.number}`, "-f", "state=closed"]);
+        done.push(`closed ${pr.url}`);
+      } catch (err) {
+        errors.push(`close ${pr.url}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  } catch (err) {
+    errors.push(`list pull requests from ${branch}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const exists = gh(["api", `repos/${repo}/git/matching-refs/heads/${branch}`, "--jq", `[.[] | select(.ref == "refs/heads/${branch}")] | length`]) !== "0";
+    if (exists) {
+      gh(["api", "-X", "DELETE", `repos/${repo}/git/refs/heads/${branch}`]);
+      done.push(`deleted ${branch}`);
+    }
+  } catch (err) {
+    errors.push(`delete ${branch}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  console.log(`Cleaned up: ${done.length > 0 ? done.join(", ") : "nothing was left"}.`);
+  return errors;
+}
+
 async function main(): Promise<void> {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "flue-install-check-"));
+  const exported = fs.mkdtempSync(path.join(os.tmpdir(), "flue-install-check-files-"));
   const branch = `install-check-${Date.now()}`;
-  let pr: { number: number; url: string } | undefined;
-  let branchPushed = false;
-  let failed = false;
+  let failure: string | undefined;
   try {
+    const commit = exportCommitted(exported);
     const defaultBranch = JSON.parse(gh(["api", `repos/${repo}`, "--jq", "{d: .default_branch}"])).d as string;
     git(work, ["clone", "--quiet", `https://github.com/${repo}.git`, "."]);
-    const baseSha = syncDefaultBranch(work, defaultBranch);
-    console.log(`${defaultBranch} at ${baseSha}`);
+    const baseSha = syncDefaultBranch(work, exported, defaultBranch);
+    console.log(`${defaultBranch} at ${baseSha}, the copied files of commit ${commit}`);
 
-    const headSha = pushBuggyBranch(work, branch);
-    branchPushed = true;
-    let created: { number: number; url: string };
+    const headSha = pushBuggyBranch(work, exported, branch);
+    let pr: { number: number; url: string };
     try {
-      created = JSON.parse(
+      pr = JSON.parse(
         gh([
           "api", "-X", "POST", `repos/${repo}/pulls`, "--jq", "{number, url: .html_url}",
           "-f", `base=${defaultBranch}`, "-f", `head=${branch}`,
@@ -204,19 +264,11 @@ async function main(): Promise<void> {
       // gh reports GitHub's empty-bodied HTTP 500 as "unexpected end of JSON input".
       throw new Error(`GitHub did not open the pull request (POST /repos/${repo}/pulls): ${err instanceof Error ? err.message : String(err)}`);
     }
-    pr = created;
-    const url = created.url;
-    console.log(`Pull request: ${url} (head ${headSha})`);
+    console.log(`Pull request: ${pr.url} (head ${headSha})`);
 
-    const run = await waitForRun(headSha);
+    const run = await waitForRun(branch, headSha);
     if (run.conclusion !== "success") throw new Error(`Workflow run ${run.url} ended with ${run.conclusion}.`);
     console.log(`Workflow run succeeded.`);
-
-    const comments = JSON.parse(
-      gh(["api", `repos/${repo}/issues/${pr.number}/comments`, "--jq", '[.[] | select(.user.login == "github-actions[bot]") | .html_url]']),
-    ) as string[];
-    if (comments.length !== 1) throw new Error(`Expected 1 comment by github-actions[bot] on ${url}, found ${comments.length}.`);
-    console.log(`Review comment: ${comments[0]}`);
 
     const result = await readBackTrace(headSha, run);
     console.log(`Trace: https://${org}.sentry.io/explore/traces/trace/${result.trace}/`);
@@ -225,35 +277,28 @@ async function main(): Promise<void> {
       console.log(`  - ${c["span.description"]}: ${c["gen_ai.provider.name"]}, ${c["gen_ai.usage.input_tokens"]} in / ${c["gen_ai.usage.output_tokens"]} out`);
     }
     console.log(`  Model cost (Sentry's gen_ai.cost.total_tokens): $${result.cost.toFixed(4)}`);
-    console.log("PASS");
+
+    const comments = JSON.parse(
+      gh(["api", `repos/${repo}/issues/${pr.number}/comments`, "--jq", '[.[] | select(.user.login == "github-actions[bot]") | .html_url]']),
+    ) as string[];
+    if (comments.length !== 1 || comments[0] !== result.postedUrl) {
+      throw new Error(`Expected one github-actions[bot] comment on ${pr.url}, the one the trace's post_review posted (${result.postedUrl}); found ${comments.join(", ") || "none"}.`);
+    }
+    console.log(`Review comment: ${comments[0]}, the one the trace's post_review posted`);
   } catch (err) {
-    failed = true;
-    console.error(`FAIL: ${err instanceof Error ? err.message : String(err)}`);
+    failure = err instanceof Error ? err.message : String(err);
   } finally {
-    const cleanupErrors: string[] = [];
-    if (pr) {
-      try {
-        gh(["api", "-X", "PATCH", `repos/${repo}/pulls/${pr.number}`, "-f", "state=closed"]);
-      } catch (err) {
-        cleanupErrors.push(`close ${pr.url}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-    if (branchPushed) {
-      try {
-        gh(["api", "-X", "DELETE", `repos/${repo}/git/refs/heads/${branch}`]);
-      } catch (err) {
-        cleanupErrors.push(`delete ${branch}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
+    const cleanupErrors = cleanUp(branch);
+    if (cleanupErrors.length > 0) failure = [failure, `Cleanup failed:\n${cleanupErrors.join("\n")}`].filter(Boolean).join("\n");
     fs.rmSync(work, { recursive: true, force: true });
-    if (cleanupErrors.length > 0) {
-      failed = true;
-      console.error(`Cleanup failed:\n${cleanupErrors.join("\n")}`);
-    } else {
-      console.log(`Cleaned up:${pr ? ` closed ${pr.url},` : ""}${branchPushed ? ` deleted ${branch}` : " nothing pushed"}.`);
-    }
+    fs.rmSync(exported, { recursive: true, force: true });
   }
-  if (failed) process.exitCode = 1;
+  if (failure) {
+    console.error(`FAIL: ${failure}`);
+    process.exitCode = 1;
+  } else {
+    console.log("PASS");
+  }
 }
 
 await main();

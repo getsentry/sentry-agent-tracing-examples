@@ -121,13 +121,15 @@ Then `pnpm --dir tools/checker check examples/background/js-flue --mode live` (s
 
 `pnpm install-check` ([`scripts/install-check.mts`](scripts/install-check.mts)) proves what [Run it for real](#run-it-for-real) tells a user to copy works on real GitHub Actions, with the real model and the real Sentry project:
 
-1. Makes the sandbox's default branch hold exactly the copied files, committing only when they changed.
-2. Pushes a branch that adds [`fixtures/first-push/`](fixtures/first-push/) (an off-by-one retry loop and a dropped `response.ok` check) under `src/lib/`, and opens a pull request.
-3. Waits for the workflow run on the pull request's head commit (3 minutes to start, 20 to finish) and requires it to succeed and exactly one comment by `github-actions[bot]`.
-4. Reads the run's trace back from Sentry, for up to 5 minutes. It finds the trace by the head SHA, which is in the reviewer's `GET /repos/<repo>/compare/<base>...<head>` request (an `http.client` span), within the run's time window. The trace must hold an `invoke_agent review-lead` span and model-call spans that each have a provider, request and response models, and input and output tokens.
-5. Closes the pull request and deletes the branch, also when a step failed.
+1. Takes the copied files from the commit checked out (`git archive HEAD`), so untracked or uncommitted local files are never published; commit a change to them before checking it. It drops the `scenario` and `install-check` scripts from `package.json`, as step 1 of Run it for real tells a user to.
+2. Makes the sandbox's default branch hold exactly those files, committing only when they changed.
+3. Pushes a branch that adds [`fixtures/first-push/`](fixtures/first-push/) (an off-by-one retry loop and a dropped `response.ok` check) under `src/lib/`, and opens a pull request.
+4. Waits for the run of `review.yml` on that branch's head commit (3 minutes to start, 20 to finish) and requires it to succeed.
+5. Reads the run's trace back from Sentry, for up to 5 minutes. It finds the trace by the head SHA, which is in the reviewer's `GET /repos/<repo>/compare/<base>...<head>` request (an `http.client` span), between the start and end of the run's job (30 seconds of clock slack). The trace must hold an `invoke_agent review-lead` span, model-call spans that each have a provider, request and response models, and input and output tokens, and one `execute_tool post_review` span.
+6. Requires exactly one `github-actions[bot]` comment on the pull request, the one whose URL that `post_review` span returned.
+7. Closes every open pull request from its branch and deletes the branch if it exists, also when a step failed or the script got SIGINT or SIGTERM. It prints `PASS` only after the cleanup succeeded.
 
-It prints the pull request, run, comment and trace links and the model cost Sentry computed. It needs `gh` logged in with push access to the sandbox (`INSTALL_CHECK_REPO`, default `sergical/flue-review-sandbox`), whose Actions secrets hold `OPENROUTER_API_KEY` and the `github-harness-flue` `SENTRY_DSN`; and `SENTRY_AUTH_TOKEN`, or a logged-in `sentry` CLI, from which it reads `sentry auth token`. The sandbox is private and has no people in it, so nobody is notified.
+It prints the pull request, run, comment and trace links and the model cost Sentry computed. The sandbox `sergical/flue-review-sandbox` and the Sentry project are fixed in the script, because it overwrites the sandbox's default branch and sends a Sentry token to `sentry.io`. It needs `gh` logged in with push access to the sandbox, whose Actions secrets hold `OPENROUTER_API_KEY` and the `github-harness-flue` `SENTRY_DSN`; and `SENTRY_AUTH_TOKEN`, or a logged-in `sentry` CLI, from which it reads `sentry auth token`. The sandbox is private and has no people in it, so nobody is notified.
 
 ```bash
 pnpm --dir examples/background/js-flue install-check
@@ -137,15 +139,20 @@ pnpm --dir examples/background/js-flue install-check
 
 For a demo or a workshop: the reviewer on your own repository, on GitHub Actions, as a user installs it. The checker is not involved.
 
-1. Copy into the root of the repository the reviewer should review (the workflow assumes the app sits at the root):
+1. Copy into the root of the repository the reviewer should review, on its default branch (the workflow assumes the app sits at the root):
    - from this folder: `src/`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `.gitignore`
    - [`github-workflow/review.yml`](github-workflow/review.yml) to `.github/workflows/review.yml`
+
+   Then delete the two scripts that need this folder's `scripts/` and `fixtures/`: `npm pkg delete scripts.scenario scripts.install-check`.
 2. Add two Actions secrets to the repository (Settings → Secrets and variables → Actions):
    - `OPENROUTER_API_KEY`
    - `SENTRY_DSN`: as above, or your own project's DSN
 
    The workflow passes the job's own `GITHUB_TOKEN` to the reviewer, so no GitHub token is needed.
-3. Push, then open a pull request. The `PR Review` workflow runs on `opened` and on each push to the pull request, and `github-actions[bot]` comments the review on it. The run's trace is in Sentry under **Insights → AI Agents** and **Explore → Traces** a minute later.
+3. Commit and push the files to the default branch. The workflow runs the reviewer from the base branch of each pull request, so it has to be there first; starting from an empty repository, this is the first commit.
+4. Push a change on a second branch of the same repository and open a pull request into the default branch. The `PR Review` workflow runs on `opened` and on each push to the pull request, and `github-actions[bot]` comments the review on it. The run's trace is in Sentry under **Insights → AI Agents** and **Explore → Traces** a minute later.
+
+Pull requests from forks are not reviewed: GitHub gives their runs no secrets and a read-only token. The workflow checks out the base branch, not the pull request, because the job holds the model key and a token that can comment: the pull request's code is never installed or run, and the reviewer reads its changes through the GitHub API. So a pull request that changes the reviewer is reviewed by the version on the default branch. This does not guard against someone with write access, who could change the workflow in their pull request.
 
 Without a workflow, a scenario can open and review a pull request from your machine in one command: `pnpm scenario run` (or `tool-failure`) from this folder. No human step per run: the script opens the pull request itself, runs the reviewer, checks the comment, and then closes the pull request and deletes its branches. It needs:
 
