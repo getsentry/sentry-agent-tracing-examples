@@ -242,6 +242,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
       ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
+      ...(record.state.lastCommitSha ? { lastCommitSha: record.state.lastCommitSha } : {}),
       notes: this.#notes(),
       agents: {
         triager: this.env.TRIAGER.getByName(key),

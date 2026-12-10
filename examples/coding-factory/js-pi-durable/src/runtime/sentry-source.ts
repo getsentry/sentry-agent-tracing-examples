@@ -92,8 +92,14 @@ export class SentryTicketSource implements TicketSource {
     const issue = await this.readIssue(ticketKey);
     const event = await this.#call(() => api.getLatestEvent(ticketKey));
     const traceId = traceIdOf(event);
-    // Logs add context; an issue without them still gets triaged, so a failed read is a missing signal.
-    const logs = traceId ? await api.getTraceLogs(traceId).catch(() => null) : null;
+    // Logs add context: a read Sentry refuses (`needs_you`) is a missing signal, so the issue is still
+    // triaged; a read that may pass later fails the command, and the ticket retries it.
+    const logs = traceId
+      ? await this.#call(() => api.getTraceLogs(traceId)).catch((error: unknown) => {
+          if (error instanceof SourceCallError && error.retry === "needs_you") return null;
+          throw error;
+        })
+      : null;
     return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, traceId, logs });
   }
 

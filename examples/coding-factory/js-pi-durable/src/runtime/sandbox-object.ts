@@ -38,6 +38,17 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     }
   }
 
+  /** Puts the checkout back on `commitSha`, dropping anything a review run changed. */
+  async resetTo(commitSha: string): Promise<void> {
+    if (!/^[0-9a-f]{40}$/.test(commitSha)) {
+      throw new Error(`Refusing commit ${commitSha}`);
+    }
+    const result = await this.#exec(["sh", "-c", `cd ${REPO_DIR} && git reset --quiet --hard ${commitSha} && git clean -fdq`]);
+    if (result.exitCode !== 0) {
+      throw new Error(`Resetting the sandbox failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+    }
+  }
+
   /** Stops the container; its checkout is gone with it. */
   async stop(): Promise<void> {
     const container = this.ctx.container;

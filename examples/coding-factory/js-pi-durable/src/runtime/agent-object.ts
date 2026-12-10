@@ -3,8 +3,8 @@
 // so a resent command finds its run instead of starting another. The ticket polls `start`
 // until the run settles; the run itself goes on in this object, through restarts.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
-import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
+import { CodingTools, createBashTool, createReadTool } from "@earendil-works/pi-durable/tools";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
@@ -55,8 +55,11 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   constructor(ctx: DurableObjectState, env: FactoryWorkerEnv, readonly role: R) {
     super(ctx, env);
     const registry = createRegistry();
-    if (role !== "triager") {
+    if (role === "fixer") {
       registry.install(CodingTools);
+    } else if (role === "reviewer") {
+      // The reviewer reads and runs tests; it never edits the fixer's checkout.
+      registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
     }
     registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
     const model = modelOf(role, env);
@@ -107,6 +110,20 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   }
 
   async #state(commandId: CommandId): Promise<AgentRunState<R>> {
+    // A settled run's answer is saved under its command, so a resent command gets the same one later.
+    const settledKey = `settled:${commandId}`;
+    const saved = await this.ctx.storage.get<AgentRunState<R>>(settledKey);
+    if (saved) {
+      return saved;
+    }
+    const state = await this.#currentState(commandId);
+    if (state.status !== "running") {
+      await this.ctx.storage.put(settledKey, state);
+    }
+    return state;
+  }
+
+  async #currentState(commandId: CommandId): Promise<AgentRunState<R>> {
     const start = await this.ctx.storage.get<RunStart>(`run:${commandId}`);
     if (!start) {
       return { status: "failed", reason: "This agent never ran the command", costMicros: asUsdMicros(0) };

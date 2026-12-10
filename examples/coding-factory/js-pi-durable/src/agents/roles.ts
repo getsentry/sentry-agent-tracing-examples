@@ -1,6 +1,6 @@
 // The three agents (PRD 7): what each is told, what it may use, and the `submit_*` tool that
-// ends its run with a typed result. A run ends when the agent calls its submit tool; the
-// result is read back from the tool's details in the transcript, never from free text.
+// ends its run with a typed result. A run ends when the agent calls its submit tool, and the
+// tool hands its result to the agent object, never the model's free text.
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineExtension, defineTool, section, type Extension } from "@earendil-works/pi-durable";
@@ -47,7 +47,7 @@ If you can't fix it safely, call submit_fix with outcome "needs_you" and say why
 const REVIEWER_INSTRUCTIONS = `You are the reviewer of a coding factory. Another agent committed a fix in ${REPO_DIR}.
 Review the commit named in the task as a careful senior engineer would: does it fix the cause shown by the evidence,
 is it the smallest sensible change, does its test fail without it, and does it break anything else?
-Read the diff with \`git show\`, read the code around it, and run the tests. Never edit files or commit.
+Read the diff with \`git show\`, read the code around it, and run the tests. Never edit files or commit; the checkout is reset after your review.
 Call submit_review once: "passed" with a pull request title and summary, or "sent_back" with what the fixer must change.`;
 
 const submitTriage = defineTool({
@@ -89,6 +89,15 @@ const submitFix = defineTool({
       throw new Error(`Uncommitted changes remain; commit them first:\n${dirty}`);
     }
     const commitSha = (await shell(env, `git -C ${REPO_DIR} rev-parse HEAD`, context)).trim();
+    // A commit already on the default branch means nothing was committed.
+    const onDefault = await shell(
+      env,
+      `git -C ${REPO_DIR} merge-base --is-ancestor ${commitSha} origin/HEAD && echo yes || true`,
+      context,
+    );
+    if (onDefault.trim() === "yes") {
+      throw new Error("HEAD is the default branch's commit; commit your change first");
+    }
     const result: FixerResult = {
       outcome: "change_submitted",
       commitSha,

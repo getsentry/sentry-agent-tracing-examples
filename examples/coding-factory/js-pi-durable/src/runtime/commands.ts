@@ -36,6 +36,8 @@ export interface CommandContext {
   /** The repositories the ticket's loop may change, and the one the triager chose. */
   readonly repos: readonly string[];
   readonly targetRepo?: string;
+  /** The fixer's last submitted commit, which a new round must move past. */
+  readonly lastCommitSha?: string;
   readonly notes: TicketNotes;
   readonly agents: {
     readonly triager: DurableObjectStub<TriagerAgent>;
@@ -149,6 +151,17 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
           ...(command.hint ? { hint: command.hint } : {}),
         }),
       });
+      if (
+        state.status === "done" &&
+        "targetRepo" in state.result &&
+        !context.repos.includes(state.result.targetRepo)
+      ) {
+        return {
+          kind: "needs_you_error",
+          reason: `The triager chose ${state.result.targetRepo}, which isn't one of this loop's repositories (${context.repos.join(", ")}).`,
+          costMicros: state.costMicros,
+        };
+      }
       return settle<"triager">(state, async (result) => {
         await context.notes.saveTriage(
           result.verdict === "fix" ? `${result.summary}\nRoot cause to confirm: ${result.rootCauseHypothesis}` : result.summary,
@@ -188,6 +201,13 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       if (state.status === "done" && state.result.outcome === "needs_you") {
         return { kind: "needs_you_error", reason: `The fixer needs you: ${state.result.reason}`, costMicros: state.costMicros };
       }
+      if (state.status === "done" && state.result.outcome === "change_submitted" && state.result.commitSha === context.lastCommitSha) {
+        return {
+          kind: "needs_you_error",
+          reason: `The fixer resubmitted ${context.lastCommitSha} without a new commit.`,
+          costMicros: state.costMicros,
+        };
+      }
       return settle<"fixer">(state, async (result) => ({
         kind: "change_submitted",
         commitSha: result.outcome === "change_submitted" ? result.commitSha : "",
@@ -208,6 +228,9 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
         commandId: command.commandId,
         prompt: reviewerPrompt({ evidence: await evidenceOf(context), commitSha: command.commitSha, round: command.round }),
       });
+      if (state.status !== "running") {
+        await context.sandbox.resetTo(command.commitSha);
+      }
       return settle<"reviewer">(state, async (result) =>
         result.decision === "passed"
           ? { kind: "reviewer_passed", prTitle: result.prTitle, prSummary: result.prSummary }
