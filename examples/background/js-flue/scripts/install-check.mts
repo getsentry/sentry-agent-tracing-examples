@@ -68,10 +68,7 @@ function exportCommitted(dest: string): string {
   if (git(cellDir, ["status", "--porcelain", "--", ...paths]) !== "") {
     console.warn(`Uncommitted changes in the copied files are not tested: this copies commit ${commit}.`);
   }
-  const prefix = git(cellDir, ["rev-parse", "--show-prefix"]);
-  // From the top level: in a subfolder git would prefix the paths with it, inside a tree that already starts there.
-  const top = git(cellDir, ["rev-parse", "--show-toplevel"]);
-  const tar = execFileSync("git", ["archive", "--format=tar", `HEAD:${prefix}`, "--", ...paths], { cwd: top, maxBuffer: 64 * 1024 * 1024 });
+  const tar = execFileSync("git", ["archive", "--format=tar", "HEAD", "--", ...paths], { cwd: cellDir, maxBuffer: 64 * 1024 * 1024 });
   execFileSync("tar", ["-x", "-C", dest], { input: tar });
   return commit;
 }
@@ -272,6 +269,13 @@ async function main(): Promise<void> {
     if (run.conclusion !== "success") throw new Error(`Workflow run ${run.url} ended with ${run.conclusion}.`);
     console.log(`Workflow run succeeded.`);
 
+    const comments = JSON.parse(
+      gh(["api", `repos/${repo}/issues/${pr.number}/comments`, "--jq", '[.[] | select(.user.login == "github-actions[bot]") | .html_url]']),
+    ) as string[];
+    if (comments.length !== 1) {
+      throw new Error(`Expected one github-actions[bot] comment on ${pr.url} after the run; found ${comments.join(", ") || "none"}.`);
+    }
+
     const result = await readBackTrace(headSha, run);
     console.log(`Trace: https://${org}.sentry.io/explore/traces/trace/${result.trace}/`);
     console.log(`  ${result.agentSpans} invoke_agent review-lead span(s), ${result.modelCalls.length} model call(s) with provider, model and tokens:`);
@@ -280,11 +284,8 @@ async function main(): Promise<void> {
     }
     console.log(`  Model cost (Sentry's gen_ai.cost.total_tokens): $${result.cost.toFixed(4)}`);
 
-    const comments = JSON.parse(
-      gh(["api", `repos/${repo}/issues/${pr.number}/comments`, "--jq", '[.[] | select(.user.login == "github-actions[bot]") | .html_url]']),
-    ) as string[];
-    if (comments.length !== 1 || comments[0] !== result.postedUrl) {
-      throw new Error(`Expected one github-actions[bot] comment on ${pr.url}, the one the trace's post_review posted (${result.postedUrl}); found ${comments.join(", ") || "none"}.`);
+    if (comments[0] !== result.postedUrl) {
+      throw new Error(`The comment on ${pr.url} (${comments[0]}) is not the one the trace's post_review posted (${result.postedUrl}).`);
     }
     console.log(`Review comment: ${comments[0]}, the one the trace's post_review posted`);
   } catch (err) {
