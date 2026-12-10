@@ -28,6 +28,8 @@ export interface PrivacyPatternSpec {
 export interface ExpectedFailureSpec {
   check: string;
   ledger: string;
+  /** When set, the failure is expected only if the check reports exactly these as missing, or a subset. */
+  missing?: string[];
 }
 
 export interface ExampleManifest {
@@ -161,9 +163,12 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     : [];
   const expectedFailures: ExpectedFailureSpec[] = rawExpectedFailures.map((item, idx) => {
     const obj = item as Record<string, unknown>;
+    const missing =
+      typeof obj.missing === "string" ? [obj.missing] : Array.isArray(obj.missing) ? obj.missing.map(String) : undefined;
     return {
       check: asNonEmptyString(obj.check, `expected-failures[${idx}].check`),
       ledger: asNonEmptyString(obj.ledger, `expected-failures[${idx}].ledger`),
+      ...(missing ? { missing } : {}),
     };
   });
 
@@ -192,6 +197,20 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
   };
 }
 
+// Top-level emulate.yaml keys that seed an emulated service instead of naming a scenario.
+// They use emulate's own seed format, e.g. `slack:` takes @emulators/slack's SlackSeedConfig.
+const EMULATE_SEED_KEYS = new Set(["slack"]);
+
+export function loadEmulateSeeds(cellDir: string): { slack?: Record<string, unknown> } {
+  const emulatePath = path.join(cellDir, "emulate.yaml");
+  if (!fs.existsSync(emulatePath)) return {};
+  const raw = YAML.parse(fs.readFileSync(emulatePath, "utf8")) as Record<string, unknown> | null;
+  const slack = raw?.slack;
+  return slack && typeof slack === "object" && !Array.isArray(slack)
+    ? { slack: slack as Record<string, unknown> }
+    : {};
+}
+
 export function loadEmulateYaml(cellDir: string): Record<string, EmulateRulesPayload> {
   const emulatePath = path.join(cellDir, "emulate.yaml");
   if (!fs.existsSync(emulatePath)) {
@@ -209,6 +228,7 @@ export function loadEmulateYaml(cellDir: string): Record<string, EmulateRulesPay
 
   const out: Record<string, EmulateRulesPayload> = {};
   for (const [scenarioName, val] of Object.entries(rawScenarios)) {
+    if (EMULATE_SEED_KEYS.has(scenarioName)) continue;
     if (Array.isArray(val)) {
       out[scenarioName] = {
         strict: true,

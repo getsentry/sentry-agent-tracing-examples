@@ -2,7 +2,7 @@ import http from "node:http";
 import { aiPlugin } from "@emulators/ai";
 import { createCustomRuntime, createServer, type CustomRuntime } from "@emulators/core";
 import githubPlugin from "@emulators/github";
-import slackPlugin from "@emulators/slack";
+import slackPlugin, { seedFromConfig, type SlackSeedConfig } from "@emulators/slack";
 import { embeddingsEmulator } from "../../emulators/embeddings.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "../proxy/headers.ts";
 import type { RecordedHttpCall } from "../receiver/types.ts";
@@ -33,6 +33,8 @@ function normalizeHeaders(headers: http.IncomingHttpHeaders): Record<string, str
   return out;
 }
 
+export const SLACK_EVENT_SUBSCRIPTION_PATH = "/_checker/slack/event-subscription";
+
 export class EmulateHarness {
   private aiInstance: ReturnType<typeof createServer> | null = null;
   private embeddingsRuntime: CustomRuntime | null = null;
@@ -46,10 +48,14 @@ export class EmulateHarness {
   private seqCounter = 0;
   private readonly services: Set<string>;
   private readonly isOpenRouter: boolean;
+  private readonly slackSeed: SlackSeedConfig | undefined;
+  private slackWebhooks: ReturnType<typeof createServer>["webhooks"] | null = null;
+  private slackSubscriptionIds: number[] = [];
 
-  constructor(options: { services: string[]; isOpenRouter?: boolean }) {
+  constructor(options: { services: string[]; isOpenRouter?: boolean; slackSeed?: Record<string, unknown> }) {
     this.services = new Set(options.services);
     this.isOpenRouter = options.isOpenRouter ?? true;
+    this.slackSeed = options.slackSeed as SlackSeedConfig | undefined;
   }
 
   get modelBaseUrl(): string {
@@ -102,6 +108,12 @@ export class EmulateHarness {
     onPort: (port: number) => void,
   ): Promise<http.Server> {
     const instance = createServer(plugin, { port: 0, baseUrl: "http://127.0.0.1" });
+    if (serviceName === "slack") {
+      // createServer does not seed, so without this the emulator has no workspace and rejects every token.
+      plugin.seed?.(instance.store, "http://127.0.0.1");
+      if (this.slackSeed) seedFromConfig(instance.store, "http://127.0.0.1", this.slackSeed);
+      this.slackWebhooks = instance.webhooks;
+    }
     let listeningPort = 0;
     const server = http.createServer(async (req, res) => {
       const origin = listeningPort > 0 ? `http://127.0.0.1:${listeningPort}` : "http://127.0.0.1";
@@ -109,6 +121,11 @@ export class EmulateHarness {
       const method = req.method ?? "GET";
       const headers = normalizeHeaders(req.headers);
       const bodyText = method === "GET" || method === "HEAD" ? undefined : await readStreamText(req);
+      if (serviceName === "slack" && method === "POST" && url.pathname === SLACK_EVENT_SUBSCRIPTION_PATH) {
+        res.writeHead(...this.subscribeSlackEvents(bodyText));
+        res.end();
+        return;
+      }
       let jsonBody: Record<string, unknown> | undefined;
       if (bodyText) {
         try {
@@ -167,6 +184,23 @@ export class EmulateHarness {
       });
     });
     return server;
+  }
+
+  // Stands in for the "Event Subscriptions > Request URL" a Slack app sets in its settings.
+  // A scenario posts `{ "url": "http://127.0.0.1:<port>/<route>" }` once its server listens,
+  // and the emulator then delivers its signed event callbacks there.
+  private subscribeSlackEvents(bodyText: string | undefined): [number] {
+    let target: unknown;
+    try {
+      target = (JSON.parse(bodyText ?? "") as { url?: unknown }).url;
+    } catch {
+      return [400];
+    }
+    if (typeof target !== "string" || !URL.canParse(target) || !this.slackWebhooks) return [400];
+    for (const id of this.slackSubscriptionIds) this.slackWebhooks.unregister(id);
+    const sub = this.slackWebhooks.register({ url: target, events: ["*"], active: true, owner: "slack" });
+    this.slackSubscriptionIds = [sub.id];
+    return [204];
   }
 
   private async handleAiOrEmbeddingsRequest(
@@ -278,6 +312,10 @@ export class EmulateHarness {
   }
 
   async resetForScenario(): Promise<void> {
+    if (this.slackWebhooks) {
+      for (const id of this.slackSubscriptionIds) this.slackWebhooks.unregister(id);
+      this.slackSubscriptionIds = [];
+    }
     this.recordedCalls = [];
     this.seqCounter = 0;
     await fetch(`${this.modelBaseUrl}/_ai/calls`, { method: "DELETE" });

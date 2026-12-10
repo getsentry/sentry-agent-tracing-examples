@@ -396,21 +396,28 @@ export function evaluateSharedChecks(
           break;
         }
         if (toolSpans.length === 0) {
-          results.push(makeResult(def, "fail", "Expected at least one execute_tool span in tool-failure, got 0."));
+          results.push({
+            ...makeResult(def, "fail", "Expected at least one execute_tool span in tool-failure, got 0."),
+            missing: ["execute_tool span"],
+          });
           break;
         }
         const errored = toolSpans.filter((s) => isErrorStatus(s));
         if (errored.length === 0) {
-          results.push(
-            makeResult(def, "fail", "No execute_tool span has error status in tool-failure.", toolSpans.map((s) => s.span_id)),
-          );
+          results.push({
+            ...makeResult(def, "fail", "No execute_tool span has error status in tool-failure.", toolSpans.map((s) => s.span_id)),
+            missing: ["error status"],
+          });
           break;
         }
         const missingErrType = errored.filter((s) => !asNonEmptyString(s.data["error.type"]));
         results.push(
           missingErrType.length === 0
             ? makeResult(def, "pass", `Failed tool span carries error status and error.type.`, errored.map((s) => s.span_id))
-            : makeResult(def, "fail", `Failed tool span missing error.type.`, missingErrType.map((s) => s.span_id)),
+            : {
+                ...makeResult(def, "fail", `Failed tool span missing error.type.`, missingErrType.map((s) => s.span_id)),
+                missing: ["error.type"],
+              },
         );
         break;
       }

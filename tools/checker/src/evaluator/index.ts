@@ -32,8 +32,10 @@ export function evaluateScenario(
   const fullCtx: EvaluationContext = { ...ctx, tree };
 
   const expectedMap = new Map<string, string>();
+  const expectedMissing = new Map<string, string[]>();
   for (const ef of ctx.manifest.expectedFailures) {
     expectedMap.set(ef.check, ef.ledger);
+    if (ef.missing) expectedMissing.set(ef.check, ef.missing);
   }
 
   let checks: CheckResult[] = [];
@@ -76,6 +78,15 @@ export function evaluateScenario(
     if (ledgerId) {
       check.expectedFailure = true;
       check.ledgerId = ledgerId;
+      // A narrowed expected failure covers only the named gap; a fail for any other reason is a regression.
+      const allowed = expectedMissing.get(check.id);
+      if (allowed && check.status === "fail") {
+        const found = check.missing ?? [];
+        if (found.length === 0 || found.some((m) => !allowed.includes(m))) {
+          check.expectedFailure = false;
+          check.detail += ` (expected to miss only: ${allowed.join(", ")})`;
+        }
+      }
     }
 
     if (check.status === "inconclusive" && check.level === "required") {

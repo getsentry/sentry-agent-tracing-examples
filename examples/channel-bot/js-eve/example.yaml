@@ -1,0 +1,42 @@
+row: channel-bot
+column: js
+framework: eve
+sdk: "@sentry/node"
+sentry-project: slack-agent-eve
+agents: [mealbot, nutrition-estimator]
+entry: webhook
+baseline: [agent/instrumentation/sentry.ts]
+scenarios:
+  thread:
+    run: pnpm scenario thread
+    turns: 3
+  tool-failure:
+    run: pnpm scenario tool-failure
+    turns: 1
+  dm:
+    run: pnpm scenario dm
+    turns: 2
+  public-channel:
+    run: pnpm scenario public-channel
+    turns: 2
+ci: emulated
+emulate: [ai, slack]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: per-channel-audience
+    off: dm
+    on: public-channel
+    seeded: ["jane.doe@example.com", "no peanuts"]
+expected-failures:
+  - check: agents-named
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+  - check: tools-under-agent
+    ledger: tools-outside-agent
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
