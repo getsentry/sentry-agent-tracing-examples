@@ -95,20 +95,18 @@ async function comments(pr: number): Promise<Array<{ body: string; html_url: str
   return github("GET", `/repos/${repo}/issues/${pr}/comments`);
 }
 
-/** One reviewer run, the way .github/workflows/review.yml starts it. Resolves with its stdout. */
-function review(pr: number, token: string): Promise<string> {
+/** One reviewer run, the way github-workflow/review.yml starts it. */
+function review(pr: number, token: string): Promise<void> {
   // The workflow passes GITHUB_TOKEN; the tool-failure run passes none.
   const { GITHUB_TOKEN: _token, ...hostEnv } = process.env;
   return new Promise((resolve, reject) => {
     const child = spawn("pnpm", ["review", "--message", `Review pull request #${pr} and post your review.`], {
       cwd: cellDir,
       env: { ...hostEnv, GITHUB_API_URL: apiUrl, GITHUB_REPOSITORY: repo, ...(token ? { GITHUB_TOKEN: token } : {}) },
-      stdio: ["ignore", "pipe", "inherit"],
+      stdio: ["ignore", "inherit", "inherit"],
     });
-    let stdout = "";
-    child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
     child.on("error", reject);
-    child.on("close", (code) => (code === 0 ? resolve(stdout) : reject(new Error(`pnpm review exited with ${code}`))));
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`pnpm review exited with ${code}`))));
   });
 }
 
