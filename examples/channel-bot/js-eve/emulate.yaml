@@ -71,7 +71,7 @@ thread:
     - id: a2-get-menu
       times: 1
       match:
-        textContains: "order the Shoyu Ramen from Ramen Koda"
+        textContains: "order one Regular Shoyu Ramen from Ramen Koda"
         hasToolResult: false
       reply:
         - type: tool_call
@@ -81,7 +81,7 @@ thread:
     - id: a2-add-to-cart
       times: 1
       match:
-        textContains: "order the Shoyu Ramen from Ramen Koda"
+        textContains: "order one Regular Shoyu Ramen from Ramen Koda"
         hasToolResult: true
       reply:
         - type: tool_call
@@ -95,7 +95,7 @@ thread:
     - id: a2-preview-order
       times: 1
       match:
-        textContains: "order the Shoyu Ramen from Ramen Koda"
+        textContains: "order one Regular Shoyu Ramen from Ramen Koda"
         hasToolResult: true
       reply:
         - type: tool_call
@@ -105,7 +105,7 @@ thread:
     - id: a2-checkout-link
       times: 1
       match:
-        textContains: "order the Shoyu Ramen from Ramen Koda"
+        textContains: "order one Regular Shoyu Ramen from Ramen Koda"
         hasToolResult: true
       reply:
         - type: tool_call
@@ -118,7 +118,7 @@ thread:
     - id: a2-answer
       times: 1
       match:
-        textContains: "order the Shoyu Ramen from Ramen Koda"
+        textContains: "order one Regular Shoyu Ramen from Ramen Koda"
         hasToolResult: true
       reply:
         - type: text

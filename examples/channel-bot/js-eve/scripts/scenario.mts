@@ -1,8 +1,15 @@
 // Plays one scenario through Mealbot's real entry point: a person posts in
-// Slack, Slack delivers the signed event to /eve/v1/slack, and the bot answers
-// in the thread. In emulated mode "Slack" is the checker's @emulators/slack,
-// seeded from the `slack:` block of emulate.yaml.
+// Slack, a signed event reaches /eve/v1/slack, and the bot answers in the
+// thread. Three ways to play the person:
+//   - emulated (SLACK_API_BASE_URL set): the checker's @emulators/slack, seeded
+//     from the `slack:` block of emulate.yaml, posts and delivers the event.
+//   - user token (SLACK_USER_TOKEN): a real person's token posts, and real
+//     Slack delivers the event to a public URL (a tunnel to EVE_PORT).
+//   - bot relay (neither): the bot posts each person's message itself, labelled,
+//     and this script delivers the matching Slack event to eve, signed with a
+//     secret it picks. Real Slack's event delivery is not exercised.
 import { spawn, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -15,8 +22,17 @@ const emulated = slackBase !== undefined;
 // Against the emulator, always the values seeded from emulate.yaml's `slack:`
 // block, so exported live credentials can't leak into an emulated run.
 const botToken = emulated ? "xoxb-emulate-mealbot" : (process.env.SLACK_BOT_TOKEN ?? "");
-const signingSecret = emulated ? "emulate-signing-secret" : (process.env.SLACK_SIGNING_SECRET ?? "");
 const userToken = emulated ? "xoxp-emulate-jane" : (process.env.SLACK_USER_TOKEN ?? "");
+const relay = !emulated && !userToken;
+// In the bot relay nobody but this script signs events, so it picks the secret.
+const signingSecret = emulated
+  ? "emulate-signing-secret"
+  : relay
+    ? crypto.randomBytes(32).toString("hex")
+    : (process.env.SLACK_SIGNING_SECRET ?? "");
+// Bot relay only: the person the bot posts on behalf of, and DMs.
+const actingUserId = process.env.SLACK_ACTING_USER_ID ?? "";
+const RELAY_LABEL = "🧪 scenario, as";
 const publicChannelName = emulated ? "lunch" : (process.env.SLACK_CHANNEL_NAME ?? "lunch");
 
 const SLACK_EVENT_SUBSCRIPTION_PATH = "/_checker/slack/event-subscription";
@@ -28,6 +44,11 @@ interface SlackMessage {
   bot_id?: string;
   text?: string;
   blocks?: Array<{ type: string }>;
+}
+
+/** Slack's request signature: v0=HMAC-SHA256(secret, "v0:<timestamp>:<body>"). */
+function slackSignature(timestamp: string, body: string): string {
+  return `v0=${crypto.createHmac("sha256", signingSecret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
 }
 
 async function slack<T = Record<string, unknown>>(
@@ -80,6 +101,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 class Mealbot {
   private child: ChildProcess | undefined;
   private output = "";
+  url = "";
 
   /**
    * @param stateDir working directory of the server. The built server keeps
@@ -122,6 +144,7 @@ class Mealbot {
     this.child.stderr?.on("data", (d: Buffer) => (this.output += d.toString("utf8")));
 
     const baseUrl = `http://127.0.0.1:${port}`;
+    this.url = baseUrl;
     const deadline = Date.now() + 60_000;
     // A TCP connect, not an HTTP request, so readiness polling adds no traces.
     while (!(await canConnect(port))) {
@@ -176,8 +199,13 @@ class Mealbot {
 interface Workspace {
   botUserId: string;
   botId: string;
+  teamId: string;
+  appId: string;
   publicChannel: string;
 }
+
+/** ts of the person's messages the bot posted in the relay, which are not Mealbot's replies. */
+const relayedTs = new Set<string>();
 
 async function findPublicChannel(): Promise<string> {
   // Against the emulator, always the seeded #lunch.
@@ -187,7 +215,7 @@ async function findPublicChannel(): Promise<string> {
     const page = await slack<{
       channels: Array<{ id: string; name: string }>;
       response_metadata?: { next_cursor?: string };
-    }>("conversations.list", userToken, {
+    }>("conversations.list", relay ? botToken : userToken, {
       types: "public_channel",
       limit: 200,
       ...(cursor ? { cursor } : {}),
@@ -200,11 +228,21 @@ async function findPublicChannel(): Promise<string> {
 }
 
 async function workspace(): Promise<Workspace> {
-  const auth = await slack<{ user_id: string; bot_id: string }>("auth.test", botToken, {});
+  const auth = await slack<{ user_id: string; bot_id: string; team_id: string; app_id?: string }>(
+    "auth.test",
+    botToken,
+    {},
+  );
   const publicChannel = await findPublicChannel();
   // The bot has to be in the channel. In a real workspace, `/invite @mealbot` once.
   if (emulated) await slack("conversations.join", botToken, { channel: publicChannel });
-  return { botUserId: auth.user_id, botId: auth.bot_id, publicChannel };
+  return {
+    botUserId: auth.user_id,
+    botId: auth.bot_id,
+    teamId: auth.team_id,
+    appId: auth.app_id ?? "A0SCENARIO",
+    publicChannel,
+  };
 }
 
 /**
@@ -213,7 +251,60 @@ async function workspace(): Promise<Workspace> {
  */
 function isTurnReply(message: SlackMessage, ws: Workspace): boolean {
   const fromMealbot = message.user === ws.botUserId || message.bot_id === ws.botId;
-  return fromMealbot && !(message.blocks ?? []).some((block) => block.type === "actions");
+  return (
+    fromMealbot &&
+    !relayedTs.has(message.ts) &&
+    !(message.blocks ?? []).some((block) => block.type === "actions")
+  );
+}
+
+/**
+ * Bot relay: what Slack would POST to the app for the person's message. A
+ * channel mention is an `app_mention`, which carries no `channel_type`, so eve
+ * looks the channel up with conversations.info; a DM is a `message` with
+ * `channel_type: "im"`.
+ */
+async function deliverEvent(
+  bot: Mealbot,
+  ws: Workspace,
+  message: { channel: string; text: string; ts: string; threadTs?: string },
+): Promise<void> {
+  const isDm = message.channel.startsWith("D");
+  const event = {
+    type: isDm ? "message" : "app_mention",
+    user: actingUserId,
+    text: message.text,
+    ts: message.ts,
+    ...(message.threadTs ? { thread_ts: message.threadTs } : {}),
+    channel: message.channel,
+    ...(isDm ? { channel_type: "im" } : {}),
+    event_ts: message.ts,
+    team: ws.teamId,
+  };
+  const body = JSON.stringify({
+    token: "scenario-relay",
+    team_id: ws.teamId,
+    api_app_id: ws.appId,
+    event,
+    type: "event_callback",
+    event_id: `Ev${crypto.randomBytes(8).toString("hex").toUpperCase()}`,
+    event_time: Math.floor(Date.now() / 1000),
+    authorizations: [
+      { enterprise_id: null, team_id: ws.teamId, user_id: ws.botUserId, is_bot: true, is_enterprise_install: false },
+    ],
+    is_ext_shared_channel: false,
+  });
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const res = await fetch(`${bot.url}/eve/v1/slack`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-slack-request-timestamp": timestamp,
+      "x-slack-signature": slackSignature(timestamp, body),
+    },
+    body,
+  });
+  if (!res.ok) throw new Error(`eve refused the relayed event: HTTP ${res.status} ${await res.text()}`);
 }
 
 /** Posts as the person, then waits for Mealbot's reply in the same thread. */
@@ -224,15 +315,20 @@ async function say(
   text: string,
   threadTs?: string,
 ): Promise<{ ts: string; threadTs: string; reply: string }> {
-  const posted = await slack<{ ts: string }>("chat.postMessage", userToken, {
+  const posted = await slack<{ ts: string }>("chat.postMessage", relay ? botToken : userToken, {
     channel,
-    text,
+    text: relay ? `${RELAY_LABEL} <@${actingUserId}>: ${text}` : text,
     ...(threadTs ? { thread_ts: threadTs } : {}),
   });
+  if (relay) {
+    relayedTs.add(posted.ts);
+    await deliverEvent(bot, ws, { channel, text, ts: posted.ts, threadTs });
+  }
   const root = threadTs ?? posted.ts;
-  const deadline = Date.now() + 90_000;
+  // A live turn with several tool steps takes a minute or more.
+  const deadline = Date.now() + 240_000;
   while (Date.now() < deadline) {
-    const replies = await slack<{ messages: SlackMessage[] }>("conversations.replies", userToken, {
+    const replies = await slack<{ messages: SlackMessage[] }>("conversations.replies", relay ? botToken : userToken, {
       channel,
       ts: root,
     });
@@ -240,7 +336,7 @@ async function say(
     if (answer) return { ts: posted.ts, threadTs: root, reply: answer.text ?? "" };
     await sleep(500);
   }
-  throw new Error(`No bot reply to "${text}" within 90s\n${bot.log}`);
+  throw new Error(`No bot reply to "${text}" within 240s\n${bot.log}`);
 }
 
 interface CapturedSpan {
@@ -362,9 +458,9 @@ async function expectCheckout(reply: string): Promise<void> {
 }
 
 async function openDm(botUserId: string): Promise<string> {
-  const opened = await slack<{ channel: { id: string } }>("conversations.open", userToken, {
-    users: botUserId,
-  });
+  const opened = relay
+    ? await slack<{ channel: { id: string } }>("conversations.open", botToken, { users: actingUserId })
+    : await slack<{ channel: { id: string } }>("conversations.open", userToken, { users: botUserId });
   return opened.channel.id;
 }
 
@@ -383,7 +479,7 @@ async function runScenario(name: string, bot: Mealbot): Promise<void> {
         bot,
         ws,
         ws.publicChannel,
-        `${mention} order the Shoyu Ramen from Ramen Koda and send me the checkout link`,
+        `${mention} order one Regular Shoyu Ramen from Ramen Koda, no extras, and send me the checkout link`,
         a1.threadTs,
       );
       await expectCheckout(a2.reply);
@@ -425,8 +521,11 @@ async function main(): Promise<void> {
   if (!fs.existsSync(path.join(cellDir, ".output", "server", "index.mjs"))) {
     throw new Error(`Missing .output in ${cellDir}. Run "pnpm --dir ${cellDir} build" first.`);
   }
-  if (!botToken || !signingSecret || !userToken) {
-    throw new Error("Live runs need SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET and SLACK_USER_TOKEN.");
+  if (relay && (!botToken || !actingUserId || !process.env.SLACK_CHANNEL_ID)) {
+    throw new Error("The bot relay needs SLACK_BOT_TOKEN, SLACK_CHANNEL_ID and SLACK_ACTING_USER_ID.");
+  }
+  if (!relay && (!botToken || !signingSecret || !userToken)) {
+    throw new Error("Live runs with a user token need SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET and SLACK_USER_TOKEN.");
   }
 
   // One durable store per scenario, shared by both server starts in `thread`,
