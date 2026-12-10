@@ -7,6 +7,7 @@ import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import config from "./factory.config.ts";
 import { r2State } from "./infra/r2-state.ts";
 import { HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
@@ -14,6 +15,8 @@ import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
 const WORKERS_DEV_SUBDOMAIN = "sentry-internal";
+/** Where `prod` serves; the `sentry.new` zone is in the Sentry Internal Cloudflare account. */
+const PROD_DOMAIN = "factory.sentry.new";
 
 /** Every Sentry project any loop watches. */
 const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.projects))];
@@ -21,9 +24,13 @@ const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) =
 export const Factory = Effect.gen(function* () {
   const stage = yield* Alchemy.Stage;
   const workerName = `coding-factory-${stage}`;
+  // `prod` lives at a fixed custom domain; a preview stage per pull request keeps its
+  // workers.dev address and is destroyed when the pull request merges.
+  const domain = stage === "prod" ? PROD_DOMAIN : undefined;
   // The integration needs the Worker's URL and the Worker needs the integration's secret, so
   // the URL comes from the Worker's fixed name rather than from the deployed Worker.
-  const webhookUrl = `https://${workerName}.${WORKERS_DEV_SUBDOMAIN}.workers.dev/api/webhooks/sentry`;
+  const host = domain ?? `${workerName}.${WORKERS_DEV_SUBDOMAIN}.workers.dev`;
+  const webhookUrl = `https://${host}/api/webhooks/sentry`;
   // `prod` takes issues assigned to `factory`; a preview stage has its own team, so assigning
   // an issue to hand it to `prod` doesn't start a rehearsal too.
   const teamSlug = stage === "prod" ? "factory" : `factory-${stage}`;
@@ -53,6 +60,7 @@ export const Factory = Effect.gen(function* () {
 
   const website = yield* Cloudflare.Website.EffectUI("Factory", {
     name: workerName,
+    domain,
     main: "src/worker.ts",
     assets: { runWorkerFirst: ["/api/*"] },
     env: {
@@ -61,7 +69,9 @@ export const Factory = Effect.gen(function* () {
       INBOX: Cloudflare.DurableObject("IssueInboxObject"),
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
-      SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN"),
+      // Copied once from Sentry's UI. Until it is set, setup stays at "needs Sentry" and
+      // webhooks are answered and dropped (PRD 6.5).
+      SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN").pipe(Config.withDefault(Redacted.make(""))),
       SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(Config.withDefault("https://sentry.io/api/0")),
       // `{ "<project id>": "<slug>" }`: the hand-off alert's webhook names its project by id.
       FACTORY_PROJECTS: Output.all(...projectIds.map((project) => project.id)).pipe(

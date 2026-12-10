@@ -1,7 +1,7 @@
 // The factory's own telemetry beyond the baseline (PRD section 7.3). Every Sentry call the
 // factory makes outside the baseline wrap lives here, so the eval fixture's strip script can
 // replace this file with no-ops.
-import * as Sentry from "@sentry/cloudflare";
+import * as Sentry from "@sentry/cloudflare"; // sentry-manual: transition-logs
 
 /** What every span, log and metric about a ticket carries (PRD section 14, `ticket-attributes`). */
 export interface TicketAttributes {

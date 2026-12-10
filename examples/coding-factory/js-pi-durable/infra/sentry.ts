@@ -122,7 +122,12 @@ interface SentryAppBody {
   readonly clientSecret?: string;
 }
 
-const integrationAttributes = (org: string, slug: string) =>
+/**
+ * Sentry shows an integration's client secret only for a while after it is created. The
+ * secret is kept in Alchemy's (encrypted) state; when there is none to keep, as when a stage
+ * adopts its integration by name, it is rotated, which an `org:write` token may do.
+ */
+const integrationAttributes = (org: string, slug: string, known?: Redacted.Redacted<string>) =>
   Effect.gen(function* () {
     const app = yield* call<SentryAppBody>("GET", `/sentry-apps/${slug}/`).pipe(
       Effect.flatMap((found) => must(found, `integration ${slug}`)),
@@ -132,20 +137,23 @@ const integrationAttributes = (org: string, slug: string) =>
       `/organizations/${org}/sentry-app-installations/`,
     );
     const installation = (installations ?? []).find((found) => found.app.slug === slug);
-    if (!installation || !app.clientSecret) {
-      return yield* new SentryProviderError({ message: `integration ${slug} has no installation or client secret` });
+    if (!installation) {
+      return yield* new SentryProviderError({ message: `integration ${slug} is not installed in ${org}` });
     }
-    return {
-      slug,
-      sentryAppId: String(installation.app.sentryAppId),
-      clientSecret: Redacted.make(app.clientSecret),
-    };
+    let secret = app.clientSecret ? Redacted.make(app.clientSecret) : known;
+    if (!secret) {
+      const rotated = yield* call<{ clientSecret: string }>("POST", `/sentry-apps/${slug}/rotate-secret/`).pipe(
+        Effect.flatMap((body) => must(body, `secret of ${slug}`)),
+      );
+      secret = Redacted.make(rotated.clientSecret);
+    }
+    return { slug, sentryAppId: String(installation.app.sentryAppId), clientSecret: secret };
   });
 
 export const SentryIntegrationProvider = () =>
   Provider.succeed(SentryIntegration, {
     read: ({ olds, output }) =>
-      output ? integrationAttributes(olds.org, output.slug).pipe(Effect.catch(() => Effect.succeed(undefined))) : Effect.succeed(undefined),
+      output ? integrationAttributes(olds.org, output.slug, output.clientSecret).pipe(Effect.catch(() => Effect.succeed(undefined))) : Effect.succeed(undefined),
     reconcile: ({ news, output }) =>
       Effect.gen(function* () {
         let slug = output?.slug;
@@ -166,7 +174,7 @@ export const SentryIntegrationProvider = () =>
           }).pipe(Effect.flatMap((app) => must(app, "new integration")));
           slug = created.slug;
         }
-        return yield* integrationAttributes(news.org, slug);
+        return yield* integrationAttributes(news.org, slug, output?.slug === slug ? output.clientSecret : undefined);
       }),
     // Deleting needs `org:admin`. Without it, turn the integration off: no events, no alert
     // action, so nothing is sent to the stage's dead URL. An org admin can delete it later.

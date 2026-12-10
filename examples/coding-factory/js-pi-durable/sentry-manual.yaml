@@ -1,8 +1,7 @@
 # Manual instrumentation ledger for examples/coding-factory/js-pi-durable.
 #
-# Step 2 adds the prototype Worker (src/proto/). Entries planned in PRD.md
-# section 14 that need the full factory (agent-name-per-role,
-# ticket-attributes, transition-logs) arrive with their code in Step 3.
+# Step 3a adds the real Worker and its Ticket, Capacity and Inbox objects.
+# agent-name-per-role arrives with the agents in Step 3b.
 
 - id: conversation-id-hook
   what: Stores the ticket key as each pi-durable conversation's provider session id in conversationCreated.
@@ -15,7 +14,7 @@
   since: 2026-12-09
 
 - id: trace-propagation-bindings
-  what: Lists the TICKET, AGENT and SANDBOX Durable Object bindings in rpcTracePropagationBindings.
+  what: Lists the TICKET, CAPACITY and INBOX Durable Object bindings in rpcTracePropagationBindings.
   why: "sentryCloudflareVitePlugin adds a Worker's own Durable Object bindings to rpcTracePropagationBindings by reading wrangler config; Alchemy deploys without one, so the plugin logs 'No parseable wrangler config found' and adds nothing (@sentry/cloudflare 11.23.0)."
   class: sdk
   owner: sentry-javascript
@@ -32,3 +31,49 @@
   status: todo
   checks: [turn-is-one-trace]
   since: 2026-12-09
+
+- id: webhook-ignores-unsampled-parent
+  what: A tracesSampler samples the Sentry webhook route even when the incoming trace header says not sampled.
+  why: "Sentry's integration webhooks carry the trace of the Sentry task that sent them, which runs at sample rate 0 (sentry-sampled=false), so the SDK drops every span of the webhook request and everything it calls; only logs arrive."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/sentry-webhooks-propagate-unsampled-trace.md
+  status: worked-around
+  checks: [turn-is-one-trace]
+  since: 2026-12-10
+
+- id: ticket-attributes
+  what: Puts factory.ticket_key, factory.attempt, factory.ticket_state, factory.ticket_spend, factory.loop, factory.repo and factory.delivery_id on the active span, and the delivery id on the webhook's root span.
+  why: "Which ticket, loop and webhook delivery a span belongs to is this app's own model; the delivery id is what joins a webhook trace to the agent-run traces it starts (PRD 6.7)."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-10
+
+- id: transition-logs
+  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, and one log per webhook or command result the factory drops.
+  why: "The ticket machine's states and the reasons it drops input are business events of this app; they are how a person reads what the factory did with an issue."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [stuck-not-error]
+  since: 2026-12-10
+
+- id: needs-you-error
+  what: captureException of a FactoryNeedsYouError, fingerprinted by reason, when a command needs a person.
+  why: "Only this app knows that an expired credential or missing access needs a person while a stuck ticket is a normal outcome; the error goes to the factory's own project (PRD 6.1)."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [stuck-not-error]
+  since: 2026-12-10
+
+- id: capacity-rollover-monitor
+  what: Wraps Capacity's daily UTC rollover in Sentry.withMonitor as a cron check-in.
+  why: "The rollover runs from a Durable Object alarm, not a Cron Trigger, so nothing reports a missed run unless the app checks in."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [job-root]
+  since: 2026-12-10
