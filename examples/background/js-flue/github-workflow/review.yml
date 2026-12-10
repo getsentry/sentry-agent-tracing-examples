@@ -29,4 +29,6 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           # Posts the review. GITHUB_API_URL and GITHUB_REPOSITORY are set by Actions.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The only pull request this run reads and comments on.
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: pnpm review --message "Review pull request #${{ github.event.pull_request.number }} and post your review."

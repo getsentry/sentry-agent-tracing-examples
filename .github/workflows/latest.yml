@@ -76,7 +76,7 @@ jobs:
         run: |
           pnpm --dir "${{ matrix.path }}" update --latest
           pnpm --dir "${{ matrix.path }}" typecheck
-          pnpm --dir "${{ matrix.path }}" build
+          pnpm --dir "${{ matrix.path }}" run --if-present build
 
       - name: Update cell to latest dependencies (Python)
         if: matrix.column == 'python'

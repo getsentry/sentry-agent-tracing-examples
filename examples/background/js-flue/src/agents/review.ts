@@ -33,7 +33,15 @@ function StyleReviewer() {
 
 const REVIEWER_MODEL = 'openrouter/openai/gpt-5.6-luna';
 
+/** The pull request this run reviews, from the workflow's event. The model never picks it. */
+function pullRequestNumber(): number {
+	const pr = Number(process.env.PR_NUMBER);
+	if (!Number.isInteger(pr) || pr <= 0) throw new Error('PR_NUMBER is not set to a pull request number.');
+	return pr;
+}
+
 export function ReviewLead() {
+	const pr = pullRequestNumber();
 	useModel('openrouter/x-ai/grok-4.5', { thinkingLevel: 'low' });
 
 	useSubagent({
@@ -52,27 +60,26 @@ export function ReviewLead() {
 
 	useTool({
 		name: 'read_pull_request',
-		description: 'Read a pull request of this repository: its title, description, and unified diff.',
-		input: v.object({ pr: v.number() }),
-		async run({ data }) {
-			const pull = await readPullRequest(data.pr);
+		description: 'Read the pull request under review: its title, description, and unified diff.',
+		async run() {
+			const pull = await readPullRequest(pr);
 			return `Title: ${pull.title}\n\nDescription:\n${pull.description || '(none)'}\n\nDiff:\n${pull.diff}`;
 		},
 	});
 
 	useTool({
 		name: 'post_review',
-		description: 'Publish the finished review as a comment on the pull request. Call exactly once.',
-		input: v.object({ pr: v.number(), review: v.string() }),
+		description: 'Publish the finished review as a comment on the pull request under review. Call exactly once.',
+		input: v.object({ review: v.string() }),
 		async run({ data }) {
-			const url = await commentOnPullRequest(data.pr, data.review);
+			const url = await commentOnPullRequest(pr, data.review);
 			return `Review posted: ${url}`;
 		},
 	});
 
-	return `You are the lead reviewer of pull requests in ${repository()}. Work through these steps in order:
+	return `You are the lead reviewer of pull request #${pr} in ${repository()}. Work through these steps in order:
 
-1. Read the pull request named in the user message with the read_pull_request tool.
+1. Read the pull request with the read_pull_request tool.
 2. Delegate two review passes: one task to correctness-reviewer, one task to style-reviewer.
    Issue both tasks in a single batch so they run in parallel, and include the complete diff
    text in each task message. Subagents cannot see this conversation.

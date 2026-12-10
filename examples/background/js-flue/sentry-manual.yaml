@@ -47,3 +47,13 @@
   status: visible
   checks: [failed-tool-is-error]
   since: 2026-12-10
+
+- id: no-conversation-on-errors
+  what: Leaves the handled error event of a failed tool without the gen_ai.conversation.id tag.
+  why: "@sentry/node 11.24.0 sets the conversation id only on gen_ai spans; the error the Flue integration captures for a failed tool carries the trace, not the conversation. The check is pending (PRD decision P3), so it is reported and never fails."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: visible
+  checks: [errors-carry-conversation]
+  since: 2026-12-10

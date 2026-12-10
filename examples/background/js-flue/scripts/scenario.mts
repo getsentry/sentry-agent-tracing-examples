@@ -1,14 +1,17 @@
 // Plays one scenario through the reviewer's real entry point, the CLI run a
 // GitHub Actions job makes (`pnpm review --message ...`):
 //   1. opens a pull request in GITHUB_REPOSITORY from the files in fixtures/,
+//      between two temporary branches it creates,
 //   2. runs the reviewer on it, as the `pull_request` workflow would,
-//   3. checks what landed on the pull request, and what reached Sentry.
+//   3. checks what landed on the pull request, which GitHub calls the reviewer
+//      made, and what reached Sentry,
+//   4. closes the pull request and deletes both branches.
 // Against the checker's GitHub emulator (GITHUB_API_URL on 127.0.0.1) it uses
 // the repository and tokens seeded from emulate.yaml's `github:` block. Live,
-// it uses GITHUB_TOKEN and GITHUB_REPOSITORY, and closes the pull request and
-// deletes its branch when it is done.
+// it uses GITHUB_TOKEN and GITHUB_REPOSITORY.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 
 const cellDir = path.resolve(import.meta.dirname, "..");
@@ -22,6 +25,10 @@ const repo = emulated ? "jane/storefront" : (process.env.GITHUB_REPOSITORY ?? ""
 const authorToken = emulated ? "ghp_emulate_jane" : (process.env.GITHUB_TOKEN ?? "");
 /** What the workflow hands the reviewer as GITHUB_TOKEN. */
 const reviewerToken = emulated ? "ghp_emulate_actions" : (process.env.GITHUB_TOKEN ?? "");
+
+/** A line only the first push has (the off-by-one loop), and one only the fix has. */
+const FIRST_PUSH_LINE = "for (let i = 1; i < options.attempts; i++)";
+const FIX_LINE = "for (let attempt = 1; attempt <= options.attempts; attempt++)";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -65,17 +72,30 @@ async function commitFixtures(dir: string, branch: string, message: string): Pro
   }
 }
 
-interface OpenedPull {
-  number: number;
-  branch: string;
+/** What the scenario created in the repository, so cleanup removes exactly that, even after a partial setup. */
+interface Created {
+  branches: string[];
+  pr?: number;
 }
 
-async function openPullRequest(): Promise<OpenedPull> {
-  const { default_branch: base } = await github<{ default_branch: string }>("GET", `/repos/${repo}`);
+async function createBranch(created: Created, name: string, from: string): Promise<void> {
+  const tip = await github<{ object: { sha: string } }>("GET", `/repos/${repo}/git/ref/heads/${from}`);
+  await github("POST", `/repos/${repo}/git/refs`, { ref: `refs/heads/${name}`, sha: tip.object.sha });
+  created.branches.push(name);
+}
+
+/**
+ * The pull request merges a head branch into a temporary base branch, both
+ * cut from the default branch, so nothing is written to the default branch.
+ */
+async function openPullRequest(created: Created): Promise<{ number: number; branch: string }> {
+  const { default_branch: defaultBranch } = await github<{ default_branch: string }>("GET", `/repos/${repo}`);
+  const stamp = Date.now();
+  const base = `review-scenario-${stamp}-base`;
+  const branch = `review-scenario-${stamp}`;
+  await createBranch(created, base, defaultBranch);
   await commitFixtures("base", base, "Add the JSON client");
-  const head = await github<{ object: { sha: string } }>("GET", `/repos/${repo}/git/ref/heads/${base}`);
-  const branch = `review-scenario-${Date.now()}`;
-  await github("POST", `/repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha: head.object.sha });
+  await createBranch(created, branch, base);
   await commitFixtures("first-push", branch, "Retry failed JSON requests");
   const pull = await github<{ number: number }>("POST", `/repos/${repo}/pulls`, {
     title: "Retry failed JSON requests",
@@ -83,36 +103,110 @@ async function openPullRequest(): Promise<OpenedPull> {
     base,
     body: "getJson now retries up to three times with a growing backoff.",
   });
+  created.pr = pull.number;
   return { number: pull.number, branch };
 }
 
-async function closePullRequest(pull: OpenedPull): Promise<void> {
-  await github("PATCH", `/repos/${repo}/pulls/${pull.number}`, { state: "closed" });
-  await github("DELETE", `/repos/${repo}/git/refs/heads/${pull.branch}`);
+async function cleanUp(created: Created): Promise<void> {
+  const errors: unknown[] = [];
+  const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => errors.push(err));
+  if (created.pr !== undefined) await attempt(github("PATCH", `/repos/${repo}/pulls/${created.pr}`, { state: "closed" }));
+  for (const branch of created.branches.reverse()) {
+    await attempt(github("DELETE", `/repos/${repo}/git/refs/heads/${branch}`));
+  }
+  for (const err of errors) console.error(`cleanup: ${err instanceof Error ? err.message : String(err)}`);
 }
 
 async function comments(pr: number): Promise<Array<{ body: string; html_url: string }>> {
   return github("GET", `/repos/${repo}/issues/${pr}/comments`);
 }
 
-/** One reviewer run, the way github-workflow/review.yml starts it. */
-function review(pr: number, token: string): Promise<void> {
+interface RecordedCall {
+  method: string;
+  path: string;
+  status: number;
+  responseText: string;
+}
+
+/**
+ * A pass-through to the GitHub API that records each call the reviewer makes
+ * and GitHub's answer, so the scenario checks what really happened on the
+ * wire, not what the app or the SDK reported.
+ */
+async function recordingGitHub(): Promise<{ url: string; calls: RecordedCall[]; close: () => Promise<void> }> {
+  const calls: RecordedCall[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (d: Buffer) => chunks.push(d));
+    req.on("end", () => {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(req.headers)) {
+        if (value !== undefined && !["host", "connection", "content-length"].includes(key)) {
+          headers.set(key, Array.isArray(value) ? value.join(", ") : value);
+        }
+      }
+      const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+      fetch(`${apiUrl}${req.url ?? "/"}`, { method: req.method, headers, ...(body ? { body } : {}) })
+        .then(async (upstream) => {
+          const text = await upstream.text();
+          calls.push({ method: req.method ?? "GET", path: (req.url ?? "/").split("?")[0], status: upstream.status, responseText: text });
+          res.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "application/json" });
+          res.end(text);
+        })
+        .catch((err: unknown) => {
+          res.writeHead(502);
+          res.end(String(err));
+        });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    url: `http://127.0.0.1:${port}`,
+    calls,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** One reviewer run, the way github-workflow/review.yml starts it. Resolves with the GitHub calls it made. */
+async function review(pr: number, token: string): Promise<RecordedCall[]> {
+  const proxy = await recordingGitHub();
   // The workflow passes GITHUB_TOKEN; the tool-failure run passes none.
   const { GITHUB_TOKEN: _token, ...hostEnv } = process.env;
-  return new Promise((resolve, reject) => {
-    const child = spawn("pnpm", ["review", "--message", `Review pull request #${pr} and post your review.`], {
-      cwd: cellDir,
-      env: { ...hostEnv, GITHUB_API_URL: apiUrl, GITHUB_REPOSITORY: repo, ...(token ? { GITHUB_TOKEN: token } : {}) },
-      stdio: ["ignore", "inherit", "inherit"],
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn("pnpm", ["review", "--message", `Review pull request #${pr} and post your review.`], {
+        cwd: cellDir,
+        env: {
+          ...hostEnv,
+          GITHUB_API_URL: proxy.url,
+          GITHUB_REPOSITORY: repo,
+          PR_NUMBER: String(pr),
+          ...(token ? { GITHUB_TOKEN: token } : {}),
+        },
+        stdio: ["ignore", "inherit", "inherit"],
+      });
+      child.on("error", reject);
+      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`pnpm review exited with ${code}`))));
     });
-    child.on("error", reject);
-    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`pnpm review exited with ${code}`))));
-  });
+    return proxy.calls;
+  } finally {
+    await proxy.close();
+  }
+}
+
+/** The diff the reviewer read: GitHub's compare answer for the pull request. */
+function diffRead(calls: RecordedCall[]): string {
+  const compare = calls.find((c) => c.method === "GET" && c.path.startsWith(`/repos/${repo}/compare/`) && c.status === 200);
+  if (!compare) throw new Error("The reviewer never read the pull request's diff");
+  const files = (JSON.parse(compare.responseText) as { files?: Array<{ patch?: string }> }).files ?? [];
+  return files.map((f) => f.patch ?? "").join("\n");
 }
 
 interface CapturedSpan {
+  trace_id: string;
   span_id: string;
-  description?: string;
+  parent_span_id?: string;
   status?: string;
   data: Record<string, unknown>;
 }
@@ -129,58 +223,95 @@ function capturedSpans(): CapturedSpan[] {
 
 /**
  * Fails unless what the app sent to Sentry (the checker's capture, written as
- * items arrive) holds `find`'s answer. The reviewer has exited by now, so
- * anything missing was not delivered. Outside the checker there is no capture,
- * so the assertion is skipped.
+ * items arrive) passes `check`, which throws to explain what is missing. The
+ * reviewer has exited by now, so anything missing was not delivered. Outside
+ * the checker there is no capture, so the assertion is skipped.
  */
-async function expectCaptured(what: string, find: (spans: CapturedSpan[]) => boolean): Promise<void> {
+async function expectCaptured(what: string, check: (spans: CapturedSpan[]) => void): Promise<void> {
   if (!captureFile) {
     console.warn(`skipped (no CHECKER_CAPTURE_FILE): ${what}`);
     return;
   }
   // The receiver writes what it got within a few milliseconds of each request.
-  for (let i = 0; i < 10 && !find(capturedSpans()); i++) await sleep(200);
-  if (!find(capturedSpans())) throw new Error(`Not in the capture after the reviewer exited: ${what}`);
+  for (let i = 0; ; i++) {
+    try {
+      check(capturedSpans());
+      return;
+    } catch (err) {
+      if (i >= 10) throw new Error(`Not in the capture after the reviewer exited: ${what}: ${(err as Error).message}`);
+      await sleep(200);
+    }
+  }
 }
 
-const named = (spans: CapturedSpan[], description: string) => spans.filter((s) => s.description === description);
+const operation = (s: CapturedSpan) => s.data["gen_ai.operation.name"];
+const toolSpans = (spans: CapturedSpan[], tool: string) =>
+  spans.filter((s) => operation(s) === "execute_tool" && s.data["gen_ai.tool.name"] === tool);
+const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value ?? ""));
 
-/** A run reviewed the pull request: a new comment from the reviewer, and the spans behind it. */
-async function expectReviewPosted(pr: number, before: number, runs: number): Promise<void> {
+/**
+ * The run whose read_pull_request returned `line` sent the pull request to
+ * both subagents: each delegated agent span (an invoke_agent under another
+ * one) has a model call whose input carries the line.
+ */
+function expectDelegatesGot(spans: CapturedSpan[], line: string): void {
+  const read = toolSpans(spans, "read_pull_request").find((s) => text(s.data["gen_ai.tool.call.result"]).includes(line));
+  if (!read) throw new Error(`no read_pull_request result holds "${line}"`);
+  const trace = spans.filter((s) => s.trace_id === read.trace_id);
+  const byId = new Map(trace.map((s) => [s.span_id, s]));
+  const agentAncestor = (s: CapturedSpan) => {
+    for (let p = byId.get(s.parent_span_id ?? ""); p; p = byId.get(p.parent_span_id ?? "")) {
+      if (operation(p) === "invoke_agent") return p;
+    }
+    return undefined;
+  };
+  const delegated = trace.filter((s) => operation(s) === "invoke_agent" && agentAncestor(s));
+  if (delegated.length !== 2) throw new Error(`expected 2 delegated agent spans in the run, found ${delegated.length}`);
+  for (const agent of delegated) {
+    const got = trace.some((s) => operation(s) === "chat" && agentAncestor(s) === agent && text(s.data["gen_ai.input.messages"]).includes(line));
+    if (!got) throw new Error(`delegated agent span ${agent.span_id} got no model input holding "${line}"`);
+  }
+}
+
+/** A run reviewed the pull request: it read `line` in the diff, its delegates got it, and it added one comment. */
+async function expectReviewPosted(pr: number, calls: RecordedCall[], line: string, before: number): Promise<void> {
+  if (!diffRead(calls).includes(line)) throw new Error(`The diff the reviewer read does not hold "${line}"`);
   const after = await comments(pr);
   if (after.length !== before + 1) {
     throw new Error(`Expected one new review comment on #${pr}, found ${after.length - before}`);
   }
   console.error(`review posted: ${after.at(-1)?.html_url}`);
-  // Each run is the lead and its two subagents. The subagents' spans carry the
-  // lead's name (ledger: subagents-named-as-lead), so they are counted, not named.
-  await expectCaptured(`${runs} execute_tool post_review span(s), and three invoke_agent spans per run`, (spans) =>
-    named(spans, "execute_tool post_review").length >= runs &&
-    spans.filter((s) => s.data["gen_ai.operation.name"] === "invoke_agent").length >= 3 * runs,
-  );
+  await expectCaptured(`both subagents got the diff holding "${line}"`, (spans) => expectDelegatesGot(spans, line));
 }
 
-async function runScenario(name: string, pull: OpenedPull): Promise<void> {
+async function runScenario(name: string, created: Created): Promise<void> {
+  const pull = await openPullRequest(created);
+  console.error(`opened ${repo}#${pull.number}`);
   switch (name) {
     case "run": {
       // The pull request is opened, then its author pushes a fix: one run each.
-      await review(pull.number, reviewerToken);
-      await expectReviewPosted(pull.number, 0, 1);
+      const first = await review(pull.number, reviewerToken);
+      await expectReviewPosted(pull.number, first, FIRST_PUSH_LINE, 0);
       await commitFixtures("second-push", pull.branch, "Check response.ok and retry every attempt");
-      await review(pull.number, reviewerToken);
-      await expectReviewPosted(pull.number, 1, 2);
+      const second = await review(pull.number, reviewerToken);
+      if (diffRead(second).includes(FIRST_PUSH_LINE)) throw new Error("The second run still read the first push");
+      await expectReviewPosted(pull.number, second, FIX_LINE, 1);
       return;
     }
     case "tool-failure": {
-      // The workflow gave the step no token, as on a pull request from a fork
-      // or with the env line missing, so reading the public repository works
-      // and posting the review fails with GitHub's 401.
-      await review(pull.number, "");
+      // The reviewer runs with no GitHub token on a public repository: reading
+      // the pull request works, and GitHub answers the comment with 401.
+      const calls = await review(pull.number, "");
+      const commentPath = `/repos/${repo}/issues/${pull.number}/comments`;
+      const post = calls.find((c) => c.method === "POST" && c.path === commentPath);
+      if (post?.status !== 401) throw new Error(`Expected GitHub to answer POST ${commentPath} with 401, got ${post?.status ?? "no call"}`);
       const posted = await comments(pull.number);
       if (posted.length !== 0) throw new Error(`Expected no review comment on #${pull.number}, found ${posted.length}`);
-      await expectCaptured("execute_tool post_review with error status", (spans) =>
-        named(spans, "execute_tool post_review").some((s) => s.status !== undefined && s.status !== "ok"),
-      );
+      await expectCaptured("execute_tool post_review with error status", (spans) => {
+        if (!toolSpans(spans, "post_review").some((s) => s.status !== undefined && s.status !== "ok")) {
+          throw new Error("no post_review tool span has error status");
+        }
+      });
       return;
     }
     default:
@@ -197,12 +328,11 @@ async function main(): Promise<void> {
   if (!repo || !authorToken) {
     throw new Error("Live runs need GITHUB_REPOSITORY (owner/repo of a public test repository) and GITHUB_TOKEN.");
   }
-  const pull = await openPullRequest();
-  console.error(`opened ${repo}#${pull.number}`);
+  const created: Created = { branches: [] };
   try {
-    await runScenario(name, pull);
+    await runScenario(name, created);
   } finally {
-    if (!emulated) await closePullRequest(pull);
+    await cleanUp(created);
   }
 }
 

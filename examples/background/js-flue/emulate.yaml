@@ -17,6 +17,7 @@ github:
       auto_init: true
 
 # Two runs on pull request #1: when it is opened, and after its author pushes a fix.
+# The task prompts carry the diff each run reads, as the lead is told to pass it on.
 run:
   rules:
     - id: first-lead-read
@@ -28,8 +29,7 @@ run:
       reply:
         - type: tool_call
           name: read_pull_request
-          arguments:
-            pr: 1
+          arguments: {}
     - id: first-lead-delegate
       times: 1
       match:
@@ -41,13 +41,13 @@ run:
           arguments:
             agent: correctness-reviewer
             description: Correctness pass
-            prompt: "Review this diff for correctness. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+            prompt: "Review this diff for correctness.\n\n--- a/src/lib/http.ts\n+++ b/src/lib/http.ts\n@@ -1,9 +1,13 @@\n+import { retry } from './retry';\n+\n const BASE_URL = process.env.API_BASE_URL ?? 'https://api.example.com';\n \n export async function getJson(path: string): Promise<unknown> {\n-  const response = await fetch(`${BASE_URL}${path}`);\n-  if (!response.ok) {\n-    throw new Error(`Request failed: ${response.status}`);\n-  }\n-  return response.json();\n+  return retry(\n+    async () => {\n+      const response = await fetch(`${BASE_URL}${path}`);\n+      return response.json();\n+    },\n+    { attempts: 3, delayMs: 250 },\n+  );\n }\n--- /dev/null\n+++ b/src/lib/retry.ts\n@@ -0,0 +1,21 @@\n+export interface RetryOptions {\n+  attempts: number;\n+  delayMs: number;\n+}\n+\n+export async function retry<T>(fn: () => Promise<T>, options: RetryOptions): Promise<T> {\n+  var lastError: unknown;\n+  for (let i = 1; i < options.attempts; i++) {\n+    try {\n+      return await fn();\n+    } catch (error) {\n+      lastError = error;\n+      await sleep(options.delayMs * i * i);\n+    }\n+  }\n+  throw lastError;\n+}\n+\n+function sleep(ms: number): Promise<void> {\n+  return new Promise((resolve) => setTimeout(resolve, ms));\n+}\n"
         - type: tool_call
           name: task
           arguments:
             agent: style-reviewer
             description: Style pass
-            prompt: "Review this diff for style. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+            prompt: "Review this diff for style.\n\n--- a/src/lib/http.ts\n+++ b/src/lib/http.ts\n@@ -1,9 +1,13 @@\n+import { retry } from './retry';\n+\n const BASE_URL = process.env.API_BASE_URL ?? 'https://api.example.com';\n \n export async function getJson(path: string): Promise<unknown> {\n-  const response = await fetch(`${BASE_URL}${path}`);\n-  if (!response.ok) {\n-    throw new Error(`Request failed: ${response.status}`);\n-  }\n-  return response.json();\n+  return retry(\n+    async () => {\n+      const response = await fetch(`${BASE_URL}${path}`);\n+      return response.json();\n+    },\n+    { attempts: 3, delayMs: 250 },\n+  );\n }\n--- /dev/null\n+++ b/src/lib/retry.ts\n@@ -0,0 +1,21 @@\n+export interface RetryOptions {\n+  attempts: number;\n+  delayMs: number;\n+}\n+\n+export async function retry<T>(fn: () => Promise<T>, options: RetryOptions): Promise<T> {\n+  var lastError: unknown;\n+  for (let i = 1; i < options.attempts; i++) {\n+    try {\n+      return await fn();\n+    } catch (error) {\n+      lastError = error;\n+      await sleep(options.delayMs * i * i);\n+    }\n+  }\n+  throw lastError;\n+}\n+\n+function sleep(ms: number): Promise<void> {\n+  return new Promise((resolve) => setTimeout(resolve, ms));\n+}\n"
     - id: first-correctness-reviewer
       times: 1
       match:
@@ -73,7 +73,6 @@ run:
         - type: tool_call
           name: post_review
           arguments:
-            pr: 1
             review: "Changes requested: the retry loop is off by one and HTTP errors are no longer retried.\n\n### Correctness\n- src/lib/retry.ts: `i < options.attempts` makes three attempts only two. Use `<=`.\n- src/lib/http.ts: the `response.ok` check is gone, so HTTP errors are never retried and the error body is parsed as data.\n\n### Style\n- src/lib/retry.ts: use `let` instead of `var lastError`.\n- src/lib/retry.ts: name the backoff exponent instead of `i * i`."
     - id: first-lead-verdict
       times: 1
@@ -92,8 +91,7 @@ run:
       reply:
         - type: tool_call
           name: read_pull_request
-          arguments:
-            pr: 1
+          arguments: {}
     - id: second-lead-delegate
       times: 1
       match:
@@ -105,13 +103,13 @@ run:
           arguments:
             agent: correctness-reviewer
             description: Correctness pass
-            prompt: "Review this diff for correctness. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+            prompt: "Review this diff for correctness.\n\n--- a/src/lib/http.ts\n+++ b/src/lib/http.ts\n@@ -1,9 +1,16 @@\n+import { retry } from './retry';\n+\n const BASE_URL = process.env.API_BASE_URL ?? 'https://api.example.com';\n \n export async function getJson(path: string): Promise<unknown> {\n-  const response = await fetch(`${BASE_URL}${path}`);\n-  if (!response.ok) {\n-    throw new Error(`Request failed: ${response.status}`);\n-  }\n-  return response.json();\n+  return retry(\n+    async () => {\n+      const response = await fetch(`${BASE_URL}${path}`);\n+      if (!response.ok) {\n+        throw new Error(`Request failed: ${response.status}`);\n+      }\n+      return response.json();\n+    },\n+    { attempts: 3, delayMs: 250 },\n+  );\n }\n--- /dev/null\n+++ b/src/lib/retry.ts\n@@ -0,0 +1,25 @@\n+export interface RetryOptions {\n+  attempts: number;\n+  delayMs: number;\n+}\n+\n+const BACKOFF_EXPONENT = 2;\n+\n+export async function retry<T>(fn: () => Promise<T>, options: RetryOptions): Promise<T> {\n+  let lastError: unknown;\n+  for (let attempt = 1; attempt <= options.attempts; attempt++) {\n+    try {\n+      return await fn();\n+    } catch (error) {\n+      lastError = error;\n+      if (attempt < options.attempts) {\n+        await sleep(options.delayMs * attempt ** BACKOFF_EXPONENT);\n+      }\n+    }\n+  }\n+  throw lastError;\n+}\n+\n+function sleep(ms: number): Promise<void> {\n+  return new Promise((resolve) => setTimeout(resolve, ms));\n+}\n"
         - type: tool_call
           name: task
           arguments:
             agent: style-reviewer
             description: Style pass
-            prompt: "Review this diff for style. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+            prompt: "Review this diff for style.\n\n--- a/src/lib/http.ts\n+++ b/src/lib/http.ts\n@@ -1,9 +1,16 @@\n+import { retry } from './retry';\n+\n const BASE_URL = process.env.API_BASE_URL ?? 'https://api.example.com';\n \n export async function getJson(path: string): Promise<unknown> {\n-  const response = await fetch(`${BASE_URL}${path}`);\n-  if (!response.ok) {\n-    throw new Error(`Request failed: ${response.status}`);\n-  }\n-  return response.json();\n+  return retry(\n+    async () => {\n+      const response = await fetch(`${BASE_URL}${path}`);\n+      if (!response.ok) {\n+        throw new Error(`Request failed: ${response.status}`);\n+      }\n+      return response.json();\n+    },\n+    { attempts: 3, delayMs: 250 },\n+  );\n }\n--- /dev/null\n+++ b/src/lib/retry.ts\n@@ -0,0 +1,25 @@\n+export interface RetryOptions {\n+  attempts: number;\n+  delayMs: number;\n+}\n+\n+const BACKOFF_EXPONENT = 2;\n+\n+export async function retry<T>(fn: () => Promise<T>, options: RetryOptions): Promise<T> {\n+  let lastError: unknown;\n+  for (let attempt = 1; attempt <= options.attempts; attempt++) {\n+    try {\n+      return await fn();\n+    } catch (error) {\n+      lastError = error;\n+      if (attempt < options.attempts) {\n+        await sleep(options.delayMs * attempt ** BACKOFF_EXPONENT);\n+      }\n+    }\n+  }\n+  throw lastError;\n+}\n+\n+function sleep(ms: number): Promise<void> {\n+  return new Promise((resolve) => setTimeout(resolve, ms));\n+}\n"
     - id: second-correctness-reviewer
       times: 1
       match:
@@ -137,7 +135,6 @@ run:
         - type: tool_call
           name: post_review
           arguments:
-            pr: 1
             review: "Approve: the retry loop now makes every attempt and HTTP errors are retried.\n\n### Correctness\nNo correctness issues found.\n\n### Style\nNo style issues found."
     - id: second-lead-verdict
       times: 1
@@ -160,8 +157,7 @@ tool-failure:
       reply:
         - type: tool_call
           name: read_pull_request
-          arguments:
-            pr: 1
+          arguments: {}
     - id: lead-delegate
       times: 1
       match:
@@ -173,13 +169,13 @@ tool-failure:
           arguments:
             agent: correctness-reviewer
             description: Correctness pass
-            prompt: "Review this diff for correctness. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+            prompt: "Review this diff for correctness.\n\n--- a/src/lib/http.ts\n+++ b/src/lib/http.ts\n@@ -1,9 +1,13 @@\n+import { retry } from './retry';\n+\n const BASE_URL = process.env.API_BASE_URL ?? 'https://api.example.com';\n \n export async function getJson(path: string): Promise<unknown> {\n-  const response = await fetch(`${BASE_URL}${path}`);\n-  if (!response.ok) {\n-    throw new Error(`Request failed: ${response.status}`);\n-  }\n-  return response.json();\n+  return retry(\n+    async () => {\n+      const response = await fetch(`${BASE_URL}${path}`);\n+      return response.json();\n+    },\n+    { attempts: 3, delayMs: 250 },\n+  );\n }\n--- /dev/null\n+++ b/src/lib/retry.ts\n@@ -0,0 +1,21 @@\n+export interface RetryOptions {\n+  attempts: number;\n+  delayMs: number;\n+}\n+\n+export async function retry<T>(fn: () => Promise<T>, options: RetryOptions): Promise<T> {\n+  var lastError: unknown;\n+  for (let i = 1; i < options.attempts; i++) {\n+    try {\n+      return await fn();\n+    } catch (error) {\n+      lastError = error;\n+      await sleep(options.delayMs * i * i);\n+    }\n+  }\n+  throw lastError;\n+}\n+\n+function sleep(ms: number): Promise<void> {\n+  return new Promise((resolve) => setTimeout(resolve, ms));\n+}\n"
         - type: tool_call
           name: task
           arguments:
             agent: style-reviewer
             description: Style pass
-            prompt: "Review this diff for style. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+            prompt: "Review this diff for style.\n\n--- a/src/lib/http.ts\n+++ b/src/lib/http.ts\n@@ -1,9 +1,13 @@\n+import { retry } from './retry';\n+\n const BASE_URL = process.env.API_BASE_URL ?? 'https://api.example.com';\n \n export async function getJson(path: string): Promise<unknown> {\n-  const response = await fetch(`${BASE_URL}${path}`);\n-  if (!response.ok) {\n-    throw new Error(`Request failed: ${response.status}`);\n-  }\n-  return response.json();\n+  return retry(\n+    async () => {\n+      const response = await fetch(`${BASE_URL}${path}`);\n+      return response.json();\n+    },\n+    { attempts: 3, delayMs: 250 },\n+  );\n }\n--- /dev/null\n+++ b/src/lib/retry.ts\n@@ -0,0 +1,21 @@\n+export interface RetryOptions {\n+  attempts: number;\n+  delayMs: number;\n+}\n+\n+export async function retry<T>(fn: () => Promise<T>, options: RetryOptions): Promise<T> {\n+  var lastError: unknown;\n+  for (let i = 1; i < options.attempts; i++) {\n+    try {\n+      return await fn();\n+    } catch (error) {\n+      lastError = error;\n+      await sleep(options.delayMs * i * i);\n+    }\n+  }\n+  throw lastError;\n+}\n+\n+function sleep(ms: number): Promise<void> {\n+  return new Promise((resolve) => setTimeout(resolve, ms));\n+}\n"
     - id: correctness-reviewer
       times: 1
       match:
@@ -205,7 +201,6 @@ tool-failure:
         - type: tool_call
           name: post_review
           arguments:
-            pr: 1
             review: "Changes requested: the retry loop is off by one and HTTP errors are no longer retried.\n\n### Correctness\n- src/lib/retry.ts: `i < options.attempts` makes three attempts only two. Use `<=`.\n- src/lib/http.ts: the `response.ok` check is gone, so HTTP errors are never retried and the error body is parsed as data.\n\n### Style\n- src/lib/retry.ts: use `let` instead of `var lastError`.\n- src/lib/retry.ts: name the backoff exponent instead of `i * i`."
     - id: lead-verdict
       times: 1
