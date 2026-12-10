@@ -48,10 +48,14 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function scanEnvVarsRead(cellDir: string): Set<string> {
+function scanEnvVarsRead(cellDir: string, declaredNames: string[] = []): Set<string> {
   const found = new Set<string>();
   const files = collectSourceFiles(cellDir);
-  const envPattern = /\b(?:SENTRY_DSN|NEXT_PUBLIC_SENTRY_DSN|MODEL_BASE_URL|OPENROUTER_API_KEY|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|OTEL_EXPORTER_OTLP_TRACES_ENDPOINT|OTEL_EXPORTER_OTLP_TRACES_HEADERS|[A-Z][A-Z0-9_]*_BASE_URL)\b/g;
+  const declared = declaredNames.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n));
+  const envPattern = new RegExp(
+    `\\b(?:SENTRY_DSN|NEXT_PUBLIC_SENTRY_DSN|MODEL_BASE_URL|OPENROUTER_API_KEY|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|OTEL_EXPORTER_OTLP_TRACES_ENDPOINT|OTEL_EXPORTER_OTLP_TRACES_HEADERS|[A-Z][A-Z0-9_]*_BASE_URL${declared.map((n) => `|${n}`).join("")})\\b`,
+    "g",
+  );
   for (const file of files) {
     const content = fs.readFileSync(file, "utf8");
     for (const match of content.matchAll(envPattern)) {
@@ -261,7 +265,10 @@ export function doctorInstall(
   });
 
   // Environment variables read in code
-  const envVarsRead = scanEnvVarsRead(cellDir);
+  const envVarsRead = scanEnvVarsRead(
+    cellDir,
+    Object.values(manifest.upstreams).map((u) => u.env),
+  );
   const readsDsn =
     envVarsRead.has("SENTRY_DSN") ||
     envVarsRead.has("NEXT_PUBLIC_SENTRY_DSN") ||
