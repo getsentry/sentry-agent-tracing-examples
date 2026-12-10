@@ -4,3 +4,4 @@ date,cell,sdk,sdk_version,framework_hook,items_total,items_app,items_sdk,items_f
 2026-12-09,channel-bot/js-eve,@sentry/node,11.23.0,yes,13,6,5,1,1,62,21,12,4
 2026-12-10,channel-bot/js-eve,@sentry/node,11.24.0,yes,13,6,5,1,1,62,21,12,4
 2026-12-10,chat/js-ai-sdk,@sentry/nextjs,11.24.0,yes,15,8,5,1,1,55,7,15,3
+2026-12-10,background/js-flue,@sentry/node,11.24.0,yes,5,0,5,0,0,0,8,12,3
