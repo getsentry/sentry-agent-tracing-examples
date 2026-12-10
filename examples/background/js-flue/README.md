@@ -1,0 +1,105 @@
+# `background/js-flue`: a pull request reviewer in GitHub Actions
+
+Migrated from [`github-harness-flue/`](../../../github-harness-flue/).
+
+## What it is
+
+A headless PR reviewer built with [Flue](https://flueframework.com) 2.3.1 (`background` row, `js` column, `@sentry/node` 11.24.0). A GitHub Actions job runs it once per pull request event with `flue run`; nobody waits on it. The `review-lead` agent (`x-ai/grok-4.5`) reads the pull request from the GitHub API, delegates a correctness pass and a style pass to two subagents (`openai/gpt-5.6-luna`) in parallel, and posts the combined review as a comment on the pull request. Each run is one Flue conversation with a fresh id.
+
+Sentry is the documented Flue setup: `Sentry.init` plus `instrument(Sentry.createFlueInstrumentation())` in [`src/instrument.ts`](src/instrument.ts), with the run started under Sentry's loader (`NODE_OPTIONS='--import=@sentry/node/import'`, the `review` script in [`package.json`](package.json)). The only Sentry code beyond that is a flush before the CLI exits (see [Gaps](#gaps)).
+
+## Scenarios
+
+Each scenario opens a pull request in `GITHUB_REPOSITORY` the way its author would (a commit of [`fixtures/base/`](fixtures/base/) on the default branch, then a branch with [`fixtures/first-push/`](fixtures/first-push/): a retry helper with an off-by-one loop and a dropped `response.ok` check), runs the reviewer on it exactly as [`github-workflow/review.yml`](github-workflow/review.yml) does (`pnpm review --message "Review pull request #<n> and post your review."`), and then checks the pull request and the capture.
+
+- **`run`** (`pnpm scenario run`, 2 turns): two runs one after the other, as the workflow's `opened` and `synchronize` events start them. Run 1 reviews the pull request as opened. The author then pushes [`fixtures/second-push/`](fixtures/second-push/), which fixes the findings, and run 2 reviews it again. The script fails unless each run added exactly one comment to the pull request, and the capture holds a `post_review` tool span and three `invoke_agent` spans (the lead and its two subagents) for each run.
+- **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn): the job gives the reviewer no token, as on a pull request from a fork or when the workflow's `GITHUB_TOKEN` line is missing. Reading the public repository works, the subagents review it, and `post_review` fails with GitHub's `401 Requires authentication`. A real model reaches it the same way: posting is the last step of every review. The script fails unless no comment was posted and the capture holds `execute_tool post_review` with error status.
+
+The capture assertions read the file the checker writes as items arrive (`CHECKER_CAPTURE_FILE`), after the reviewer process has exited, so they also prove the spans were delivered before the exit. Run by hand without the checker, they are skipped with a warning.
+
+## Entry points
+
+- **`flue run src/agents/review.ts`** (`pnpm review --message ...`): the CLI run a GitHub Actions job makes. Both scenarios drive it.
+- **[`github-workflow/review.yml`](github-workflow/review.yml)**: the workflow that starts it on `pull_request` (`opened`, `synchronize`). Not driven by a scenario; the scenarios run the same command with the same environment (`GITHUB_API_URL`, `GITHUB_REPOSITORY`, `GITHUB_TOKEN`).
+
+## Driving it
+
+1. Install, with Node.js 24 or later. No credentials are needed:
+   ```bash
+   pnpm --dir tools/checker install
+   pnpm --dir examples/background/js-flue install
+   ```
+2. Run offline against emulate (model and GitHub) through the checker. Run it with `CI=true`, as GitHub Actions does:
+   ```bash
+   CI=true pnpm --dir tools/checker check examples/background/js-flue --mode emulated
+   ```
+   The checker seeds `@emulators/github` from the `github:` block of [`emulate.yaml`](emulate.yaml) (users `jane` and `github-actions`, their tokens, the public repository `jane/storefront`) and resets it to that seed before each scenario, so the scenario's pull request is always `#1`. It sets `GITHUB_API_URL` and `MODEL_BASE_URL`. Against the emulator the script always uses the seeded repository and tokens, and ignores exported `GITHUB_REPOSITORY` and `GITHUB_TOKEN`.
+
+What the capture holds for each run (`runs/examples/background/js-flue/<scenario>/capture.ndjson`):
+
+```text
+invoke_agent review-lead                  root span of the run's trace
+├─ chat x-ai/grok-4.5                     asks for the pull request
+├─ execute_tool read_pull_request         GET pulls/1, GET compare/<base>...<head>
+├─ chat x-ai/grok-4.5                     delegates both passes in one batch
+├─ execute_tool task
+│  └─ invoke_agent review-lead            the correctness-reviewer subagent (named after the lead, gap below)
+│     └─ chat openai/gpt-5.6-luna
+├─ execute_tool task
+│  └─ invoke_agent review-lead            the style-reviewer subagent
+│     └─ chat openai/gpt-5.6-luna
+├─ chat x-ai/grok-4.5                     writes the review
+├─ execute_tool post_review               POST issues/1/comments
+└─ chat x-ai/grok-4.5                     the verdict line
+```
+
+- Every AI span carries `gen_ai.conversation.id` and the `chat` spans carry model, tokens, prompts and replies (the SDK default). Each subagent's spans carry the child conversation Flue opened for its task (gap below).
+- `run`: 2 traces, one per run, with different conversation ids.
+- `tool-failure`: `execute_tool post_review` has status `internal_error`, and one handled error event ("GitHub POST /repos/jane/storefront/issues/1/comments failed: 401 …") sits in the same trace, on that span.
+- In Sentry (project `github-harness-flue` in `sentry-developer-experience`): **Insights → AI Agents** for the runs and their tool errors, and **Explore → Traces** for each run's tree.
+
+## Gaps
+
+| Check | Ledger entry | What happens | Draft |
+| --- | --- | --- | --- |
+| `agent-name-on-children` | `no-agent-name-on-children` (visible, `missing: gen_ai.agent.name`) | `chat` and `execute_tool` spans carry no `gen_ai.agent.name`. Only a missing name is expected; a child with a wrong name still fails. | [`flue-agent-names.md`](../../../docs/system/drafts/flue-agent-names.md) |
+| `conversation-boundary` | `subagent-conversations` (visible, `missing: one conversation id per turn`) | Each subagent's spans carry the child conversation id Flue opens for a task, so one run has three ids and shows as three rows in Explore → Conversations. The provisional answer to PRD decision P2 is that they share the lead's. Only that is expected; two runs sharing an id, or a run without one, still fails. | [`flue-subagent-conversation.md`](../../../docs/system/drafts/flue-subagent-conversation.md) |
+| `failed-tool-is-error` | `no-tool-error-type` (visible, `missing: error.type`) | The failed `execute_tool post_review` span has error status but no `error.type`. A tool span without error status still fails. | [`flue-tool-error-type.md`](../../../docs/system/drafts/flue-tool-error-type.md) |
+| none (passes) | `subagents-named-as-lead` (visible) | Both subagents' `invoke_agent` spans are named `invoke_agent review-lead` with `gen_ai.agent.name: review-lead`, so the AI Agents views count their runs and tokens as the lead's. `agents-named` passes because `review-lead` is a declared agent; no contract check catches this. | [`flue-agent-names.md`](../../../docs/system/drafts/flue-agent-names.md) |
+
+Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
+
+- **`flush-before-exit`:** `flue run` ends with `process.exit()` after disposing the instrumentations, and the one from `createFlueInstrumentation()` never flushes. Without the extra instrumentation in `src/instrument.ts` whose `dispose()` awaits `Sentry.flush(5000)`, the `tool-failure` run sent 0 envelopes and every check was inconclusive. Registered before Sentry's, so Flue disposes it after Sentry's has ended its spans ([`flue-instrumentation-no-flush.md`](../../../docs/system/drafts/flue-instrumentation-no-flush.md)).
+
+**Removed in the migration.** The old `src/sentry.ts` had 470 lines; `src/instrument.ts` has 24, of which 8 code lines are the flush. `createFlueInstrumentation()` in `@sentry/node` 11.24.0 now does what the rest did by hand: agent, model and tool spans without `@flue/opentelemetry` and `enableOpenTelemetrySetup`; no filtered integration list, because the pi-ai integration spans the model calls once; tool arguments and results on the `gen_ai.tool.call.*` keys (the `flue.tool.call.*` rewrite was fixed in [withastro/flue#748](https://github.com/withastro/flue/pull/748)); a failed tool captured as a handled error on its span. Dropped as tuning rather than gaps: `environment`, `traceLifecycle: 'stream'` (the v11 default), `dataCollection` and the `SENTRY_AI_RECORD_*` switches (the cell keeps the SDK's content default), the content redaction and 16 KiB cap, `setUser` from `GITHUB_ACTOR`, and the sample-rate parsing. Not brought back, and not checked by a contract check: Flue's `log.*` events as Sentry Logs, and issues for a failed run (`operation` and `submission_settled` failures) with `flue.*` tags. The app also dropped the hosted Sentry MCP "impact check" (it needs a real Sentry org and has its own row, `mcp`) and the `review.md` demo mode; the review is always a pull request comment, and the title and description come from the API instead of `PR_TITLE`/`PR_BODY`.
+
+## Gotchas
+
+- `pnpm review` sets `NODE_OPTIONS='--import=@sentry/node/import'`. `flue run` loads `@flue/runtime`, and with it `@earendil-works/pi-ai`, before the agent module that calls `Sentry.init`, so without the loader the model calls get no `chat` spans, and the SDK prints "Flue model calls are not being traced".
+- Flue's built-in `openrouter` provider always calls `https://openrouter.ai`. [`src/openrouter.ts`](src/openrouter.ts) registers the same catalog under the same id with `MODEL_BASE_URL` and `provider: { data_collection: "deny" }`, keeping only the Chat Completions models (OpenRouter serves its Anthropic models over the Messages API at another base URL). So the subagents use `openai/gpt-5.6-luna`, not the old demo's `anthropic/claude-haiku-4.5`.
+- `pnpm-workspace.yaml` pins `@earendil-works/pi-ai` and `pi-agent-core` to 1.9.0 for the whole tree, so the app's provider and Sentry's pi-ai integration see the one copy `@flue/runtime` uses.
+- `flue run` keeps conversations in `node_modules/.cache/flue/run.db`. Each run starts a new conversation, so the file only grows.
+- The reviewer reads the pull request through the compare endpoint (`/compare/<base>...<head>`), which is the PR's diff and which the GitHub emulator implements with real patches; its `pulls/<n>/files` returns placeholder files.
+- Node.js 24 or later.
+
+## Last live run
+
+None yet. The emulated run passes: `Summary for examples/background/js-flue: PASS (2 scenarios)` with `CI=true` on 2026-12-10.
+
+### Running it live
+
+No human step per run: the scenario script opens the pull request itself, runs the reviewer, checks the comment, and then closes the pull request and deletes its branch. It needs:
+
+- `OPENROUTER_API_KEY`
+- `SENTRY_DSN`: the `github-harness-flue` project's DSN, `sentry dsn list sentry-developer-experience/github-harness-flue --json | jq -r '.data[0].dsn'`
+- `SENTRY_AUTH_TOKEN`: lets the checker confirm Sentry stored the spans, `sentry auth token | tail -1`
+- `GITHUB_REPOSITORY`: a **public** test repository the token can push to, for example a scratch repository under a test account. It must be public, because the `tool-failure` run reads it with no token. The script adds `src/lib/http.ts` to its default branch once.
+- `GITHUB_TOKEN`: a token for that repository with contents and pull requests read and write (a fine-grained token scoped to that one repository). It opens, pushes to and closes the pull requests, and is the token the reviewer comments with in `run`.
+
+```bash
+OPENROUTER_API_KEY=... SENTRY_DSN=<github-harness-flue DSN> SENTRY_AUTH_TOKEN=... \
+GITHUB_REPOSITORY=<owner>/<public-test-repo> GITHUB_TOKEN=... \
+pnpm --dir tools/checker check examples/background/js-flue --mode live
+```
+
+The spend cap is $1. Record the run here: date, commit, SDK version, result, cost, and the trace links the checker prints.

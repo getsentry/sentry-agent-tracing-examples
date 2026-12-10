@@ -1,0 +1,217 @@
+github:
+  users:
+    - login: jane
+      name: Jane Doe
+    - login: github-actions
+      name: GitHub Actions
+  tokens:
+    ghp_emulate_jane:
+      login: jane
+      scopes: [repo]
+    ghp_emulate_actions:
+      login: github-actions
+      scopes: [repo]
+  repos:
+    - owner: jane
+      name: storefront
+      auto_init: true
+
+# Two runs on pull request #1: when it is opened, and after its author pushes a fix.
+run:
+  rules:
+    - id: first-lead-read
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        textContains: "Review pull request #1"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: read_pull_request
+          arguments:
+            pr: 1
+    - id: first-lead-delegate
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: task
+          arguments:
+            agent: correctness-reviewer
+            description: Correctness pass
+            prompt: "Review this diff for correctness. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+        - type: tool_call
+          name: task
+          arguments:
+            agent: style-reviewer
+            description: Style pass
+            prompt: "Review this diff for style. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+    - id: first-correctness-reviewer
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+        textContains: "for correctness"
+      reply:
+        - type: text
+          text: "- src/lib/retry.ts: `i < options.attempts` makes three attempts only two. Use `<=`.\n- src/lib/http.ts: the `response.ok` check is gone, so HTTP errors are never retried and the error body is parsed as data."
+    - id: first-style-reviewer
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+        textContains: "for style"
+      reply:
+        - type: text
+          text: "- src/lib/retry.ts: use `let` instead of `var lastError`.\n- src/lib/retry.ts: name the backoff exponent instead of `i * i`."
+    - id: first-lead-post
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: post_review
+          arguments:
+            pr: 1
+            review: "Changes requested: the retry loop is off by one and HTTP errors are no longer retried.\n\n### Correctness\n- src/lib/retry.ts: `i < options.attempts` makes three attempts only two. Use `<=`.\n- src/lib/http.ts: the `response.ok` check is gone, so HTTP errors are never retried and the error body is parsed as data.\n\n### Style\n- src/lib/retry.ts: use `let` instead of `var lastError`.\n- src/lib/retry.ts: name the backoff exponent instead of `i * i`."
+    - id: first-lead-verdict
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: text
+          text: "Changes requested: the retry loop is off by one and HTTP errors are no longer retried."
+    - id: second-lead-read
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        textContains: "Review pull request #1"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: read_pull_request
+          arguments:
+            pr: 1
+    - id: second-lead-delegate
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: task
+          arguments:
+            agent: correctness-reviewer
+            description: Correctness pass
+            prompt: "Review this diff for correctness. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+        - type: tool_call
+          name: task
+          arguments:
+            agent: style-reviewer
+            description: Style pass
+            prompt: "Review this diff for style. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+    - id: second-correctness-reviewer
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+        textContains: "for correctness"
+      reply:
+        - type: text
+          text: "No correctness issues found."
+    - id: second-style-reviewer
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+        textContains: "for style"
+      reply:
+        - type: text
+          text: "No style issues found."
+    - id: second-lead-post
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: post_review
+          arguments:
+            pr: 1
+            review: "Approve: the retry loop now makes every attempt and HTTP errors are retried.\n\n### Correctness\nNo correctness issues found.\n\n### Style\nNo style issues found."
+    - id: second-lead-verdict
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: text
+          text: "Approve: the retry loop now makes every attempt and HTTP errors are retried."
+
+# The run has no GitHub token, so post_review gets GitHub's 401.
+tool-failure:
+  rules:
+    - id: lead-read
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        textContains: "Review pull request #1"
+        hasToolResult: false
+      reply:
+        - type: tool_call
+          name: read_pull_request
+          arguments:
+            pr: 1
+    - id: lead-delegate
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: task
+          arguments:
+            agent: correctness-reviewer
+            description: Correctness pass
+            prompt: "Review this diff for correctness. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+        - type: tool_call
+          name: task
+          arguments:
+            agent: style-reviewer
+            description: Style pass
+            prompt: "Review this diff for style. Retry failed JSON requests in src/lib/retry.ts and src/lib/http.ts."
+    - id: correctness-reviewer
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+        textContains: "for correctness"
+      reply:
+        - type: text
+          text: "- src/lib/retry.ts: `i < options.attempts` makes three attempts only two. Use `<=`.\n- src/lib/http.ts: the `response.ok` check is gone, so HTTP errors are never retried and the error body is parsed as data."
+    - id: style-reviewer
+      times: 1
+      match:
+        model: openai/gpt-5.6-luna
+        textContains: "for style"
+      reply:
+        - type: text
+          text: "- src/lib/retry.ts: use `let` instead of `var lastError`.\n- src/lib/retry.ts: name the backoff exponent instead of `i * i`."
+    - id: lead-post
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: tool_call
+          name: post_review
+          arguments:
+            pr: 1
+            review: "Changes requested: the retry loop is off by one and HTTP errors are no longer retried.\n\n### Correctness\n- src/lib/retry.ts: `i < options.attempts` makes three attempts only two. Use `<=`.\n- src/lib/http.ts: the `response.ok` check is gone, so HTTP errors are never retried and the error body is parsed as data.\n\n### Style\n- src/lib/retry.ts: use `let` instead of `var lastError`.\n- src/lib/retry.ts: name the backoff exponent instead of `i * i`."
+    - id: lead-verdict
+      times: 1
+      match:
+        model: x-ai/grok-4.5
+        hasToolResult: true
+      reply:
+        - type: text
+          text: "Could not post the review: GitHub answered 401 Requires authentication, so the workflow step has no token that can comment."

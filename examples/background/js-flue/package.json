@@ -1,0 +1,26 @@
+{
+  "name": "pr-reviewer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "review": "NODE_OPTIONS='--import=@sentry/node/import' flue run src/agents/review.ts",
+    "scenario": "node scripts/scenario.mts",
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.9.0",
+    "@flue/runtime": "2.3.1",
+    "@sentry/node": "11.24.0",
+    "valibot": "1.6.0"
+  },
+  "devDependencies": {
+    "@flue/cli": "2.3.1",
+    "@types/node": "24.19.4",
+    "oxlint": "1.97.0",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
