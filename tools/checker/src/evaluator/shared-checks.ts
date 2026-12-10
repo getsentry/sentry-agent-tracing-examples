@@ -476,6 +476,19 @@ export function evaluateSharedChecks(
               const owner = delegatedOwner(s);
               return id !== undefined && id !== (owner ? idOf(owner) : turnId);
             });
+            // A delegated agent either keeps its parent's id or starts one that no AI span
+            // outside its own subtree uses, so two subagents never share a conversation.
+            for (const agent of aiSpans.filter((s) => isAgentSpan(s) && findAncestors(s, tree.byKey).some(isAgentSpan))) {
+              const id = idOf(agent);
+              const parentAgent = findAncestors(agent, tree.byKey).find(isAgentSpan)!;
+              const parentOwner = delegatedOwner(parentAgent);
+              const parentId = parentOwner ? idOf(parentOwner) : turnId;
+              if (id === undefined || id === parentId) continue;
+              const outside = aiSpans.filter(
+                (s) => s !== agent && idOf(s) === id && !findAncestors(s, tree.byKey).includes(agent),
+              );
+              if (outside.length > 0 && !strays.includes(agent)) strays.push(agent);
+            }
             if (strays.length > 0) {
               issues.push(
                 `turn ${i + 1}: ${strays.length} AI span(s) leave the conversation of their agent (${strays.map((s) => s.span_id).join(", ")})`,
@@ -525,16 +538,12 @@ export function evaluateSharedChecks(
             detail = `Conversation ids verified across ${perTurnIds.length} turn(s).`;
           }
         } else if (manifest.row === "background") {
-          const unique = new Set(perTurnIds);
           const shared = turnIdSets.flatMap((ids, i) =>
             [...ids].filter((id) => turnIdSets.some((other, j) => j !== i && other.has(id))),
           );
           if (shared.length > 0) {
             boundaryOk = false;
             detail = `Conversation id(s) used in more than one background run: ${[...new Set(shared)].join(", ")}`;
-          } else if (unique.size !== perTurnIds.length) {
-            boundaryOk = false;
-            detail = `Expected distinct conversation id per background run, got [${perTurnIds.join(", ")}]`;
           } else {
             detail = `${perTurnIds.length} background run(s) have distinct conversation ids.`;
           }

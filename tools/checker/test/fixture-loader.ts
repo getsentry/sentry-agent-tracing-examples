@@ -58,11 +58,9 @@ export function loadJsSpanV2Fixture(scenarioName: string): ScenarioFixture {
 }
 
 /** A real emulated capture of background/js-flue's `run` scenario: two review runs, each a lead and two subagents. */
-export function loadJsFlueRunFixture(): ScenarioFixture {
+export function loadJsFlueRunCapture(): { capture: ScenarioCapture; manifest: ExampleManifest } {
   const repoRoot = path.resolve(checkerRootDir(), "../..");
   const manifest = loadExampleManifest(path.join(repoRoot, "examples", "background", "js-flue"));
-  const dir = path.join(checkerFixturesDir(), "js-flue", "run");
-  const { capture } = loadCaptureFile(path.join(dir, "capture.ndjson"));
-  const calls = JSON.parse(fs.readFileSync(path.join(dir, "calls.json"), "utf8")) as RecordedHttpCall[];
-  return { capture, calls, manifest };
+  const { capture } = loadCaptureFile(path.join(checkerFixturesDir(), "js-flue", "run", "capture.ndjson"));
+  return { capture, manifest };
 }

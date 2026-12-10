@@ -6,7 +6,7 @@ import type { EvaluationContext, ServerScrubReadback } from "../src/evaluator/ty
 import { buildSpanTree, isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan } from "../src/evaluator/tree.ts";
 import type { ScenarioEvaluation } from "../src/evaluator/types.ts";
 import type { ExampleManifest } from "../src/manifest.ts";
-import { loadJsFlueRunFixture, loadJsSpanV2Fixture } from "./fixture-loader.ts";
+import { loadJsFlueRunCapture, loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
 function checkStatus(evaluation: ScenarioEvaluation, id: string) {
   const found = evaluation.checks.find((c) => c.id === id);
@@ -1938,7 +1938,7 @@ test("an expected failure narrowed with missing: error.type still fails when the
 
 // background/js-flue expects one gap in conversation-boundary: each delegated agent starts its own id.
 // These replays break the grouping in other ways, which the expectation must not excuse.
-function flueSpans(fx: ReturnType<typeof loadJsFlueRunFixture>) {
+function flueSpans(fx: ReturnType<typeof loadJsFlueRunCapture>) {
   const byId = new Map(fx.capture.spans.map((s) => [s.span_id, s]));
   const agentAncestor = (s: (typeof fx.capture.spans)[number]) => {
     for (let p = byId.get(s.parent_span_id ?? ""); p; p = byId.get(p.parent_span_id ?? "")) {
@@ -1951,14 +1951,14 @@ function flueSpans(fx: ReturnType<typeof loadJsFlueRunFixture>) {
   return { agentAncestor, traces, delegated };
 }
 
-function expectBoundaryRegression(fx: ReturnType<typeof loadJsFlueRunFixture>): void {
-  const res = evalFixture(fx.manifest, "run", fx.capture, fx.calls);
+function expectBoundaryRegression(fx: ReturnType<typeof loadJsFlueRunCapture>): void {
+  const res = evalFixture(fx.manifest, "run", fx.capture, []);
   assert.equal(checkStatus(res, "conversation-boundary").status, "fail");
   assert.ok(res.unexpectedFailures.includes("conversation-boundary"));
 }
 
 test("js-flue: a subagent conversation id reused by the next run is not excused", () => {
-  const fx = loadJsFlueRunFixture();
+  const fx = loadJsFlueRunCapture();
   const { agentAncestor, traces, delegated } = flueSpans(fx);
   const [first, second] = traces.map((t) => delegated.filter((a) => a.trace_id === t));
   const reusedId = first[0].data["gen_ai.conversation.id"];
@@ -1970,10 +1970,21 @@ test("js-flue: a subagent conversation id reused by the next run is not excused"
 });
 
 test("js-flue: a lead model call moved into an unrelated conversation is not excused", () => {
-  const fx = loadJsFlueRunFixture();
+  const fx = loadJsFlueRunCapture();
   const { agentAncestor } = flueSpans(fx);
   const leadChat = fx.capture.spans.find((s) => isModelCallSpan(s) && agentAncestor(s) && !agentAncestor(agentAncestor(s)!));
   assert.ok(leadChat);
   leadChat.data["gen_ai.conversation.id"] = "conv_unrelated";
+  expectBoundaryRegression(fx);
+});
+
+test("js-flue: two subagents of one run sharing a conversation id are not excused", () => {
+  const fx = loadJsFlueRunCapture();
+  const { agentAncestor, traces, delegated } = flueSpans(fx);
+  const [first, second] = delegated.filter((a) => a.trace_id === traces[0]);
+  const sharedId = first.data["gen_ai.conversation.id"];
+  for (const s of fx.capture.spans) {
+    if (s === second || agentAncestor(s) === second) s.data["gen_ai.conversation.id"] = sharedId;
+  }
   expectBoundaryRegression(fx);
 });
