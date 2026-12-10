@@ -34,8 +34,15 @@ export default withFactorySentry<ProtoEnv>({
     }
 
     if (route === "POST /api/webhooks/sentry") {
-      const body = await request.text();
-      if (!(await validSentrySignature(body, request.headers.get("sentry-hook-signature"), env))) {
+      const signature = request.headers.get("sentry-hook-signature");
+      if (!signature || !/^[0-9a-f]{64}$/.test(signature)) {
+        return new Response("bad signature", { status: 401 });
+      }
+      const body = await readLimited(request, 256 * 1024);
+      if (body === undefined) {
+        return new Response("body too large", { status: 413 });
+      }
+      if (!(await validSentrySignature(body, signature, env))) {
         return new Response("bad signature", { status: 401 });
       }
       const payload = JSON.parse(body) as {
@@ -134,8 +141,8 @@ function publicStatus(status: TicketStatus) {
 }
 
 /** Sentry signs integration webhooks with HMAC-SHA256 of the body under the integration's client secret. */
-async function validSentrySignature(body: string, signature: string | null, env: ProtoEnv): Promise<boolean> {
-  if (!signature || !env.SENTRY_WEBHOOK_SECRET) {
+async function validSentrySignature(body: string, signature: string, env: ProtoEnv): Promise<boolean> {
+  if (!env.SENTRY_WEBHOOK_SECRET) {
     return false;
   }
   const key = await crypto.subtle.importKey(
@@ -149,4 +156,33 @@ async function validSentrySignature(body: string, signature: string | null, env:
   const expected = new TextEncoder().encode([...mac].map((b) => b.toString(16).padStart(2, "0")).join(""));
   const given = new TextEncoder().encode(signature);
   return expected.byteLength === given.byteLength && crypto.subtle.timingSafeEqual(expected, given);
+}
+
+/** The body as text, or undefined once it passes `maxBytes`. */
+async function readLimited(request: Request, maxBytes: number): Promise<string | undefined> {
+  if (!request.body) {
+    return "";
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
