@@ -21,6 +21,12 @@ const PROD_DOMAIN = "factory.sentry.new";
 /** Every Sentry project any loop watches. */
 const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.projects))];
 
+/** The ticket sandbox: git, Node and pi-env's daemon (container/Dockerfile), one per Sandbox object. */
+export const SandboxImage = Cloudflare.Container("SandboxImage", {
+  schedulingPolicy: "durable_object",
+  context: `${import.meta.dirname}/container`,
+});
+
 export const Factory = Effect.gen(function* () {
   const stage = yield* Alchemy.Stage;
   const workerName = `coding-factory-${stage}`;
@@ -67,9 +73,16 @@ export const Factory = Effect.gen(function* () {
       TICKET: Cloudflare.DurableObject("TicketObject"),
       CAPACITY: Cloudflare.DurableObject("CapacityObject"),
       INBOX: Cloudflare.DurableObject("IssueInboxObject"),
+      TRIAGER: Cloudflare.DurableObject("TriagerAgent"),
+      FIXER: Cloudflare.DurableObject("FixerAgent"),
+      REVIEWER: Cloudflare.DurableObject("ReviewerAgent"),
+      SANDBOX: Cloudflare.DurableObject("SandboxObject", { containers: [SandboxImage] }),
+      OPENROUTER_API_KEY: Config.Redacted("OPENROUTER_API_KEY"),
+      MODEL_BASE_URL: Config.String("MODEL_BASE_URL").pipe(Config.withDefault("https://openrouter.ai/api/v1")),
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
-      // Copied once from Sentry's UI. Until it is set, setup stays at "needs Sentry" and
+      // Made once by a person in Sentry's UI: prod's own, or the one read token every preview
+      // stage shares (.env.example). Until it is set, setup stays at "needs Sentry" and
       // webhooks are answered and dropped (PRD 6.5).
       SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN").pipe(Config.withDefault(Redacted.make(""))),
       SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(Config.withDefault("https://sentry.io/api/0")),

@@ -36,6 +36,8 @@ const IssueBody = Schema.Struct({
 
 const ShortIdBody = Schema.Struct({ group: IssueBody });
 const TeamBody = Schema.Struct({ id: Schema.String, slug: Schema.String });
+const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
+const EventsBody = Schema.Struct({ data: Schema.Array(JsonObject) });
 const CommentsBody = Schema.Array(Schema.Struct({ data: Schema.Struct({ text: Schema.optional(Schema.String) }) }));
 
 export interface SentryApiOptions {
@@ -98,6 +100,20 @@ export class SentryApi {
         ),
       ),
     );
+  }
+
+  /** The issue's latest event, as Sentry's event API returns it (PRD 7.1). */
+  getLatestEvent(issue: string): Promise<Record<string, unknown>> {
+    const path = `/organizations/${this.#options.org}/issues/${encodeURIComponent(issue)}/events/latest/`;
+    return this.#run(this.#json("GET", path, JsonObject));
+  }
+
+  /** Up to 50 logs of one trace from the last 14 days, oldest first. */
+  getTraceLogs(traceId: string): Promise<readonly Record<string, unknown>[]> {
+    const query = new URLSearchParams({ dataset: "logs", query: `trace:${traceId}`, statsPeriod: "14d", per_page: "50", sort: "timestamp" });
+    for (const field of ["timestamp", "severity", "message"]) query.append("field", field);
+    const path = `/organizations/${this.#options.org}/events/?${query}`;
+    return this.#run(this.#json("GET", path, EventsBody).pipe(Effect.map((body) => body.data)));
   }
 
   #teamId(teamSlug: string) {

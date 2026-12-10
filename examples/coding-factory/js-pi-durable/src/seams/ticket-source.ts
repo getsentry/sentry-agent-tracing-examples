@@ -2,7 +2,7 @@
 // (src/runtime/sentry-source.ts); a Linear or GitHub Issues source implements the same interface
 // and gets its own `/api/webhooks/<name>` route. Nothing past this seam knows which source a
 // ticket came from.
-import type { CommandId, DeliveryId, IssueStatus, TicketKey } from "../core/factory-types.ts";
+import type { CommandId, DeliveryId, EvidenceBundle, IssueStatus, TicketKey } from "../core/factory-types.ts";
 
 /** Raw incoming webhook payload and headers prior to signature verification and parsing. */
 export interface RawWebhookRequest {
@@ -108,6 +108,8 @@ export interface TicketSource {
   claimIssue(input: { readonly ticketKey: TicketKey; readonly teamSlug: string }): Promise<void>;
   /** Posts a note on the issue; a second call with the same command id posts nothing. */
   postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void>;
+  /** What the triager and fixer read about the issue: its latest event and the signals around it (PRD 7.1). */
+  gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle>;
 }
 
 /** Sentry's short IDs carry no prefix; every other source's keys look like `linear:ENG-12` (PRD 2). */

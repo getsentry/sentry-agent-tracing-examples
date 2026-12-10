@@ -2,7 +2,8 @@
 // writes a ticket asks for. Sentry's short ID is the ticket key.
 import { SentryApiError } from "../adapters/sentry-api.ts";
 import { decodeSentryWebhook, validSentrySignature } from "../adapters/sentry-webhooks.ts";
-import type { CommandId, TicketKey } from "../core/factory-types.ts";
+import { evidenceBundle, traceIdOf } from "../adapters/sentry-evidence.ts";
+import type { CommandId, EvidenceBundle, TicketKey } from "../core/factory-types.ts";
 import { SourceCallError, type SourceIssue, type TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
 import { sentryApiOf, setupStateOf, watchedProjectsOf } from "./stage.ts";
@@ -84,6 +85,22 @@ export class SentryTicketSource implements TicketSource {
 
   async postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void> {
     await this.#call(() => sentryApiOf(this.#env).postNote(input.ticketKey, input.body, input.commandId));
+  }
+
+  async gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle> {
+    const api = sentryApiOf(this.#env);
+    const issue = await this.readIssue(ticketKey);
+    const event = await this.#call(() => api.getLatestEvent(ticketKey));
+    const traceId = traceIdOf(event);
+    // Logs add context: a read Sentry refuses (`needs_you`) is a missing signal, so the issue is still
+    // triaged; a read that may pass later fails the command, and the ticket retries it.
+    const logs = traceId
+      ? await this.#call(() => api.getTraceLogs(traceId)).catch((error: unknown) => {
+          if (error instanceof SourceCallError && error.retry === "needs_you") return null;
+          throw error;
+        })
+      : null;
+    return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, traceId, logs });
   }
 
   async #call<T>(run: () => Promise<T>): Promise<T> {
