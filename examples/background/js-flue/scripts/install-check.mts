@@ -69,7 +69,9 @@ function exportCommitted(dest: string): string {
     console.warn(`Uncommitted changes in the copied files are not tested: this copies commit ${commit}.`);
   }
   const prefix = git(cellDir, ["rev-parse", "--show-prefix"]);
-  const tar = execFileSync("git", ["archive", "--format=tar", `HEAD:${prefix}`, "--", ...paths], { cwd: cellDir, maxBuffer: 64 * 1024 * 1024 });
+  // From the top level: in a subfolder git would prefix the paths with it, inside a tree that already starts there.
+  const top = git(cellDir, ["rev-parse", "--show-toplevel"]);
+  const tar = execFileSync("git", ["archive", "--format=tar", `HEAD:${prefix}`, "--", ...paths], { cwd: top, maxBuffer: 64 * 1024 * 1024 });
   execFileSync("tar", ["-x", "-C", dest], { input: tar });
   return commit;
 }
