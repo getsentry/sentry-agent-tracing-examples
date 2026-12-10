@@ -1,0 +1,248 @@
+// One Ticket Durable Object per ticket key (PRD 5.2, 9.2): the imperative shell around the
+// pure ticket machine. Each event is saved with the new state, its commands and the alarm
+// that sends them, in one transaction; the alarm sends the commands and saves each result
+// the same way. A crash after a commit loses nothing: the alarm is part of the commit.
+import { DurableObject } from "cloudflare:workers";
+import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
+import type { CapacityGrant } from "../machines/capacity-machine.ts";
+import { intakeWebhook } from "../machines/intake.ts";
+import {
+  applyCommandResult,
+  capacityGrantToTicketEvent,
+  createTicketRecord,
+  markCommandsDispatched,
+  receiveTicketEvent,
+  type TicketControllerStepResult,
+  type TicketRecord,
+  type TicketStateKind,
+} from "../machines/ticket-machine.ts";
+import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
+import { parseUsdToMicros } from "../core/factory-config.ts";
+import { markTicket, recordDrop, recordTransition, type TicketAttributes } from "../sentry/telemetry.ts";
+import { executeCommand } from "./commands.ts";
+import { factoryConfig, loopOfProject, sentryApiOf, setupStateOf, stageOf, writesToSentry } from "./stage.ts";
+import type { FactoryWorkerEnv } from "./worker-env.ts";
+
+const RECORD_KEY = "record";
+const META_KEY = "meta";
+
+/** The most commands one alarm sends before handing over to the next alarm. */
+const MAX_COMMANDS_PER_ALARM = 20;
+
+/** Backoff for a command that failed and may pass later: 5 s, 10 s, 20 s, 40 s, 80 s. */
+function retryDelayMs(retries: number): number {
+  return 5_000 * 2 ** Math.max(0, retries - 1);
+}
+
+/** What the ticket knows about its issue beyond the machine's state. */
+interface TicketMeta {
+  readonly projectSlug?: string;
+  readonly loop?: string;
+  readonly issueId?: string;
+  readonly issueUrl?: string;
+  readonly title?: string;
+}
+
+/** A ticket as the Factory UI and tests read it: stored state only, nothing is sent. */
+export interface TicketView {
+  readonly ticketKey: string;
+  readonly state: TicketStateKind;
+  readonly attempt: number;
+  readonly stuckReason?: string;
+  readonly spendMicros: number;
+  readonly pendingCommands: readonly { readonly commandId: string; readonly kind: string; readonly retries: number }[];
+  readonly alarm: number | null;
+  readonly meta: TicketMeta;
+}
+
+export class TicketObject extends DurableObject<FactoryWorkerEnv> {
+  /** A Sentry webhook for this ticket. Returns once the event is saved (PRD 6.3). */
+  async receiveSentry(webhook: VerifiedSourceWebhook): Promise<{ readonly accepted: boolean; readonly reason?: string }> {
+    const record = await this.#load();
+    const decision = intakeWebhook({
+      setupState: setupStateOf(this.env),
+      stage: stageOf(this.env),
+      configuredProjects: [webhook.projectSlug],
+      knownTickets: { [this.#key()]: { kind: record.state.kind } },
+      ticketKeyByBranch: {},
+      factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
+      webhook: { source: "sentry", payload: webhook },
+    });
+    if (decision.kind === "drop") {
+      recordDrop(`sentry ${webhook.kind}`, decision.reason, { "factory.ticket_key": this.#key() });
+      await this.#ensureAlarm(record);
+      return { accepted: false, reason: decision.reason };
+    }
+
+    if (record.state.kind === "none") {
+      await this.#saveMeta({
+        projectSlug: webhook.projectSlug,
+        loop: loopOfProject(webhook.projectSlug),
+        ...("issueUrl" in webhook ? { issueUrl: webhook.issueUrl } : {}),
+        ...("title" in webhook ? { title: webhook.title } : {}),
+      });
+    }
+    const step = receiveTicketEvent(record, decision.event, decision.deliveryId);
+    if (step.duplicateDelivery) {
+      recordDrop(`sentry ${webhook.kind}`, "duplicate_delivery", { "factory.ticket_key": this.#key() });
+      await this.#ensureAlarm(record);
+      return { accepted: false, reason: "duplicate_delivery" };
+    }
+    await this.#commit(step, decision.event.kind, decision.deliveryId);
+    return { accepted: true };
+  }
+
+  /** Capacity granted a request this ticket made. Capacity may tell twice; the second is dropped. */
+  async capacityGranted(grant: CapacityGrant): Promise<void> {
+    const record = await this.#load();
+    const event = capacityGrantToTicketEvent({ kind: "notify_capacity_granted", grant });
+    // Keyed like a webhook delivery, so a repeated grant is dropped instead of reconciled.
+    const step = receiveTicketEvent(record, event, asDeliveryId(`grant:${grant.requestId}`));
+    if (step.duplicateDelivery) {
+      await this.#ensureAlarm(record);
+      return;
+    }
+    await this.#commit(step, "capacity_granted");
+  }
+
+  /** Stored state only; it never sends a command or touches the alarm. */
+  async view(): Promise<TicketView> {
+    const record = await this.#load();
+    return {
+      ticketKey: this.#key(),
+      state: record.state.kind,
+      attempt: record.state.attempt,
+      ...(record.state.stuckReason ? { stuckReason: record.state.stuckReason } : {}),
+      spendMicros: record.totalSpendMicros,
+      pendingCommands: record.pendingCommands.map((entry) => ({
+        commandId: entry.command.commandId,
+        kind: entry.command.kind,
+        retries: entry.retries,
+      })),
+      alarm: await this.ctx.storage.getAlarm(),
+      meta: (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {},
+    };
+  }
+
+  /** Sends every pending command, saving each result with the transition it causes. */
+  override async alarm(): Promise<void> {
+    const tried = new Set<string>();
+    for (let sent = 0; sent < MAX_COMMANDS_PER_ALARM; sent++) {
+      const record = await this.#load();
+      const entry = record.pendingCommands.find((pending) => !tried.has(pending.command.commandId));
+      if (!entry) {
+        break;
+      }
+      const { commandId } = entry.command;
+      tried.add(commandId);
+      await this.ctx.storage.put(RECORD_KEY, markCommandsDispatched(record, [commandId]));
+
+      const result = await executeCommand(entry.command, {
+        ticketKey: this.#key(),
+        capacity: this.env.CAPACITY.getByName("capacity"),
+        sentry: sentryApiOf(this.env),
+        writesToSentry: writesToSentry(this.env),
+        factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
+        issueId: () => this.#issueId(),
+      });
+
+      // Re-read: a webhook may have changed the ticket while the command ran.
+      const step = applyCommandResult(await this.#load(), commandId, entry.attempt, result);
+      if (!step.applied) {
+        recordDrop(`result of ${entry.command.kind}`, step.droppedReason ?? "not_applied", {
+          "factory.ticket_key": this.#key(),
+          "factory.command_id": commandId,
+        });
+      }
+      await this.#commit(step, `${entry.command.kind}: ${result.kind}`, undefined, { fromAlarm: true });
+    }
+    await this.#scheduleAfterAlarm();
+  }
+
+  #key(): TicketKey {
+    const name = this.ctx.id.name;
+    if (!name) {
+      throw new Error("TicketObject must be addressed by name (the ticket key)");
+    }
+    return asTicketKey(name);
+  }
+
+  async #load(): Promise<TicketRecord> {
+    return (
+      (await this.ctx.storage.get<TicketRecord>(RECORD_KEY)) ??
+      createTicketRecord(this.#key(), { budgetLimitMicros: parseUsdToMicros(factoryConfig.rules.ticketBudget) })
+    );
+  }
+
+  async #saveMeta(update: TicketMeta): Promise<void> {
+    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
+    await this.ctx.storage.put(META_KEY, { ...meta, ...update });
+  }
+
+  async #issueId(): Promise<string> {
+    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
+    if (meta.issueId) {
+      return meta.issueId;
+    }
+    const issue = await sentryApiOf(this.env).getIssueByShortId(this.#key());
+    await this.#saveMeta({ issueId: issue.issueId, issueUrl: issue.url, title: issue.title });
+    return issue.issueId;
+  }
+
+  /**
+   * Saves a step and, in the same transaction, the alarm that sends its commands. Outside an
+   * alarm the alarm is set to now; inside one, the loop sends new commands itself and
+   * `#scheduleAfterAlarm` sets the next wake-up.
+   */
+  async #commit(
+    step: TicketControllerStepResult,
+    reason: string,
+    deliveryId?: string,
+    options: { readonly fromAlarm?: boolean } = {},
+  ): Promise<void> {
+    await this.ctx.storage.transaction(async (txn) => {
+      await txn.put(RECORD_KEY, step.record);
+      if (!options.fromAlarm && step.record.pendingCommands.length > 0) {
+        await txn.setAlarm(Date.now());
+      }
+    });
+    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
+    const ticket = this.#attributes(step.record, meta, deliveryId);
+    if (step.transition && step.transition.from !== step.transition.to) {
+      recordTransition(ticket, step.transition.from, reason);
+    } else {
+      markTicket(ticket);
+    }
+  }
+
+  async #ensureAlarm(record: TicketRecord): Promise<void> {
+    // Every call re-arms the alarm while work is pending, as a second guard (PRD 6.7).
+    if (record.pendingCommands.length > 0 && (await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now());
+    }
+  }
+
+  async #scheduleAfterAlarm(): Promise<void> {
+    const record = await this.#load();
+    if (record.pendingCommands.length === 0) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    const retries = Math.max(...record.pendingCommands.map((entry) => entry.retries));
+    await this.ctx.storage.setAlarm(Date.now() + retryDelayMs(retries));
+  }
+
+  #attributes(record: TicketRecord, meta: TicketMeta, deliveryId?: string): TicketAttributes {
+    return {
+      ticketKey: this.#key(),
+      attempt: record.state.attempt,
+      state: record.state.kind,
+      spendMicros: record.totalSpendMicros,
+      ...(meta.loop ? { loop: meta.loop } : {}),
+      ...(record.state.targetRepo ? { repo: record.state.targetRepo } : {}),
+      ...(deliveryId ?? record.state.triggerDeliveryId
+        ? { deliveryId: deliveryId ?? record.state.triggerDeliveryId }
+        : {}),
+    };
+  }
+}

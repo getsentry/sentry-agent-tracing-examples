@@ -11,8 +11,7 @@
     "lint": "oxlint",
     "test": "vitest run",
     "stage:deploy": "alchemy deploy",
-    "stage:destroy": "alchemy destroy",
-    "proto:p2": "FACTORY_LIVE_TESTS=1 vitest run src/proto/p2-conformance.live.test.ts"
+    "stage:destroy": "alchemy destroy"
   },
   "dependencies": {
     "@earendil-works/chord": "1.8.0",

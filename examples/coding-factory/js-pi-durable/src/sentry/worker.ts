@@ -11,7 +11,7 @@ function factorySentryOptions(env: SentryEnv): CloudflareOptions {
   return {
     ...createSentryBaselineOptions(env),
     // sentry-manual: trace-propagation-bindings
-    rpcTracePropagationBindings: ["TICKET", "AGENT", "SANDBOX"],
+    rpcTracePropagationBindings: ["TICKET", "CAPACITY", "INBOX"],
   };
 }
 

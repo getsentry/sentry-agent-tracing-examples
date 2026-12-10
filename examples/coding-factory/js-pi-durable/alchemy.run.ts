@@ -1,54 +1,87 @@
-// Step 2 stack: one Worker on a preview stage with the three prototypes (PRD.md
-// section 15). Deploy with `pnpm stage:deploy --stage pr-<N>`.
+// The factory's stack (PRD 5.2): the Worker with its Durable Objects on Cloudflare, and the
+// Sentry objects the factory owns. Deploy with `pnpm stage:deploy --stage <prod|pr-N>`.
 import * as Alchemy from "alchemy";
+import * as Output from "alchemy/Output";
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import config from "./factory.config.ts";
+import { r2State } from "./infra/r2-state.ts";
+import { HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
+import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
 
-export const SandboxImage = Cloudflare.Container("SandboxImage", {
-  schedulingPolicy: "durable_object",
-  context: `${import.meta.dirname}/container`,
+/** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
+const WORKERS_DEV_SUBDOMAIN = "sentry-internal";
+
+/** Every Sentry project any loop watches. */
+const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.projects))];
+
+export const Factory = Effect.gen(function* () {
+  const stage = yield* Alchemy.Stage;
+  const workerName = `coding-factory-${stage}`;
+  // The integration needs the Worker's URL and the Worker needs the integration's secret, so
+  // the URL comes from the Worker's fixed name rather than from the deployed Worker.
+  const webhookUrl = `https://${workerName}.${WORKERS_DEV_SUBDOMAIN}.workers.dev/api/webhooks/sentry`;
+  // `prod` takes issues assigned to `factory`; a preview stage has its own team, so assigning
+  // an issue to hand it to `prod` doesn't start a rehearsal too.
+  const teamSlug = stage === "prod" ? "factory" : `factory-${stage}`;
+
+  const team = yield* SentryTeam("FactoryTeam", { org: config.sentryOrg, slug: teamSlug, projects: watchedProjects });
+  const integration = yield* SentryIntegration("Integration", {
+    org: config.sentryOrg,
+    name: `coding-factory ${stage}`,
+    webhookUrl,
+  });
+
+  const projectIds: { readonly slug: string; readonly id: Output.Output<string> }[] = [];
+  for (const [loopName, loop] of Object.entries(config.loops)) {
+    for (const project of loop.source.projects) {
+      const alert = yield* HandoffAlert(`Handoff-${loopName}-${project}`, {
+        org: config.sentryOrg,
+        name: `${HANDOFF_ALERT_PREFIX} ${stage}`,
+        project,
+        sentryAppId: integration.sentryAppId,
+        monitors: loop.source.takeIssuesFrom,
+        seenAtLeast: loop.source.only.seenAtLeast,
+        within: loop.source.only.within,
+      });
+      projectIds.push({ slug: project, id: alert.projectId });
+    }
+  }
+
+  const website = yield* Cloudflare.Website.EffectUI("Factory", {
+    name: workerName,
+    main: "src/worker.ts",
+    assets: { runWorkerFirst: ["/api/*"] },
+    env: {
+      TICKET: Cloudflare.DurableObject("TicketObject"),
+      CAPACITY: Cloudflare.DurableObject("CapacityObject"),
+      INBOX: Cloudflare.DurableObject("IssueInboxObject"),
+      SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
+      SENTRY_WEBHOOK_SECRET: integration.clientSecret,
+      SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN"),
+      SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(Config.withDefault("https://sentry.io/api/0")),
+      // `{ "<project id>": "<slug>" }`: the hand-off alert's webhook names its project by id.
+      FACTORY_PROJECTS: Output.all(...projectIds.map((project) => project.id)).pipe(
+        Output.map((ids: string[]) => JSON.stringify(Object.fromEntries(ids.map((id, i) => [id, projectIds[i]?.slug])))),
+      ),
+      FACTORY_TEAM_SLUG: team.slug,
+      FACTORY_STAGE: stage,
+    },
+  });
+
+  return { url: website.url, webhookUrl, integration: integration.slug };
 });
-
-export const ProtoToken = Alchemy.Random("ProtoToken");
-
-export const Factory = Cloudflare.Website.EffectUI(
-  "Factory",
-  Effect.gen(function* () {
-    const stage = yield* Alchemy.Stage;
-    const protoToken = yield* ProtoToken;
-    return {
-      main: "src/proto/worker.ts",
-      assets: { runWorkerFirst: ["/api/*"] },
-      env: {
-        TICKET: Cloudflare.DurableObject("TicketProto"),
-        AGENT: Cloudflare.DurableObject("AgentProto"),
-        SANDBOX: Cloudflare.DurableObject("SandboxProto", { containers: [SandboxImage] }),
-        SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
-        OPENROUTER_API_KEY: Config.Redacted("OPENROUTER_API_KEY"),
-        SENTRY_WEBHOOK_SECRET: Config.Redacted("SENTRY_WEBHOOK_SECRET"),
-        MODEL_BASE_URL: Config.String("MODEL_BASE_URL").pipe(
-          Config.withDefault("https://openrouter.ai/api/v1"),
-        ),
-        FACTORY_STAGE: stage,
-        PROTO_TOKEN: protoToken.text,
-      },
-    };
-  }),
-);
-
-export type FactoryEnv = Cloudflare.InferEnv<typeof Factory>;
 
 export default Alchemy.Stack(
   "CodingFactory",
   {
-    providers: Cloudflare.providers(),
-    // Local state for the prototype stage: creating the remote state store needs an account
-    // Secrets Store, which only an admin of the Sentry Dev account can add.
-    state: Alchemy.localState(),
+    providers: Layer.mergeAll(Cloudflare.providers(), sentryProviders()),
+    // Alchemy state lives in an R2 bucket in the Sentry Internal account, its secrets sealed
+    // with ALCHEMY_STATE_PASSPHRASE (infra/r2-state.ts says why not Alchemy's Cloudflare store).
+    state: r2State({ bucket: "coding-factory-alchemy-state" }).pipe(Layer.provide(passphraseEncryption().pipe(Layer.orDie))),
   },
-  Effect.gen(function* () {
-    const factory = yield* Factory;
-    return { url: factory.url };
-  }),
+  Factory,
 );
