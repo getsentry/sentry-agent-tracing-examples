@@ -108,9 +108,8 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       const delivered = new Set(outbox.filter((grant) => !undelivered.includes(grant)).map((grant) => grant.requestId));
       const remaining = current.filter((grant) => !delivered.has(grant.requestId));
       await txn.put(OUTBOX_KEY, remaining);
-      // Delivery may have run past midnight; then the new day starts now, not tomorrow.
-      const stored = await txn.get<CapacityState>(STATE_KEY);
-      const dayChanged = stored !== undefined && utcDay(Date.now()) > stored.dayKey;
+      // Delivery may have run past midnight; then the new day and its check-in start now.
+      const dayChanged = (await txn.get<string>(CHECKED_IN_KEY)) !== utcDay(Date.now());
       await txn.setAlarm(
         remaining.length > 0
           ? Date.now() + RETRY_GRANT_AFTER_MS
