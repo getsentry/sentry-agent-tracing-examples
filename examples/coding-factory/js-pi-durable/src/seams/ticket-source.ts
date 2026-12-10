@@ -1,10 +1,8 @@
-import type {
-  CommandId,
-  DeliveryId,
-  EvidenceBundle,
-  IssueStatus,
-  TicketKey,
-} from "../core/factory-types.ts";
+// Where tickets come from (PRD 8, `defineSource`). Sentry is the only source today
+// (src/runtime/sentry-source.ts); a Linear or GitHub Issues source implements the same interface
+// and gets its own `/api/webhooks/<name>` route. Nothing past this seam knows which source a
+// ticket came from.
+import type { CommandId, DeliveryId, IssueStatus, TicketKey } from "../core/factory-types.ts";
 
 /** Raw incoming webhook payload and headers prior to signature verification and parsing. */
 export interface RawWebhookRequest {
@@ -12,14 +10,17 @@ export interface RawWebhookRequest {
   readonly rawBody: string;
 }
 
-/** Verified issue webhook decoded by a TicketSource implementation. */
-export type VerifiedSourceWebhook =
+/** One verified delivery from a source, in the factory's words. `issue` is the source's item. */
+export type SourceWebhook =
   | {
-      readonly kind: "event_alert";
+      /** The source's own rule handed the issue over, such as a Sentry alert. */
+      readonly kind: "handed_off";
       readonly deliveryId: DeliveryId;
       readonly ticketKey: TicketKey;
       readonly projectSlug: string;
-      readonly monitorName?: string;
+      /** The rule's name, as the source shows it. */
+      readonly handedOffBy: string;
+      /** True when someone pointed a rule the factory didn't create at it (PRD 7.2). */
       readonly routedOutsideConfig: boolean;
       readonly issueUrl: string;
       readonly title: string;
@@ -55,10 +56,11 @@ export type VerifiedSourceWebhook =
       readonly projectSlug: string;
     }
   | {
-      readonly kind: "issue_unresolved";
+      readonly kind: "issue_reopened";
       readonly deliveryId: DeliveryId;
       readonly ticketKey: TicketKey;
       readonly projectSlug: string;
+      /** The problem came back on its own, as opposed to a person reopening it. */
       readonly regressed: boolean;
     }
   | {
@@ -70,8 +72,8 @@ export type VerifiedSourceWebhook =
       readonly isBotAuthor: boolean;
     };
 
-/** Current issue status read directly from the issue tracker during reconcile. */
-export interface SourceIssueSnapshot {
+/** An issue's current state, read from its source. */
+export interface SourceIssue {
   readonly ticketKey: TicketKey;
   readonly status: IssueStatus;
   readonly issueUrl: string;
@@ -79,28 +81,37 @@ export interface SourceIssueSnapshot {
   readonly projectSlug: string;
 }
 
-/** Parameters for idempotently claiming an issue for the factory. */
-export interface ClaimIssueInput {
-  readonly ticketKey: TicketKey;
-  readonly teamSlug: string;
-  readonly commandId: CommandId;
+/** A failed call to a source: `retryable` may pass later; `needs_you` won't until a person acts. */
+export class SourceCallError extends Error {
+  constructor(
+    readonly retry: "retryable" | "needs_you",
+    readonly reason: string,
+  ) {
+    super(reason);
+    this.name = "SourceCallError";
+  }
 }
 
-/** Parameters for posting an idempotent status or findings note on an issue. */
-export interface PostIssueNoteInput {
-  readonly ticketKey: TicketKey;
-  readonly body: string;
-  readonly commandId: CommandId;
-}
-
-/** Seam interface for issue trackers (default: Sentry) supplying work and evidence to Loop 1. */
+/** One system tickets come from. Evidence gathering joins it with the agents (PR 3b). */
 export interface TicketSource {
+  /** Its webhook route is `/api/webhooks/<name>`; its ticket keys are `<name>:<id>`, except Sentry's. */
   readonly name: string;
+  /** The projects this stage takes issues from. */
   readonly projects: readonly string[];
-  readonly takeIssuesFrom: readonly string[];
-  decodeWebhook(request: RawWebhookRequest): Promise<VerifiedSourceWebhook | null>;
-  gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle>;
-  readIssueStatus(ticketKey: TicketKey): Promise<SourceIssueSnapshot>;
-  claimIssue(input: ClaimIssueInput): Promise<void>;
-  postIssueNote(input: PostIssueNoteInput): Promise<void>;
+  /**
+   * Verifies one delivery and hands it on, answering once it's saved (PRD 6.3). The source may
+   * keep it first when it can't name the ticket yet, as Sentry's Issue Inbox does.
+   */
+  receiveWebhook(request: Request): Promise<Response>;
+  readIssue(ticketKey: TicketKey): Promise<SourceIssue>;
+  /** Marks the issue as the factory's, idempotently. */
+  claimIssue(input: { readonly ticketKey: TicketKey; readonly teamSlug: string }): Promise<void>;
+  /** Posts a note on the issue; a second call with the same command id posts nothing. */
+  postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void>;
+}
+
+/** Sentry's short IDs carry no prefix; every other source's keys look like `linear:ENG-12` (PRD 2). */
+export function sourceNameOfTicketKey(ticketKey: TicketKey): string {
+  const colon = ticketKey.indexOf(":");
+  return colon > 0 ? ticketKey.slice(0, colon) : "sentry";
 }

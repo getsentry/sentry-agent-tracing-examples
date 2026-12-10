@@ -1129,6 +1129,12 @@ What 3a decided and found:
   had no spans. A `tracesSampler` samples that route itself
   (`webhook-ignores-unsampled-parent`, drafted upstream in
   `docs/system/drafts/sentry-webhooks-propagate-unsampled-trace.md`).
+- **Sentry is one ticket source.** The Worker routes `/api/webhooks/<source>` to
+  that source's `TicketSource` (`src/seams/ticket-source.ts`), and tickets
+  claim, note and read their issue through the source named by their key, so
+  intake, tickets and commands don't depend on Sentry. A Linear or GitHub
+  Issues source adds one class and one line in `src/runtime/sources.ts`; the
+  config's `source:` is still typed as `sentry()` until `defineSource` (step 6).
 - **Preview stages don't write to Sentry issues.** Only `prod` claims issues
   and posts notes; a preview stage logs what it would have done.
 - **Checked live on `pr-44`:** assigning `CODING-FACTORY-FIXTURE-PROD-2` to

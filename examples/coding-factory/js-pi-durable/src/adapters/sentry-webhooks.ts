@@ -2,7 +2,7 @@
 // Shapes checked against real deliveries recorded on 2026-12-10 (fixtures/).
 import * as Schema from "effect/Schema";
 import { asDeliveryId, asTicketKey, type DeliveryId } from "../core/factory-types.ts";
-import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
+import type { SourceWebhook } from "../seams/ticket-source.ts";
 
 /** The name every hand-off alert the factory creates starts with (alchemy.run.ts). */
 export const HANDOFF_ALERT_PREFIX = "factory: hand-off";
@@ -30,7 +30,7 @@ export type IssueIdWebhook =
 
 /** What one delivery becomes before intake: a ticket webhook, one that needs the short ID, or nothing. */
 export type DecodedSentryWebhook =
-  | { readonly route: "ticket"; readonly webhook: Exclude<VerifiedSourceWebhook, { kind: "event_alert" | "issue_comment" }> }
+  | { readonly route: "ticket"; readonly webhook: Exclude<SourceWebhook, { kind: "handed_off" | "issue_comment" }> }
   | { readonly route: "inbox"; readonly webhook: IssueIdWebhook }
   | { readonly route: "drop"; readonly reason: string };
 
@@ -180,7 +180,7 @@ export function decodeSentryWebhook(
     case "unresolved":
       return {
         route: "ticket",
-        webhook: { kind: "issue_unresolved", ...common, regressed: issue.substatus === "regressed" },
+        webhook: { kind: "issue_reopened", ...common, regressed: issue.substatus === "regressed" },
       };
     default:
       return { route: "drop", reason: `unhandled_issue_action:${action}` };

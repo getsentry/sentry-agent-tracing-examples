@@ -16,11 +16,12 @@ import {
   type TicketRecord,
   type TicketStateKind,
 } from "../machines/ticket-machine.ts";
-import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
+import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import { markTicket, recordDrop, recordTransition, type TicketAttributes } from "../sentry/telemetry.ts";
 import { executeCommand } from "./commands.ts";
-import { factoryConfig, loopOfProject, sentryApiOf, setupStateOf, stageOf, watchedProjectsOf, writesToSentry } from "./stage.ts";
+import { ticketSourceOf } from "./sources.ts";
+import { factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const RECORD_KEY = "record";
@@ -38,7 +39,6 @@ function retryDelayMs(retries: number): number {
 interface TicketMeta {
   readonly projectSlug?: string;
   readonly loop?: string;
-  readonly issueId?: string;
   readonly issueUrl?: string;
   readonly title?: string;
 }
@@ -56,20 +56,21 @@ export interface TicketView {
 }
 
 export class TicketObject extends DurableObject<FactoryWorkerEnv> {
-  /** A Sentry webhook for this ticket. Returns once the event is saved (PRD 6.3). */
-  async receiveSentry(webhook: VerifiedSourceWebhook): Promise<{ readonly accepted: boolean; readonly reason?: string }> {
+  /** A webhook from this ticket's source. Returns once the event is saved (PRD 6.3). */
+  async receive(webhook: SourceWebhook): Promise<{ readonly accepted: boolean; readonly reason?: string }> {
     const record = await this.#load();
+    const source = ticketSourceOf(this.env, this.#key());
     const decision = intakeWebhook({
       setupState: setupStateOf(this.env),
       stage: stageOf(this.env),
-      configuredProjects: [...watchedProjectsOf(this.env).slugs],
+      configuredProjects: source.projects,
       knownTickets: { [this.#key()]: { kind: record.state.kind } },
       ticketKeyByBranch: {},
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
-      webhook: { source: "sentry", payload: webhook },
+      webhook: { from: "source", payload: webhook },
     });
     if (decision.kind === "drop") {
-      recordDrop(`sentry ${webhook.kind}`, decision.reason, { "factory.ticket_key": this.#key() });
+      recordDrop(`${source.name} ${webhook.kind}`, decision.reason, { "factory.ticket_key": this.#key() });
       await this.#ensureAlarm(record);
       return { accepted: false, reason: decision.reason };
     }
@@ -84,7 +85,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     }
     const step = receiveTicketEvent(record, decision.event, decision.deliveryId);
     if (step.duplicateDelivery) {
-      recordDrop(`sentry ${webhook.kind}`, "duplicate_delivery", { "factory.ticket_key": this.#key() });
+      recordDrop(`${source.name} ${webhook.kind}`, "duplicate_delivery", { "factory.ticket_key": this.#key() });
       await this.#ensureAlarm(record);
       return { accepted: false, reason: "duplicate_delivery" };
     }
@@ -140,10 +141,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       const result = await executeCommand(entry.command, {
         ticketKey: this.#key(),
         capacity: this.env.CAPACITY.getByName("capacity"),
-        sentry: sentryApiOf(this.env),
-        writesToSentry: writesToSentry(this.env),
+        source: ticketSourceOf(this.env, this.#key()),
+        writesToSource: writesToSource(this.env),
         factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
-        issueId: () => this.#issueId(),
       });
 
       // Re-read: a webhook may have changed the ticket while the command ran.
@@ -177,16 +177,6 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   async #saveMeta(update: TicketMeta): Promise<void> {
     const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
     await this.ctx.storage.put(META_KEY, { ...meta, ...update });
-  }
-
-  async #issueId(): Promise<string> {
-    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
-    if (meta.issueId) {
-      return meta.issueId;
-    }
-    const issue = await sentryApiOf(this.env).getIssueByShortId(this.#key());
-    await this.#saveMeta({ issueId: issue.issueId, issueUrl: issue.url, title: issue.title });
-    return issue.issueId;
   }
 
   /**

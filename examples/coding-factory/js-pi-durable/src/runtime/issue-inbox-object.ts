@@ -1,4 +1,4 @@
-// One inbox per Sentry issue id, for the webhooks that name an issue only by its numeric id:
+// Part of the Sentry ticket source (sentry-source.ts). One inbox per Sentry issue id, for the webhooks that name an issue only by its numeric id:
 // the hand-off alert (`event_alert`) and issue comments. The inbox saves the webhook before
 // the Worker answers Sentry, then its alarm reads the issue's short ID (the ticket key) and
 // hands the webhook to that ticket. Reading the issue inside the request would put a Sentry
@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import { SentryApiError } from "../adapters/sentry-api.ts";
 import { HANDOFF_ALERT_PREFIX, type IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
 import { asTicketKey } from "../core/factory-types.ts";
-import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
+import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import { sentryApiOf, watchedProjectsOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
@@ -69,7 +69,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
           recordDrop(`sentry ${webhook.kind}`, `issue_${issue.status}`, { "factory.issue_id": webhook.issueId });
           continue;
         }
-        await this.env.TICKET.getByName(issue.shortId).receiveSentry(toTicketWebhook(webhook, issue));
+        await this.env.TICKET.getByName(issue.shortId).receive(toTicketWebhook(webhook, issue));
       } catch (error) {
         const reason = error instanceof SentryApiError ? error.reason : error instanceof Error ? error.message : String(error);
         recordDrop(`sentry ${webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, {
@@ -110,7 +110,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
   }
 }
 
-function toTicketWebhook(webhook: IssueIdWebhook, issue: IssueRef): VerifiedSourceWebhook {
+function toTicketWebhook(webhook: IssueIdWebhook, issue: IssueRef): SourceWebhook {
   const common = {
     deliveryId: webhook.deliveryId,
     ticketKey: asTicketKey(issue.shortId),
@@ -120,9 +120,9 @@ function toTicketWebhook(webhook: IssueIdWebhook, issue: IssueRef): VerifiedSour
     return { kind: "issue_comment", ...common, commentBody: webhook.commentBody, isBotAuthor: webhook.isBotAuthor };
   }
   return {
-    kind: "event_alert",
+    kind: "handed_off",
     ...common,
-    monitorName: webhook.ruleName,
+    handedOffBy: webhook.ruleName,
     // An alert someone else pointed at the factory by hand (PRD 7.2): accepted, and logged as such.
     routedOutsideConfig: !webhook.ruleName.startsWith(HANDOFF_ALERT_PREFIX),
     issueUrl: issue.url,

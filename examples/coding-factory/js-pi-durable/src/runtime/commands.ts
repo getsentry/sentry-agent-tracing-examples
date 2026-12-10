@@ -1,19 +1,18 @@
 // Runs one ticket command and turns the outcome into a result for the ticket machine
 // (PRD 6.7). Every command here is safe to send twice.
-import { SentryApiError, type SentryApi } from "../adapters/sentry-api.ts";
 import { ZERO_USD_MICROS, type TicketKey } from "../core/factory-types.ts";
 import type { CommandExecutionResult, TicketCommand } from "../machines/ticket-machine.ts";
+import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import type { CapacityObject } from "./capacity-object.ts";
 
 export interface CommandContext {
   readonly ticketKey: TicketKey;
   readonly capacity: DurableObjectStub<CapacityObject>;
-  readonly sentry: SentryApi;
-  readonly writesToSentry: boolean;
+  /** Where the ticket came from: its issue is read, claimed and noted there. */
+  readonly source: TicketSource;
+  readonly writesToSource: boolean;
   readonly factoryTeamSlug: string;
-  /** The issue's numeric id, read once by short ID and kept on the ticket. */
-  readonly issueId: () => Promise<string>;
 }
 
 /** What a later Step 3 pull request adds, by command. Until then the ticket stops in `stuck`. */
@@ -34,7 +33,7 @@ export async function executeCommand(
   try {
     return await run(command, context);
   } catch (error) {
-    if (error instanceof SentryApiError) {
+    if (error instanceof SourceCallError) {
       return error.retry === "retryable"
         ? { kind: "retryable_error", reason: error.reason }
         : { kind: "needs_you_error", reason: error.reason };
@@ -66,24 +65,26 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       return { kind: "collect_result", finished: true, costMicros: ZERO_USD_MICROS };
 
     case "claim_issue":
-      if (!context.writesToSentry) {
-        recordDrop("claim_issue", "preview stage: no writes to Sentry", { "factory.ticket_key": context.ticketKey });
+      if (!context.writesToSource) {
+        recordDrop("claim_issue", `preview stage: no writes to ${context.source.name}`, {
+          "factory.ticket_key": context.ticketKey,
+        });
         return { kind: "ack" };
       }
-      await context.sentry.assignToTeam(await context.issueId(), context.factoryTeamSlug);
+      await context.source.claimIssue({ ticketKey: context.ticketKey, teamSlug: context.factoryTeamSlug });
       return { kind: "ack" };
     case "note_issue":
-      if (!context.writesToSentry) {
-        recordDrop("note_issue", "preview stage: no writes to Sentry", {
+      if (!context.writesToSource) {
+        recordDrop("note_issue", `preview stage: no writes to ${context.source.name}`, {
           "factory.ticket_key": context.ticketKey,
           "factory.note": command.body.slice(0, 500),
         });
         return { kind: "ack" };
       }
-      await context.sentry.postNote(await context.issueId(), command.body, command.commandId);
+      await context.source.postNote({ ticketKey: context.ticketKey, body: command.body, commandId: command.commandId });
       return { kind: "ack" };
     case "reconcile": {
-      const issue = await context.sentry.getIssueByShortId(context.ticketKey);
+      const issue = await context.source.readIssue(context.ticketKey);
       // PR state arrives with the GitHub App (PR 3c); until then no ticket can have a PR.
       return { kind: "reconcile_snapshot", snapshot: { issueStatus: issue.status, prStatus: "none" } };
     }

@@ -1,6 +1,6 @@
 import type { DeliveryId, FactoryStage, TicketKey } from "../core/factory-types.ts";
 import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
-import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
+import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseFactoryBranchName } from "./command-id.ts";
 import { isFactoryReadyForWebhooks, type SetupState } from "./setup-machine.ts";
 import type { TicketEvent, TicketStateKind } from "./ticket-machine.ts";
@@ -36,7 +36,7 @@ export type IntakeDecision =
       readonly event: TicketEvent;
     };
 
-/** Inputs inspected by intakeWebhook to classify a verified Sentry or GitHub webhook. */
+/** Inputs inspected by intakeWebhook to classify a verified ticket-source or forge webhook. */
 export interface IntakeInput {
   readonly setupState: SetupState;
   readonly stage: FactoryStage;
@@ -48,8 +48,8 @@ export interface IntakeInput {
   readonly ticketKeyByRepoBranch?: Readonly<Record<string, TicketKey>>;
   readonly factoryTeamSlug?: string;
   readonly webhook:
-    | { readonly source: "sentry"; readonly payload: VerifiedSourceWebhook }
-    | { readonly source: "github"; readonly payload: VerifiedForgeWebhook };
+    | { readonly from: "source"; readonly payload: SourceWebhook }
+    | { readonly from: "forge"; readonly payload: VerifiedForgeWebhook };
 }
 
 function hasExistingTicket(
@@ -60,7 +60,7 @@ function hasExistingTicket(
   return Boolean(existing && existing.kind !== "none");
 }
 
-/** Pure function routing one verified Sentry or GitHub webhook to a ticket event or drop reason (PRD section 6.3). */
+/** Pure function routing one verified ticket-source or forge webhook to a ticket event or drop reason (PRD section 6.3). */
 export function intakeWebhook(input: IntakeInput): IntakeDecision {
   const deliveryId = input.webhook.payload.deliveryId;
   if (!isFactoryReadyForWebhooks(input.setupState)) {
@@ -69,7 +69,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
 
   const factoryTeamSlug = input.factoryTeamSlug ?? "factory";
 
-  if (input.webhook.source === "sentry") {
+  if (input.webhook.from === "source") {
     const payload = input.webhook.payload;
     if (!input.configuredProjects.includes(payload.projectSlug)) {
       return { kind: "drop", deliveryId, reason: "unconfigured_project" };
@@ -79,7 +79,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
     const target: "new" | "existing" = exists ? "existing" : "new";
 
     switch (payload.kind) {
-      case "event_alert":
+      case "handed_off":
         return {
           kind: "deliver",
           deliveryId,
@@ -90,7 +90,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             kind: "alert_fired",
             issueUrl: payload.issueUrl,
             title: payload.title,
-            monitorName: payload.monitorName,
+            handedOffBy: payload.handedOffBy,
           },
         };
 
@@ -154,7 +154,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           event: { kind: "issue_ignored" },
         };
 
-      case "issue_unresolved":
+      case "issue_reopened":
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }

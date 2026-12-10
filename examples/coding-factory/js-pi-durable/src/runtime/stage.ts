@@ -59,9 +59,9 @@ export function sentryApiOf(env: FactoryWorkerEnv): SentryApi {
 }
 
 /**
- * A preview stage rehearses: real reads, but no writes to Sentry (PRD 2, "rehearsal"), so it
- * can't claim or note an issue that `prod` owns.
+ * A preview stage rehearses: real reads, but no writes to a ticket's source (PRD 2,
+ * "rehearsal"), so it can't claim or note an issue that `prod` owns.
  */
-export function writesToSentry(env: FactoryWorkerEnv): boolean {
+export function writesToSource(env: FactoryWorkerEnv): boolean {
   return stageOf(env) === "prod";
 }

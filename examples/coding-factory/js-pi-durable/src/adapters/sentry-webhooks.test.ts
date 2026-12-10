@@ -41,7 +41,7 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
     });
     expect(decode(regressed)).toMatchObject({
       route: "ticket",
-      webhook: { kind: "issue_unresolved", ticketKey: "CODING-FACTORY-FIXTURE-PROD-1", regressed: true },
+      webhook: { kind: "issue_reopened", ticketKey: "CODING-FACTORY-FIXTURE-PROD-1", regressed: true },
     });
   });
 
