@@ -8,7 +8,7 @@ import { SentryApiError } from "../adapters/sentry-api.ts";
 import { HANDOFF_ALERT_PREFIX, type IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
 import { asTicketKey } from "../core/factory-types.ts";
 import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
-import { recordDrop } from "../sentry/telemetry.ts";
+import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import { sentryApiOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
@@ -26,6 +26,7 @@ interface IssueRef {
   readonly shortId: string;
   readonly title: string;
   readonly url: string;
+  readonly status: "unresolved" | "resolved" | "ignored";
 }
 
 export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
@@ -53,14 +54,23 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     const pending = (await this.ctx.storage.get<PendingDelivery[]>(PENDING_KEY)) ?? [];
     const failed: PendingDelivery[] = [];
     for (const delivery of pending) {
+      const { webhook } = delivery;
       try {
-        const issue = await this.#issue(delivery.webhook.issueId);
-        await this.env.TICKET.getByName(issue.shortId).receiveSentry(toTicketWebhook(delivery.webhook, issue));
+        // An alert may have waited here while the issue was resolved, so read its status fresh.
+        const issue = await this.#issue(webhook.issueId, { fresh: webhook.kind === "event_alert" });
+        if (webhook.kind === "event_alert" && issue.status !== "unresolved") {
+          recordDrop(`sentry ${webhook.kind}`, `issue_${issue.status}`, { "factory.issue_id": webhook.issueId });
+          continue;
+        }
+        await this.env.TICKET.getByName(issue.shortId).receiveSentry(toTicketWebhook(webhook, issue));
       } catch (error) {
-        const reason = error instanceof SentryApiError || error instanceof Error ? error.message : String(error);
-        recordDrop(`sentry ${delivery.webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, {
-          "factory.issue_id": delivery.webhook.issueId,
+        const reason = error instanceof SentryApiError ? error.reason : error instanceof Error ? error.message : String(error);
+        recordDrop(`sentry ${webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, {
+          "factory.issue_id": webhook.issueId,
         });
+        if (error instanceof SentryApiError && error.retry === "needs_you" && delivery.tries === 0) {
+          reportNeedsYou(`issue ${webhook.issueId}`, reason);
+        }
         failed.push({ ...delivery, tries: delivery.tries + 1 });
       }
     }
@@ -80,13 +90,13 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     });
   }
 
-  async #issue(issueId: string): Promise<IssueRef> {
+  async #issue(issueId: string, options: { readonly fresh: boolean }): Promise<IssueRef> {
     const cached = await this.ctx.storage.get<IssueRef>(ISSUE_KEY);
-    if (cached) {
+    if (cached && !options.fresh) {
       return cached;
     }
     const issue = await sentryApiOf(this.env).getIssue(issueId);
-    const ref = { shortId: issue.shortId, title: issue.title, url: issue.url };
+    const ref = { shortId: issue.shortId, title: issue.title, url: issue.url, status: issue.status };
     await this.ctx.storage.put(ISSUE_KEY, ref);
     return ref;
   }

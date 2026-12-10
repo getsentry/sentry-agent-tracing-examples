@@ -57,19 +57,26 @@ export interface SentryTeamProps {
   readonly projects: readonly string[];
 }
 
-export type SentryTeam = Resource<"Factory.SentryTeam", SentryTeamProps, { teamId: string; slug: string }>;
+export type SentryTeam = Resource<
+  "Factory.SentryTeam",
+  SentryTeamProps,
+  { teamId: string; slug: string; /** False when the team existed before; destroy then leaves it. */ created: boolean }
+>;
 export const SentryTeam = Resource<SentryTeam>("Factory.SentryTeam");
 
 export const SentryTeamProvider = () =>
   Provider.succeed(SentryTeam, {
-    read: ({ olds }) =>
+    read: ({ olds, output }) =>
       call<{ id: string; slug: string }>("GET", `/teams/${olds.org}/${olds.slug}/`).pipe(
-        Effect.map((team) => (team ? { teamId: team.id, slug: team.slug } : undefined)),
+        Effect.map((team) => (team && output ? { ...output, teamId: team.id, slug: team.slug } : undefined)),
       ),
-    reconcile: ({ news, olds }) =>
+    reconcile: ({ news, olds, output }) =>
       Effect.gen(function* () {
         let team = yield* call<{ id: string; slug: string }>("GET", `/teams/${news.org}/${news.slug}/`);
+        // State saved before `created` existed only came from teams this stack made.
+        let created = output ? (output.created ?? true) : false;
         if (!team) {
+          created = true;
           team = yield* call<{ id: string; slug: string }>("POST", `/organizations/${news.org}/teams/`, {
             slug: news.slug,
             name: news.slug,
@@ -83,9 +90,18 @@ export const SentryTeamProvider = () =>
             yield* call("DELETE", `/projects/${news.org}/${project}/teams/${news.slug}/`);
           }
         }
-        return { teamId: team.id, slug: team.slug };
+        return { teamId: team.id, slug: team.slug, created };
       }),
-    delete: ({ olds }) => call("DELETE", `/teams/${olds.org}/${olds.slug}/`).pipe(Effect.asVoid),
+    delete: ({ olds, output }) =>
+      Effect.gen(function* () {
+        if (output.created) {
+          yield* call("DELETE", `/teams/${olds.org}/${olds.slug}/`);
+          return;
+        }
+        for (const project of olds.projects) {
+          yield* call("DELETE", `/projects/${olds.org}/${project}/teams/${olds.slug}/`);
+        }
+      }),
   });
 
 // ---------------------------------------------------------------------------------------
@@ -274,8 +290,10 @@ export const HandoffAlertProvider = () =>
           });
         }
         const body = workflowBody(news, detectorIds as string[]);
-        const existing = output
-          ? yield* call<{ id: string }>("PUT", `/organizations/${news.org}/workflows/${output.workflowId}/`, body)
+        // A deploy that stopped after creating the alert has no id saved, so look for it by name.
+        const workflowId = output?.workflowId ?? (yield* findWorkflow(news, project.id, detectorIds as string[]));
+        const existing = workflowId
+          ? yield* call<{ id: string }>("PUT", `/organizations/${news.org}/workflows/${workflowId}/`, body)
           : null;
         const workflow =
           existing ??
@@ -287,6 +305,19 @@ export const HandoffAlertProvider = () =>
     delete: ({ olds, output }) =>
       call("DELETE", `/organizations/${olds.org}/workflows/${output.workflowId}/`).pipe(Effect.asVoid),
   });
+
+const findWorkflow = (props: HandoffAlertProps, projectId: string, detectorIds: readonly string[]) =>
+  call<{ id: string; name: string; detectorIds: string[] }[]>(
+    "GET",
+    `/organizations/${props.org}/workflows/?project=${projectId}&query=${encodeURIComponent(`name:"${props.name}"`)}`,
+  ).pipe(
+    Effect.map(
+      (found) =>
+        (found ?? []).find(
+          (workflow) => workflow.name === props.name && workflow.detectorIds.some((id) => detectorIds.includes(id)),
+        )?.id,
+    ),
+  );
 
 /** The providers for every Sentry resource above. */
 export const sentryProviders = () =>

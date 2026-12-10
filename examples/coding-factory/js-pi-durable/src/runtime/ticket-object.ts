@@ -20,7 +20,7 @@ import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import { markTicket, recordDrop, recordTransition, type TicketAttributes } from "../sentry/telemetry.ts";
 import { executeCommand } from "./commands.ts";
-import { factoryConfig, loopOfProject, sentryApiOf, setupStateOf, stageOf, writesToSentry } from "./stage.ts";
+import { factoryConfig, loopOfProject, sentryApiOf, setupStateOf, stageOf, watchedProjectsOf, writesToSentry } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const RECORD_KEY = "record";
@@ -62,7 +62,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     const decision = intakeWebhook({
       setupState: setupStateOf(this.env),
       stage: stageOf(this.env),
-      configuredProjects: [webhook.projectSlug],
+      configuredProjects: [...watchedProjectsOf(this.env).slugs],
       knownTickets: { [this.#key()]: { kind: record.state.kind } },
       ticketKeyByBranch: {},
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
@@ -190,9 +190,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   }
 
   /**
-   * Saves a step and, in the same transaction, the alarm that sends its commands. Outside an
-   * alarm the alarm is set to now; inside one, the loop sends new commands itself and
-   * `#scheduleAfterAlarm` sets the next wake-up.
+   * Saves a step and, in the same transaction, the alarm that sends its commands (PRD 6.7).
+   * Outside an alarm the alarm is set to now. Inside one it's set to the retry time, so work
+   * saved here still runs if the object stops before the loop ends; `#scheduleAfterAlarm`
+   * then sets the real next wake-up.
    */
   async #commit(
     step: TicketControllerStepResult,
@@ -202,8 +203,8 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   ): Promise<void> {
     await this.ctx.storage.transaction(async (txn) => {
       await txn.put(RECORD_KEY, step.record);
-      if (!options.fromAlarm && step.record.pendingCommands.length > 0) {
-        await txn.setAlarm(Date.now());
+      if (step.record.pendingCommands.length > 0) {
+        await txn.setAlarm(options.fromAlarm ? nextRetryAt(step.record) : Date.now());
       }
     });
     const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
@@ -228,8 +229,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.ctx.storage.deleteAlarm();
       return;
     }
-    const retries = Math.max(...record.pendingCommands.map((entry) => entry.retries));
-    await this.ctx.storage.setAlarm(Date.now() + retryDelayMs(retries));
+    await this.ctx.storage.setAlarm(nextRetryAt(record));
   }
 
   #attributes(record: TicketRecord, meta: TicketMeta, deliveryId?: string): TicketAttributes {
@@ -245,4 +245,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         : {}),
     };
   }
+}
+
+function nextRetryAt(record: TicketRecord): number {
+  const retries = Math.max(...record.pendingCommands.map((entry) => entry.retries));
+  return Date.now() + retryDelayMs(retries);
 }

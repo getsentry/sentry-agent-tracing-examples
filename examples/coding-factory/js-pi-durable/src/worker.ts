@@ -44,6 +44,7 @@ async function sentryWebhook(request: Request, env: FactoryWorkerEnv): Promise<R
   if (body === undefined) {
     return new Response("body too large", { status: 413 });
   }
+  // The signature covers the bytes Sentry sent, so check them before decoding.
   if (!(await validSentrySignature(body, signature, env.SENTRY_WEBHOOK_SECRET ?? ""))) {
     return new Response("bad signature", { status: 401 });
   }
@@ -62,7 +63,7 @@ async function sentryWebhook(request: Request, env: FactoryWorkerEnv): Promise<R
 
   let payload: unknown;
   try {
-    payload = JSON.parse(body);
+    payload = JSON.parse(new TextDecoder().decode(body));
   } catch {
     return new Response("body is not JSON", { status: 400 });
   }
@@ -81,10 +82,10 @@ async function sentryWebhook(request: Request, env: FactoryWorkerEnv): Promise<R
   return new Response(null, { status: 204 });
 }
 
-/** The body as text, or undefined once it passes `maxBytes`. */
-async function readLimited(request: Request, maxBytes: number): Promise<string | undefined> {
+/** The body's bytes, or undefined once it passes `maxBytes`. */
+async function readLimited(request: Request, maxBytes: number): Promise<Uint8Array | undefined> {
   if (!request.body) {
-    return "";
+    return new Uint8Array();
   }
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -107,5 +108,5 @@ async function readLimited(request: Request, maxBytes: number): Promise<string |
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
 }

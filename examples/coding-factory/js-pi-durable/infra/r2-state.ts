@@ -21,7 +21,7 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 const API = "https://api.cloudflare.com/client/v4";
 
 interface R2StateOptions {
-  /** The bucket that holds the state. It must exist; `pnpm state:bucket` creates it. */
+  /** The bucket that holds the state. It must exist; create it once in the Cloudflare dashboard or with `wrangler r2 bucket create`. */
   readonly bucket: string;
   /** Key prefix inside the bucket. */
   readonly prefix?: string;

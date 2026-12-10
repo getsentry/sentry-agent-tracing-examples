@@ -48,7 +48,6 @@ const REQUEST_TIMEOUT = Duration.seconds(10);
 
 export class SentryApi {
   readonly #options: SentryApiOptions;
-  #teamIds = new Map<string, string>();
 
   constructor(options: SentryApiOptions) {
     this.#options = options;
@@ -102,12 +101,7 @@ export class SentryApi {
   }
 
   #teamId(teamSlug: string) {
-    const cached = this.#teamIds.get(teamSlug);
-    if (cached) {
-      return Effect.succeed(cached);
-    }
     return this.#json("GET", `/teams/${this.#options.org}/${encodeURIComponent(teamSlug)}/`, TeamBody).pipe(
-      Effect.tap((team) => Effect.sync(() => this.#teamIds.set(teamSlug, team.id))),
       Effect.map((team) => team.id),
     );
   }

@@ -18,6 +18,8 @@ import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const STATE_KEY = "state";
 const OUTBOX_KEY = "outbox";
+/** The last UTC day the rollover monitor checked in. */
+const CHECKED_IN_KEY = "rollover_checked_in";
 const RETRY_GRANT_AFTER_MS = 10_000;
 
 /** Capacity as the Factory UI reads it. */
@@ -79,10 +81,16 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
 
   /** At midnight UTC: start the new day. At any time: deliver grants tickets don't have yet. */
   override async alarm(): Promise<void> {
-    const state = await this.#load();
     const today = utcDay(Date.now());
-    if (today > state.dayKey) {
-      await withRolloverMonitor(() => this.#apply({ kind: "day_rollover", dayKey: today }, { schedule: false }));
+    // Check in once per day, even when a request already rolled the day over.
+    const checkedIn = await this.ctx.storage.get<string>(CHECKED_IN_KEY);
+    if (checkedIn === undefined || today > checkedIn) {
+      await withRolloverMonitor(async () => {
+        if (today > (await this.#load()).dayKey) {
+          await this.#apply({ kind: "day_rollover", dayKey: today }, { schedule: false });
+        }
+        await this.ctx.storage.put(CHECKED_IN_KEY, today);
+      });
     }
 
     const outbox = (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
@@ -100,7 +108,16 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       const delivered = new Set(outbox.filter((grant) => !undelivered.includes(grant)).map((grant) => grant.requestId));
       const remaining = current.filter((grant) => !delivered.has(grant.requestId));
       await txn.put(OUTBOX_KEY, remaining);
-      await txn.setAlarm(remaining.length > 0 ? Date.now() + RETRY_GRANT_AFTER_MS : nextUtcMidnight(Date.now()));
+      // Delivery may have run past midnight; then the new day starts now, not tomorrow.
+      const stored = await txn.get<CapacityState>(STATE_KEY);
+      const dayChanged = stored !== undefined && utcDay(Date.now()) > stored.dayKey;
+      await txn.setAlarm(
+        remaining.length > 0
+          ? Date.now() + RETRY_GRANT_AFTER_MS
+          : dayChanged
+            ? Date.now()
+            : nextUtcMidnight(Date.now()),
+      );
     });
   }
 

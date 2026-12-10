@@ -51,9 +51,9 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
 });
 
 describe("validSentrySignature", () => {
-  it("accepts the HMAC of the exact body and rejects any other body", async () => {
+  it("accepts the HMAC of the exact bytes and rejects any other bytes", async () => {
     const secret = "test-client-secret";
-    const body = JSON.stringify(created.body);
+    const body = new TextEncoder().encode(JSON.stringify(created.body));
     const key = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(secret),
@@ -61,11 +61,11 @@ describe("validSentrySignature", () => {
       false,
       ["sign"],
     );
-    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+    const mac = await crypto.subtle.sign("HMAC", key, body);
     const signature = Buffer.from(mac).toString("hex");
 
     expect(await validSentrySignature(body, signature, secret)).toBe(true);
-    expect(await validSentrySignature(`${body} `, signature, secret)).toBe(false);
+    expect(await validSentrySignature(new Uint8Array([0xef, 0xbb, 0xbf, ...body]), signature, secret)).toBe(false);
     expect(await validSentrySignature(body, signature, "other-secret")).toBe(false);
   });
 });
