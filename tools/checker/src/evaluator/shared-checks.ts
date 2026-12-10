@@ -337,6 +337,7 @@ export function evaluateSharedChecks(
         }
         const bad: string[] = [];
         const reasons: string[] = [];
+        const missing = new Set<string>();
         for (const { span, agent } of childrenWithAgent) {
           const parentName = asNonEmptyString(agent.data["gen_ai.agent.name"]);
           const childName = asNonEmptyString(span.data["gen_ai.agent.name"]);
@@ -345,12 +346,15 @@ export function evaluateSharedChecks(
             reasons.push(
               `${span.span_id}: child gen_ai.agent.name=${childName ?? "(missing)"} vs ancestor ${parentName ?? "(missing)"}`,
             );
+            if (!parentName) missing.add("ancestor gen_ai.agent.name");
+            else if (!childName) missing.add("gen_ai.agent.name");
+            else missing.add("matching gen_ai.agent.name");
           }
         }
         results.push(
           bad.length === 0
             ? makeResult(def, "pass", `${childrenWithAgent.length} child span(s) match ancestor gen_ai.agent.name.`, childrenWithAgent.map((p) => p.span.span_id))
-            : makeResult(def, "fail", reasons.join("; "), bad),
+            : { ...makeResult(def, "fail", reasons.join("; "), bad), missing: [...missing] },
         );
         break;
       }
@@ -444,6 +448,7 @@ export function evaluateSharedChecks(
         const perTurnIds: string[] = [];
         const issues: string[] = [];
         const spanIds: string[] = [];
+        const missing = new Set<string>();
         for (let i = 0; i < tree.turns.length; i++) {
           const turn = tree.turns[i];
           const ids =
@@ -453,21 +458,26 @@ export function evaluateSharedChecks(
                   ...new Set(
                     turn.spans
                       .filter(isAiSpan)
+                      .sort((a, b) => a.start_timestamp - b.start_timestamp)
                       .map((s) => asNonEmptyString(s.data["gen_ai.conversation.id"]))
                       .filter((v): v is string => Boolean(v)),
                   ),
                 ];
           if (ids.length === 0) {
             issues.push(`turn ${i + 1} has no gen_ai.conversation.id`);
-          } else if (ids.length > 1) {
-            issues.push(`turn ${i + 1} has multiple conversation ids (${ids.join(", ")})`);
+            missing.add("gen_ai.conversation.id");
           } else {
+            if (ids.length > 1) {
+              issues.push(`turn ${i + 1} has multiple conversation ids (${ids.join(", ")})`);
+              missing.add("one conversation id per turn");
+            }
+            // The turn's first id (its earliest AI span's) still decides the boundary between turns.
             perTurnIds.push(ids[0]);
           }
           spanIds.push(...turn.spans.filter(isAiSpan).map((s) => s.span_id));
         }
-        if (issues.length > 0) {
-          results.push(makeResult(def, "fail", issues.join("; "), spanIds));
+        if (missing.has("gen_ai.conversation.id")) {
+          results.push({ ...makeResult(def, "fail", issues.join("; "), spanIds), missing: [...missing] });
           break;
         }
 
@@ -506,7 +516,12 @@ export function evaluateSharedChecks(
         } else {
           detail = `Conversation boundary holds across ${perTurnIds.length} turn(s).`;
         }
-        results.push(makeResult(def, boundaryOk ? "pass" : "fail", detail, spanIds));
+        if (!boundaryOk) missing.add("conversation boundary");
+        results.push(
+          missing.size === 0
+            ? makeResult(def, "pass", detail, spanIds)
+            : { ...makeResult(def, "fail", [...issues, ...(boundaryOk ? [] : [detail])].join("; "), spanIds), missing: [...missing] },
+        );
         break;
       }
 
