@@ -21,7 +21,7 @@ Planned scenarios declared in [example.yaml](example.yaml) (scenario runner adde
 
 - **Planned runtime entry (`entry: webhook`):** Incoming Sentry internal integration and GitHub App webhooks routed through `intakeWebhook` (`src/machines/intake.ts`) into per-ticket and capacity state machines (Worker HTTP routes wired in Step 3).
 - **Step 1 verification entry points:** `pnpm typecheck`, `pnpm build`, `pnpm lint`, and `pnpm test` (property tests 4 and 5).
-- **Step 2 prototype Worker** ([src/proto/worker.ts](src/proto/worker.ts)): `GET /` (the Effect UI factory-floor page), `GET /api/proto/status?tickets=A,B` (public, read-only), and behind `Authorization: Bearer $PROTO_TOKEN`: `POST /api/proto/p1/command`, `/p1/resend`, `/p1/crash[?durable=1]`, `/p1/probe`, `POST /api/proto/p2/smoke`, and the WebSocket `GET /api/proto/p2/daemon` that relays pi-env's daemon.
+- **Step 2 prototype Worker** ([src/proto/worker.ts](src/proto/worker.ts)): `GET /` (the Effect UI factory-floor page), `GET /api/proto/status?tickets=A,B` (public, read-only), `POST /api/webhooks/sentry` (Sentry integration webhooks, checked against `SENTRY_WEBHOOK_SECRET`), and behind `Authorization: Bearer $PROTO_TOKEN`: `POST /api/proto/p1/command`, `/p1/resend`, `/p1/crash[?durable=1]`, `/p1/probe`, `GET /api/proto/p1/webhooks`, `POST /api/proto/p2/smoke`, and the WebSocket `GET /api/proto/p2/daemon` that relays pi-env's daemon.
 
 ## Driving it
 

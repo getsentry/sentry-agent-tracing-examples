@@ -25,6 +25,16 @@ export interface TicketStatus {
   readonly commands: CommandRecord[];
 }
 
+/** What P1 keeps from a Sentry webhook: which event it was, never the issue's content. */
+export interface WebhookDelivery {
+  readonly receivedAt: string;
+  readonly resource: string | null;
+  readonly action: string | null;
+  readonly issue: string | null;
+  readonly status: string | null;
+  readonly substatus: string | null;
+}
+
 export interface CommandInput {
   readonly commandId: string;
   readonly prompt: string;
@@ -78,6 +88,15 @@ export class TicketProto extends DurableObject<ProtoEnv> {
       alarm: await this.ctx.storage.getAlarm(),
       commands: [...commands.values()],
     };
+  }
+
+  async recordDelivery(delivery: WebhookDelivery): Promise<void> {
+    const deliveries = (await this.ctx.storage.get<WebhookDelivery[]>("deliveries")) ?? [];
+    await this.ctx.storage.put("deliveries", [...deliveries, delivery].slice(-50));
+  }
+
+  async deliveries(): Promise<WebhookDelivery[]> {
+    return (await this.ctx.storage.get<WebhookDelivery[]>("deliveries")) ?? [];
   }
 
   override async alarm(): Promise<void> {

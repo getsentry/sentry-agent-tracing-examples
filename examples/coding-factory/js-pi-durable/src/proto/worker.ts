@@ -13,6 +13,8 @@ export const TicketProto = instrumentFactoryDurableObject(TicketProtoBase);
 export const AgentProto = instrumentFactoryDurableObject(AgentProtoBase);
 export const SandboxProto = instrumentFactoryDurableObject(SandboxProtoBase);
 
+const WEBHOOK_LOG = "webhook-log";
+
 export default withFactorySentry<ProtoEnv>({
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -29,6 +31,26 @@ export default withFactorySentry<ProtoEnv>({
             .map(async (key) => publicStatus(await env.TICKET.getByName(key).status())),
         ),
       });
+    }
+
+    if (route === "POST /api/webhooks/sentry") {
+      const body = await request.text();
+      if (!(await validSentrySignature(body, request.headers.get("sentry-hook-signature"), env))) {
+        return new Response("bad signature", { status: 401 });
+      }
+      const payload = JSON.parse(body) as {
+        action?: string;
+        data?: { issue?: { shortId?: string; status?: string; substatus?: string } };
+      };
+      await env.TICKET.getByName(WEBHOOK_LOG).recordDelivery({
+        receivedAt: new Date().toISOString(),
+        resource: request.headers.get("sentry-hook-resource"),
+        action: payload.action ?? null,
+        issue: payload.data?.issue?.shortId ?? null,
+        status: payload.data?.issue?.status ?? null,
+        substatus: payload.data?.issue?.substatus ?? null,
+      });
+      return new Response(null, { status: 204 });
     }
 
     if (!url.pathname.startsWith("/api/proto/")) {
@@ -73,6 +95,8 @@ export default withFactorySentry<ProtoEnv>({
         // An unhandled error, which the baseline reports. P1 resolves its issue, then sends it
         // again to see the regression; the time keeps the SDK's dedupe from dropping the resend.
         throw new Error(`P1 regression probe (${Date.now()})`);
+      case "GET /api/proto/p1/webhooks":
+        return Response.json(await env.TICKET.getByName(WEBHOOK_LOG).deliveries());
       case "POST /api/proto/p2/smoke": {
         const sandbox = url.searchParams.get("sandbox") ?? "smoke";
         return Response.json(await env.SANDBOX.getByName(sandbox).smoke());
@@ -107,4 +131,22 @@ function publicStatus(status: TicketStatus) {
       ...(lastSentBy === undefined ? {} : { lastSentBy }),
     })),
   };
+}
+
+/** Sentry signs integration webhooks with HMAC-SHA256 of the body under the integration's client secret. */
+async function validSentrySignature(body: string, signature: string | null, env: ProtoEnv): Promise<boolean> {
+  if (!signature || !env.SENTRY_WEBHOOK_SECRET) {
+    return false;
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.SENTRY_WEBHOOK_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  const expected = new TextEncoder().encode([...mac].map((b) => b.toString(16).padStart(2, "0")).join(""));
+  const given = new TextEncoder().encode(signature);
+  return expected.byteLength === given.byteLength && crypto.subtle.timingSafeEqual(expected, given);
 }

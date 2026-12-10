@@ -13,4 +13,5 @@ export interface ProtoEnv {
   readonly MODEL_BASE_URL: string;
   readonly FACTORY_STAGE: string;
   readonly PROTO_TOKEN: string;
+  readonly SENTRY_WEBHOOK_SECRET: string;
 }

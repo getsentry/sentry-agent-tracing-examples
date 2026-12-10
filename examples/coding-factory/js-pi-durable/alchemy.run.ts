@@ -26,6 +26,7 @@ export const Factory = Cloudflare.Website.EffectUI(
         SANDBOX: Cloudflare.DurableObject("SandboxProto", { containers: [SandboxImage] }),
         SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
         OPENROUTER_API_KEY: Config.Redacted("OPENROUTER_API_KEY"),
+        SENTRY_WEBHOOK_SECRET: Config.Redacted("SENTRY_WEBHOOK_SECRET"),
         MODEL_BASE_URL: Config.String("MODEL_BASE_URL").pipe(
           Config.withDefault("https://openrouter.ai/api/v1"),
         ),
