@@ -109,12 +109,12 @@ Then `pnpm --dir tools/checker check examples/background/js-flue --mode live` (s
 
 ## Last install check
 
-- **Date:** 2026-12-10, on the cell at commit `ac4e2dd` plus the `review.yml` fix below
-- **Result:** `PASS`. The `PR Review` workflow ran on the pull request and succeeded, `github-actions[bot]` posted one review that found the off-by-one loop and the dropped `response.ok` check, and Sentry stored the run's trace with 3 `invoke_agent review-lead` spans (the lead and its two subagents, see Gaps) and 6 model calls, each with provider `openrouter`, its models and tokens.
-- **Found and fixed:** the copied `review.yml` never ran the reviewer. Its last step was a plain `run:` line holding `#${{ github.event.pull_request.number }}`, and YAML reads ` #` as the start of a comment, so the job ran `pnpm review --message "Review pull request` and failed with `unexpected EOF` ([failed run](https://github.com/sergical/flue-review-sandbox/actions/runs/48601956721)). The step is now a block scalar that reads `PR_NUMBER`.
-- **Cost:** $0.014 of model calls (Sentry's `gen_ai.cost.total_tokens`), plus about 1 minute of Actions time
+- **Date:** 2026-12-10, on the cell at commit `5f8a167`
+- **Result:** `PASS`. The `PR Review` workflow checked out the default branch's reviewer, ran on the pull request and succeeded. `github-actions[bot]` posted one review, which found the off-by-one loop and the dropped `response.ok` check; its URL is the one the trace's `post_review` span returned. Sentry stored the run's trace with 3 `invoke_agent review-lead` spans (the lead and its two subagents, see Gaps) and 6 model calls, each with provider `openrouter`, its models and tokens.
+- **Cost:** $0.013 of model calls (Sentry's `gen_ai.cost.total_tokens`), plus under 1 minute of Actions time
 - **Where:** the private sandbox `sergical/flue-review-sandbox`, Sentry project `sentry-developer-experience/github-harness-flue`
-- **Links:** [pull request #3](https://github.com/sergical/flue-review-sandbox/pull/3) (closed by the script), [workflow run](https://github.com/sergical/flue-review-sandbox/actions/runs/48602721457), [review comment](https://github.com/sergical/flue-review-sandbox/pull/3#issuecomment-7594294585), [trace 5944be66](https://sentry-developer-experience.sentry.io/explore/traces/trace/5944be6670a1439da168521627ee55dc/). The sandbox is private, so the GitHub links open only for its owner.
+- **Links:** [pull request #5](https://github.com/sergical/flue-review-sandbox/pull/5) (closed by the script), [workflow run](https://github.com/sergical/flue-review-sandbox/actions/runs/48606229905), [review comment](https://github.com/sergical/flue-review-sandbox/pull/5#issuecomment-7594817595), [trace 9f99b9c1](https://sentry-developer-experience.sentry.io/explore/traces/trace/9f99b9c1040e465c9e571af13e4e1bc1/). The sandbox is private, so the GitHub links open only for its owner.
+- **Found and fixed by earlier runs:** the copied `review.yml` never ran the reviewer. Its last step was a plain `run:` line holding `#${{ github.event.pull_request.number }}`, and YAML reads ` #` as the start of a comment, so the job ran `pnpm review --message "Review pull request` and failed with `unexpected EOF` ([failed run](https://github.com/sergical/flue-review-sandbox/actions/runs/48601956721)). The step is now a block scalar that reads `PR_NUMBER`.
 - **Command:** `pnpm --dir examples/background/js-flue install-check`
 
 ### Install check

@@ -288,7 +288,7 @@ async function main(): Promise<void> {
     }
     console.log(`Review comment: ${comments[0]}, the one the trace's post_review posted`);
   } catch (err) {
-    failure = err instanceof Error ? err.message : String(err);
+    failure = interrupt.signal.aborted ? (interrupt.signal.reason as Error).message : err instanceof Error ? err.message : String(err);
   } finally {
     const cleanupErrors = cleanUp(branch);
     if (cleanupErrors.length > 0) failure = [failure, `Cleanup failed:\n${cleanupErrors.join("\n")}`].filter(Boolean).join("\n");
