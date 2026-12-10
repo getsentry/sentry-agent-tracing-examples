@@ -166,6 +166,7 @@ export class EmulateHarness {
         ...(bodyText !== undefined ? { body: bodyText } : {}),
       });
       const response = await instance.app.fetch(webReq);
+      if (serviceName === "github" && method !== "GET" && response.ok) syncPullRequestHeads(instance.store);
       const responseBuf = Buffer.from(await response.arrayBuffer());
       const responseText = responseBuf.toString("utf8");
 
@@ -396,5 +397,16 @@ export class EmulateHarness {
     this.githubServer = null;
     this.embeddingsRuntime = null;
     this.aiInstance = null;
+  }
+}
+
+// GitHub moves an open pull request's head to its branch's new tip on every push; the emulator
+// keeps the head it had when the pull request was opened.
+function syncPullRequestHeads(store: ReturnType<typeof createServer>["store"]): void {
+  const gh = getGitHubStore(store);
+  for (const pr of gh.pullRequests.all()) {
+    if (pr.state !== "open") continue;
+    const branch = gh.branches.findBy("repo_id", pr.head_repo_id).find((b) => b.name === pr.head_ref);
+    if (branch && branch.sha !== pr.head_sha) gh.pullRequests.update(pr.id, { head_sha: branch.sha });
   }
 }
