@@ -22,7 +22,8 @@ It shows how Sentry traces many different kinds of AI agents, in every language 
 | **Scenario** | A scripted use of a cell through its real entry point, such as "two turns in one chat" or "a tool fails". The checker runs scenarios. |
 | **Checker** | One tool for all cells. It plays a scenario, captures everything the SDK sends, and checks it against the contract. See [`checker.md`](checker.md). |
 | **emulate** | [vercel-labs/emulate](https://github.com/vercel-labs/emulate): local copies of the model APIs, Slack and GitHub, with scripted replies. CI runs every cell against it, offline and free. |
-| **Live run** | The same scenario against real OpenRouter and a real Sentry project. Every cell passes one before it lands. |
+| **Live run** | The same scenario against a real model through OpenRouter and a real Sentry project, with Slack, GitHub and every other service still on emulate. Every cell passes one before it lands. |
+| **Install check** | The files a user copies from a cell, such as a GitHub workflow or a Slack app manifest, run against the real service in a sandbox with no people in it. See [`checker.md`](checker.md#3a-install-check). |
 | **Privacy pattern** | One of the real-world ways apps limit what reaches Sentry, such as "no content in production". See [`privacy.md`](privacy.md). |
 | **Gap** | Something the contract needs that the SDK, the agent framework or the Sentry product does not provide. |
 
@@ -106,7 +107,7 @@ Each step ends on a check. Go to the next step only when the check is green.
 | # | Step | Done when |
 | --- | --- | --- |
 | 1 | Pick a row and a column from the matrix in the PRD. A cell outside the matrix needs a short case in its pull request description. | The cell's path is in the PRD's cell table, or the PR says why not. |
-| 2 | Create `examples/<row>/<column>-<framework>/` with the app, `example.yaml` (including `ci:` and `baseline:`), `.env.example` and a `README.md` with the sections below. A cell that can't run against emulate (a real Slack workspace, Vercel Board) sets `ci: live-only` now. | The cell installs alone from its own lockfile. |
+| 2 | Create `examples/<row>/<column>-<framework>/` with the app, `example.yaml` (including `ci:` and `baseline:`), `.env.example` and a `README.md` with the sections below. A cell that can't run against emulate (Vercel Board) sets `ci: live-only` now. | The cell installs alone from its own lockfile. |
 | 3 | Set up Sentry with the baseline for the column ([`baseline.md`](baseline.md)) and nothing else. | `doctor <cell>` passes its install part ([`checker.md`](checker.md#5-runner)). |
 | 4 | Write the row's scenarios ([`contracts.md`](contracts.md)), with the number of turns each plays. Each is a command that drives the real entry point: an HTTP request, a webhook, a CLI run, a queued job or an MCP call. A scenario that needs a scripted failure, such as `provider-error`, sets `modes: [emulated]`. | Each scenario that can run live has run live once and exited 0. |
 | 5 | `emulated` cells only: write `emulate.yaml` from those live runs, copying the real tool-call sequence into emulate rules, plus the scripted failures. | `check --mode emulated` reports no strict-mode misses. |
@@ -114,7 +115,7 @@ Each step ends on a check. Go to the next step only when the check is green.
 | 7 | Add the privacy patterns the matrix assigns to the cell ([`privacy.md`](privacy.md)). | Their checks pass, both the "off" and the "on" half. |
 | 8 | For each failing check, add a workaround or leave the gap visible ([`ledger.md`](ledger.md) says which). Mark every Sentry line beyond the baseline and write its ledger entry. | Every failing check is under `expected-failures` with a ledger entry. |
 | 9 | Run `pnpm --dir tools/checker ledger`. | The lint passes and the root tables are regenerated. |
-| 10 | Prove it live: someone who did not write the cell runs `--mode live` from the cell README alone, against real OpenRouter and the cell's Sentry project. | They post `PASS`, `PASS+NOTES` or `FAIL` on the PR with the results table and Sentry links. The README's live-run record has the date, the cell's commit, the SDK version, the result, the cost and the links. |
+| 10 | Prove it live: someone who did not write the cell runs `--mode live` from the cell README alone, against real OpenRouter and the cell's Sentry project, with other services on emulate. A cell with setup files a user copies also passes its [install check](checker.md#3a-install-check). | They post `PASS`, `PASS+NOTES` or `FAIL` on the PR with the results table and Sentry links. The README's live-run record has the date, the cell's commit, the SDK version, the result, the cost and the links. |
 
 A live run proves the commit it ran on. Once the cell changes after that commit, the proof is stale until the `maintain` pass reruns it ([`checker.md`](checker.md#8-keeping-cells-honest)).
 
@@ -129,6 +130,7 @@ Every cell README has these sections, in this order. The verifier in step 10 wor
 - **Gaps:** the expected failures and the ledger entries behind them.
 - **Gotchas:** what a first-time runner trips on: setup order, slow starts, accounts it needs.
 - **Last live run:** date, commit, SDK version, result, cost, Sentry links.
+- **Run it for real:** how to run the cell against the real services, for a demo or a workshop. A cell with no outside service but the model and Sentry can skip it.
 
 ## Rules and what enforces them
 
