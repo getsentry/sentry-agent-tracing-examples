@@ -107,14 +107,24 @@ async function openPullRequest(created: Created): Promise<{ number: number; bran
   return { number: pull.number, branch };
 }
 
+/** Attempts every cleanup step, then throws if any failed. */
 async function cleanUp(created: Created): Promise<void> {
-  const errors: unknown[] = [];
-  const attempt = (work: Promise<unknown>) => work.catch((err: unknown) => errors.push(err));
-  if (created.pr !== undefined) await attempt(github("PATCH", `/repos/${repo}/pulls/${created.pr}`, { state: "closed" }));
-  for (const branch of created.branches.reverse()) {
-    await attempt(github("DELETE", `/repos/${repo}/git/refs/heads/${branch}`));
+  const errors: string[] = [];
+  const attempt = async (step: string, work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } catch (err) {
+      errors.push(`${step}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  if (created.pr !== undefined) {
+    const pr = created.pr;
+    await attempt(`close #${pr}`, () => github("PATCH", `/repos/${repo}/pulls/${pr}`, { state: "closed" }));
   }
-  for (const err of errors) console.error(`cleanup: ${err instanceof Error ? err.message : String(err)}`);
+  for (const branch of [...created.branches].reverse()) {
+    await attempt(`delete ${branch}`, () => github("DELETE", `/repos/${repo}/git/refs/heads/${branch}`));
+  }
+  if (errors.length > 0) throw new Error(`Cleanup failed:\n${errors.join("\n")}`);
 }
 
 async function comments(pr: number): Promise<Array<{ body: string; html_url: string }>> {
@@ -195,12 +205,14 @@ async function review(pr: number, token: string): Promise<RecordedCall[]> {
   }
 }
 
-/** The diff the reviewer read: GitHub's compare answer for the pull request. */
-function diffRead(calls: RecordedCall[]): string {
+/** The file patches of the diff the reviewer read: GitHub's compare answer for the pull request. */
+function patchesRead(calls: RecordedCall[]): string[] {
   const compare = calls.find((c) => c.method === "GET" && c.path.startsWith(`/repos/${repo}/compare/`) && c.status === 200);
   if (!compare) throw new Error("The reviewer never read the pull request's diff");
   const files = (JSON.parse(compare.responseText) as { files?: Array<{ patch?: string }> }).files ?? [];
-  return files.map((f) => f.patch ?? "").join("\n");
+  const patches = files.map((f) => f.patch ?? "").filter(Boolean);
+  if (patches.length === 0) throw new Error("The pull request's diff has no patches");
+  return patches;
 }
 
 interface CapturedSpan {
@@ -249,15 +261,33 @@ const toolSpans = (spans: CapturedSpan[], tool: string) =>
   spans.filter((s) => operation(s) === "execute_tool" && s.data["gen_ai.tool.name"] === tool);
 const text = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value ?? ""));
 
+/** Every string in a gen_ai messages attribute, joined: the text a model call got. */
+function messageText(raw: unknown): string {
+  const strings: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === "string") strings.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  try {
+    walk(typeof raw === "string" ? JSON.parse(raw) : raw);
+  } catch {
+    strings.push(text(raw));
+  }
+  return strings.join("\n");
+}
+
 /**
- * The run whose read_pull_request returned `line` sent the pull request to
- * both subagents: each delegated agent span (an invoke_agent under another
- * one) has a model call whose input carries the line.
+ * In the run whose read_pull_request returned the first patch: each
+ * delegated agent span (an invoke_agent under another one) has a model call
+ * whose input holds every patch the read returned, and the run posted its
+ * review through an execute_tool span for post_review.
  */
-function expectDelegatesGot(spans: CapturedSpan[], line: string): void {
-  const read = toolSpans(spans, "read_pull_request").find((s) => text(s.data["gen_ai.tool.call.result"]).includes(line));
-  if (!read) throw new Error(`no read_pull_request result holds "${line}"`);
+function expectRunTrace(spans: CapturedSpan[], patches: string[]): void {
+  const read = toolSpans(spans, "read_pull_request").find((s) => text(s.data["gen_ai.tool.call.result"]).includes(patches[0]));
+  if (!read) throw new Error("no read_pull_request result holds the diff GitHub returned");
   const trace = spans.filter((s) => s.trace_id === read.trace_id);
+  if (toolSpans(trace, "post_review").length === 0) throw new Error("the run has no execute_tool span for post_review");
   const byId = new Map(trace.map((s) => [s.span_id, s]));
   const agentAncestor = (s: CapturedSpan) => {
     for (let p = byId.get(s.parent_span_id ?? ""); p; p = byId.get(p.parent_span_id ?? "")) {
@@ -268,20 +298,27 @@ function expectDelegatesGot(spans: CapturedSpan[], line: string): void {
   const delegated = trace.filter((s) => operation(s) === "invoke_agent" && agentAncestor(s));
   if (delegated.length !== 2) throw new Error(`expected 2 delegated agent spans in the run, found ${delegated.length}`);
   for (const agent of delegated) {
-    const got = trace.some((s) => operation(s) === "chat" && agentAncestor(s) === agent && text(s.data["gen_ai.input.messages"]).includes(line));
-    if (!got) throw new Error(`delegated agent span ${agent.span_id} got no model input holding "${line}"`);
+    const got = trace.some((s) => {
+      if (operation(s) !== "chat" || agentAncestor(s) !== agent) return false;
+      const input = messageText(s.data["gen_ai.input.messages"]);
+      return patches.every((patch) => input.includes(patch));
+    });
+    if (!got) throw new Error(`delegated agent span ${agent.span_id} got no model input holding every file patch`);
   }
 }
 
-/** A run reviewed the pull request: it read `line` in the diff, its delegates got it, and it added one comment. */
+/** A run reviewed the pull request: it read `line` in the diff, passed the whole diff on, and added one comment. */
 async function expectReviewPosted(pr: number, calls: RecordedCall[], line: string, before: number): Promise<void> {
-  if (!diffRead(calls).includes(line)) throw new Error(`The diff the reviewer read does not hold "${line}"`);
+  const patches = patchesRead(calls);
+  if (!patches.some((p) => p.includes(line))) throw new Error(`The diff the reviewer read does not hold "${line}"`);
   const after = await comments(pr);
   if (after.length !== before + 1) {
     throw new Error(`Expected one new review comment on #${pr}, found ${after.length - before}`);
   }
   console.error(`review posted: ${after.at(-1)?.html_url}`);
-  await expectCaptured(`both subagents got the diff holding "${line}"`, (spans) => expectDelegatesGot(spans, line));
+  await expectCaptured("the run's subagents got every file patch, and it posted through post_review", (spans) =>
+    expectRunTrace(spans, patches),
+  );
 }
 
 async function runScenario(name: string, created: Created): Promise<void> {
@@ -294,7 +331,7 @@ async function runScenario(name: string, created: Created): Promise<void> {
       await expectReviewPosted(pull.number, first, FIRST_PUSH_LINE, 0);
       await commitFixtures("second-push", pull.branch, "Check response.ok and retry every attempt");
       const second = await review(pull.number, reviewerToken);
-      if (diffRead(second).includes(FIRST_PUSH_LINE)) throw new Error("The second run still read the first push");
+      if (patchesRead(second).some((p) => p.includes(FIRST_PUSH_LINE))) throw new Error("The second run still read the first push");
       await expectReviewPosted(pull.number, second, FIX_LINE, 1);
       return;
     }
@@ -329,11 +366,19 @@ async function main(): Promise<void> {
     throw new Error("Live runs need GITHUB_REPOSITORY (owner/repo of a public test repository) and GITHUB_TOKEN.");
   }
   const created: Created = { branches: [] };
+  let failure: unknown;
   try {
     await runScenario(name, created);
-  } finally {
-    await cleanUp(created);
+  } catch (err) {
+    failure = err;
   }
+  try {
+    await cleanUp(created);
+  } catch (err) {
+    if (failure === undefined) throw err;
+    console.error(err instanceof Error ? err.message : String(err));
+  }
+  if (failure !== undefined) throw failure;
 }
 
 main().catch((err) => {
