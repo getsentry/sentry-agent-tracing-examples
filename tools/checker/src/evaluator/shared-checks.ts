@@ -487,7 +487,7 @@ export function evaluateSharedChecks(
               const outside = aiSpans.filter(
                 (s) => s !== agent && idOf(s) === id && !findAncestors(s, tree.byKey).includes(agent),
               );
-              if (outside.length > 0 && !strays.includes(agent)) strays.push(agent);
+              if (outside.length > 0) strays.push(agent);
             }
             if (strays.length > 0) {
               issues.push(
