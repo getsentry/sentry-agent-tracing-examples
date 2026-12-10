@@ -25,7 +25,9 @@ async function replay(recording: Recording): Promise<Awaited<ReturnType<typeof v
       (r) => r.dataset === url.searchParams.get("dataset") && r.query === url.searchParams.get("query"),
     );
     if (!hit) throw new Error(`No recorded Sentry response for ${url.search}`);
-    return new Response(JSON.stringify({ data: hit.data }), { headers: { "content-type": "application/json" } });
+    const fields = url.searchParams.getAll("field");
+    const data = hit.data.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => fields.includes(k))));
+    return new Response(JSON.stringify({ data }), { headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const savedToken = process.env.SENTRY_AUTH_TOKEN;
   process.env.SENTRY_AUTH_TOKEN = "recorded";

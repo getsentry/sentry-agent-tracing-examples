@@ -702,10 +702,11 @@ scenarios:
 emulate: [ai]
 upstreams:
   openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
+  github: { env: GITHUB_API_URL, url: https://api.github.com }
 `,
   );
   fs.writeFileSync(path.join(pyDir, "emulate.yaml"), "run: []\ntool-failure: []\n");
-  fs.writeFileSync(path.join(pyDir, "app.py"), "import os\nos.environ['SENTRY_DSN']\nos.environ['MODEL_BASE_URL']\n");
+  fs.writeFileSync(path.join(pyDir, "app.py"), "import os\nos.environ['SENTRY_DSN']\nos.environ['MODEL_BASE_URL']\nos.environ['GITHUB_API_URL']\n");
   fs.writeFileSync(path.join(pyDir, "uv.lock"), '[[package]]\nname = "sentry-sdk"\nversion = "3.0.2"\n');
   fs.writeFileSync(
     path.join(pyDir, ".venv", "lib", "python3.14", "site-packages", "sentry_sdk-3.0.2.dist-info", "METADATA"),
