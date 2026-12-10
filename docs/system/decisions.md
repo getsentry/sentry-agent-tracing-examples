@@ -5,4 +5,4 @@ All `class: product` ledger entries grouped by entry id and affected cells.
 
 | Decision / Entry | Status | Owner | Cells affected | Summary | Tracking |
 | --- | --- | --- | --- | --- | --- |
-| `no-agent-name` | visible | `sentry-product` | `chat/js-ai-sdk` | Leaves gen_ai.agent.name unset on AI SDK spans rather than synthesizing it via onSpanStart. (@sentry/nextjs 11.23.0 populates gen_ai.function_id from telemetry.functionId but leaves gen_ai.agent.name empty (getsentry/sentry-javascript#20041 closed as not planned).) | `draft:docs/system/drafts/ai-sdk-agent-name.md` |
+| `no-agent-name` | visible | `sentry-product` | `channel-bot/js-eve`, `chat/js-ai-sdk` | Leaves gen_ai.agent.name unset; eve's agent name reaches spans only as gen_ai.function_id ("mealbot"). (eve 1.10.0 passes its agent name to the AI SDK as telemetry.functionId, and @sentry/node 11.23.0 maps that to gen_ai.function_id and the span name invoke_agent mealbot, but never to gen_ai.agent.name (getsentry/sentry-javascript#20041 closed as not planned; same gap as chat/js-ai-sdk).) | `draft:docs/system/drafts/ai-sdk-agent-name.md` |

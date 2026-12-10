@@ -1,0 +1,123 @@
+- id: per-channel-audience
+  what: Overrides the eve provider's tracePolicy so prompts and replies are recorded only for public Slack audiences.
+  why: "Sentry.eveInstrumentation() in @sentry/node 11.23.0 always returns { emit: true, recordInputs: true, recordOutputs: true } (server-utils eveTracePolicy), which overrides eve 1.10.0's own default of content only for public conversations, so Slack DMs and private channels are recorded. Implements privacy pattern 3."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/eve-instrumentation-records-dms.md
+  status: worked-around
+  checks: [content-off-keeps-spans, content-on-elsewhere, seeded-values-absent]
+  since: 2026-12-09
+
+- id: no-request-bodies
+  what: Sets dataCollection.httpBodies to [] so no HTTP request or response body is recorded.
+  why: "@sentry/node 11.23.0 records incoming request bodies on http.server spans by default. Slack's event callback to /eve/v1/slack carries the message text of every audience, so without this the DM text, including the seeded email, reached Sentry in http.request.body.data. The SDK has no per-audience switch for bodies, so this app turns them off everywhere."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent]
+  since: 2026-12-09
+
+- id: no-agent-name
+  what: Leaves gen_ai.agent.name unset; eve's agent name reaches spans only as gen_ai.function_id ("mealbot").
+  why: "eve 1.10.0 passes its agent name to the AI SDK as telemetry.functionId, and @sentry/node 11.23.0 maps that to gen_ai.function_id and the span name invoke_agent mealbot, but never to gen_ai.agent.name (getsentry/sentry-javascript#20041 closed as not planned; same gap as chat/js-ai-sdk)."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: visible
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-09
+
+- id: tools-outside-agent
+  what: Leaves execute_tool spans as siblings of the invoke_agent spans instead of their children.
+  why: "eve 1.10.0 runs one AI SDK streamText per model step and executes the tools itself between steps, so @sentry/node 11.23.0 emits one invoke_agent per model call and parents each execute_tool to the workflow step's http.server span. No span covers the whole eve turn."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/eve-tools-outside-agent-span.md
+  status: visible
+  checks: [tools-under-agent]
+  since: 2026-12-09
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on the failed execute_tool span.
+  why: "@sentry/node 11.23.0 captureToolError sets error status and captures the exception, but omits error.type on execute_tool spans (same gap as chat/js-ai-sdk)."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-09
+
+- id: conversation-on-errors
+  what: Copies the conversation id onto the isolation scope as the gen_ai.conversation.id tag before each model call.
+  why: "Sentry.eveInstrumentation() sets the conversation id through setConversationId, which stamps only gen_ai spans; error events, such as a failed tool's, would not carry it (@sentry/node 11.23.0)."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: worked-around
+  checks: [errors-carry-conversation]
+  since: 2026-12-09
+
+- id: conversation-on-logs
+  what: Passes gen_ai.conversation.id explicitly on the meal.* business logs.
+  why: Sentry.setConversationId does not propagate to Sentry.logger records (@sentry/node 11.23.0).
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: worked-around
+  checks: [logs-carry-conversation]
+  since: 2026-12-09
+
+- id: slack-user
+  what: Sets the Slack user who sent the message, with their display name from users.info, as the Sentry user before each model call, and reports a failed lookup.
+  why: Fills the User column of Explore > Conversations, which reads the earliest span of a conversation. Which identity counts as the user is this app's choice.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [user-on-turn]
+  since: 2026-12-09
+
+- id: meal-logs
+  what: Emits meal.restaurant.presented, meal.option.presented, meal.pick.added and meal.checkout.offered logs with price, calories and protein; meal.restaurant.presented carries the person's craving only in public conversations.
+  why: The business record a dashboard sums over a day; the spans stay the mechanical record.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [logs-carry-conversation]
+  since: 2026-12-09
+
+- id: nested-call-audience
+  what: Sets recordInputs and recordOutputs on the estimate_nutrition tool's own model call from the conversation's audience.
+  why: "eve 1.10.0 applies its trace policy only to the model calls it makes; a tool's own generateText gets no per-call flags, and @sentry/node 11.23.0 under eveIntegration then records its prompt and reply in DMs too. This app's tool decides it the same way as its tracePolicy."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [content-off-keeps-spans, seeded-values-absent]
+  since: 2026-12-09
+
+- id: nutrition-function-id
+  what: Sets telemetry.functionId to "nutrition-estimator" on the estimate_nutrition tool's own model call.
+  why: AI SDK 7 names the nested invoke_agent span from telemetry.functionId, which keeps that call apart from the mealbot loop in the AI Agents views.
+  class: framework
+  owner: vercel/ai
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: worked-around
+  checks: [agents-named]
+  since: 2026-12-09
+
+- id: probe-errors
+  what: Captures a failed store-open probe in find_restaurants, which otherwise degrades silently to "keep the store".
+  why: The caller swallows the error by design, so the failure would never reach Sentry.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [errors-in-turn-trace]
+  since: 2026-12-09
+
+- id: pick-dispatch-errors
+  what: Captures a failed dispatch of a Pick button click into the thread's session.
+  why: The click is acked to Slack before the dispatch runs, so a failure is otherwise silent to the person and to Sentry.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [errors-in-turn-trace]
+  since: 2026-12-09

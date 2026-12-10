@@ -1905,3 +1905,33 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(acmeModelChildFail, "app-spans-under-tool").status, "fail");
   }
 });
+
+test("content-off-keeps-spans ignores an empty stripped tool result but fails on a real one", () => {
+  const fxEmpty = loadJsSpanV2Fixture("zdr-tenant");
+  fxEmpty.capture.spans.find(isToolSpan)!.data["gen_ai.tool.call.result"] = "{}";
+  const resEmpty = evalFixture(fxEmpty.manifest, "zdr-tenant", fxEmpty.capture, fxEmpty.calls);
+  assert.equal(checkStatus(resEmpty, "content-off-keeps-spans").status, "pass");
+
+  const fxAddress = loadJsSpanV2Fixture("zdr-tenant");
+  fxAddress.capture.spans.find(isToolSpan)!.data["gen_ai.tool.call.result"] = JSON.stringify({
+    deliveringTo: "221B Baker Street, London",
+  });
+  const resAddress = evalFixture(fxAddress.manifest, "zdr-tenant", fxAddress.capture, fxAddress.calls);
+  assert.equal(checkStatus(resAddress, "content-off-keeps-spans").status, "fail");
+});
+
+test("an expected failure narrowed with missing: error.type still fails when the tool span loses its error status", () => {
+  const fx = loadJsSpanV2Fixture("tool-failure");
+  fx.manifest.expectedFailures = [
+    { check: "failed-tool-is-error", ledger: "no-tool-error-type", missing: ["error.type"] },
+  ];
+  const resGap = evalFixture(fx.manifest, "tool-failure", fx.capture, fx.calls);
+  assert.equal(checkStatus(resGap, "failed-tool-is-error").expectedFailure, true);
+  assert.ok(!resGap.unexpectedFailures.includes("failed-tool-is-error"));
+
+  for (const s of fx.capture.spans.filter(isToolSpan)) s.status = "ok";
+  const resRegressed = evalFixture(fx.manifest, "tool-failure", fx.capture, fx.calls);
+  assert.equal(checkStatus(resRegressed, "failed-tool-is-error").status, "fail");
+  assert.ok(resRegressed.unexpectedFailures.includes("failed-tool-is-error"));
+  assert.equal(resRegressed.passed, false);
+});

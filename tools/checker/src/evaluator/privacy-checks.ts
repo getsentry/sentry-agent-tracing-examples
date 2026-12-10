@@ -11,16 +11,26 @@ export const CONTENT_ATTRIBUTES = [
   "gen_ai.tool.call.result",
 ] as const;
 
+// An empty container ("{}", "[]") or "null" carries no content: SDKs write it when a value was stripped.
+function isEmptyContentValue(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" || trimmed === "{}" || trimmed === "[]" || trimmed === "null" || trimmed === '""';
+  }
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "object") return Object.keys(value).length === 0;
+  return false;
+}
+
 function hasMatchingAttrs(
   span: CapturedSpan,
   predicate: (key: string) => boolean,
 ): string[] {
   const hits: string[] = [];
   for (const key of Object.keys(span.data)) {
-    if (predicate(key)) {
-      if (span.data[key] !== undefined && span.data[key] !== null && span.data[key] !== "") {
-        hits.push(key);
-      }
+    if (predicate(key) && !isEmptyContentValue(span.data[key])) {
+      hits.push(key);
     }
   }
   return hits;

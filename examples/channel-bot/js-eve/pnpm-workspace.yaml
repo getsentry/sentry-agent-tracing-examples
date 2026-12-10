@@ -1,0 +1,9 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@ai-sdk/gateway@4.0.166'
+  - '@ai-sdk/provider-utils@5.0.91'
+  - ai@7.1.4
+overrides:
+  # @vercel/sandbox pulls zod 4.1.11 through @vercel/cli-config 0.3.1 (GHSA-mrhx-c7xc-m3w5, fixed in 4.6.6).
+  zod@<4.6.6: 4.6.7
