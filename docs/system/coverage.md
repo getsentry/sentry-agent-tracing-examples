@@ -27,11 +27,11 @@ Re-fetch the numbers before changing the matrix. Some packages count installs pu
 
 | Cell | Library | Use | Sentry support (version checked) |
 | --- | --- | --- | --- |
-| `chat/js-ai-sdk` | `ai` (Vercel AI SDK) 7.1.1 | 200.5M/month | Automatic (`@sentry/node` 11.23.0) |
+| `chat/js-ai-sdk` | `ai` (Vercel AI SDK) 7.1.3 | 200.5M/month | Automatic (`@sentry/node` 11.24.0) |
 | `multi-agent/js-mastra` | `@mastra/core` 1.87.0 | 15.4M/month | Automatic |
 | `multi-agent/js-board` | `ai` + Board JS SDK | see above | AI SDK automatic; Board none |
 | `background/js-flue` | `@flue/runtime` 2.3.1 | 2.4M/month | Opt-in `createFlueInstrumentation` |
-| `channel-bot/js-eve` | `eve` 1.9.0 | 9.4M/month | Opt-in `eveInstrumentation` |
+| `channel-bot/js-eve` | `eve` 1.10.0 | 9.4M/month | Opt-in `eveInstrumentation` |
 | `rag/js-ai-sdk-rag` | `ai` + `pgvector` | 200.5M + 4.6M | AI SDK automatic; no retrieval span |
 | `mcp/js-mcp-sdk` | `@modelcontextprotocol/sdk` 1.32.2 | 392.7M/month, mostly pulled in by other packages | Server side automatic; client side none |
 | `classifier/js-ai-sdk-decide` | `ai` `experimental_decide` | as above | Automatic since 11.18.0 |
