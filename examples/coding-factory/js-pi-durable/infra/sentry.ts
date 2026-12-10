@@ -73,8 +73,8 @@ export const SentryTeamProvider = () =>
     reconcile: ({ news, olds, output }) =>
       Effect.gen(function* () {
         let team = yield* call<{ id: string; slug: string }>("GET", `/teams/${news.org}/${news.slug}/`);
-        // State saved before `created` existed only came from teams this stack made.
-        let created = output ? (output.created ?? true) : false;
+        // State saved before `created` existed doesn't say, so treat the team as not ours.
+        let created = output?.created ?? false;
         if (!team) {
           created = true;
           team = yield* call<{ id: string; slug: string }>("POST", `/organizations/${news.org}/teams/`, {
@@ -92,16 +92,9 @@ export const SentryTeamProvider = () =>
         }
         return { teamId: team.id, slug: team.slug, created };
       }),
+    // A team that existed before the stage is left as it is, project access included.
     delete: ({ olds, output }) =>
-      Effect.gen(function* () {
-        if (output.created) {
-          yield* call("DELETE", `/teams/${olds.org}/${olds.slug}/`);
-          return;
-        }
-        for (const project of olds.projects) {
-          yield* call("DELETE", `/projects/${olds.org}/${project}/teams/${olds.slug}/`);
-        }
-      }),
+      output.created ? call("DELETE", `/teams/${olds.org}/${olds.slug}/`).pipe(Effect.asVoid) : Effect.void,
   });
 
 // ---------------------------------------------------------------------------------------

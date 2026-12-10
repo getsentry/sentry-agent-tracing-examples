@@ -146,7 +146,9 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       const queued = new Set(outbox.map((grant) => grant.requestId));
       await txn.put(OUTBOX_KEY, [...outbox, ...grants.filter((grant) => !queued.has(grant.requestId))]);
       if (options.schedule !== false) {
-        await txn.setAlarm(grants.length > 0 || outbox.length > 0 ? Date.now() : nextUtcMidnight(Date.now()));
+        // Wake now to deliver grants, or to check in for a day this request rolled over.
+        const checkInDue = (await txn.get<string>(CHECKED_IN_KEY)) !== today;
+        await txn.setAlarm(grants.length > 0 || outbox.length > 0 || checkInDue ? Date.now() : nextUtcMidnight(Date.now()));
       }
     });
   }

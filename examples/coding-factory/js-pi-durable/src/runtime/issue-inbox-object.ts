@@ -9,7 +9,7 @@ import { HANDOFF_ALERT_PREFIX, type IssueIdWebhook } from "../adapters/sentry-we
 import { asTicketKey } from "../core/factory-types.ts";
 import type { VerifiedSourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
-import { sentryApiOf } from "./stage.ts";
+import { sentryApiOf, watchedProjectsOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PENDING_KEY = "pending";
@@ -20,6 +20,8 @@ const MAX_SEEN = 200;
 interface PendingDelivery {
   readonly webhook: IssueIdWebhook;
   readonly tries: number;
+  /** Set once a "needs you" failure was reported, so it is reported once per delivery. */
+  readonly reportedNeedsYou?: boolean;
 }
 
 interface IssueRef {
@@ -55,6 +57,11 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     const failed: PendingDelivery[] = [];
     for (const delivery of pending) {
       const { webhook } = delivery;
+      // The project may have left the stage's config while this waited.
+      if (!watchedProjectsOf(this.env).slugs.has(webhook.projectSlug)) {
+        recordDrop(`sentry ${webhook.kind}`, "unconfigured_project", { "factory.issue_id": webhook.issueId });
+        continue;
+      }
       try {
         // An alert may have waited here while the issue was resolved, so read its status fresh.
         const issue = await this.#issue(webhook.issueId, { fresh: webhook.kind === "event_alert" });
@@ -68,10 +75,11 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
         recordDrop(`sentry ${webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, {
           "factory.issue_id": webhook.issueId,
         });
-        if (error instanceof SentryApiError && error.retry === "needs_you" && delivery.tries === 0) {
+        const needsYou = error instanceof SentryApiError && error.retry === "needs_you";
+        if (needsYou && !delivery.reportedNeedsYou) {
           reportNeedsYou(`issue ${webhook.issueId}`, reason);
         }
-        failed.push({ ...delivery, tries: delivery.tries + 1 });
+        failed.push({ ...delivery, tries: delivery.tries + 1, reportedNeedsYou: delivery.reportedNeedsYou || needsYou });
       }
     }
     await this.ctx.storage.transaction(async (txn) => {
