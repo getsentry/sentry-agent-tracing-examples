@@ -446,32 +446,51 @@ export function evaluateSharedChecks(
           break;
         }
         const perTurnIds: string[] = [];
+        const turnIdSets: Array<Set<string>> = [];
         const issues: string[] = [];
         const spanIds: string[] = [];
         const missing = new Set<string>();
         for (let i = 0; i < tree.turns.length; i++) {
           const turn = tree.turns[i];
+          const aiSpans = turn.spans.filter(isAiSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
+          const idOf = (s: CapturedSpan) => asNonEmptyString(s.data["gen_ai.conversation.id"]);
           const ids =
             manifest.row === "multi-agent"
               ? extractOrchestratorConversationIds(turn.spans, tree.byKey)
-              : [
-                  ...new Set(
-                    turn.spans
-                      .filter(isAiSpan)
-                      .sort((a, b) => a.start_timestamp - b.start_timestamp)
-                      .map((s) => asNonEmptyString(s.data["gen_ai.conversation.id"]))
-                      .filter((v): v is string => Boolean(v)),
-                  ),
-                ];
+              : [...new Set(aiSpans.map(idOf).filter((v): v is string => Boolean(v)))];
+          turnIdSets.push(new Set(ids));
           if (ids.length === 0) {
             issues.push(`turn ${i + 1} has no gen_ai.conversation.id`);
             missing.add("gen_ai.conversation.id");
+          } else if (ids.length > 1 && manifest.row !== "multi-agent") {
+            // The one split allowed: a delegated agent span (an agent span under another one)
+            // starts its own id, and every AI span under it keeps that id. Every other AI span
+            // keeps the turn's id.
+            const delegatedOwner = (s: CapturedSpan) =>
+              [s, ...findAncestors(s, tree.byKey)].find(
+                (a) => isAgentSpan(a) && findAncestors(a, tree.byKey).some(isAgentSpan),
+              );
+            const turnId = aiSpans.filter((s) => !delegatedOwner(s)).map(idOf).find(Boolean) ?? ids[0];
+            const strays = aiSpans.filter((s) => {
+              const id = idOf(s);
+              const owner = delegatedOwner(s);
+              return id !== undefined && id !== (owner ? idOf(owner) : turnId);
+            });
+            if (strays.length > 0) {
+              issues.push(
+                `turn ${i + 1}: ${strays.length} AI span(s) leave the conversation of their agent (${strays.map((s) => s.span_id).join(", ")})`,
+              );
+              missing.add("conversation id of the owning agent");
+            } else {
+              issues.push(`turn ${i + 1} has one conversation id per delegated agent (${ids.join(", ")})`);
+              missing.add("one conversation id per turn");
+            }
+            perTurnIds.push(turnId);
           } else {
             if (ids.length > 1) {
               issues.push(`turn ${i + 1} has multiple conversation ids (${ids.join(", ")})`);
               missing.add("one conversation id per turn");
             }
-            // The turn's first id (its earliest AI span's) still decides the boundary between turns.
             perTurnIds.push(ids[0]);
           }
           spanIds.push(...turn.spans.filter(isAiSpan).map((s) => s.span_id));
@@ -507,7 +526,13 @@ export function evaluateSharedChecks(
           }
         } else if (manifest.row === "background") {
           const unique = new Set(perTurnIds);
-          if (unique.size !== perTurnIds.length) {
+          const shared = turnIdSets.flatMap((ids, i) =>
+            [...ids].filter((id) => turnIdSets.some((other, j) => j !== i && other.has(id))),
+          );
+          if (shared.length > 0) {
+            boundaryOk = false;
+            detail = `Conversation id(s) used in more than one background run: ${[...new Set(shared)].join(", ")}`;
+          } else if (unique.size !== perTurnIds.length) {
             boundaryOk = false;
             detail = `Expected distinct conversation id per background run, got [${perTurnIds.join(", ")}]`;
           } else {
