@@ -52,16 +52,22 @@ export class EmulateHarness {
   private readonly githubSeed: GitHubSeedConfig | undefined;
   private slackWebhooks: ReturnType<typeof createServer>["webhooks"] | null = null;
   private slackSubscriptionIds: number[] = [];
-  private githubStore: ReturnType<typeof createServer>["store"] | null = null;
-  private githubSeedSnapshot: ReturnType<ReturnType<typeof createServer>["store"]["snapshot"]> | null = null;
+  private seededStores: Array<{
+    store: ReturnType<typeof createServer>["store"];
+    snapshot: ReturnType<ReturnType<typeof createServer>["store"]["snapshot"]>;
+  }> = [];
+  readonly emulatesModel: boolean;
 
   constructor(options: {
     services: string[];
+    // false in live mode, where the model goes through the live pass-through instead
+    emulateModel?: boolean;
     isOpenRouter?: boolean;
     slack?: Record<string, unknown>;
     github?: Record<string, unknown>;
   }) {
     this.services = new Set(options.services);
+    this.emulatesModel = options.emulateModel ?? true;
     this.isOpenRouter = options.isOpenRouter ?? true;
     this.slackSeed = options.slack as SlackSeedConfig | undefined;
     this.githubSeed = options.github as GitHubSeedConfig | undefined;
@@ -80,6 +86,20 @@ export class EmulateHarness {
   }
 
   async start(): Promise<void> {
+    if (this.emulatesModel) await this.startModelServer();
+    if (this.services.has("slack")) {
+      this.slackServer = await this.startPluginServer("slack", slackPlugin, (p) => {
+        this.slackPort = p;
+      });
+    }
+    if (this.services.has("github")) {
+      this.githubServer = await this.startPluginServer("github", githubPlugin, (p) => {
+        this.githubPort = p;
+      });
+    }
+  }
+
+  private async startModelServer(): Promise<void> {
     this.aiInstance = createServer(aiPlugin, { port: 0, baseUrl: "http://127.0.0.1" });
     this.embeddingsRuntime = await createCustomRuntime(embeddingsEmulator, {
       baseUrl: "http://127.0.0.1",
@@ -98,17 +118,6 @@ export class EmulateHarness {
         resolve();
       });
     });
-
-    if (this.services.has("slack")) {
-      this.slackServer = await this.startPluginServer("slack", slackPlugin, (p) => {
-        this.slackPort = p;
-      });
-    }
-    if (this.services.has("github")) {
-      this.githubServer = await this.startPluginServer("github", githubPlugin, (p) => {
-        this.githubPort = p;
-      });
-    }
   }
 
   private async startPluginServer(
@@ -133,10 +142,9 @@ export class EmulateHarness {
         if (!user) throw new Error(`emulate.yaml github.tokens: no seeded user "${login}"`);
         instance.tokenMap.set(token, { login, id: user.id, scopes: scopes ?? [] });
       }
-      // Each scenario starts from the seed, so pull request numbers in its rules don't depend on scenario order.
-      this.githubStore = instance.store;
-      this.githubSeedSnapshot = instance.store.snapshot();
     }
+    // Each scenario starts from the seed, so pull request numbers and messages don't depend on scenario order.
+    this.seededStores.push({ store: instance.store, snapshot: instance.store.snapshot() });
     let listeningPort = 0;
     const server = http.createServer(async (req, res) => {
       const origin = listeningPort > 0 ? `http://127.0.0.1:${listeningPort}` : "http://127.0.0.1";
@@ -340,9 +348,10 @@ export class EmulateHarness {
       for (const id of this.slackSubscriptionIds) this.slackWebhooks.unregister(id);
       this.slackSubscriptionIds = [];
     }
-    if (this.githubStore && this.githubSeedSnapshot) this.githubStore.restore(this.githubSeedSnapshot);
+    for (const { store, snapshot } of this.seededStores) store.restore(snapshot);
     this.recordedCalls = [];
     this.seqCounter = 0;
+    if (!this.emulatesModel) return;
     await fetch(`${this.modelBaseUrl}/_ai/calls`, { method: "DELETE" });
     await fetch(`${this.modelBaseUrl}/_embeddings/calls`, { method: "DELETE" });
   }

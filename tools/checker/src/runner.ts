@@ -7,7 +7,7 @@ import { EmulateHarness } from "./emulate/server.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
-import { isAiSpan } from "./evaluator/tree.ts";
+import { isAiSpan, isModelCallSpan } from "./evaluator/tree.ts";
 import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
@@ -309,14 +309,34 @@ export async function verifyServerScrubbingReadback(
   };
 }
 
+export interface LiveReadbackPart {
+  part: "spans" | "model-calls" | "conversations" | "errors";
+  ok: boolean;
+  detail: string;
+}
+
+function searchList(values: string[]): string {
+  return `[${values.map((v) => (/^[\w.:-]+$/.test(v) ? v : JSON.stringify(v))).join(",")}]`;
+}
+
+function isStoredNumber(v: unknown): boolean {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+// Reads back what a user sees in Sentry for each AI trace the cell sent: the spans, each model
+// call's model, tokens and cost, each conversation, and each error event on its trace.
 export async function verifyLiveTracesInSentry(
   liveDsnRaw: string,
-  capture: { spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }> },
+  capture: {
+    spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }>;
+    events?: Array<{ event_id?: string; trace_id?: string }>;
+  },
   options: { apiBaseUrl?: string; retryDelayMs?: number; attempts?: number } = {},
-): Promise<{ ok: boolean; detail: string }> {
+): Promise<{ ok: boolean; detail: string; parts: LiveReadbackPart[] }> {
   const token = process.env.SENTRY_AUTH_TOKEN;
   if (!token) {
-    return { ok: false, detail: "Missing SENTRY_AUTH_TOKEN, so the checker can't confirm Sentry kept the forwarded spans." };
+    const detail = "Missing SENTRY_AUTH_TOKEN, so the checker can't confirm Sentry kept the forwarded spans.";
+    return { ok: false, detail, parts: [] };
   }
   const expected = new Map<string, Set<string>>();
   const aiTraces = new Set<string>();
@@ -326,7 +346,26 @@ export async function verifyLiveTracesInSentry(
     if (isAiSpan(span as Parameters<typeof isAiSpan>[0])) aiTraces.add(span.trace_id);
   }
   if (aiTraces.size === 0) {
-    return { ok: false, detail: "No AI traces captured to read back from Sentry." };
+    return { ok: false, detail: "No AI traces captured to read back from Sentry.", parts: [] };
+  }
+  const modelCallSpanIds = [
+    ...new Set(
+      capture.spans
+        .filter((s) => aiTraces.has(s.trace_id) && isModelCallSpan(s as Parameters<typeof isModelCallSpan>[0]))
+        .map((s) => s.span_id),
+    ),
+  ];
+  const conversationIds = [
+    ...new Set(
+      capture.spans
+        .filter((s) => aiTraces.has(s.trace_id))
+        .map((s) => s.data["gen_ai.conversation.id"])
+        .filter((v): v is string => typeof v === "string" && v !== ""),
+    ),
+  ];
+  const errorEvents = new Map<string, string | undefined>();
+  for (const ev of capture.events ?? []) {
+    if (ev.event_id) errorEvents.set(ev.event_id.replaceAll("-", "").toLowerCase(), ev.trace_id);
   }
 
   const parsed = parseSentryDsn(liveDsnRaw);
@@ -335,38 +374,120 @@ export async function verifyLiveTracesInSentry(
     ? parsed.host.replace(/^[^.]+\.ingest\./, "")
     : parsed.host;
   const apiOrigin = (options.apiBaseUrl ?? process.env.SENTRY_BASE_URL ?? `https://${hostBase}`).replace(/\/+$/, "");
-  const query = [...aiTraces].map((t) => `trace:${t}`).join(" OR ");
-  const url = `${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/events/?dataset=spans&field=trace&field=count()&project=${encodeURIComponent(parsed.projectId)}&statsPeriod=1h&query=${encodeURIComponent(query)}`;
   const attempts = options.attempts ?? 12;
   const retryDelayMs = options.retryDelayMs ?? 10_000;
 
-  let short: string[] = [];
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    try {
-      const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
-      if (res.ok) {
-        const body = (await res.json()) as { data?: Array<{ trace?: string; "count()"?: number }> };
-        const stored = new Map((body.data ?? []).map((r) => [r.trace ?? "", r["count()"] ?? 0]));
-        short = [...aiTraces]
-          .filter((t) => (stored.get(t) ?? 0) < expected.get(t)!.size)
-          .map((t) => `${t} (${stored.get(t) ?? 0}/${expected.get(t)!.size} spans)`);
-        if (short.length === 0) {
-          return { ok: true, detail: `Sentry stored every captured span of ${aiTraces.size} AI trace(s).` };
-        }
-      } else {
-        short = [`Sentry API returned HTTP ${res.status}`];
+  // GET /api/0/organizations/<org>/events/ (Discover), the endpoint behind the trace and AI views.
+  const query = async (dataset: string, fields: string[], search: string): Promise<Array<Record<string, unknown>>> => {
+    const params = new URLSearchParams({ dataset, project: parsed.projectId, statsPeriod: "1h", per_page: "100", query: search });
+    for (const f of fields) params.append("field", f);
+    const res = await fetch(`${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/events/?${params}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`Sentry API returned HTTP ${res.status} for dataset=${dataset}`);
+    return ((await res.json()) as { data?: Array<Record<string, unknown>> }).data ?? [];
+  };
+  const chunks = <T,>(xs: T[]): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < xs.length; i += 50) out.push(xs.slice(i, i + 50));
+    return out;
+  };
+
+  const readers: Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>> = {
+    spans: async () => {
+      const rows = await query("spans", ["trace", "count()"], [...aiTraces].map((t) => `trace:${t}`).join(" OR "));
+      const stored = new Map(rows.map((r) => [String(r.trace ?? ""), Number(r["count()"] ?? 0)]));
+      const short = [...aiTraces]
+        .filter((t) => (stored.get(t) ?? 0) < expected.get(t)!.size)
+        .map((t) => `${t} (${stored.get(t) ?? 0}/${expected.get(t)!.size} spans)`);
+      return short.length === 0
+        ? { part: "spans", ok: true, detail: `every captured span of ${aiTraces.size} AI trace(s)` }
+        : { part: "spans", ok: false, detail: `missing forwarded spans: ${short.join(", ")}; check the project's stats for dropped outcomes` };
+    },
+    "model-calls": async () => {
+      const fields = [
+        "id",
+        "gen_ai.request.model",
+        "gen_ai.response.model",
+        "gen_ai.usage.input_tokens",
+        "gen_ai.usage.output_tokens",
+        "gen_ai.cost.total_tokens",
+      ];
+      const rows = new Map<string, Record<string, unknown>>();
+      for (const ids of chunks(modelCallSpanIds)) {
+        for (const r of await query("spans", fields, `id:${searchList(ids)}`)) rows.set(String(r.id), r);
       }
-    } catch (err) {
-      short = [`Sentry API request failed: ${String(err)}`];
+      const problems: string[] = [];
+      for (const id of modelCallSpanIds) {
+        const r = rows.get(id);
+        if (!r) {
+          problems.push(`${id} not stored`);
+          continue;
+        }
+        const missing: string[] = [];
+        if (!r["gen_ai.request.model"] && !r["gen_ai.response.model"]) missing.push("model");
+        if (!isStoredNumber(r["gen_ai.usage.input_tokens"])) missing.push("input tokens");
+        if (!isStoredNumber(r["gen_ai.usage.output_tokens"])) missing.push("output tokens");
+        const cost = r["gen_ai.cost.total_tokens"];
+        if (!isStoredNumber(cost) || (cost as number) <= 0) missing.push("cost");
+        if (missing.length > 0) problems.push(`${id} has no ${missing.join(", ")}`);
+      }
+      return problems.length === 0
+        ? { part: "model-calls", ok: true, detail: `${modelCallSpanIds.length} model call(s) with model, tokens and cost` }
+        : { part: "model-calls", ok: false, detail: problems.join(", ") };
+    },
+    conversations: async () => {
+      const found = new Set<string>();
+      for (const ids of chunks(conversationIds)) {
+        const rows = await query("spans", ["gen_ai.conversation.id", "count()"], `gen_ai.conversation.id:${searchList(ids)}`);
+        for (const r of rows) found.add(String(r["gen_ai.conversation.id"] ?? ""));
+      }
+      const missing = conversationIds.filter((c) => !found.has(c));
+      return missing.length === 0
+        ? { part: "conversations", ok: true, detail: `${conversationIds.length} conversation id(s)` }
+        : { part: "conversations", ok: false, detail: `conversation id(s) not found: ${missing.join(", ")}` };
+    },
+    errors: async () => {
+      const ids = [...errorEvents.keys()];
+      const stored = new Map<string, string>();
+      for (const chunk of chunks(ids)) {
+        for (const r of await query("errors", ["id", "trace"], `id:${searchList(chunk)}`)) {
+          stored.set(String(r.id), String(r.trace ?? ""));
+        }
+      }
+      const problems = ids.flatMap((id) => {
+        if (!stored.has(id)) return [`${id} not stored`];
+        const want = errorEvents.get(id);
+        return want && stored.get(id) !== want ? [`${id} on trace ${stored.get(id) || "(none)"}, sent on ${want}`] : [];
+      });
+      return problems.length === 0
+        ? { part: "errors", ok: true, detail: `${ids.length} error event(s) on their traces` }
+        : { part: "errors", ok: false, detail: problems.join(", ") };
+    },
+  };
+
+  const results = new Map<LiveReadbackPart["part"], LiveReadbackPart>();
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    for (const [name, read] of Object.entries(readers) as Array<[LiveReadbackPart["part"], () => Promise<LiveReadbackPart>]>) {
+      if (results.get(name)?.ok) continue;
+      try {
+        results.set(name, await read());
+      } catch (err) {
+        results.set(name, { part: name, ok: false, detail: err instanceof Error ? err.message : String(err) });
+      }
     }
+    if ([...results.values()].every((r) => r.ok)) break;
     if (attempt < attempts - 1 && retryDelayMs > 0) {
       await new Promise((r) => setTimeout(r, retryDelayMs));
     }
   }
-  return {
-    ok: false,
-    detail: `Sentry is missing forwarded spans: ${short.join(", ")}. Check the project's stats for dropped outcomes.`,
-  };
+  const parts = [...results.values()];
+  const failed = parts.filter((p) => !p.ok);
+  const detail =
+    failed.length === 0
+      ? `Sentry stored ${parts.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`
+      : `Sentry readback failed: ${failed.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`;
+  return { ok: failed.length === 0, detail, parts };
 }
 
 export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
@@ -463,10 +584,19 @@ export async function checkCell(
   const receiver = new LocalReceiver(
     options.mode === "live" && liveDsnRaw ? { forwardDsn: liveDsnRaw } : {},
   );
-  const emulateHarness =
+  // A live run sends the model to OpenRouter and the SDK to Sentry, and keeps every other
+  // service on emulate, unless the cell is live-only and needs the real ones.
+  const emulatedServices =
     options.mode === "emulated"
+      ? manifest.emulate
+      : manifest.ci === "live-only"
+        ? []
+        : manifest.emulate.filter((s) => s !== "ai");
+  const emulateHarness =
+    options.mode === "emulated" || emulatedServices.length > 0
       ? new EmulateHarness({
-          services: manifest.emulate,
+          services: emulatedServices,
+          emulateModel: options.mode === "emulated",
           isOpenRouter:
             Object.values(manifest.upstreams).some((u) => u.url.includes("openrouter.ai")) ||
             Object.keys(manifest.upstreams).length === 0,
@@ -482,6 +612,7 @@ export async function checkCell(
         ? Object.entries(manifest.upstreams)
         : [["openrouter", { name: "openrouter", env: "MODEL_BASE_URL", url: "https://openrouter.ai/api/v1" }] as const];
     for (const [name, u] of upstreamEntries) {
+      if (emulatedServices.includes(name)) continue;
       passThroughs.set(
         name,
         new LivePassThrough({
@@ -532,8 +663,8 @@ export async function checkCell(
       const reg = receiver.registerRun(runId, capturePath);
 
       let expectedRuleIds: string[] = [];
-      if (emulateHarness) {
-        await emulateHarness.resetForScenario();
+      if (emulateHarness) await emulateHarness.resetForScenario();
+      if (emulateHarness?.emulatesModel) {
         const rulePayload = emulateConfig[scenario.name];
         if (!rulePayload) {
           throw new Error(`emulate.yaml has no entry for scenario "${scenario.name}"`);
@@ -559,14 +690,22 @@ export async function checkCell(
       childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = reg.otlpEndpoint;
       childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders();
 
+      const emulatedServiceUrls: Record<string, string | undefined> = {
+        slack: emulateHarness?.slackBaseUrl,
+        github: emulateHarness?.githubBaseUrl,
+      };
       const upstreamEnvs: string[] = [];
       if (Object.keys(manifest.upstreams).length > 0) {
         for (const [name, u] of Object.entries(manifest.upstreams)) {
-          upstreamEnvs.push(u.env);
-          childEnv[u.env] =
-            options.mode === "emulated"
-              ? emulateHarness!.modelBaseUrl
-              : passThroughUrls[name];
+          if (options.mode === "emulated") {
+            upstreamEnvs.push(u.env);
+            childEnv[u.env] = emulateHarness!.modelBaseUrl;
+          } else if (passThroughUrls[name]) {
+            upstreamEnvs.push(u.env);
+            childEnv[u.env] = passThroughUrls[name];
+          } else {
+            childEnv[u.env] = emulatedServiceUrls[name]!;
+          }
         }
       } else {
         upstreamEnvs.push("MODEL_BASE_URL");
@@ -580,12 +719,12 @@ export async function checkCell(
         childEnv.OPENROUTER_API_KEY = "emulate";
         childEnv.OPENAI_API_KEY = "emulate";
         childEnv.ANTHROPIC_API_KEY = "emulate";
-        if (emulateHarness?.slackBaseUrl) {
-          childEnv.SLACK_API_BASE_URL = emulateHarness.slackBaseUrl;
-        }
-        if (emulateHarness?.githubBaseUrl) {
-          childEnv.GITHUB_API_URL = emulateHarness.githubBaseUrl;
-        }
+      }
+      if (emulateHarness?.slackBaseUrl) {
+        childEnv.SLACK_API_BASE_URL = emulateHarness.slackBaseUrl;
+      }
+      if (emulateHarness?.githubBaseUrl) {
+        childEnv.GITHUB_API_URL = emulateHarness.githubBaseUrl;
       }
       childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
       // The capture so far, one JSON line per item, for scenarios that assert on what was sent.
@@ -597,7 +736,7 @@ export async function checkCell(
         const preRunDoctor = await doctorRun({
           mode: options.mode,
           receiverUrl: receiver.baseUrl,
-          emulateUrl: emulateHarness?.modelBaseUrl,
+          emulateUrl: emulateHarness?.emulatesModel ? emulateHarness.modelBaseUrl : undefined,
           expectedRuleIds,
           passThroughUrls,
           childEnv,
@@ -617,10 +756,10 @@ export async function checkCell(
       }
 
       const capture = receiver.getCapture(runId);
-      const harnessCalls: RecordedHttpCall[] =
-        options.mode === "emulated"
-          ? emulateHarness!.getRecordedCalls()
-          : [...passThroughs.values()].flatMap((pt) => pt.getRecordedCalls());
+      const harnessCalls: RecordedHttpCall[] = [
+        ...(emulateHarness?.getRecordedCalls() ?? []),
+        ...[...passThroughs.values()].flatMap((pt) => pt.getRecordedCalls()),
+      ];
       const recordedCalls: RecordedHttpCall[] = [...harnessCalls, ...extraCalls];
 
       fs.writeFileSync(callsPath, `${JSON.stringify(recordedCalls, null, 2)}\n`, "utf8");
@@ -713,7 +852,7 @@ export async function checkCell(
         const postDoctor = await doctorRun({
           mode: options.mode,
           receiverUrl: receiver.baseUrl,
-          emulateUrl: emulateHarness?.modelBaseUrl,
+          emulateUrl: emulateHarness?.emulatesModel ? emulateHarness.modelBaseUrl : undefined,
           expectedRuleIds,
           passThroughUrls,
           childEnv,
