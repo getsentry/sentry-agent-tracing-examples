@@ -1627,7 +1627,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         "factory/STALE-PR-1": asTicketKey("STALE-PR-1"),
       },
       webhook: {
-        source: "github",
+        from: "forge",
         payload: {
           kind: "pr_merged",
           deliveryId: asDeliveryId("gh-wrong-repo"),
@@ -2263,7 +2263,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         "factory/REPO-1": asTicketKey("REPO-1"),
       },
       webhook: {
-        source: "github",
+        from: "forge",
         payload: {
           kind: "pr_merged",
           deliveryId: asDeliveryId("repo-drop-1"),
@@ -3581,7 +3581,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
             knownTickets: { [ticketKey]: { kind: "pr_open", repo: "sergical/skill-studio" } },
             ticketKeyByBranch: { [branch]: ticketKey },
             webhook: {
-              source: "github",
+              from: "forge",
               payload: {
                 kind: "pr_feedback",
                 deliveryId: asDeliveryId("gh-1"),

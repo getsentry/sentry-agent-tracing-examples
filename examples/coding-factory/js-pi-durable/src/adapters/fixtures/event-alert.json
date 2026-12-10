@@ -1,0 +1,122 @@
+{
+  "headers": {
+    "request-id": "e7f35854847941348491a8266023c37a",
+    "sentry-hook-resource": "event_alert",
+    "sentry-hook-timestamp": "1796879211"
+  },
+  "body": {
+    "action": "triggered",
+    "installation": {
+      "uuid": "76457b2f-b4c4-4cf1-8a0e-e7d91424d3f6"
+    },
+    "data": {
+      "event": {
+        "event_id": "1761114c89f64378bbefe183a49457d1",
+        "project": 4512575495143424,
+        "release": null,
+        "dist": null,
+        "platform": "javascript",
+        "message": "",
+        "datetime": "2026-12-10T05:05:42.661243Z",
+        "tags": [
+          [
+            "environment",
+            "probe"
+          ],
+          [
+            "interface_type",
+            "exception"
+          ],
+          [
+            "level",
+            "error"
+          ],
+          [
+            "user",
+            "ip:203.0.113.7"
+          ]
+        ],
+        "_fingerprint_info": {
+          "client_fingerprint": [
+            "probe-1796879142"
+          ]
+        },
+        "_metrics": {
+          "bytes.ingested.event": 994,
+          "bytes.stored.event": 1549
+        },
+        "_ref": 4512575495143424,
+        "_ref_version": 2,
+        "contexts": {
+          "trace": {
+            "trace_id": "1761114c89f64378bbefe183a49457d1",
+            "span_id": "1761114c89f64378",
+            "status": "unknown",
+            "type": "trace"
+          }
+        },
+        "culprit": "",
+        "environment": "probe",
+        "exception": {
+          "values": [
+            {
+              "type": "TypeError",
+              "value": "hand-off probe probe-1796879142"
+            }
+          ]
+        },
+        "fingerprint": [
+          "probe-1796879142"
+        ],
+        "grouping_config": {
+          "id": "newstyle:2026-01-20",
+          "enhancements": "KLUv_SAd6QAAkwORuGFsbC1wbGF0Zm9ybXM6MjAyNi0wMS0yMJA#KLUv_SAd6QAAkwORuGFsbC1wbGF0Zm9ybXM6MjAyNi0wMS0yMJA#KLUv_SAd6QAAkwORuGFsbC1wbGF0Zm9ybXM6MjAyNi0wMS0yMJA"
+        },
+        "hashes": [
+          "dfc175121965031934037a8a208abc25"
+        ],
+        "ingest_path": [
+          {
+            "version": "26.11.0",
+            "public_key": "XE7QiyuNlja9PZ7I9qJlwQotzecWrUIN91BAO7Q5R38"
+          }
+        ],
+        "key_id": "6955989",
+        "level": "error",
+        "location": null,
+        "logger": "",
+        "metadata": {
+          "value": "hand-off probe probe-1796879142",
+          "type": "TypeError",
+          "synthetic": false
+        },
+        "nodestore_insert": 1796879147.69864,
+        "received": 1796879142.661243,
+        "save_event_start": 1796879147.5128288,
+        "sdk": {
+          "name": "hookprobe",
+          "version": "0.1",
+          "integrations": null,
+          "packages": null
+        },
+        "timestamp": 1796879142.661243,
+        "title": "TypeError: hand-off probe probe-1796879142",
+        "type": "error",
+        "user": {
+          "ip_address": "203.0.113.7"
+        },
+        "version": "7",
+        "url": "https://sentry.io/api/0/projects/sentry-developer-experience/coding-factory-fixture-prod/events/1761114c89f64378bbefe183a49457d1/",
+        "web_url": "https://sentry.io/organizations/sentry-developer-experience/issues/7892075410/events/1761114c89f64378bbefe183a49457d1/",
+        "issue_url": "https://sentry.io/api/0/organizations/sentry-developer-experience/issues/7892075410/",
+        "issue_id": "7892075410"
+      },
+      "triggered_rule": "factory: hand-off (probe)"
+    },
+    "actor": {
+      "type": "application",
+      "id": "sentry",
+      "name": "Sentry"
+    }
+  }
+}

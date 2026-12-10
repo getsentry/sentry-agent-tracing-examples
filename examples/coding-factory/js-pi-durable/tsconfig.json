@@ -13,6 +13,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "alchemy.run.ts", "vite.config.ts", "vitest.config.ts"],
-  "exclude": ["src/proto/ui"]
+  "include": ["src", "infra", "alchemy.run.ts", "factory.config.ts", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["src/ui"]
 }

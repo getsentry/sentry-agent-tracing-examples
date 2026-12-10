@@ -163,7 +163,8 @@ export type TicketEvent =
       readonly kind: "alert_fired";
       readonly issueUrl: string;
       readonly title: string;
-      readonly monitorName?: string;
+      /** The source's rule that handed the issue over, such as a Sentry alert's name. */
+      readonly handedOffBy?: string;
     }
   | {
       readonly kind: "assigned";

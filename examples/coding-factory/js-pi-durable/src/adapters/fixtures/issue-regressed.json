@@ -1,0 +1,75 @@
+{
+  "headers": {
+    "request-id": "00000000000000000000000000000002",
+    "sentry-hook-resource": "issue",
+    "sentry-hook-timestamp": "1796879099"
+  },
+  "body": {
+    "action": "unresolved",
+    "installation": {
+      "uuid": "76457b2f-b4c4-4cf1-8a0e-e7d91424d3f6"
+    },
+    "data": {
+      "issue": {
+        "url": "https://sentry.io/api/0/organizations/sentry-developer-experience/issues/7892073152/",
+        "web_url": "https://sentry-developer-experience.sentry.io/issues/7892073152/",
+        "project_url": "https://sentry-developer-experience.sentry.io/issues/?project=4512575495143424",
+        "id": "7892073152",
+        "shareId": null,
+        "shortId": "CODING-FACTORY-FIXTURE-PROD-1",
+        "title": "TypeError: hand-off probe probe-1796879000",
+        "culprit": "",
+        "permalink": "https://sentry-developer-experience.sentry.io/issues/7892073152/",
+        "logger": null,
+        "level": "error",
+        "status": "unresolved",
+        "statusDetails": {},
+        "substatus": "regressed",
+        "isPublic": false,
+        "platform": "javascript",
+        "project": {
+          "id": "4512575495143424",
+          "name": "coding-factory-fixture-prod",
+          "slug": "coding-factory-fixture-prod",
+          "platform": "node-cloudflare-workers"
+        },
+        "type": "error",
+        "metadata": {
+          "value": "hand-off probe probe-1796879000",
+          "type": "TypeError",
+          "synthetic": false,
+          "sdk": {
+            "name": "hookprobe",
+            "name_normalized": "other"
+          },
+          "initial_priority": 75,
+          "title": null
+        },
+        "numComments": 0,
+        "assignedTo": null,
+        "isBookmarked": false,
+        "isSubscribed": false,
+        "subscriptionDetails": null,
+        "hasSeen": false,
+        "annotations": [],
+        "issueType": "error",
+        "issueCategory": "error",
+        "priority": "high",
+        "priorityLockedAt": null,
+        "seerFixabilityScore": 0.41725000739097595,
+        "seerAutofixLastTriggered": null,
+        "seerExplorerAutofixLastTriggered": null,
+        "isUnhandled": false,
+        "count": "4",
+        "userCount": 1,
+        "firstSeen": "2026-12-10T05:03:20.845921Z",
+        "lastSeen": "2026-12-10T05:04:48.158379Z"
+      }
+    },
+    "actor": {
+      "type": "application",
+      "id": "sentry",
+      "name": "Sentry"
+    }
+  }
+}

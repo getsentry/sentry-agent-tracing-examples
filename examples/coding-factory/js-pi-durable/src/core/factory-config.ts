@@ -1,6 +1,3 @@
-import type { CodeForge } from "../seams/code-forge.ts";
-import type { SandboxRunner } from "../seams/sandbox-runner.ts";
-import type { TicketSource } from "../seams/ticket-source.ts";
 import {
   MICROS_PER_USD,
   asUsdMicros,
@@ -30,15 +27,70 @@ export interface FactoryRulesConfig {
   readonly review: "ai-then-me";
 }
 
+/**
+ * Where a loop's tickets come from: Sentry issues in these projects. Plain data, so both
+ * `alchemy.run.ts` (which creates the hand-off alerts) and the Worker (which builds the
+ * adapters) read the same config.
+ */
+export interface SentrySourceConfig {
+  readonly kind: "sentry";
+  /** Project slugs in the stage's Sentry org. */
+  readonly projects: readonly string[];
+  /** Monitors, by name, whose issues the hand-off alert sends to the factory. */
+  readonly takeIssuesFrom: readonly string[];
+  /** The hand-off alert's filter: an issue seen at least this often within this window. */
+  readonly only: { readonly seenAtLeast: number; readonly within: "1 hour" | "1 day" };
+}
+
+/** Where a loop's code and PRs live. The repo is found from Sentry's code mappings unless listed. */
+export interface GitHubForgeConfig {
+  readonly kind: "github";
+  readonly repos?: readonly string[];
+}
+
+/** Where a loop's code runs: pi-env's daemon in the stage's Cloudflare Container. */
+export interface CloudflareSandboxConfig {
+  readonly kind: "cloudflare-sandbox";
+}
+
 /** Configuration for one autonomous loop (e.g. Loop 1 target apps or Loop 2 factory). */
 export interface LoopConfig {
-  readonly source: TicketSource;
-  readonly forge: CodeForge;
-  readonly runner: SandboxRunner;
+  readonly source: SentrySourceConfig;
+  readonly forge: GitHubForgeConfig;
+  readonly runner: CloudflareSandboxConfig;
+}
+
+/** A loop's Sentry source: the projects to watch and the monitors whose issues to take. */
+export function sentry(options: {
+  readonly projects: readonly string[];
+  readonly takeIssuesFrom?: readonly string[];
+  readonly only?: SentrySourceConfig["only"];
+}): SentrySourceConfig {
+  if (options.projects.length === 0) {
+    throw new Error("Invalid sentry() source: list at least one project");
+  }
+  return {
+    kind: "sentry",
+    projects: options.projects,
+    takeIssuesFrom: options.takeIssuesFrom ?? ["Issue Stream"],
+    only: options.only ?? { seenAtLeast: 3, within: "1 hour" },
+  };
+}
+
+/** A loop's GitHub forge. */
+export function github(options: { readonly repos?: readonly string[] } = {}): GitHubForgeConfig {
+  return { kind: "github", ...(options.repos ? { repos: options.repos } : {}) };
+}
+
+/** A loop's Cloudflare Container sandbox. */
+export function cloudflareSandbox(): CloudflareSandboxConfig {
+  return { kind: "cloudflare-sandbox" };
 }
 
 /** Top-level factory configuration authored in factory.config.ts. */
 export interface FactoryConfig {
+  /** The Sentry organization every loop's projects live in, and where the factory reports. */
+  readonly sentryOrg: string;
   readonly provider: ModelProviderConfig;
   readonly agents?: Partial<Record<AgentRole, AgentOverrideConfig>>;
   readonly loops: Readonly<Record<string, LoopConfig>>;

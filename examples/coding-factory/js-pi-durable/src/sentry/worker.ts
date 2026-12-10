@@ -11,8 +11,24 @@ function factorySentryOptions(env: SentryEnv): CloudflareOptions {
   return {
     ...createSentryBaselineOptions(env),
     // sentry-manual: trace-propagation-bindings
-    rpcTracePropagationBindings: ["TICKET", "AGENT", "SANDBOX"],
+    rpcTracePropagationBindings: ["TICKET", "CAPACITY", "INBOX"],
+    // sentry-manual: webhook-ignores-unsampled-parent
+    tracesSampler: (context) => (isSentryWebhook(context) ? 1 : context.inheritOrSampleWith(1)),
   };
+}
+
+const SENTRY_WEBHOOK_PATH = "/api/webhooks/sentry";
+
+/** True for the request span of a Sentry webhook delivery, whatever its trace header says. */
+function isSentryWebhook(context: {
+  readonly name: string;
+  readonly attributes?: Record<string, unknown>;
+  readonly normalizedRequest?: { readonly url?: string };
+}): boolean {
+  if (context.name.endsWith(SENTRY_WEBHOOK_PATH)) return true;
+  if (context.attributes?.["url.path"] === SENTRY_WEBHOOK_PATH) return true;
+  const url = context.normalizedRequest?.url;
+  return url !== undefined && URL.canParse(url) && new URL(url).pathname === SENTRY_WEBHOOK_PATH;
 }
 
 /** Wraps the Worker's default export, as the baseline for `@sentry/cloudflare` does. */

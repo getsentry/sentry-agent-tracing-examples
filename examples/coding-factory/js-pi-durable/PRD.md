@@ -1,7 +1,8 @@
 # Software factory: plan
 
-**Status:** agreed 2026-12-06. Step 1 merged; step 2's prototype results are
-in section 21. Next: step 3 (section 15). Each step is its own PR and stops for
+**Status:** agreed 2026-12-06. Steps 1 and 2 merged; step 2's prototype
+results are in section 21. Step 3 is split into several PRs; the split and
+step 3a's results are in section 22. Each step is its own PR and stops for
 review.
 
 ## 1. What it is, and why
@@ -58,7 +59,7 @@ It exists for four reasons:
 | **target repo** | A repo the factory fixes, such as `sergical/skill-studio`. |
 | **stage** | One deployed copy of the factory (Alchemy's word). `prod` is yours; `pr-12` is a preview copy for PR 12 of the factory repo. |
 | **rehearsal** | How a preview stage runs a ticket: real reads, real agents, a real draft PR on its own branch, but no writes to Sentry. |
-| **fixture app** | A small book-list API with five planted bugs, with its own repo and two Sentry projects: `fixture-check` for the checker's live runs (no hand-off alert, not in `prod`'s config) and `fixture-prod` for tests run against the deployed `prod`. Two projects so the checker's local Worker and `prod` never claim the same issue. Tests and the eval fixture use it, so they never touch your real projects. |
+| **fixture app** | A small book-list API with five planted bugs, with its own repo ([getsentry/coding-factory-fixture](https://github.com/getsentry/coding-factory-fixture)) and two Sentry projects in `sentry-developer-experience`: `coding-factory-fixture-check` for the checker's live runs (no hand-off alert, not in `prod`'s config) and `coding-factory-fixture-prod` for tests run against the deployed `prod`. Two projects so the checker's local Worker and `prod` never claim the same issue. Tests and the eval fixture use it, so they never touch your real projects. |
 | **seam** | A place where one system can be swapped for another: source, forge, runner, agent runtime, model provider. |
 
 ## 3. Decided
@@ -789,7 +790,7 @@ Cloudflare can't reach.
   with emulate's `defineEmulator` (`docs/system/checker.md` allows custom
   emulators) serves the issue reads and records the factory's writes.
 - **Live:** real OpenRouter through the checker's pass-through, and the
-  fixture app's real GitHub repo and its `fixture-check` Sentry project for
+  fixture app's real GitHub repo and its `coding-factory-fixture-check` Sentry project for
   the issue and the PR.
   The factory's own telemetry goes to the cell's own project in
   `sentry-developer-experience`, as the checker requires; the receiver
@@ -799,7 +800,7 @@ Cloudflare can't reach.
   webhook secret, as the real service would.
 
 Separately, the deployed `prod` copy on Cloudflare is proven by test 1's live
-run on the `fixture-prod` project, checked by reading Sentry and GitHub through their
+run on the `coding-factory-fixture-prod` project, checked by reading Sentry and GitHub through their
 APIs, not by the checker.
 
 ### Proposed `coding-factory` row contract
@@ -855,7 +856,7 @@ Each step stops for your review before the next.
    deploy / rehearse actions, and the authenticated Factory UI (setup wizard +
    live tickets/capacity/stuck controls, either in Step 3 or as a thin
    follow-up PR right after). Ends with tests 1 to 3 and a real ticket on
-   `SKILL-STUDIO-API-2`.
+   `SKILL-STUDIO-API-2`. Shipped as PRs 3a to 3e (section 22).
 4. **Issues from span, log and metric monitors.** Evidence without a stack
    trace, and the `report` and `instrument` decisions.
 5. **Loop 2.** The factory's own monitors (7.3), its `.factory/` guide and two
@@ -887,7 +888,7 @@ Following the `testing` skill: one test per main flow, against the real thing.
    for the ticket, and no PR from this run is open; the new test fails on the old
    code and passes on the new; each state is reached in order; the trace
    contract holds. In CI this is the checker's `ticket` scenario in emulated
-   mode (14, "The cell"); live, on `prod` against `fixture-prod`, by hand
+   mode (14, "The cell"); live, on `prod` against `coding-factory-fixture-prod`, by hand
    with your OK (a few dollars).
 2. **Restart mid-ticket.** The checker's `ticket-restart` scenario: during
    `fixer`'s run, workerd is killed and the sandbox's Docker container is
@@ -896,7 +897,7 @@ Following the `testing` skill: one test per main flow, against the real thing.
    storage and completes it; a new sandbox clones the branch; the ticket
    finishes; the emulators recorded one push per round, one PR, one note per
    command; the branch kept the earlier round.
-3. **Stuck and resume.** Test 1 with a tiny budget, on `fixture-prod`,
+3. **Stuck and resume.** Test 1 with a tiny budget, on `coding-factory-fixture-prod`,
    where Sentry writes are allowed. Checks: the ticket stops in `stuck` with
    the branch pushed and a note on the issue; in the live run, the query of
    the `factory: too many stuck` monitor, read from the factory's config and
@@ -1073,3 +1074,72 @@ What changes for step 3:
   create. The prototype kept Alchemy state on the deploying machine; CI
   deploys need a Sentry Dev admin to add the store, or another state backend.
 
+## 22. Step 3: the split, and step 3a's results, 2026-12-10
+
+Step 3 is too large for one review, so it ships as these PRs, each stopping
+for review:
+
+- **3a. The Worker, intake and the stack.** The real Worker with the Ticket
+  and Capacity Durable Objects driving the step 1 machines; Sentry intake
+  (alert and issue webhooks); the Alchemy stack on the Sentry Internal
+  Cloudflare account with state in R2. Replaces `src/proto/`.
+- **3b. The three agents** on pi-durable with the pi-env sandbox.
+- **3c. The GitHub App**, branches, draft PRs, CI and merge handling.
+- **3d. The Factory UI** in Effect UI.
+- **3e. Scenarios, the Sentry emulator and tests 1 to 3**, ending with a real
+  ticket on `SKILL-STUDIO-API-2`.
+
+What 3a decided and found:
+
+- **Account and URLs.** Stages deploy to the Sentry Internal Cloudflare
+  account. `prod` serves at `https://factory.sentry.new` (the `sentry.new`
+  zone is already in that account); a preview stage `pr-N` serves at
+  `https://coding-factory-pr-N.sentry-internal.workers.dev`. The webhook URL
+  comes from the fixed Worker name or domain, so the integration and the
+  Worker don't depend on each other's deploy.
+- **State in R2, without a Secrets Store.** `infra/r2-state.ts` gives
+  Alchemy's bucket state backend an R2 client over the REST API, so no admin
+  role is needed. Secrets in state are encrypted with
+  `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores `If-Match` and
+  `If-None-Match`, so the backend reads before it writes; deploying each stage
+  from one place at a time is the lock.
+- **Per stage in Sentry:** a team (`factory` on `prod`, `factory-pr-N`
+  otherwise) added to each watched project, one alertable internal
+  integration subscribed to `issue` and `comment`, and one hand-off alert per
+  watched project (Monitors and Alerts API, `POST /workflows/`) on the
+  project's issue stream detector, with `first_seen_event` and
+  `regression_event` triggers, "seen 3 times within an hour", and the
+  integration as its action.
+- **`event_alert` delivery, verified.** The alert's action delivers
+  `event_alert` with `data.event.issue_id`, the numeric project id and
+  `data.triggered_rule`, but no short ID, so a small Issue Inbox Durable
+  Object per issue looks up the short ID (the ticket key) and passes the
+  delivery to the Ticket. The "3 times" filter is checked as events arrive, so
+  the alert fires on the third event of a new issue; a regression fires it
+  again, alongside `issue.unresolved` with `substatus: "regressed"`. The
+  delivery id is the `request-id` header.
+- **The integration's token needs a person.** Creating an internal
+  integration's token through the API returns 403 even with `org:write`, so a
+  person creates it in the UI and the next deploy passes it in. Until then
+  the stage reports setup "not ready" and drops webhooks. The client secret
+  can read back as null later, so the stack keeps it in state and rotates it
+  only when it has none.
+- **Sentry's webhooks carry an unsampled trace.** The tasks that send them run
+  at sample rate 0 and pass on `sentry-sampled=false`, so the webhook request
+  had no spans. A `tracesSampler` samples that route itself
+  (`webhook-ignores-unsampled-parent`, drafted upstream in
+  `docs/system/drafts/sentry-webhooks-propagate-unsampled-trace.md`).
+- **Sentry is one ticket source.** The Worker routes `/api/webhooks/<source>` to
+  that source's `TicketSource` (`src/seams/ticket-source.ts`), and tickets
+  claim, note and read their issue through the source named by their key, so
+  intake, tickets and commands don't depend on Sentry. A Linear or GitHub
+  Issues source adds one class and one line in `src/runtime/sources.ts`; the
+  config's `source:` is still typed as `sentry()` until `defineSource` (step 6).
+- **Preview stages don't write to Sentry issues.** Only `prod` claims issues
+  and posts notes; a preview stage logs what it would have done.
+- **Checked live on `pr-44`:** assigning `CODING-FACTORY-FIXTURE-PROD-2` to
+  `factory-pr-44` moved its ticket `none -> waiting -> triaging -> stuck`
+  within a second, stopping at `gather_evidence` because the agents arrive in
+  3b. The integration's org-level deletion needs `org:admin`, so a leaked
+  integration from step 2 (`coding-factory pr-39 prototype`) is still waiting
+  for an admin to delete it.

@@ -1,0 +1,317 @@
+// Alchemy resources for the Sentry objects the factory owns (PRD 7.2): the `factory` team, the
+// stage's internal integration, and one hand-off alert per watched project. They use the
+// deploying person's token (SENTRY_AUTH_TOKEN, `org:write` and `alerts:write`), never the
+// factory's own integration token.
+import { Resource } from "alchemy";
+import * as Provider from "alchemy/Provider";
+import * as Config from "effect/Config";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+
+const API = "https://sentry.io/api/0";
+
+export class SentryProviderError extends Data.TaggedError("SentryProviderError")<{ readonly message: string }> {}
+
+const sentryToken = Config.Redacted("SENTRY_AUTH_TOKEN");
+
+/** One Sentry API call with the deployer's token. `null` for a 404, so reads can say "gone". */
+const call = <T = unknown>(method: string, path: string, body?: unknown) =>
+  Effect.gen(function* () {
+    const token = yield* sentryToken.pipe(
+      Effect.mapError(() => new SentryProviderError({ message: "SENTRY_AUTH_TOKEN is not set" })),
+    );
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(`${API}${path}`, {
+          method,
+          headers: {
+            authorization: `Bearer ${Redacted.value(token)}`,
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      catch: (cause) => new SentryProviderError({ message: `${method} ${path}: ${String(cause)}` }),
+    });
+    if (response.status === 404) {
+      return null;
+    }
+    const text = yield* Effect.promise(() => response.text());
+    if (!response.ok) {
+      return yield* new SentryProviderError({ message: `${method} ${path}: HTTP ${response.status} ${text.slice(0, 500)}` });
+    }
+    return (text ? JSON.parse(text) : undefined) as T;
+  });
+
+const must = <T>(value: T | null, what: string) =>
+  value === null ? Effect.fail(new SentryProviderError({ message: `${what} not found` })) : Effect.succeed(value);
+
+// ---------------------------------------------------------------------------------------
+// The `factory` team: assigning an issue to it hands the issue to the factory (PRD 12.7).
+
+export interface SentryTeamProps {
+  readonly org: string;
+  readonly slug: string;
+  /** Projects the team gets access to, so issues there can be assigned to it. */
+  readonly projects: readonly string[];
+}
+
+export type SentryTeam = Resource<
+  "Factory.SentryTeam",
+  SentryTeamProps,
+  { teamId: string; slug: string; /** False when the team existed before; destroy then leaves it. */ created: boolean }
+>;
+export const SentryTeam = Resource<SentryTeam>("Factory.SentryTeam");
+
+export const SentryTeamProvider = () =>
+  Provider.succeed(SentryTeam, {
+    read: ({ olds, output }) =>
+      call<{ id: string; slug: string }>("GET", `/teams/${olds.org}/${olds.slug}/`).pipe(
+        Effect.map((team) => (team && output ? { ...output, teamId: team.id, slug: team.slug } : undefined)),
+      ),
+    reconcile: ({ news, olds, output }) =>
+      Effect.gen(function* () {
+        let team = yield* call<{ id: string; slug: string }>("GET", `/teams/${news.org}/${news.slug}/`);
+        // State saved before `created` existed doesn't say, so treat the team as not ours.
+        let created = output?.created ?? false;
+        if (!team) {
+          created = true;
+          team = yield* call<{ id: string; slug: string }>("POST", `/organizations/${news.org}/teams/`, {
+            slug: news.slug,
+            name: news.slug,
+          }).pipe(Effect.flatMap((created) => must(created, "new team")));
+        }
+        for (const project of news.projects) {
+          yield* call("POST", `/projects/${news.org}/${project}/teams/${news.slug}/`);
+        }
+        for (const project of olds?.projects ?? []) {
+          if (!news.projects.includes(project)) {
+            yield* call("DELETE", `/projects/${news.org}/${project}/teams/${news.slug}/`);
+          }
+        }
+        return { teamId: team.id, slug: team.slug, created };
+      }),
+    // A team that existed before the stage is left as it is, project access included.
+    delete: ({ olds, output }) =>
+      output.created ? call("DELETE", `/teams/${olds.org}/${olds.slug}/`).pipe(Effect.asVoid) : Effect.void,
+  });
+
+// ---------------------------------------------------------------------------------------
+// The stage's internal integration: it signs the webhooks the Worker receives, and the
+// hand-off alert's action points at it. Its token can't be read through the API with an
+// `org:write` token, so it is copied once from Sentry's UI into SENTRY_INTERNAL_TOKEN.
+
+export interface SentryIntegrationProps {
+  readonly org: string;
+  readonly name: string;
+  readonly webhookUrl: string;
+}
+
+export type SentryIntegration = Resource<
+  "Factory.SentryIntegration",
+  SentryIntegrationProps,
+  { slug: string; sentryAppId: string; clientSecret: Redacted.Redacted<string> }
+>;
+export const SentryIntegration = Resource<SentryIntegration>("Factory.SentryIntegration");
+
+/** What the factory's integration subscribes to and may do (PRD 5.3). */
+const INTEGRATION_SETTINGS = {
+  isInternal: true,
+  isAlertable: true,
+  verifyInstall: false,
+  events: ["issue", "comment"],
+  scopes: ["project:read", "event:read", "event:write", "org:read", "member:read", "team:read"],
+  schema: {},
+};
+
+interface SentryAppBody {
+  readonly slug: string;
+  readonly name: string;
+  readonly clientSecret?: string;
+}
+
+/**
+ * Sentry shows an integration's client secret only for a while after it is created. The
+ * secret is kept in Alchemy's (encrypted) state; when there is none to keep, as when a stage
+ * adopts its integration by name, it is rotated, which an `org:write` token may do.
+ */
+const integrationAttributes = (org: string, slug: string, known?: Redacted.Redacted<string>) =>
+  Effect.gen(function* () {
+    const app = yield* call<SentryAppBody>("GET", `/sentry-apps/${slug}/`).pipe(
+      Effect.flatMap((found) => must(found, `integration ${slug}`)),
+    );
+    const installations = yield* call<{ app: { slug: string; sentryAppId: number } }[]>(
+      "GET",
+      `/organizations/${org}/sentry-app-installations/`,
+    );
+    const installation = (installations ?? []).find((found) => found.app.slug === slug);
+    if (!installation) {
+      return yield* new SentryProviderError({ message: `integration ${slug} is not installed in ${org}` });
+    }
+    let secret = app.clientSecret ? Redacted.make(app.clientSecret) : known;
+    if (!secret) {
+      const rotated = yield* call<{ clientSecret: string }>("POST", `/sentry-apps/${slug}/rotate-secret/`).pipe(
+        Effect.flatMap((body) => must(body, `secret of ${slug}`)),
+      );
+      secret = Redacted.make(rotated.clientSecret);
+    }
+    return { slug, sentryAppId: String(installation.app.sentryAppId), clientSecret: secret };
+  });
+
+export const SentryIntegrationProvider = () =>
+  Provider.succeed(SentryIntegration, {
+    read: ({ olds, output }) =>
+      output ? integrationAttributes(olds.org, output.slug, output.clientSecret).pipe(Effect.catch(() => Effect.succeed(undefined))) : Effect.succeed(undefined),
+    reconcile: ({ news, output }) =>
+      Effect.gen(function* () {
+        let slug = output?.slug;
+        if (!slug) {
+          // Integrations can't be deleted with an `org:write` token, so a stage redeployed
+          // after its state was lost adopts its integration by name instead of adding another.
+          const apps = (yield* call<SentryAppBody[]>("GET", `/organizations/${news.org}/sentry-apps/`)) ?? [];
+          slug = apps.find((app) => app.name === news.name)?.slug;
+        }
+        if (slug) {
+          yield* call("PUT", `/sentry-apps/${slug}/`, { ...INTEGRATION_SETTINGS, name: news.name, webhookUrl: news.webhookUrl });
+        } else {
+          const created = yield* call<SentryAppBody>("POST", `/sentry-apps/`, {
+            ...INTEGRATION_SETTINGS,
+            name: news.name,
+            organization: news.org,
+            webhookUrl: news.webhookUrl,
+          }).pipe(Effect.flatMap((app) => must(app, "new integration")));
+          slug = created.slug;
+        }
+        return yield* integrationAttributes(news.org, slug, output?.slug === slug ? output.clientSecret : undefined);
+      }),
+    // Deleting needs `org:admin`. Without it, turn the integration off: no events, no alert
+    // action, so nothing is sent to the stage's dead URL. An org admin can delete it later.
+    delete: ({ olds, output }) =>
+      Effect.gen(function* () {
+        const deleted = yield* call("DELETE", `/sentry-apps/${output.slug}/`).pipe(
+          Effect.as(true),
+          Effect.catch(() => Effect.succeed(false)),
+        );
+        if (!deleted) {
+          yield* call("PUT", `/sentry-apps/${output.slug}/`, {
+            ...INTEGRATION_SETTINGS,
+            name: olds.name,
+            webhookUrl: olds.webhookUrl,
+            events: [],
+            isAlertable: false,
+          });
+          yield* Effect.logWarning(
+            `Sentry integration '${olds.name}' (${output.slug}) was turned off, not deleted: deleting needs org:admin.`,
+          );
+        }
+      }),
+  });
+
+// ---------------------------------------------------------------------------------------
+// One hand-off alert per watched project (PRD 7.2): on a new or regressed issue from the
+// chosen monitors that passes the filter, Sentry sends `event_alert` to the integration.
+
+export interface HandoffAlertProps {
+  readonly org: string;
+  readonly name: string;
+  readonly project: string;
+  readonly sentryAppId: string;
+  /** Monitor names, such as "Issue Stream". Deploy fails if one doesn't exist. */
+  readonly monitors: readonly string[];
+  readonly seenAtLeast: number;
+  readonly within: "1 hour" | "1 day";
+}
+
+export type HandoffAlert = Resource<"Factory.SentryHandoffAlert", HandoffAlertProps, { workflowId: string; projectId: string }>;
+export const HandoffAlert = Resource<HandoffAlert>("Factory.SentryHandoffAlert");
+
+const workflowBody = (props: HandoffAlertProps, detectorIds: readonly string[]) => ({
+  name: props.name,
+  enabled: true,
+  environment: null,
+  detectorIds,
+  config: { frequency: 0 },
+  triggers: {
+    logicType: "any-short",
+    conditions: [
+      { type: "first_seen_event", comparison: true, conditionResult: true },
+      { type: "regression_event", comparison: true, conditionResult: true },
+    ],
+  },
+  actionFilters: [
+    {
+      logicType: "all",
+      conditions:
+        props.seenAtLeast > 1
+          ? [
+              {
+                // "More than value events in interval": seen at least N times is more than N - 1.
+                type: "event_frequency_count",
+                comparison: { interval: props.within === "1 day" ? "1d" : "1h", value: props.seenAtLeast - 1 },
+                conditionResult: true,
+              },
+            ]
+          : [],
+      actions: [
+        { type: "sentry_app", config: { targetType: "sentry_app", targetIdentifier: props.sentryAppId }, data: {} },
+      ],
+    },
+  ],
+});
+
+export const HandoffAlertProvider = () =>
+  Provider.succeed(HandoffAlert, {
+    read: ({ olds, output }) =>
+      output
+        ? call<{ id: string }>("GET", `/organizations/${olds.org}/workflows/${output.workflowId}/`).pipe(
+            Effect.map((found) => (found ? output : undefined)),
+          )
+        : Effect.succeed(undefined),
+    reconcile: ({ news, output }) =>
+      Effect.gen(function* () {
+        const project = yield* call<{ id: string }>("GET", `/projects/${news.org}/${news.project}/`).pipe(
+          Effect.flatMap((found) => must(found, `project ${news.project}`)),
+        );
+        const detectors =
+          (yield* call<{ id: string; name: string }[]>("GET", `/organizations/${news.org}/detectors/?project=${project.id}`)) ?? [];
+        const detectorIds = news.monitors.map((name) => detectors.find((detector) => detector.name === name)?.id);
+        const missing = news.monitors.filter((_, index) => detectorIds[index] === undefined);
+        if (missing.length > 0) {
+          return yield* new SentryProviderError({
+            message: `project ${news.project} has no monitor named ${missing.join(", ")} (factory.config.ts takeIssuesFrom)`,
+          });
+        }
+        const body = workflowBody(news, detectorIds as string[]);
+        // A deploy that stopped after creating the alert has no id saved, so look for it by name.
+        const workflowId = output?.workflowId ?? (yield* findWorkflow(news, project.id, detectorIds as string[]));
+        const existing = workflowId
+          ? yield* call<{ id: string }>("PUT", `/organizations/${news.org}/workflows/${workflowId}/`, body)
+          : null;
+        const workflow =
+          existing ??
+          (yield* call<{ id: string }>("POST", `/organizations/${news.org}/workflows/`, body).pipe(
+            Effect.flatMap((created) => must(created, "new workflow")),
+          ));
+        return { workflowId: workflow.id, projectId: project.id };
+      }),
+    delete: ({ olds, output }) =>
+      call("DELETE", `/organizations/${olds.org}/workflows/${output.workflowId}/`).pipe(Effect.asVoid),
+  });
+
+const findWorkflow = (props: HandoffAlertProps, projectId: string, detectorIds: readonly string[]) =>
+  call<{ id: string; name: string; detectorIds: string[] }[]>(
+    "GET",
+    `/organizations/${props.org}/workflows/?project=${projectId}&query=${encodeURIComponent(`name:"${props.name}"`)}`,
+  ).pipe(
+    Effect.map(
+      (found) =>
+        (found ?? []).find(
+          (workflow) => workflow.name === props.name && workflow.detectorIds.some((id) => detectorIds.includes(id)),
+        )?.id,
+    ),
+  );
+
+/** The providers for every Sentry resource above. */
+export const sentryProviders = () =>
+  Layer.mergeAll(SentryTeamProvider(), SentryIntegrationProvider(), HandoffAlertProvider());
