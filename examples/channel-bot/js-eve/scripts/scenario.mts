@@ -122,12 +122,16 @@ class Mealbot {
   async start(): Promise<void> {
     const port = process.env.EVE_PORT ? Number(process.env.EVE_PORT) : await findFreePort();
     this.output = "";
+    // eve's server skips its graceful shutdown, and with it the Sentry flush,
+    // when CI or TEST is set, so the last turn before a stop would be lost on
+    // a CI runner. Run it the way it runs in production.
+    const { CI: _ci, TEST: _test, ...hostEnv } = process.env;
     // What `eve start` runs, minus its fixed working directory.
     this.child = spawn(process.execPath, [path.join(cellDir, ".output", "server", "index.mjs")], {
       cwd: this.stateDir,
       detached: true,
       env: {
-        ...process.env,
+        ...hostEnv,
         HOST: "127.0.0.1",
         NITRO_HOST: "127.0.0.1",
         PORT: String(port),

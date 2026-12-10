@@ -77,6 +77,7 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 ## Gotchas
 
 - Run `pnpm build` before `pnpm scenario <name>`; the script starts `.output/server/index.mjs`.
+- No custom Sentry flush is needed because eve's server flushes on SIGTERM as part of its graceful shutdown. It skips that shutdown when `CI` or `TEST` is set, and then the spans of the last turn before a stop are lost. The script removes both variables from the server's environment.
 - eve 1.10's built server keeps its durable store in `<working directory>/.eve/.workflow-data` and has no option to move it (`WORKFLOW_LOCAL_DATA_DIR` is ignored, `EVE_DEV_STATE_DIR` applies only to `eve dev`). So the script runs the server the way `eve start` does, but from a temporary directory it deletes afterwards; both server starts in `thread` share it. Your own `.eve` store is never touched. Unlike `eve start`, this does not load `.env` files: export the variables instead.
 - `@emulators/slack` has no `assistant.threads.setStatus`, so eve's "Thinking…" status calls get a 404 in emulated mode. eve carries on.
 - With a real user token, Slack needs a public URL for the webhook: locally a tunnel, and `EVE_PORT` set to the port it forwards. The bot relay needs neither (see "Running it live").
