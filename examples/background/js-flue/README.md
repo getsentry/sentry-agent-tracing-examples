@@ -109,9 +109,13 @@ Then `pnpm --dir tools/checker check examples/background/js-flue --mode live` (s
 
 ## Last install check
 
-- **Date:** 2026-12-10, on the cell at commit `13c457b` plus the install check script
-- **Result:** `BLOCKED`, never reached the workflow. GitHub answers every server-side write to the sandbox with an empty HTTP 500: opening a pull request (REST and GraphQL), and committing through the contents API. `git push`, creating issues and the merges API work. The script pushed the copied files to the sandbox's `main`, pushed its branch, failed at `POST /pulls`, and deleted the branch. GitHub request ids: `49C1:3B7728:1AB4DA2:4C58C77:6B1ADDDD` (REST), `E9F6:C0FD6:1A8A3B1:4C05AAA:6B1ADDFB` (GraphQL).
-- **Where:** the private sandbox `sergical/flue-review-sandbox`, Sentry project `sentry-developer-experience/github-harness-flue`.
+- **Date:** 2026-12-10, on the cell at commit `ac4e2dd` plus the `review.yml` fix below
+- **Result:** `PASS`. The `PR Review` workflow ran on the pull request and succeeded, `github-actions[bot]` posted one review that found the off-by-one loop and the dropped `response.ok` check, and Sentry stored the run's trace with 3 `invoke_agent review-lead` spans (the lead and its two subagents, see Gaps) and 6 model calls, each with provider `openrouter`, its models and tokens.
+- **Found and fixed:** the copied `review.yml` never ran the reviewer. Its last step was a plain `run:` line holding `#${{ github.event.pull_request.number }}`, and YAML reads ` #` as the start of a comment, so the job ran `pnpm review --message "Review pull request` and failed with `unexpected EOF` ([failed run](https://github.com/sergical/flue-review-sandbox/actions/runs/48601956721)). The step is now a block scalar that reads `PR_NUMBER`.
+- **Cost:** $0.014 of model calls (Sentry's `gen_ai.cost.total_tokens`), plus about 1 minute of Actions time
+- **Where:** the private sandbox `sergical/flue-review-sandbox`, Sentry project `sentry-developer-experience/github-harness-flue`
+- **Links:** [pull request #3](https://github.com/sergical/flue-review-sandbox/pull/3) (closed by the script), [workflow run](https://github.com/sergical/flue-review-sandbox/actions/runs/48602721457), [review comment](https://github.com/sergical/flue-review-sandbox/pull/3#issuecomment-7594294585), [trace 5944be66](https://sentry-developer-experience.sentry.io/explore/traces/trace/5944be6670a1439da168521627ee55dc/). The sandbox is private, so the GitHub links open only for its owner.
+- **Command:** `pnpm --dir examples/background/js-flue install-check`
 
 ### Install check
 
