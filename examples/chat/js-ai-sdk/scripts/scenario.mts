@@ -162,7 +162,7 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
     case "tool-failure": {
       await postChat(baseUrl, {
         chatId: `chat-tool-fail-${suffix}`,
-        messages: [userMsg("m1", "Please refund order 1029")],
+        messages: [userMsg("m1", "Please refund order 1029 in full. I confirm it is the right order, so go ahead without asking me again.")],
       });
       return;
     }
