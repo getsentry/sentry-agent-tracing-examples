@@ -30,7 +30,7 @@ const BUG_FIXTURES = "fixtures/first-push";
 
 const RUN_APPEAR_TIMEOUT_MS = 3 * 60_000;
 const RUN_FINISH_TIMEOUT_MS = 20 * 60_000;
-const SENTRY_TIMEOUT_MS = 5 * 60_000;
+const SENTRY_TIMEOUT_MS = 10 * 60_000;
 const CLOCK_SLACK_MS = 30_000;
 
 // SIGINT or SIGTERM aborts the current wait, so the cleanup in main() still runs.
@@ -205,7 +205,7 @@ async function readBackTrace(headSha: string, run: Run): Promise<TraceResult> {
     }
     await sleep(15_000);
   }
-  throw new Error(`Sentry readback failed after 5 minutes: ${last}`);
+  throw new Error(`Sentry readback failed after 10 minutes: ${last}`);
 }
 
 /** Closes every open pull request from the branch and deletes the branch if it exists, whatever state the run left. */
