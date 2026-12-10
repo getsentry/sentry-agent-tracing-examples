@@ -5,6 +5,7 @@
   "scripts": {
     "review": "NODE_OPTIONS='--import=@sentry/node/import' flue run src/agents/review.ts",
     "scenario": "node scripts/scenario.mts",
+    "install-check": "node scripts/install-check.mts",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit"
   },
