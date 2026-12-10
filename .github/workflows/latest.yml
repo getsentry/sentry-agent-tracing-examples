@@ -147,6 +147,18 @@ jobs:
           path: /tmp/latest-notices/
           if-no-files-found: ignore
 
+      - name: Upload captures
+        if: steps.check.outcome != 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-runs-${{ strategy.job-index }}
+          path: runs/
+          if-no-files-found: ignore
+
+      - name: Fail when the cell failed
+        if: steps.check.outcome != 'success'
+        run: exit 1
+
   report:
     needs: [discover, latest]
     if: always() && needs.discover.outputs.has_cells == 'true'
