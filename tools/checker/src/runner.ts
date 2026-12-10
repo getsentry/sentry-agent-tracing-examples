@@ -470,7 +470,7 @@ export async function checkCell(
           isOpenRouter:
             Object.values(manifest.upstreams).some((u) => u.url.includes("openrouter.ai")) ||
             Object.keys(manifest.upstreams).length === 0,
-          slackSeed: loadEmulateSeeds(cellDir).slack,
+          ...loadEmulateSeeds(cellDir),
         })
       : null;
 

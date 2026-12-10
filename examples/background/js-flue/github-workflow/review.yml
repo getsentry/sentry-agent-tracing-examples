@@ -1,0 +1,34 @@
+# Copy this file to .github/workflows/review.yml in the repository the agent
+# should review. It assumes this project sits at the repository root.
+name: PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run the review agent
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          # Posts the review. GITHUB_API_URL and GITHUB_REPOSITORY are set by Actions.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The only pull request this run reads and comments on.
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: pnpm review --message "Review pull request #${{ github.event.pull_request.number }} and post your review."

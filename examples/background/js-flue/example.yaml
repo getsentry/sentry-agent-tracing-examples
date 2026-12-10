@@ -1,0 +1,31 @@
+row: background
+column: js
+framework: flue
+sdk: "@sentry/node"
+sentry-project: github-harness-flue
+agents: [review-lead, correctness-reviewer, style-reviewer]
+entry: cli
+baseline: [src/instrument.ts, package.json]
+scenarios:
+  run:
+    run: pnpm scenario run
+    turns: 2
+  tool-failure:
+    run: pnpm scenario tool-failure
+    turns: 1
+ci: emulated
+emulate: [ai, github]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+expected-failures:
+  - check: agent-name-on-children
+    ledger: no-agent-name-on-children
+    missing: gen_ai.agent.name
+  - check: conversation-boundary
+    ledger: subagent-conversations
+    missing: one conversation id per turn
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type

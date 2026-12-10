@@ -1,7 +1,7 @@
 import http from "node:http";
 import { aiPlugin } from "@emulators/ai";
 import { createCustomRuntime, createServer, type CustomRuntime } from "@emulators/core";
-import githubPlugin from "@emulators/github";
+import githubPlugin, { getGitHubStore, seedFromConfig as seedGitHubFromConfig, type GitHubSeedConfig } from "@emulators/github";
 import slackPlugin, { seedFromConfig, type SlackSeedConfig } from "@emulators/slack";
 import { embeddingsEmulator } from "../../emulators/embeddings.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "../proxy/headers.ts";
@@ -49,13 +49,22 @@ export class EmulateHarness {
   private readonly services: Set<string>;
   private readonly isOpenRouter: boolean;
   private readonly slackSeed: SlackSeedConfig | undefined;
+  private readonly githubSeed: GitHubSeedConfig | undefined;
   private slackWebhooks: ReturnType<typeof createServer>["webhooks"] | null = null;
   private slackSubscriptionIds: number[] = [];
+  private githubStore: ReturnType<typeof createServer>["store"] | null = null;
+  private githubSeedSnapshot: ReturnType<ReturnType<typeof createServer>["store"]["snapshot"]> | null = null;
 
-  constructor(options: { services: string[]; isOpenRouter?: boolean; slackSeed?: Record<string, unknown> }) {
+  constructor(options: {
+    services: string[];
+    isOpenRouter?: boolean;
+    slack?: Record<string, unknown>;
+    github?: Record<string, unknown>;
+  }) {
     this.services = new Set(options.services);
     this.isOpenRouter = options.isOpenRouter ?? true;
-    this.slackSeed = options.slackSeed as SlackSeedConfig | undefined;
+    this.slackSeed = options.slack as SlackSeedConfig | undefined;
+    this.githubSeed = options.github as GitHubSeedConfig | undefined;
   }
 
   get modelBaseUrl(): string {
@@ -114,6 +123,20 @@ export class EmulateHarness {
       if (this.slackSeed) seedFromConfig(instance.store, "http://127.0.0.1", this.slackSeed);
       this.slackWebhooks = instance.webhooks;
     }
+    if (serviceName === "github" && this.githubSeed) {
+      plugin.seed?.(instance.store, "http://127.0.0.1");
+      seedGitHubFromConfig(instance.store, "http://127.0.0.1", this.githubSeed);
+      // seedFromConfig skips `tokens:`; the emulate CLI hands them to the auth middleware instead.
+      const users = getGitHubStore(instance.store).users;
+      for (const [token, { login, scopes }] of Object.entries(this.githubSeed.tokens ?? {})) {
+        const user = users.findOneBy("login", login);
+        if (!user) throw new Error(`emulate.yaml github.tokens: no seeded user "${login}"`);
+        instance.tokenMap.set(token, { login, id: user.id, scopes: scopes ?? [] });
+      }
+      // Each scenario starts from the seed, so pull request numbers in its rules don't depend on scenario order.
+      this.githubStore = instance.store;
+      this.githubSeedSnapshot = instance.store.snapshot();
+    }
     let listeningPort = 0;
     const server = http.createServer(async (req, res) => {
       const origin = listeningPort > 0 ? `http://127.0.0.1:${listeningPort}` : "http://127.0.0.1";
@@ -143,6 +166,7 @@ export class EmulateHarness {
         ...(bodyText !== undefined ? { body: bodyText } : {}),
       });
       const response = await instance.app.fetch(webReq);
+      if (serviceName === "github" && method !== "GET" && response.ok) syncPullRequestHeads(instance.store);
       const responseBuf = Buffer.from(await response.arrayBuffer());
       const responseText = responseBuf.toString("utf8");
 
@@ -316,6 +340,7 @@ export class EmulateHarness {
       for (const id of this.slackSubscriptionIds) this.slackWebhooks.unregister(id);
       this.slackSubscriptionIds = [];
     }
+    if (this.githubStore && this.githubSeedSnapshot) this.githubStore.restore(this.githubSeedSnapshot);
     this.recordedCalls = [];
     this.seqCounter = 0;
     await fetch(`${this.modelBaseUrl}/_ai/calls`, { method: "DELETE" });
@@ -372,5 +397,16 @@ export class EmulateHarness {
     this.githubServer = null;
     this.embeddingsRuntime = null;
     this.aiInstance = null;
+  }
+}
+
+// GitHub moves an open pull request's head to its branch's new tip on every push; the emulator
+// keeps the head it had when the pull request was opened.
+function syncPullRequestHeads(store: ReturnType<typeof createServer>["store"]): void {
+  const gh = getGitHubStore(store);
+  for (const pr of gh.pullRequests.all()) {
+    if (pr.state !== "open") continue;
+    const branch = gh.branches.findBy("repo_id", pr.head_repo_id).find((b) => b.name === pr.head_ref);
+    if (branch && branch.sha !== pr.head_sha) gh.pullRequests.update(pr.id, { head_sha: branch.sha });
   }
 }

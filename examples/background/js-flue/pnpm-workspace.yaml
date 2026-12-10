@@ -1,0 +1,17 @@
+allowBuilds:
+  core-js-pure: false
+  esbuild: false
+  protobufjs: false
+minimumReleaseAgeExclude:
+  - '@earendil-works/pi-agent-core@1.9.0'
+  - '@earendil-works/pi-ai@1.9.0'
+  - '@earendil-works/pi-schema@1.9.0'
+  - '@earendil-works/pi-telemetry@1.9.0'
+overrides:
+  # @flue/runtime 2.3.1 allows ^1.5.0; keep one pi-ai copy, so Sentry's pi-ai integration and the app's provider see the same module.
+  '@earendil-works/pi-agent-core': 1.9.0
+  '@earendil-works/pi-ai': 1.9.0
+  # Flue 2.3.1 and @google/genai pull MCP SDK versions with advisories (GHSA-6qxp-vccf-f47h, GHSA-46jr-4wx8-v453, GHSA-jm63-cq47-j5jp and others); same majors, patched.
+  '@modelcontextprotocol/sdk@<1.32.0': 1.32.2
+  '@modelcontextprotocol/client@<2.2.0': 2.5.0
+  '@modelcontextprotocol/server@<2.3.0': 2.5.0

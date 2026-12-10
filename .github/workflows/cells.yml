@@ -200,7 +200,7 @@ jobs:
           pnpm --dir "${{ matrix.path }}" install --frozen-lockfile
           pnpm --dir "${{ matrix.path }}" typecheck
           pnpm --dir "${{ matrix.path }}" lint
-          pnpm --dir "${{ matrix.path }}" build
+          pnpm --dir "${{ matrix.path }}" run --if-present build
 
       - name: Install cell (Python)
         if: matrix.column == 'python'

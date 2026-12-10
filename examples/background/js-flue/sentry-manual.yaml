@@ -1,0 +1,59 @@
+- id: flush-before-exit
+  what: Registers a Flue instrumentation whose dispose() awaits Sentry.flush(5000), ahead of Sentry's own so Flue disposes it last.
+  why: "flue run (@flue/cli 2.3.1) ends with process.exit() after disposing instrumentations, and the instrumentation from Sentry.createFlueInstrumentation() (@sentry/node 11.24.0) ends its spans in dispose() but never flushes. Without this, a short review run sent 0 envelopes."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-instrumentation-no-flush.md
+  status: worked-around
+  checks: [delivered-before-exit]
+  since: 2026-12-10
+
+- id: no-agent-name-on-children
+  what: Leaves gen_ai.agent.name unset on chat and execute_tool spans.
+  why: "@sentry/node 11.24.0 names only the invoke_agent span; the pi-ai integration's chat spans and the Flue integration's execute_tool spans carry no gen_ai.agent.name."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-agent-names.md
+  status: visible
+  checks: [agent-name-on-children]
+  since: 2026-12-10
+
+- id: subagents-named-as-lead
+  what: Leaves each subagent's invoke_agent span named "invoke_agent review-lead", with gen_ai.agent.name review-lead.
+  why: "@sentry/node 11.24.0 names a task session's agent span from ctx.agentName and observation.agentName, which are the top-level agent's; the subagent's name (correctness-reviewer, style-reviewer) is only on Flue's task_start observation. agents-named still passes, because review-lead is a declared agent; no contract check catches a subagent reported under its parent's name."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-agent-names.md
+  status: visible
+  checks: [agents-named]
+  since: 2026-12-10
+
+- id: subagent-conversations
+  what: Leaves each subagent's spans on the child conversation id Flue opens for the task.
+  why: "Flue 2.3.1 opens a child conversation per delegated task, and @sentry/node 11.24.0 writes that id as gen_ai.conversation.id, so one review run carries three conversation ids. The provisional answer to PRD decision P2 is that subagents share the orchestrator's conversation."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-subagent-conversation.md
+  status: visible
+  checks: [conversation-boundary]
+  since: 2026-12-10
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on the failed execute_tool span.
+  why: "@sentry/node 11.24.0 endToolSpan (server-utils ai/flue/utils.ts) sets internal_error status and captures the error, but sets no error.type."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-10
+
+- id: no-conversation-on-errors
+  what: Leaves the handled error event of a failed tool without the gen_ai.conversation.id tag.
+  why: "@sentry/node 11.24.0 sets the conversation id only on gen_ai spans; the error the Flue integration captures for a failed tool carries the trace, not the conversation. The check is pending (PRD decision P3), so it is reported and never fails."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: visible
+  checks: [errors-carry-conversation]
+  since: 2026-12-10
