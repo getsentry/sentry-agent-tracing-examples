@@ -25,7 +25,6 @@ export class SentryTicketSource implements TicketSource {
 
   async receiveWebhook(request: Request): Promise<Response> {
     const env = this.#env;
-    // Check the signature before reading anything the body says.
     const signature = request.headers.get("sentry-hook-signature") ?? "";
     if (!/^[0-9a-f]{64}$/.test(signature)) {
       return new Response("bad signature", { status: 401 });
@@ -78,16 +77,13 @@ export class SentryTicketSource implements TicketSource {
     return { ticketKey, status: issue.status, issueUrl: issue.url, title: issue.title, projectSlug: issue.projectSlug };
   }
 
+  // Sentry's issue endpoints take the short ID in place of the numeric id, so no lookup.
   async claimIssue(input: { readonly ticketKey: TicketKey; readonly teamSlug: string }): Promise<void> {
-    const api = sentryApiOf(this.#env);
-    await this.#call(async () => api.assignToTeam((await api.getIssueByShortId(input.ticketKey)).issueId, input.teamSlug));
+    await this.#call(() => sentryApiOf(this.#env).assignToTeam(input.ticketKey, input.teamSlug));
   }
 
   async postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void> {
-    const api = sentryApiOf(this.#env);
-    await this.#call(async () =>
-      api.postNote((await api.getIssueByShortId(input.ticketKey)).issueId, input.body, input.commandId),
-    );
+    await this.#call(() => sentryApiOf(this.#env).postNote(input.ticketKey, input.body, input.commandId));
   }
 
   async #call<T>(run: () => Promise<T>): Promise<T> {

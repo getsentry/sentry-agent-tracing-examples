@@ -71,9 +71,9 @@ export class SentryApi {
     );
   }
 
-  /** Assigns the issue to a team. Assigning the same team twice changes nothing (PRD 6.7). */
-  assignToTeam(issueId: string, teamSlug: string): Promise<void> {
-    const path = `/organizations/${this.#options.org}/issues/${encodeURIComponent(issueId)}/`;
+  /** Assigns the issue (numeric id or short ID) to a team. Assigning the same team twice changes nothing (PRD 6.7). */
+  assignToTeam(issue: string, teamSlug: string): Promise<void> {
+    const path = `/organizations/${this.#options.org}/issues/${encodeURIComponent(issue)}/`;
     return this.#run(
       this.#teamId(teamSlug).pipe(
         Effect.flatMap((teamId) => this.#json("PUT", path, Schema.Unknown, { assignedTo: `team:${teamId}` })),
@@ -86,9 +86,9 @@ export class SentryApi {
    * Leaves a note on the issue ending with the command id. If a note with that id is already
    * there, it does nothing, so the command is safe to send twice (PRD 6.7).
    */
-  postNote(issueId: string, body: string, commandId: string): Promise<void> {
+  postNote(issue: string, body: string, commandId: string): Promise<void> {
     const marker = `[${commandId}]`;
-    const path = `/organizations/${this.#options.org}/issues/${encodeURIComponent(issueId)}/comments/`;
+    const path = `/organizations/${this.#options.org}/issues/${encodeURIComponent(issue)}/comments/`;
     return this.#run(
       this.#json("GET", path, CommentsBody).pipe(
         Effect.flatMap((existing) =>
