@@ -10,7 +10,7 @@ A Slack bot built with [eve](https://eve.dev) 1.10.0 (`channel-bot` row, `js` co
 
 Each scenario starts the built app (what `eve start` runs, from a temporary working directory so it gets its own durable store), posts as a person through the Slack Web API, and waits for Mealbot's reply in the thread: its first message after the person's that is not a card with Pick buttons. Slack delivers its signed event to the app, as it would in production. `dd-cli` answers from fixtures (`DD_CLI_FIXTURES=1`), so no DoorDash account is needed.
 
-- **`thread`** (`pnpm scenario thread`, 3 turns): in `#lunch`, thread A message 1 ("find me ramen for dinner" → `find_restaurants`, `present_restaurant_options` posts the restaurant card). The server is then stopped and a fresh one started, and thread A message 2 lands on it: "order the Shoyu Ramen from Ramen Koda and send me the checkout link" → `get_menu`, `add_to_cart`, `preview_order`, `get_checkout_link`, the app's main flow. Then thread B message 1 ("find me tacos for lunch" → `find_restaurants`). Proves thread A's two turns share a conversation id across processes and thread B gets its own. The script also fails unless the link Mealbot posted is the one `get_checkout_link` returned, and the total it quoted and logged in `meal.checkout.offered` is the one `preview_order` priced.
+- **`thread`** (`pnpm scenario thread`, 3 turns): in `#lunch`, thread A message 1 ("find me ramen for dinner" → `find_restaurants`, `present_restaurant_options` posts the restaurant card). The server is then stopped and a fresh one started, and thread A message 2 lands on it: "order one Regular Shoyu Ramen from Ramen Koda, no extras, and send me the checkout link" → `get_menu`, `add_to_cart`, `preview_order`, `get_checkout_link`, the app's main flow. Then thread B message 1 ("find me tacos for lunch" → `find_restaurants`). Proves thread A's two turns share a conversation id across processes and thread B gets its own. The script also fails unless the link Mealbot posted is the one `get_checkout_link` returned, and the total it quoted and logged in `meal.checkout.offered` is the one `preview_order` priced.
 - **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn): the DoorDash account has no saved delivery address yet (`DD_CLI_FIXTURES=no-address`), so `find_restaurants`, which every food request starts with, throws "No saved DoorDash delivery address" as it does for a new account. A real model reaches it the same way.
 - **`dm`** (`pnpm scenario dm`, 2 turns): a DM, "find me ramen near the office, no peanuts please, my email is jane.doe@example.com" (`find_restaurants`, then the restaurant card, whose log would carry the craving), and in the same thread the pick, "let's go with Ramen Koda" (`get_menu`, then `estimate_nutrition`, its own model call, given the "no peanuts" hint). Content must be off everywhere: AI spans keep model, tokens and timing, and neither seeded value (`jane.doe@example.com`, `no peanuts`) appears in the capture. The script fails unless the nested `invoke_agent nutrition-estimator` span and the `meal.restaurant.presented` log were sent.
 - **`public-channel`** (`pnpm scenario public-channel`, 2 turns): the same two messages as mentions in `#lunch`, minus the email. The script fails unless the nested `invoke_agent nutrition-estimator` span carries its prompt and reply and the log carries `meal.craving`.
@@ -79,7 +79,8 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 - Run `pnpm build` before `pnpm scenario <name>`; the script starts `.output/server/index.mjs`.
 - eve 1.10's built server keeps its durable store in `<working directory>/.eve/.workflow-data` and has no option to move it (`WORKFLOW_LOCAL_DATA_DIR` is ignored, `EVE_DEV_STATE_DIR` applies only to `eve dev`). So the script runs the server the way `eve start` does, but from a temporary directory it deletes afterwards; both server starts in `thread` share it. Your own `.eve` store is never touched. Unlike `eve start`, this does not load `.env` files: export the variables instead.
 - `@emulators/slack` has no `assistant.threads.setStatus`, so eve's "Thinking…" status calls get a 404 in emulated mode. eve carries on.
-- Real Slack needs a public URL for the webhook. Locally that means a tunnel, and the scenario script needs `EVE_PORT` set to the port the tunnel forwards.
+- With a real user token, Slack needs a public URL for the webhook: locally a tunnel, and `EVE_PORT` set to the port it forwards. The bot relay needs neither (see "Running it live").
+- A live order turn has to name the size ("one Regular Shoyu Ramen … no extras"): the fixture ramen has a required size, and a real model otherwise stops to ask for it.
 - The app needs `channels:read` and `groups:read` (in the manifest): an `app_mention` event has no `channel_type`, so eve looks the channel up, and a failed lookup counts as private, which records no content in public channels either.
 - When `SLACK_API_BASE_URL` is set (the checker's emulator), the script always uses the tokens and `#lunch` seeded in `emulate.yaml` and ignores exported live Slack variables, `SLACK_CHANNEL_ID` and `SLACK_CHANNEL_NAME` included.
 - The emulated nutrition call is matched on its prompt, not its model, so a `NUTRITION_MODEL` override still finds its rule.
@@ -87,20 +88,40 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 
 ## Last live run
 
-**Pending.** No live run yet: it needs a real Slack workspace, which the author did not have. The emulated run passed on 2026-12-09 (4 scenarios, `@sentry/node` 11.23.0, eve 1.10.0).
+- **Date:** 2026-12-09, from commit `44ce315`
+- **SDK:** `@sentry/node` 11.23.0, eve 1.10.0, `ai` 7.1.4; model `anthropic/claude-sonnet-5`, nutrition model `openai/gpt-5.6-luna`, both through OpenRouter
+- **Result:** `PASS` (4 scenarios). `live-sentry-readback` passed in every scenario: Sentry stored every captured span of each AI trace.
+- **Cost:** $0.706 on OpenRouter (`thread` $0.261, `tool-failure` $0.035, `dm` $0.208, `public-channel` $0.202)
+- **Where:** the `acmeshop` bot in the Sentry Sandbox Slack workspace, `#general` and a DM with `U0C2LRF8U3F`; Sentry project `sentry-developer-experience/slack-agent-eve`. DoorDash came from fixtures (`DD_CLI_FIXTURES`), so no DoorDash account was involved.
+- **How the person was played:** the run used the bot relay (below). Every "person" message was posted to Slack **by the bot**, labelled `🧪 scenario, as <@U0C2LRF8U3F>: …`, and delivered to eve as a Slack event the scenario script signed locally. eve's Slack Web API calls (replies, cards, `conversations.info`, `conversations.replies`, status) went to real Slack, but Slack's own event delivery to a public URL was not exercised.
+- **Run by:** the cell's author. No one else has run it from this README yet.
+- **Command:** `OPENROUTER_API_KEY=... SENTRY_DSN=<slack-agent-eve DSN> SENTRY_AUTH_TOKEN=... SLACK_BOT_TOKEN=... SLACK_CHANNEL_ID=C0C2RK11U8J SLACK_ACTING_USER_ID=U0C2LRF8U3F pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live`
+- **Traces** (AI traces only, in turn order):
+  - `thread`: [eedfe210](https://sentry-developer-experience.sentry.io/explore/traces/trace/eedfe210fd974c35a96d8b1c5f6ca831/) and [8cf7c732](https://sentry-developer-experience.sentry.io/explore/traces/trace/8cf7c732acac48c1a486d446f5ee78cb/) (thread A, conversation `wrun_01M9F2HAJTBNXMBCXYXEHSN1RM`, the second turn on a restarted server), [72cb88c6](https://sentry-developer-experience.sentry.io/explore/traces/trace/72cb88c6333948899ec401e101c4639b/) (thread B, conversation `wrun_01M9F2J9S448EJSFNPD0QNC4P6`)
+  - `tool-failure`: [202e495d](https://sentry-developer-experience.sentry.io/explore/traces/trace/202e495d146a4a998f6db5905dadc514/); conversation `wrun_01M9F2NFM5TYJ7A9YKPSWCNX0G`
+  - `dm`: [956f2982](https://sentry-developer-experience.sentry.io/explore/traces/trace/956f2982af0e468f8ec587b7799fa307/), [15ca1581](https://sentry-developer-experience.sentry.io/explore/traces/trace/15ca1581b4c3420dbb82e2460d6138c6/); conversation `wrun_01M9F2PZ42PWBPAH0H7GMDZ4J3`, no prompts or replies recorded
+  - `public-channel`: [bde90702](https://sentry-developer-experience.sentry.io/explore/traces/trace/bde9070291f745208a0736848a3fcdfb/), [cf61dd24](https://sentry-developer-experience.sentry.io/explore/traces/trace/cf61dd2423cc4e6e931a084c868178b8/); conversation `wrun_01M9F2TZSQ8CBH8HPGJ95377DN`
+- **Notes:** each turn also sends one `users.info failed: missing_scope` error event, because the `acmeshop` app has no `users:read`; Mealbot's User column then shows the raw Slack id. eve built each follow-up turn's model input from its own durable session and the event's text. Its one `conversations.replies` call per follow-up added nothing to the model input; the likely reason is that everything in the thread is bot-authored, which eve reads as its own replies. In `thread` and `public-channel`, where content is recorded, the relay label appears nowhere in the capture, so no relayed message reached the model as an assistant turn or as extra context. A relayed message that was *not* also delivered as an event would therefore be invisible to eve, unlike a real person's.
 
-What a live run needs:
+### Running it live
 
-1. A Slack app created from [`slack-app-manifest.yaml`](slack-app-manifest.yaml) ("From a manifest" at api.slack.com/apps), installed in a test workspace, invited to a public channel named `lunch` (or set `SLACK_CHANNEL_NAME`, or `SLACK_CHANNEL_ID`), with both request URLs (Event Subscriptions and Interactivity) set to `https://<tunnel-host>/eve/v1/slack`.
-2. A tunnel to a fixed local port, for example `cloudflared tunnel --url http://localhost:3000`, and `EVE_PORT=3000`.
-3. These values in the environment:
-   - `SLACK_BOT_TOKEN`: the app's bot token (`xoxb-…`)
-   - `SLACK_SIGNING_SECRET`: Basic Information → App Credentials
-   - `SLACK_USER_TOKEN`: a user token (`xoxp-…` with `chat:write`, `channels:read`, `channels:history`, `im:write` and `im:history`) for the test person the scenarios post as
-   - `OPENROUTER_API_KEY`
-   - `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
-   - `SENTRY_AUTH_TOKEN`: lets the checker confirm Sentry stored the spans, `sentry auth token | tail -1`
-4. Then `pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live`, and record the date, commit, SDK version, result, cost and trace links here.
+Two ways to play the person; both need the bot invited to a public channel and these in the environment:
+
+- `OPENROUTER_API_KEY`
+- `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
+- `SENTRY_AUTH_TOKEN`: lets the checker confirm Sentry stored the spans, `sentry auth token | tail -1`
+- `SLACK_BOT_TOKEN`: the bot token (`xoxb-…`). The bot needs `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history` and `assistant:write`; with `users:read` too, the User column gets display names.
+- `SLACK_CHANNEL_ID`: the public channel (or `SLACK_CHANNEL_NAME`)
+
+**Bot relay (what the last run used).** No user token and no public URL. Add `SLACK_ACTING_USER_ID`, the Slack user the bot speaks for and DMs. Leave `SLACK_USER_TOKEN` and `SLACK_SIGNING_SECRET` unset: the script picks its own signing secret, gives it to eve, posts each message as the bot with the `🧪 scenario, as <@user>` label, and sends eve the signed `app_mention` (channel, no `channel_type`) or `message.im` (DM) event with that message's real `ts`. It proves everything after Slack's delivery; it does not prove Slack can reach your deployment. The person you name gets the DM.
+
+**Real user token.** Proves Slack's event delivery as well:
+
+1. Create the app from [`slack-app-manifest.yaml`](slack-app-manifest.yaml) ("From a manifest" at api.slack.com/apps), install it, and set both request URLs (Event Subscriptions and Interactivity) to `https://<tunnel-host>/eve/v1/slack`.
+2. Run a tunnel to a fixed port, for example `cloudflared tunnel --url http://localhost:3000`, and set `EVE_PORT=3000`.
+3. Add `SLACK_SIGNING_SECRET` (Basic Information → App Credentials) and `SLACK_USER_TOKEN`, a user token (`xoxp-…` with `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history`) for the person the scenarios post as.
+
+Then `pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live` (spend cap $1; a full run cost $0.71), and record the run here.
 
 ## App notes
 
