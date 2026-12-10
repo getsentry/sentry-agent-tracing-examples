@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { verifyLiveTracesInSentry } from "../src/runner.ts";
+import { checkerFixturesDir } from "./fixture-loader.ts";
+
+interface Recording {
+  projectId: string;
+  capture: Parameters<typeof verifyLiveTracesInSentry>[1];
+  responses: Array<{ dataset: string; query: string; data: Array<Record<string, unknown>> }>;
+}
+
+// The Sentry API answers to the readback of one live chat/js-ai-sdk two-turns run (2026-12-10).
+function loadRecording(): Recording {
+  const file = path.join(checkerFixturesDir(), "live-readback", "chat-js-ai-sdk-two-turns.json");
+  return JSON.parse(fs.readFileSync(file, "utf8")) as Recording;
+}
+
+async function replay(recording: Recording): Promise<Awaited<ReturnType<typeof verifyLiveTracesInSentry>>> {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    const hit = recording.responses.find(
+      (r) => r.dataset === url.searchParams.get("dataset") && r.query === url.searchParams.get("query"),
+    );
+    if (!hit) throw new Error(`No recorded Sentry response for ${url.search}`);
+    return new Response(JSON.stringify({ data: hit.data }), { headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const savedToken = process.env.SENTRY_AUTH_TOKEN;
+  process.env.SENTRY_AUTH_TOKEN = "recorded";
+  try {
+    return await verifyLiveTracesInSentry(
+      `https://public@o1.ingest.us.sentry.io/${recording.projectId}`,
+      recording.capture,
+      { attempts: 1, retryDelayMs: 0 },
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    if (savedToken === undefined) delete process.env.SENTRY_AUTH_TOKEN;
+    else process.env.SENTRY_AUTH_TOKEN = savedToken;
+  }
+}
+
+test("live readback passes on a recorded Sentry answer and fails when Sentry lost a provider or a span", async () => {
+  const passed = await replay(loadRecording());
+  assert.equal(passed.ok, true, passed.detail);
+
+  const noProvider = loadRecording();
+  const modelRow = noProvider.responses.flatMap((r) => r.data).find((row) => "gen_ai.provider.name" in row)!;
+  delete modelRow["gen_ai.provider.name"];
+  const failedProvider = await replay(noProvider);
+  assert.equal(failedProvider.ok, false);
+  assert.match(failedProvider.detail, new RegExp(`model-calls: ${String(modelRow.id)} has no provider`));
+
+  const lostSpan = loadRecording();
+  const spanPage = lostSpan.responses.find((r) => r.data.length > 0 && Object.keys(r.data[0]).includes("trace") && !("gen_ai.conversation.id" in r.data[0]))!;
+  spanPage.data.pop();
+  const failedSpan = await replay(lostSpan);
+  assert.equal(failedSpan.ok, false);
+  assert.match(failedSpan.detail, /spans: 1 of 142 captured span\(s\) not stored/);
+});

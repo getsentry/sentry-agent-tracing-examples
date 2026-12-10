@@ -403,6 +403,7 @@ export async function verifyLiveTracesInSentry(
     "model-calls": async () => {
       const fields = [
         "id",
+        "gen_ai.provider.name",
         "gen_ai.request.model",
         "gen_ai.response.model",
         "gen_ai.usage.input_tokens",
@@ -423,6 +424,7 @@ export async function verifyLiveTracesInSentry(
           continue;
         }
         const missing: string[] = [];
+        if (!r["gen_ai.provider.name"]) missing.push("provider");
         if (!r["gen_ai.request.model"]) missing.push("request model");
         if (!isErrorStatus(span)) {
           if (!r["gen_ai.response.model"]) missing.push("response model");

@@ -111,7 +111,7 @@ pnpm --dir tools/checker check <cell> --mode live
 
   The SDK sends to the receiver, which forwards to the project's DSN. It rewrites the envelope header's `dsn` and `trace.public_key` to the project's, because Relay drops every span as `missing_dsc` when the trace header carries the receiver's key (seen on a live run, 2026-12-09). Sentry answers 200 before it drops anything, so after each scenario the `live-sentry-readback` check reads back what a user would see for each AI trace, through the Sentry API (`GET /api/0/organizations/<org>/events/`, with `SENTRY_AUTH_TOKEN`). It fails unless Sentry stored all four parts, and names the part that failed:
   - **spans:** every captured span of each AI trace, by span id
-  - **model-calls:** every model-call span, by the rules of `model-calls-complete` ([contracts](contracts.md)) on what Sentry stored: a request model; for a call with ok status also a response model, input tokens above 0, output tokens above 0 unless it is an embeddings call, and a cost above 0 (`gen_ai.cost.total_tokens`, which Sentry computes)
+  - **model-calls:** every model-call span, by the rules of `model-calls-complete` ([contracts](contracts.md)) on what Sentry stored: a provider and a request model; for a call with ok status also a response model, input tokens above 0, output tokens above 0 unless it is an embeddings call, and a cost above 0 (`gen_ai.cost.total_tokens`, which Sentry computes)
   - **conversations:** every pair of trace and `gen_ai.conversation.id` on the captured AI spans, the spans `conversation-on-ai-spans` requires it on
   - **errors:** every captured error event, by event id, on the trace it was sent with (`dataset=errors`). An event captured without an event id or a trace id fails
 - **Credentials:** kept in 1Password or a local `.env`, never in the repo. A maintainer runs `op run --env-file=.env.op -- pnpm --dir tools/checker check <cell> --mode live`, where the gitignored `.env.op` holds `op://` references.
@@ -208,6 +208,7 @@ These follow the repo's testing rules: test normal use against the real thing, w
    - a Python 3 live run
    - a Laravel live run (transaction)
    - a Go or Rust live run (OTLP)
+4. **One replay of the live readback:** the Sentry API's real answers to the readback of one live `chat/js-ai-sdk` run, checked in, are served back to `live-sentry-readback`. It passes on them, and fails when one model call's provider or one span is removed.
 
 There are no unit tests of single checks and no hand-built span fixtures.
 
