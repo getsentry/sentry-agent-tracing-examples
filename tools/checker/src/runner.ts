@@ -7,7 +7,7 @@ import { EmulateHarness } from "./emulate/server.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
-import { isAiSpan, isModelCallSpan } from "./evaluator/tree.ts";
+import { isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan } from "./evaluator/tree.ts";
 import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
@@ -338,35 +338,25 @@ export async function verifyLiveTracesInSentry(
     const detail = "Missing SENTRY_AUTH_TOKEN, so the checker can't confirm Sentry kept the forwarded spans.";
     return { ok: false, detail, parts: [] };
   }
-  const expected = new Map<string, Set<string>>();
-  const aiTraces = new Set<string>();
-  for (const span of capture.spans) {
-    if (!expected.has(span.trace_id)) expected.set(span.trace_id, new Set());
-    expected.get(span.trace_id)!.add(span.span_id);
-    if (isAiSpan(span as Parameters<typeof isAiSpan>[0])) aiTraces.add(span.trace_id);
-  }
+  type Span = Parameters<typeof isAiSpan>[0];
+  const spans = capture.spans as Span[];
+  const aiTraces = new Set(spans.filter(isAiSpan).map((s) => s.trace_id));
   if (aiTraces.size === 0) {
     return { ok: false, detail: "No AI traces captured to read back from Sentry.", parts: [] };
   }
-  const modelCallSpanIds = [
-    ...new Set(
-      capture.spans
-        .filter((s) => aiTraces.has(s.trace_id) && isModelCallSpan(s as Parameters<typeof isModelCallSpan>[0]))
-        .map((s) => s.span_id),
-    ),
-  ];
-  const conversationIds = [
-    ...new Set(
-      capture.spans
-        .filter((s) => aiTraces.has(s.trace_id))
-        .map((s) => s.data["gen_ai.conversation.id"])
-        .filter((v): v is string => typeof v === "string" && v !== ""),
-    ),
-  ];
-  const errorEvents = new Map<string, string | undefined>();
-  for (const ev of capture.events ?? []) {
-    if (ev.event_id) errorEvents.set(ev.event_id.replaceAll("-", "").toLowerCase(), ev.trace_id);
+  const expectedSpans = new Map<string, string>();
+  for (const s of spans) if (aiTraces.has(s.trace_id)) expectedSpans.set(s.span_id, s.trace_id);
+  const modelCalls = new Map<string, Span>();
+  for (const s of spans) if (isModelCallSpan(s)) modelCalls.set(s.span_id, s);
+  // conversation-on-ai-spans requires the id on AI spans only, so ids on other spans aren't expected.
+  const conversationPairs = new Map<string, { trace: string; conversation: string }>();
+  for (const s of spans.filter(isAiSpan)) {
+    const conversation = s.data["gen_ai.conversation.id"];
+    if (typeof conversation === "string" && conversation !== "") {
+      conversationPairs.set(`${s.trace_id} ${conversation}`, { trace: s.trace_id, conversation });
+    }
   }
+  const events = capture.events ?? [];
 
   const parsed = parseSentryDsn(liveDsnRaw);
   const org = process.env.SENTRY_ORG || "sentry-developer-experience";
@@ -395,14 +385,20 @@ export async function verifyLiveTracesInSentry(
 
   const readers: Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>> = {
     spans: async () => {
-      const rows = await query("spans", ["trace", "count()"], [...aiTraces].map((t) => `trace:${t}`).join(" OR "));
-      const stored = new Map(rows.map((r) => [String(r.trace ?? ""), Number(r["count()"] ?? 0)]));
-      const short = [...aiTraces]
-        .filter((t) => (stored.get(t) ?? 0) < expected.get(t)!.size)
-        .map((t) => `${t} (${stored.get(t) ?? 0}/${expected.get(t)!.size} spans)`);
-      return short.length === 0
-        ? { part: "spans", ok: true, detail: `every captured span of ${aiTraces.size} AI trace(s)` }
-        : { part: "spans", ok: false, detail: `missing forwarded spans: ${short.join(", ")}; check the project's stats for dropped outcomes` };
+      const stored = new Map<string, string>();
+      for (const ids of chunks([...expectedSpans.keys()])) {
+        for (const r of await query("spans", ["id", "trace"], `id:${searchList(ids)}`)) {
+          stored.set(String(r.id), String(r.trace ?? ""));
+        }
+      }
+      const missing = [...expectedSpans].filter(([id, trace]) => stored.get(id) !== trace).map(([id]) => id);
+      return missing.length === 0
+        ? { part: "spans", ok: true, detail: `all ${expectedSpans.size} captured span(s) of ${aiTraces.size} AI trace(s)` }
+        : {
+            part: "spans",
+            ok: false,
+            detail: `${missing.length} of ${expectedSpans.size} captured span(s) not stored: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ", ..." : ""}; check the project's stats for dropped outcomes`,
+          };
     },
     "model-calls": async () => {
       const fields = [
@@ -414,54 +410,65 @@ export async function verifyLiveTracesInSentry(
         "gen_ai.cost.total_tokens",
       ];
       const rows = new Map<string, Record<string, unknown>>();
-      for (const ids of chunks(modelCallSpanIds)) {
+      for (const ids of chunks([...modelCalls.keys()])) {
         for (const r of await query("spans", fields, `id:${searchList(ids)}`)) rows.set(String(r.id), r);
       }
+      const positive = (v: unknown) => isStoredNumber(v) && (v as number) > 0;
+      // The same rules as model-calls-complete (contracts.md), on what Sentry stored, plus Sentry's cost.
       const problems: string[] = [];
-      for (const id of modelCallSpanIds) {
+      for (const [id, span] of modelCalls) {
         const r = rows.get(id);
         if (!r) {
           problems.push(`${id} not stored`);
           continue;
         }
         const missing: string[] = [];
-        if (!r["gen_ai.request.model"] && !r["gen_ai.response.model"]) missing.push("model");
-        if (!isStoredNumber(r["gen_ai.usage.input_tokens"])) missing.push("input tokens");
-        if (!isStoredNumber(r["gen_ai.usage.output_tokens"])) missing.push("output tokens");
-        const cost = r["gen_ai.cost.total_tokens"];
-        if (!isStoredNumber(cost) || (cost as number) <= 0) missing.push("cost");
+        if (!r["gen_ai.request.model"]) missing.push("request model");
+        if (!isErrorStatus(span)) {
+          if (!r["gen_ai.response.model"]) missing.push("response model");
+          if (!positive(r["gen_ai.usage.input_tokens"])) missing.push("input tokens");
+          if (!isEmbeddingsSpan(span) && !positive(r["gen_ai.usage.output_tokens"])) missing.push("output tokens");
+          if (!positive(r["gen_ai.cost.total_tokens"])) missing.push("cost");
+        }
         if (missing.length > 0) problems.push(`${id} has no ${missing.join(", ")}`);
       }
       return problems.length === 0
-        ? { part: "model-calls", ok: true, detail: `${modelCallSpanIds.length} model call(s) with model, tokens and cost` }
+        ? { part: "model-calls", ok: true, detail: `${modelCalls.size} model call(s) with model, tokens and cost` }
         : { part: "model-calls", ok: false, detail: problems.join(", ") };
     },
     conversations: async () => {
       const found = new Set<string>();
-      for (const ids of chunks(conversationIds)) {
-        const rows = await query("spans", ["gen_ai.conversation.id", "count()"], `gen_ai.conversation.id:${searchList(ids)}`);
-        for (const r of rows) found.add(String(r["gen_ai.conversation.id"] ?? ""));
+      for (const traces of chunks([...new Set([...conversationPairs.values()].map((p) => p.trace))])) {
+        const rows = await query(
+          "spans",
+          ["trace", "gen_ai.conversation.id", "count()"],
+          `trace:${searchList(traces)} has:gen_ai.conversation.id`,
+        );
+        for (const r of rows) found.add(`${String(r.trace ?? "")} ${String(r["gen_ai.conversation.id"] ?? "")}`);
       }
-      const missing = conversationIds.filter((c) => !found.has(c));
+      const missing = [...conversationPairs].filter(([key]) => !found.has(key)).map(([, p]) => `${p.conversation} on ${p.trace}`);
       return missing.length === 0
-        ? { part: "conversations", ok: true, detail: `${conversationIds.length} conversation id(s)` }
-        : { part: "conversations", ok: false, detail: `conversation id(s) not found: ${missing.join(", ")}` };
+        ? { part: "conversations", ok: true, detail: `${conversationPairs.size} (trace, conversation id) pair(s)` }
+        : { part: "conversations", ok: false, detail: `not found: ${missing.join(", ")}` };
     },
     errors: async () => {
-      const ids = [...errorEvents.keys()];
+      const unidentified = events.filter((ev) => !ev.event_id || !ev.trace_id).length;
+      if (unidentified > 0) {
+        return { part: "errors", ok: false, detail: `${unidentified} captured error event(s) without an event id or trace id` };
+      }
+      const want = new Map(events.map((ev) => [ev.event_id!.replaceAll("-", "").toLowerCase(), ev.trace_id!]));
       const stored = new Map<string, string>();
-      for (const chunk of chunks(ids)) {
-        for (const r of await query("errors", ["id", "trace"], `id:${searchList(chunk)}`)) {
+      for (const ids of chunks([...want.keys()])) {
+        for (const r of await query("errors", ["id", "trace"], `id:${searchList(ids)}`)) {
           stored.set(String(r.id), String(r.trace ?? ""));
         }
       }
-      const problems = ids.flatMap((id) => {
+      const problems = [...want].flatMap(([id, trace]) => {
         if (!stored.has(id)) return [`${id} not stored`];
-        const want = errorEvents.get(id);
-        return want && stored.get(id) !== want ? [`${id} on trace ${stored.get(id) || "(none)"}, sent on ${want}`] : [];
+        return stored.get(id) !== trace ? [`${id} on trace ${stored.get(id) || "(none)"}, sent on ${trace}`] : [];
       });
       return problems.length === 0
-        ? { part: "errors", ok: true, detail: `${ids.length} error event(s) on their traces` }
+        ? { part: "errors", ok: true, detail: `${want.size} error event(s) on their traces` }
         : { part: "errors", ok: false, detail: problems.join(", ") };
     },
   };
@@ -545,6 +552,9 @@ export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
   return out;
 }
 
+// Upstreams named after an emulated service. Every other upstream is a model API.
+const SERVICE_UPSTREAMS = new Set(["slack", "github"]);
+
 export async function checkCell(
   cellArg: string,
   options: CheckRunOptions,
@@ -584,12 +594,16 @@ export async function checkCell(
   const receiver = new LocalReceiver(
     options.mode === "live" && liveDsnRaw ? { forwardDsn: liveDsnRaw } : {},
   );
-  // A live run sends the model to OpenRouter and the SDK to Sentry, and keeps every other
-  // service on emulate, unless the cell is live-only and needs the real ones.
+  const realServices = options.mode === "live" && manifest.ci === "live-only";
+  for (const name of Object.keys(manifest.upstreams)) {
+    if (SERVICE_UPSTREAMS.has(name) && !realServices && !manifest.emulate.includes(name)) {
+      throw new Error(`${cellRel} calls ${name}, which is not a model API, so example.yaml must list it under emulate:.`);
+    }
+  }
   const emulatedServices =
     options.mode === "emulated"
       ? manifest.emulate
-      : manifest.ci === "live-only"
+      : realServices
         ? []
         : manifest.emulate.filter((s) => s !== "ai");
   const emulateHarness =
@@ -612,7 +626,7 @@ export async function checkCell(
         ? Object.entries(manifest.upstreams)
         : [["openrouter", { name: "openrouter", env: "MODEL_BASE_URL", url: "https://openrouter.ai/api/v1" }] as const];
     for (const [name, u] of upstreamEntries) {
-      if (emulatedServices.includes(name)) continue;
+      if (SERVICE_UPSTREAMS.has(name) && !realServices) continue;
       passThroughs.set(
         name,
         new LivePassThrough({
@@ -627,6 +641,10 @@ export async function checkCell(
   await receiver.start();
   if (emulateHarness) await emulateHarness.start();
   for (const pt of passThroughs.values()) await pt.start();
+  const serviceUrls: Record<string, string | undefined> = {
+    slack: emulateHarness?.slackBaseUrl,
+    github: emulateHarness?.githubBaseUrl,
+  };
 
   const evaluations: ScenarioEvaluation[] = [];
   let totalCostUsd = 0;
@@ -690,22 +708,15 @@ export async function checkCell(
       childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = reg.otlpEndpoint;
       childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders();
 
-      const emulatedServiceUrls: Record<string, string | undefined> = {
-        slack: emulateHarness?.slackBaseUrl,
-        github: emulateHarness?.githubBaseUrl,
-      };
       const upstreamEnvs: string[] = [];
       if (Object.keys(manifest.upstreams).length > 0) {
         for (const [name, u] of Object.entries(manifest.upstreams)) {
-          if (options.mode === "emulated") {
-            upstreamEnvs.push(u.env);
-            childEnv[u.env] = emulateHarness!.modelBaseUrl;
-          } else if (passThroughUrls[name]) {
-            upstreamEnvs.push(u.env);
-            childEnv[u.env] = passThroughUrls[name];
-          } else {
-            childEnv[u.env] = emulatedServiceUrls[name]!;
+          if (SERVICE_UPSTREAMS.has(name) && !realServices) {
+            childEnv[u.env] = serviceUrls[name]!;
+            continue;
           }
+          upstreamEnvs.push(u.env);
+          childEnv[u.env] = options.mode === "emulated" ? emulateHarness!.modelBaseUrl : passThroughUrls[name];
         }
       } else {
         upstreamEnvs.push("MODEL_BASE_URL");
@@ -720,12 +731,8 @@ export async function checkCell(
         childEnv.OPENAI_API_KEY = "emulate";
         childEnv.ANTHROPIC_API_KEY = "emulate";
       }
-      if (emulateHarness?.slackBaseUrl) {
-        childEnv.SLACK_API_BASE_URL = emulateHarness.slackBaseUrl;
-      }
-      if (emulateHarness?.githubBaseUrl) {
-        childEnv.GITHUB_API_URL = emulateHarness.githubBaseUrl;
-      }
+      if (serviceUrls.slack) childEnv.SLACK_API_BASE_URL = serviceUrls.slack;
+      if (serviceUrls.github) childEnv.GITHUB_API_URL = serviceUrls.github;
       childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
       // The capture so far, one JSON line per item, for scenarios that assert on what was sent.
       childEnv.CHECKER_CAPTURE_FILE = capturePath;
