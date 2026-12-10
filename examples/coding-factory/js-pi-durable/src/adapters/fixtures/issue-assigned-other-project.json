@@ -1,0 +1,80 @@
+{
+  "headers": {
+    "request-id": "445ff9e99e974c5e875cdd54fe855353",
+    "sentry-hook-resource": "issue",
+    "sentry-hook-timestamp": "1796879349"
+  },
+  "body": {
+    "action": "assigned",
+    "installation": {
+      "uuid": "76457b2f-b4c4-4cf1-8a0e-e7d91424d3f6"
+    },
+    "data": {
+      "assignee": {
+        "type": "user",
+        "name": "A Person",
+        "id": 3855940,
+        "email": "person@example.com"
+      },
+      "issue": {
+        "url": "https://sentry.io/api/0/organizations/sentry-developer-experience/issues/7892078550/",
+        "web_url": "https://sentry-developer-experience.sentry.io/issues/7892078550/",
+        "project_url": "https://sentry-developer-experience.sentry.io/issues/?project=4511872415760384",
+        "id": "7892078550",
+        "shareId": null,
+        "shortId": "SLACK-AGENT-EVE-F",
+        "title": "LLM spend anomaly (Mealbot)",
+        "culprit": "",
+        "permalink": "https://sentry-developer-experience.sentry.io/issues/7892078550/",
+        "logger": null,
+        "level": "error",
+        "status": "unresolved",
+        "statusDetails": {},
+        "substatus": "new",
+        "isPublic": false,
+        "platform": "python",
+        "project": {
+          "id": "4511872415760384",
+          "name": "slack-agent-eve",
+          "slug": "slack-agent-eve",
+          "platform": "node"
+        },
+        "type": "generic",
+        "metadata": {
+          "title": "LLM spend anomaly (Mealbot)",
+          "value": "Detected an anomaly in sum(gen_ai.cost.total_tokens) of spans",
+          "initial_priority": 75
+        },
+        "numComments": 0,
+        "assignedTo": {
+          "type": "user",
+          "id": "3855940",
+          "name": "A Person",
+          "email": "person@example.com"
+        },
+        "isBookmarked": false,
+        "isSubscribed": false,
+        "subscriptionDetails": null,
+        "hasSeen": false,
+        "annotations": [],
+        "issueType": "metric_issue",
+        "issueCategory": "metric",
+        "priority": "high",
+        "priorityLockedAt": null,
+        "seerFixabilityScore": null,
+        "seerAutofixLastTriggered": null,
+        "seerExplorerAutofixLastTriggered": null,
+        "isUnhandled": false,
+        "count": "1",
+        "userCount": 0,
+        "firstSeen": "2026-12-10T05:09:05.796263Z",
+        "lastSeen": "2026-12-10T05:09:05.796263Z"
+      }
+    },
+    "actor": {
+      "type": "application",
+      "id": "sentry",
+      "name": "Sentry"
+    }
+  }
+}

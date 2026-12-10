@@ -1,0 +1,71 @@
+// Real deliveries from Sentry, recorded on 2026-12-09 and 2026-12-10 with personal details removed.
+// The first recorder kept only two headers, so the resolved and regressed fixtures have a made-up request-id.
+import { describe, expect, it } from "vitest";
+import eventAlert from "./fixtures/event-alert.json" with { type: "json" };
+import assignedOtherProject from "./fixtures/issue-assigned-other-project.json" with { type: "json" };
+import created from "./fixtures/issue-created.json" with { type: "json" };
+import regressed from "./fixtures/issue-regressed.json" with { type: "json" };
+import resolved from "./fixtures/issue-resolved.json" with { type: "json" };
+import { decodeSentryWebhook, validSentrySignature, type WatchedProjects } from "./sentry-webhooks.ts";
+
+const watched: WatchedProjects = {
+  slugs: new Set(["coding-factory-fixture-prod"]),
+  slugById: { "4512575495143424": "coding-factory-fixture-prod" },
+};
+
+function decode(recorded: { headers: Record<string, string>; body: unknown }) {
+  return decodeSentryWebhook(
+    recorded.headers["sentry-hook-resource"] ?? "",
+    recorded.headers["request-id"] ?? "",
+    recorded.body,
+    watched,
+  );
+}
+
+describe("decodeSentryWebhook on recorded deliveries", () => {
+  it("routes the hand-off alert to the issue inbox by numeric project id", () => {
+    expect(decode(eventAlert)).toMatchObject({
+      route: "inbox",
+      webhook: { kind: "event_alert", issueId: "7892075410", projectSlug: "coding-factory-fixture-prod" },
+    });
+  });
+
+  it("turns issue created, resolved and regressed into ticket webhooks", () => {
+    expect(decode(created)).toMatchObject({
+      route: "ticket",
+      webhook: { kind: "issue_created", ticketKey: "CODING-FACTORY-FIXTURE-PROD-3" },
+    });
+    expect(decode(resolved)).toMatchObject({
+      route: "ticket",
+      webhook: { kind: "issue_resolved", ticketKey: "CODING-FACTORY-FIXTURE-PROD-1" },
+    });
+    expect(decode(regressed)).toMatchObject({
+      route: "ticket",
+      webhook: { kind: "issue_unresolved", ticketKey: "CODING-FACTORY-FIXTURE-PROD-1", regressed: true },
+    });
+  });
+
+  it("drops issues from projects the factory doesn't watch", () => {
+    expect(decode(assignedOtherProject)).toEqual({ route: "drop", reason: "unconfigured_project" });
+  });
+});
+
+describe("validSentrySignature", () => {
+  it("accepts the HMAC of the exact body and rejects any other body", async () => {
+    const secret = "test-client-secret";
+    const body = JSON.stringify(created.body);
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body));
+    const signature = Buffer.from(mac).toString("hex");
+
+    expect(await validSentrySignature(body, signature, secret)).toBe(true);
+    expect(await validSentrySignature(`${body} `, signature, secret)).toBe(false);
+    expect(await validSentrySignature(body, signature, "other-secret")).toBe(false);
+  });
+});
