@@ -80,41 +80,48 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 - No custom Sentry flush is needed because eve's server flushes on SIGTERM as part of its graceful shutdown. It skips that shutdown when `CI` or `TEST` is set, and then the spans of the last turn before a stop are lost. The script removes both variables from the server's environment.
 - eve 1.10's built server keeps its durable store in `<working directory>/.eve/.workflow-data` and has no option to move it (`WORKFLOW_LOCAL_DATA_DIR` is ignored, `EVE_DEV_STATE_DIR` applies only to `eve dev`). So the script runs the server the way `eve start` does, but from a temporary directory it deletes afterwards; both server starts in `thread` share it. Your own `.eve` store is never touched. Unlike `eve start`, this does not load `.env` files: export the variables instead.
 - `@emulators/slack` has no `assistant.threads.setStatus`, so eve's "Thinking…" status calls get a 404 in emulated mode. eve carries on.
-- With a real user token, Slack needs a public URL for the webhook: locally a tunnel, and `EVE_PORT` set to the port it forwards. The bot relay needs neither (see "Running it live").
+- With a real user token, Slack needs a public URL for the webhook: locally a tunnel, and `EVE_PORT` set to the port it forwards. The bot relay needs neither (see "Run it for real").
 - A live order turn has to name the size ("one Regular Shoyu Ramen … no extras"): the fixture ramen has a required size, and a real model otherwise stops to ask for it.
 - The app needs `channels:read` and `groups:read` (in the manifest): an `app_mention` event has no `channel_type`, so eve looks the channel up, and a failed lookup counts as private, which records no content in public channels either.
-- When `SLACK_API_BASE_URL` is set (the checker's emulator), the script always uses the tokens and `#lunch` seeded in `emulate.yaml` and ignores exported live Slack variables, `SLACK_CHANNEL_ID` and `SLACK_CHANNEL_NAME` included.
+- When `SLACK_API_BASE_URL` is set (the checker's emulator), the script always uses the tokens and `#lunch` seeded in `emulate.yaml` and ignores exported real Slack variables, `SLACK_CHANNEL_ID` and `SLACK_CHANNEL_NAME` included.
 - The emulated nutrition call is matched on its prompt, not its model, so a `NUTRITION_MODEL` override still finds its rule.
 - Node.js 24 or later.
 
 ## Last live run
 
-- **Date:** 2026-12-10, on the dependency bump to `@sentry/node` 11.24.0 (first live run 2026-12-09 on 11.23.0, commit `44ce315`)
+- **Date:** 2026-12-10, the first run with Slack on emulate (earlier live runs, 2026-12-09 on 11.23.0 and 2026-12-10 on 11.24.0, used real Slack through the bot relay below)
 - **SDK:** `@sentry/node` 11.24.0, eve 1.10.0, `ai` 7.1.4; model `anthropic/claude-sonnet-5`, nutrition model `openai/gpt-5.6-luna`, both through OpenRouter
-- **Result:** `PASS` (4 scenarios). `live-sentry-readback` passed in every scenario: Sentry stored every captured span of each AI trace.
-- **Cost:** $0.732 on OpenRouter (`thread` $0.279, `tool-failure` $0.035, `dm` $0.218, `public-channel` $0.199)
-- **Where:** the `acmeshop` bot in the Sentry Sandbox Slack workspace, `#general` and a DM with `U0C2LRF8U3F`; Sentry project `sentry-developer-experience/slack-agent-eve`. DoorDash came from fixtures (`DD_CLI_FIXTURES`), so no DoorDash account was involved.
-- **How the person was played:** the run used the bot relay (below). Every "person" message was posted to Slack **by the bot**, labelled `🧪 scenario, as <@U0C2LRF8U3F>: …`, and delivered to eve as a Slack event the scenario script signed locally. eve's Slack Web API calls (replies, cards, `conversations.info`, `conversations.replies`, status) went to real Slack, but Slack's own event delivery to a public URL was not exercised.
+- **Result:** `PASS` (4 scenarios). `live-sentry-readback` passed in every scenario: Sentry stored every captured span of each AI trace, every model call with its model, tokens and cost, every conversation id, and the `tool-failure` error event on its trace.
+- **Cost:** $0.652 on OpenRouter (`thread` $0.251, `tool-failure` $0.034, `dm` $0.182, `public-channel` $0.185)
+- **Where:** Slack was the checker's emulator, seeded from `emulate.yaml`; nothing was posted to a real workspace. Sentry project `sentry-developer-experience/slack-agent-eve`. DoorDash came from fixtures (`DD_CLI_FIXTURES`).
 - **Run by:** the cell's author. No one else has run it from this README yet.
-- **Command:** `OPENROUTER_API_KEY=... SENTRY_DSN=<slack-agent-eve DSN> SENTRY_AUTH_TOKEN=... SLACK_BOT_TOKEN=... SLACK_CHANNEL_ID=C0C2RK11U8J SLACK_ACTING_USER_ID=U0C2LRF8U3F pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live`
+- **Command:** `OPENROUTER_API_KEY=... SENTRY_DSN=<slack-agent-eve DSN> SENTRY_AUTH_TOKEN=... pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live`
 - **Traces** (AI traces only, in turn order):
-  - `thread`: [2f9193b6](https://sentry-developer-experience.sentry.io/explore/traces/trace/2f9193b601d846bea9bd76b356661a1d/) and [f6819149](https://sentry-developer-experience.sentry.io/explore/traces/trace/f68191490c68476789ac02d19a9f1ffe/) (thread A, conversation `wrun_01M9F4ND6KAEAWGRWXQ865PWPP`, the second turn on a restarted server), [253c208b](https://sentry-developer-experience.sentry.io/explore/traces/trace/253c208b8bd94d1d9c914bab37b33c02/) (thread B, conversation `wrun_01M9F4P9CF20Y0MPHYH16J0PTZ`)
-  - `tool-failure`: [54279bff](https://sentry-developer-experience.sentry.io/explore/traces/trace/54279bffe7dc4c7885e5701c64570d1f/); conversation `wrun_01M9F4RWG8NFYGV4SQ0K8EDX4F`
-  - `dm`: [f114ade0](https://sentry-developer-experience.sentry.io/explore/traces/trace/f114ade0e6784d9691f857903033a375/), [aec63b00](https://sentry-developer-experience.sentry.io/explore/traces/trace/aec63b000ffc417e8a0b36d5b6d8b26f/); conversation `wrun_01M9F4TCAXXRK9K125736933G9`, no prompts or replies recorded
-  - `public-channel`: [e734ac95](https://sentry-developer-experience.sentry.io/explore/traces/trace/e734ac959b5540c6bbbc4fe4c567b132/), [1427fad3](https://sentry-developer-experience.sentry.io/explore/traces/trace/1427fad30ca84e4e95c19a883c04af2e/); conversation `wrun_01M9F4YJHQGYTZ2M62K9K49HFD`
-- **Notes:** each turn also sends one `users.info failed: missing_scope` error event, because the `acmeshop` app has no `users:read`; Mealbot's User column then shows the raw Slack id. eve built each follow-up turn's model input from its own durable session and the event's text. Its one `conversations.replies` call per follow-up added nothing to the model input; the likely reason is that everything in the thread is bot-authored, which eve reads as its own replies. In `thread` and `public-channel`, where content is recorded, the relay label appears nowhere in the capture, so no relayed message reached the model as an assistant turn or as extra context. A relayed message that was *not* also delivered as an event would therefore be invisible to eve, unlike a real person's.
+  - `thread`: [16e17e4c](https://sentry-developer-experience.sentry.io/explore/traces/trace/16e17e4c22854f85b3fa9e2d912afb15/) and [98842184](https://sentry-developer-experience.sentry.io/explore/traces/trace/9884218420b34ea9ac3f2cee91487074/) (thread A, conversation `wrun_01M9G9P0C5N241C4HYMV2PBP6Y`, the second turn on a restarted server), [6ee57b83](https://sentry-developer-experience.sentry.io/explore/traces/trace/6ee57b83249f48b6a7b56eb0d52aa84d/) (thread B, conversation `wrun_01M9G9PNZ83X78KY5WEQR0VPX2`)
+  - `tool-failure`: [d3294b0c](https://sentry-developer-experience.sentry.io/explore/traces/trace/d3294b0c72c043b6a7a2acdde63f9bd7/); conversation `wrun_01M9G9SKSJJND1AGAC0HXFAN0F`
+  - `dm`: [e40664cf](https://sentry-developer-experience.sentry.io/explore/traces/trace/e40664cf408e47d1bdab45d6b2ccabb7/), [96988dcd](https://sentry-developer-experience.sentry.io/explore/traces/trace/96988dcd4df64a49b1eee95bfce65d9d/); conversation `wrun_01M9G9VVXBF941Q3FBVFPFVWRE`, no prompts or replies recorded
+  - `public-channel`: [99e7bc83](https://sentry-developer-experience.sentry.io/explore/traces/trace/99e7bc836f084647929f9b872b96a1bf/), [b286cee6](https://sentry-developer-experience.sentry.io/explore/traces/trace/b286cee6364d401e8c86d826aac9c94e/); conversation `wrun_01M9GA0Z1W1MN9ADAMZKZJ3QCF`
 
 ### Running it live
 
-Two ways to play the person; both need the bot invited to a public channel and these in the environment:
+Needs only these in the environment. Slack stays on the checker's emulator, as in emulated runs, so no Slack credentials are read and nothing is posted to Slack.
 
 - `OPENROUTER_API_KEY`
 - `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
-- `SENTRY_AUTH_TOKEN`: lets the checker confirm Sentry stored the spans, `sentry auth token | tail -1`
-- `SLACK_BOT_TOKEN`: the bot token (`xoxb-…`). The bot needs `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history` and `assistant:write`; with `users:read` too, the User column gets display names.
+- `SENTRY_AUTH_TOKEN`: lets the checker read back what Sentry stored, `sentry auth token | tail -1`
+
+Then `pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live` (spend cap $1; a full run cost $0.65), and record the run here.
+
+## Run it for real
+
+For a demo or a workshop, in a real Slack workspace. The checker is not involved: run a scenario from this folder with `pnpm scenario <name>`, then open its traces in Sentry. It needs the bot invited to a public channel and these in the environment:
+
+- `OPENROUTER_API_KEY`
+- `SENTRY_DSN`: as above
+- `SLACK_BOT_TOKEN`: the bot token (`xoxb-…`). The bot needs `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history` and `assistant:write`; with `users:read` too, the User column gets display names, and without it each turn also sends one `users.info failed: missing_scope` error event.
 - `SLACK_CHANNEL_ID`: the public channel (or `SLACK_CHANNEL_NAME`)
 
-**Bot relay (what the last run used).** No user token and no public URL. Add `SLACK_ACTING_USER_ID`, the Slack user the bot speaks for and DMs. Leave `SLACK_USER_TOKEN` and `SLACK_SIGNING_SECRET` unset: the script picks its own signing secret, gives it to eve, posts each message as the bot with the `🧪 scenario, as <@user>` label, and sends eve the signed `app_mention` (channel, no `channel_type`) or `message.im` (DM) event with that message's real `ts`. It proves everything after Slack's delivery; it does not prove Slack can reach your deployment. The person you name gets the DM.
+**Bot relay.** No user token and no public URL. Add `SLACK_ACTING_USER_ID`, the Slack user the bot speaks for and DMs. Leave `SLACK_USER_TOKEN` and `SLACK_SIGNING_SECRET` unset: the script picks its own signing secret, gives it to eve, posts each message as the bot with the `🧪 scenario, as <@user>` label, and sends eve the signed `app_mention` (channel, no `channel_type`) or `message.im` (DM) event with that message's real `ts`. It proves everything after Slack's delivery; it does not prove Slack can reach your deployment. The person you name gets the DM.
 
 **Real user token.** Proves Slack's event delivery as well:
 
@@ -122,7 +129,9 @@ Two ways to play the person; both need the bot invited to a public channel and t
 2. Run a tunnel to a fixed port, for example `cloudflared tunnel --url http://localhost:3000`, and set `EVE_PORT=3000`.
 3. Add `SLACK_SIGNING_SECRET` (Basic Information → App Credentials) and `SLACK_USER_TOKEN`, a user token (`xoxp-…` with `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history`) for the person the scenarios post as.
 
-Then `pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live` (spend cap $1; a full run cost $0.71), and record the run here.
+Then `pnpm scenario thread` (or `tool-failure`, `dm`, `public-channel`). A full set of scenarios cost about $0.70 on OpenRouter.
+
+**What the last real-Slack run showed** (2026-12-10, bot relay, the `acmeshop` bot in the Sentry Sandbox workspace): eve built each follow-up turn's model input from its own durable session and the event's text. Its one `conversations.replies` call per follow-up added nothing to the model input; the likely reason is that everything in the thread is bot-authored, which eve reads as its own replies. In `thread` and `public-channel`, where content is recorded, the relay label appears nowhere in the capture, so no relayed message reached the model as an assistant turn or as extra context. A relayed message that was *not* also delivered as an event would therefore be invisible to eve, unlike a real person's.
 
 ## App notes
 

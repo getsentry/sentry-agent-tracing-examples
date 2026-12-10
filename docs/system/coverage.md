@@ -16,11 +16,11 @@ Re-fetch the numbers before changing the matrix. Some packages count installs pu
 | --- | --- | --- |
 | [OpenRouter](https://openrouter.ai) | Real model calls in live runs, for every cell | One key for every model and every wire format the cells need: Chat Completions, Responses, Anthropic Messages, embeddings, decisions. Returns token usage and cost on every call. Live runs send `provider: { data_collection: "deny" }`. |
 | [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) | Only the OpenAI-shaped `decisions.create` call in `classifier/js-ai-sdk-decide`, if that cell uses it | OpenRouter does not serve `/v1/decisions`. |
-| [emulate](https://github.com/vercel-labs/emulate) 0.15.0 | Model APIs, Slack and GitHub in CI | See [`checker.md`](checker.md). |
+| [emulate](https://github.com/vercel-labs/emulate) 0.15.0 | Model APIs, Slack and GitHub in CI; Slack and GitHub in live runs too | See [`checker.md`](checker.md). |
 | A real Sentry project | Live runs | The receiver relays to it, so a person can look at the result in the product. |
 | Postgres with pgvector | `rag` cells | Runs in Docker. pgvector is as used as Pinecone and Qdrant on npm (4.6M vs 4.8M and 4.1M a month) and needs no account. No vector store gets Sentry spans either way. |
-| Slack | `channel-bot/js-eve` live runs | emulate's Slack in CI. |
-| GitHub | `background/js-flue` live runs | emulate's GitHub in CI. |
+| Slack | `channel-bot/js-eve` install checks and "run it for real" | emulate's Slack in CI and live runs. |
+| GitHub | `background/js-flue` install checks and "run it for real" | emulate's GitHub in CI and live runs. |
 | [Vercel Board](https://vercel.com/blog/introducing-vercel-board) | `multi-agent/js-board` | Experimental since 2026-11-18. Live-only. |
 
 ## Frameworks per cell

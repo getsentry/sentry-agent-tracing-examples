@@ -58,7 +58,8 @@ function getUpstreamInfo(ctx: EvaluationContext): UpstreamInfo {
   const modelOrigins = new Set<string>();
   const nonModelOrigins = new Set<string>();
 
-  for (const upstream of Object.values(ctx.manifest.upstreams)) {
+  for (const [name, upstream] of Object.entries(ctx.manifest.upstreams)) {
+    if (NON_MODEL_UPSTREAMS.has(name)) continue;
     try {
       const parsed = new URL(upstream.url);
       if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {

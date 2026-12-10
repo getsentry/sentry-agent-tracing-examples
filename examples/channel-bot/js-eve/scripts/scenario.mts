@@ -525,8 +525,8 @@ async function main(): Promise<void> {
   if (!fs.existsSync(path.join(cellDir, ".output", "server", "index.mjs"))) {
     throw new Error(`Missing .output in ${cellDir}. Run "pnpm --dir ${cellDir} build" first.`);
   }
-  if (relay && (!botToken || !actingUserId || !process.env.SLACK_CHANNEL_ID)) {
-    throw new Error("The bot relay needs SLACK_BOT_TOKEN, SLACK_CHANNEL_ID and SLACK_ACTING_USER_ID.");
+  if (relay && (!botToken || !actingUserId)) {
+    throw new Error("The bot relay needs SLACK_BOT_TOKEN and SLACK_ACTING_USER_ID.");
   }
   if (!relay && (!botToken || !signingSecret || !userToken)) {
     throw new Error("Live runs with a user token need SLACK_BOT_TOKEN, SLACK_SIGNING_SECRET and SLACK_USER_TOKEN.");
