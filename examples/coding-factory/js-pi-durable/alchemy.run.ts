@@ -81,7 +81,8 @@ export const Factory = Effect.gen(function* () {
       MODEL_BASE_URL: Config.String("MODEL_BASE_URL").pipe(Config.withDefault("https://openrouter.ai/api/v1")),
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
-      // Copied once from Sentry's UI. Until it is set, setup stays at "needs Sentry" and
+      // Made once by a person in Sentry's UI: prod's own, or the one read token every preview
+      // stage shares (.env.example). Until it is set, setup stays at "needs Sentry" and
       // webhooks are answered and dropped (PRD 6.5).
       SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN").pipe(Config.withDefault(Redacted.make(""))),
       SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(Config.withDefault("https://sentry.io/api/0")),
