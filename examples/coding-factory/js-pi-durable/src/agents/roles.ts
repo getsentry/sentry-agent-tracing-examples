@@ -15,8 +15,10 @@ import type {
   TriagerResult,
 } from "../core/factory-types.ts";
 
-/** The repository's checkout inside the ticket's sandbox. */
+/** The fixer's checkout inside the ticket's sandbox. */
 export const REPO_DIR = "/workspace/repo";
+/** The reviewer's own clone of the commit it reviews, so nothing it runs touches the fixer's checkout. */
+export const REVIEW_DIR = "/workspace/review";
 
 export const SUBMIT_TOOL: Record<AgentRole, string> = {
   triager: "submit_triage",
@@ -44,10 +46,10 @@ Fix the production error described in the task with the smallest change that rem
 5. Call submit_fix with outcome "change_submitted" and the test command you ran.
 If you can't fix it safely, call submit_fix with outcome "needs_you" and say why. Don't push; the factory pushes.`;
 
-const REVIEWER_INSTRUCTIONS = `You are the reviewer of a coding factory. Another agent committed a fix in ${REPO_DIR}.
+const REVIEWER_INSTRUCTIONS = `You are the reviewer of a coding factory. Another agent committed a fix; ${REVIEW_DIR} is a clone checked out at that commit.
 Review the commit named in the task as a careful senior engineer would: does it fix the cause shown by the evidence,
 is it the smallest sensible change, does its test fail without it, and does it break anything else?
-Read the diff with \`git show\`, read the code around it, and run the tests. Never edit files or commit; the checkout is reset after your review.
+Read the diff with \`git show\`, read the code around it, and run the tests. Never edit files or commit.
 Call submit_review once: "passed" with a pull request title and summary, or "sent_back" with what the fixer must change.`;
 
 const submitTriage = defineTool({
@@ -90,13 +92,19 @@ const submitFix = defineTool({
     }
     const commitSha = (await shell(env, `git -C ${REPO_DIR} rev-parse HEAD`, context)).trim();
     // A commit already on the default branch means nothing was committed.
-    const onDefault = await shell(
+    // `--is-ancestor` exits 0 when HEAD is already on the default branch (nothing committed),
+    // 1 when it isn't, and anything else when git can't tell.
+    const check = await shell(
       env,
-      `git -C ${REPO_DIR} merge-base --is-ancestor ${commitSha} origin/HEAD && echo yes || true`,
+      `git -C ${REPO_DIR} merge-base --is-ancestor ${commitSha} origin/HEAD; echo "status=$?"`,
       context,
     );
-    if (onDefault.trim() === "yes") {
+    const status = /status=(\d+)\s*$/.exec(check)?.[1];
+    if (status === "0") {
       throw new Error("HEAD is the default branch's commit; commit your change first");
+    }
+    if (status !== "1") {
+      throw new Error(`Couldn't check the commit against the default branch: ${check}`);
     }
     const result: FixerResult = {
       outcome: "change_submitted",

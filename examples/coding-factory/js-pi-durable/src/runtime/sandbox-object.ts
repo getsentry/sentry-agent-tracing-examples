@@ -3,7 +3,7 @@
 // container; the agent objects reach it over a WebSocket this object relays to the daemon's
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
 import { DurableObject } from "cloudflare:workers";
-import { REPO_DIR } from "../agents/roles.ts";
+import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PI_ENV = "/usr/local/bin/pi-env";
@@ -38,14 +38,24 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     }
   }
 
-  /** Puts the checkout back on `commitSha`, dropping anything a review run changed. */
-  async resetTo(commitSha: string): Promise<void> {
+  /**
+   * Clones the fixer's checkout at `commitSha` into the reviewer's own directory, so tests and
+   * commands the reviewer runs can't change the fixer's files. Kept if it's already there.
+   */
+  async prepareReview(commitSha: string): Promise<void> {
     if (!/^[0-9a-f]{40}$/.test(commitSha)) {
       throw new Error(`Refusing commit ${commitSha}`);
     }
-    const result = await this.#exec(["sh", "-c", `cd ${REPO_DIR} && git reset --quiet --hard ${commitSha} && git clean -fdq`]);
+    const script = [
+      "set -eu",
+      `if [ "$(git -C ${REVIEW_DIR} rev-parse HEAD 2>/dev/null)" = "${commitSha}" ]; then exit 0; fi`,
+      `rm -rf ${REVIEW_DIR}`,
+      `git clone --quiet --no-hardlinks ${REPO_DIR} ${REVIEW_DIR}`,
+      `git -C ${REVIEW_DIR} checkout --quiet --detach ${commitSha}`,
+    ].join("\n");
+    const result = await this.#exec(["sh", "-c", script]);
     if (result.exitCode !== 0) {
-      throw new Error(`Resetting the sandbox failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+      throw new Error(`Preparing the review checkout failed (${result.exitCode}): ${result.output.slice(-2000)}`);
     }
   }
 

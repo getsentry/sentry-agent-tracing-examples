@@ -10,7 +10,7 @@ import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
 import { modelOf, modelsOf } from "../agents/models.ts";
-import { MAX_TURNS, REPO_DIR, roleExtension } from "../agents/roles.ts";
+import { MAX_TURNS, REPO_DIR, REVIEW_DIR, roleExtension } from "../agents/roles.ts";
 import {
   asUsdMicros,
   MICROS_PER_USD,
@@ -58,7 +58,7 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
     if (role === "fixer") {
       registry.install(CodingTools);
     } else if (role === "reviewer") {
-      // The reviewer reads and runs tests; it never edits the fixer's checkout.
+      // The reviewer reads and runs tests in its own clone; it has no tools to edit files.
       registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
     }
     registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
@@ -162,7 +162,11 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   /** The ticket's sandbox as pi-durable's execution environment, over one daemon connection. */
   #sandboxEnv(): RemoteExecutionEnv {
     this.#connection ??= new Connection({ transport: sandboxTransport(this.env.SANDBOX.getByName(this.#ticketKey())) });
-    return new RemoteExecutionEnv({ connection: this.#connection, id: `sandbox:${this.#ticketKey()}`, cwd: REPO_DIR });
+    return new RemoteExecutionEnv({
+      connection: this.#connection,
+      id: `sandbox:${this.#ticketKey()}`,
+      cwd: this.role === "reviewer" ? REVIEW_DIR : REPO_DIR,
+    });
   }
 
   #ticketKey(): string {
