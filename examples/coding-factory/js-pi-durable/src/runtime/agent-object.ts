@@ -1,0 +1,176 @@
+// The agents (PRD 7, 9.3): one Durable Object per role and ticket key, each hosting pi-durable
+// with PiHarness. A ticket command is one pi submission whose operation id is the command id,
+// so a resent command finds its run instead of starting another. The ticket polls `start`
+// until the run settles; the run itself goes on in this object, through restarts.
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
+import { PiHarness } from "agents/harness/pi";
+import { Lifecycle } from "agents/lifecycle";
+import { DurableObject } from "cloudflare:workers";
+import { modelOf, modelsOf } from "../agents/models.ts";
+import { MAX_TURNS, REPO_DIR, roleExtension } from "../agents/roles.ts";
+import {
+  asUsdMicros,
+  MICROS_PER_USD,
+  type AgentResultByRole,
+  type AgentRole,
+  type CommandId,
+  type UsdMicros,
+} from "../core/factory-types.ts";
+import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
+import { sandboxTransport } from "./sandbox-transport.ts";
+import type { FactoryWorkerEnv } from "./worker-env.ts";
+
+export interface StartRunInput {
+  readonly commandId: CommandId;
+  readonly prompt: string;
+}
+
+/** Where a run is: still going, settled with the agent's submission, or settled without one. */
+export type AgentRunState<R extends AgentRole> =
+  | { readonly status: "running" }
+  | { readonly status: "done"; readonly result: AgentResultByRole[R]; readonly costMicros: UsdMicros }
+  | { readonly status: "failed"; readonly reason: string; readonly costMicros: UsdMicros };
+
+/** Saved when a command's run is first submitted: what the agent had spent and submitted before it. */
+interface RunStart {
+  readonly spentBefore: number;
+  readonly submissionsBefore: number;
+}
+
+interface LastSubmission<R extends AgentRole> {
+  readonly count: number;
+  readonly result: AgentResultByRole[R];
+}
+
+const SUBMISSION_KEY = "submission";
+
+abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWorkerEnv> {
+  readonly harness: PiHarness;
+  readonly lifecycle: unknown;
+  #connection: Connection | undefined;
+
+  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv, readonly role: R) {
+    super(ctx, env);
+    const registry = createRegistry();
+    if (role !== "triager") {
+      registry.install(CodingTools);
+    }
+    registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
+    const model = modelOf(role, env);
+    this.harness = new PiHarness({
+      harness: ({ storage, context, instrument }) =>
+        Harness.open(
+          storage,
+          instrument({
+            models: modelsOf(role, env),
+            registry,
+            conversationCreated: useTicketKeyAsConversationId(this.#ticketKey()), // sentry-manual: conversation-id-hook
+            ...(role === "triager" ? {} : { env: () => this.#sandboxEnv() }),
+          }),
+          context,
+        ),
+      defaults: { model: { provider: model.provider, id: model.id }, maxTurns: MAX_TURNS[role] },
+      agentName: role,
+    });
+    this.lifecycle = Lifecycle.install(this).use(this.harness);
+  }
+
+  /** Submits the command's run if it isn't yet, and says where it is. Safe to call again and again. */
+  async start(input: StartRunInput): Promise<AgentRunState<R>> {
+    const startKey = `run:${input.commandId}`;
+    if (!(await this.ctx.storage.get<RunStart>(startKey))) {
+      await this.ctx.storage.put(startKey, {
+        spentBefore: await this.#spentUsd(),
+        submissionsBefore: (await this.#lastSubmission())?.count ?? 0,
+      } satisfies RunStart);
+    }
+    await this.harness.submit(input.prompt, { operationId: input.commandId });
+    return this.#state(input.commandId);
+  }
+
+  /** Stops the command's run, if it's still going. */
+  async stop(commandId: CommandId): Promise<void> {
+    if ((await this.harness.pending()).some((operation) => operation.operationId === commandId)) {
+      await this.harness.abort({ operationId: commandId });
+    }
+  }
+
+  /** What a stopped or lost run finally cost, once it has settled (Capacity's collect, PRD 6.6). */
+  async collect(commandId: CommandId): Promise<{ readonly finished: boolean; readonly costMicros: UsdMicros }> {
+    const state = await this.#state(commandId);
+    return state.status === "running"
+      ? { finished: false, costMicros: asUsdMicros(0) }
+      : { finished: true, costMicros: state.costMicros };
+  }
+
+  async #state(commandId: CommandId): Promise<AgentRunState<R>> {
+    const start = await this.ctx.storage.get<RunStart>(`run:${commandId}`);
+    if (!start) {
+      return { status: "failed", reason: "This agent never ran the command", costMicros: asUsdMicros(0) };
+    }
+    if ((await this.harness.pending()).some((operation) => operation.operationId === commandId)) {
+      return { status: "running" };
+    }
+    const settled = await this.harness.wait(commandId);
+    const costMicros = asUsdMicros(Math.max(0, Math.round(((await this.#spentUsd()) - start.spentBefore) * MICROS_PER_USD)));
+    const submission = await this.#lastSubmission();
+    if (submission && submission.count > start.submissionsBefore) {
+      return { status: "done", result: submission.result, costMicros };
+    }
+    const why = settled.status === "unanswered" ? (settled.reason ?? "it failed") : "it answered without calling its submit tool";
+    return { status: "failed", reason: `The ${this.role} ended without a result: ${why}`, costMicros };
+  }
+
+  async #recordSubmission(result: AgentResultByRole[R]): Promise<void> {
+    const count = ((await this.#lastSubmission())?.count ?? 0) + 1;
+    await this.ctx.storage.put(SUBMISSION_KEY, { count, result } satisfies LastSubmission<R>);
+  }
+
+  #lastSubmission(): Promise<LastSubmission<R> | undefined> {
+    return this.ctx.storage.get<LastSubmission<R>>(SUBMISSION_KEY);
+  }
+
+  /** Dollars this agent has spent on the ticket so far: model responses and tools. */
+  async #spentUsd(): Promise<number> {
+    const usage = await (await this.harness.pi()).usage(BACKGROUND_CONTEXT);
+    return [...Object.values(usage.models), ...Object.values(usage.tools)].reduce(
+      (sum, entry) => sum + (entry.cost?.total ?? 0),
+      0,
+    );
+  }
+
+  /** The ticket's sandbox as pi-durable's execution environment, over one daemon connection. */
+  #sandboxEnv(): RemoteExecutionEnv {
+    this.#connection ??= new Connection({ transport: sandboxTransport(this.env.SANDBOX.getByName(this.#ticketKey())) });
+    return new RemoteExecutionEnv({ connection: this.#connection, id: `sandbox:${this.#ticketKey()}`, cwd: REPO_DIR });
+  }
+
+  #ticketKey(): string {
+    const name = this.ctx.id.name;
+    if (!name) {
+      throw new Error(`${this.constructor.name} must be addressed by name (the ticket key)`);
+    }
+    return name;
+  }
+}
+
+export class TriagerAgent extends AgentObject<"triager"> {
+  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
+    super(ctx, env, "triager");
+  }
+}
+
+export class FixerAgent extends AgentObject<"fixer"> {
+  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
+    super(ctx, env, "fixer");
+  }
+}
+
+export class ReviewerAgent extends AgentObject<"reviewer"> {
+  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
+    super(ctx, env, "reviewer");
+  }
+}

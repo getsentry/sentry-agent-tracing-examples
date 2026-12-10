@@ -19,13 +19,19 @@ import {
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import { markTicket, recordDrop, recordTransition, type TicketAttributes } from "../sentry/telemetry.ts";
-import { executeCommand } from "./commands.ts";
+import type { EvidenceBundle } from "../core/factory-types.ts";
+import { executeCommand, type CommandContext, type TicketNotes } from "./commands.ts";
 import { ticketSourceOf } from "./sources.ts";
 import { factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const RECORD_KEY = "record";
 const META_KEY = "meta";
+const EVIDENCE_KEY = "evidence";
+const TRIAGE_KEY = "triage";
+
+/** How often the ticket asks a running agent whether it has finished. */
+const AGENT_POLL_MS = 15_000;
 
 /** The most commands one alarm sends before handing over to the next alarm. */
 const MAX_COMMANDS_PER_ALARM = 20;
@@ -128,6 +134,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   /** Sends every pending command, saving each result with the transition it causes. */
   override async alarm(): Promise<void> {
     const tried = new Set<string>();
+    let agentRunning = false;
     for (let sent = 0; sent < MAX_COMMANDS_PER_ALARM; sent++) {
       const record = await this.#load();
       const entry = record.pendingCommands.find((pending) => !tried.has(pending.command.commandId));
@@ -138,13 +145,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       tried.add(commandId);
       await this.ctx.storage.put(RECORD_KEY, markCommandsDispatched(record, [commandId]));
 
-      const result = await executeCommand(entry.command, {
-        ticketKey: this.#key(),
-        capacity: this.env.CAPACITY.getByName("capacity"),
-        source: ticketSourceOf(this.env, this.#key()),
-        writesToSource: writesToSource(this.env),
-        factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
-      });
+      const result = await executeCommand(entry.command, await this.#commandContext(record));
+      if (result.kind === "in_progress") {
+        // The agent's run goes on in its own object; nothing to save until it settles.
+        agentRunning = true;
+        continue;
+      }
 
       // Re-read: a webhook may have changed the ticket while the command ran.
       const step = applyCommandResult(await this.#load(), commandId, entry.attempt, result);
@@ -156,7 +162,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       }
       await this.#commit(step, `${entry.command.kind}: ${result.kind}`, undefined, { fromAlarm: true });
     }
-    await this.#scheduleAfterAlarm();
+    await this.#scheduleAfterAlarm(agentRunning);
   }
 
   #key(): TicketKey {
@@ -213,13 +219,47 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     }
   }
 
-  async #scheduleAfterAlarm(): Promise<void> {
+  async #scheduleAfterAlarm(agentRunning: boolean): Promise<void> {
     const record = await this.#load();
     if (record.pendingCommands.length === 0) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
-    await this.ctx.storage.setAlarm(nextRetryAt(record));
+    const retryAt = nextRetryAt(record);
+    await this.ctx.storage.setAlarm(agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt);
+  }
+
+  async #commandContext(record: TicketRecord): Promise<CommandContext> {
+    const key = this.#key();
+    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
+    const loop = meta.loop ? factoryConfig.loops[meta.loop] : undefined;
+    return {
+      ticketKey: key,
+      stage: stageOf(this.env),
+      capacity: this.env.CAPACITY.getByName("capacity"),
+      source: ticketSourceOf(this.env, key),
+      writesToSource: writesToSource(this.env),
+      factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
+      repos: loop?.forge.repos ?? [],
+      ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
+      notes: this.#notes(),
+      agents: {
+        triager: this.env.TRIAGER.getByName(key),
+        fixer: this.env.FIXER.getByName(key),
+        reviewer: this.env.REVIEWER.getByName(key),
+      },
+      sandbox: this.env.SANDBOX.getByName(key),
+    };
+  }
+
+  #notes(): TicketNotes {
+    const storage = this.ctx.storage;
+    return {
+      evidence: () => storage.get<EvidenceBundle>(EVIDENCE_KEY),
+      saveEvidence: (evidence) => storage.put(EVIDENCE_KEY, evidence),
+      triage: () => storage.get<string>(TRIAGE_KEY),
+      saveTriage: (summary) => storage.put(TRIAGE_KEY, summary),
+    };
   }
 
   #attributes(record: TicketRecord, meta: TicketMeta, deliveryId?: string): TicketAttributes {

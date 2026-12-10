@@ -2,7 +2,8 @@
 // writes a ticket asks for. Sentry's short ID is the ticket key.
 import { SentryApiError } from "../adapters/sentry-api.ts";
 import { decodeSentryWebhook, validSentrySignature } from "../adapters/sentry-webhooks.ts";
-import type { CommandId, TicketKey } from "../core/factory-types.ts";
+import { evidenceBundle, traceIdOf } from "../adapters/sentry-evidence.ts";
+import type { CommandId, EvidenceBundle, TicketKey } from "../core/factory-types.ts";
 import { SourceCallError, type SourceIssue, type TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
 import { sentryApiOf, setupStateOf, watchedProjectsOf } from "./stage.ts";
@@ -84,6 +85,16 @@ export class SentryTicketSource implements TicketSource {
 
   async postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void> {
     await this.#call(() => sentryApiOf(this.#env).postNote(input.ticketKey, input.body, input.commandId));
+  }
+
+  async gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle> {
+    const api = sentryApiOf(this.#env);
+    const issue = await this.readIssue(ticketKey);
+    const event = await this.#call(() => api.getLatestEvent(ticketKey));
+    const traceId = traceIdOf(event);
+    // Logs add context; an issue without them still gets triaged, so a failed read is a missing signal.
+    const logs = traceId ? await api.getTraceLogs(traceId).catch(() => null) : null;
+    return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, traceId, logs });
   }
 
   async #call<T>(run: () => Promise<T>): Promise<T> {

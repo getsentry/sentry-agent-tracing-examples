@@ -1,35 +1,57 @@
 // Runs one ticket command and turns the outcome into a result for the ticket machine
 // (PRD 6.7). Every command here is safe to send twice.
-import { ZERO_USD_MICROS, type TicketKey } from "../core/factory-types.ts";
-import type { CommandExecutionResult, TicketCommand } from "../machines/ticket-machine.ts";
+import { fixerPrompt, reviewerPrompt, triagerPrompt } from "../agents/roles.ts";
+import {
+  ZERO_USD_MICROS,
+  type AgentRole,
+  type CommandId,
+  type EvidenceBundle,
+  type FactoryStage,
+  type TicketKey,
+} from "../core/factory-types.ts";
+import { ticketKeyToBranchName } from "../machines/command-id.ts";
+import type { CommandExecutionResult, TicketCommand, TicketEvent } from "../machines/ticket-machine.ts";
 import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
+import type { AgentRunState, FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts";
 import type { CapacityObject } from "./capacity-object.ts";
+import type { SandboxObject } from "./sandbox-object.ts";
+
+/** What the ticket keeps between commands for its agents to read. */
+export interface TicketNotes {
+  evidence(): Promise<EvidenceBundle | undefined>;
+  saveEvidence(evidence: EvidenceBundle): Promise<void>;
+  triage(): Promise<string | undefined>;
+  saveTriage(summary: string): Promise<void>;
+}
 
 export interface CommandContext {
   readonly ticketKey: TicketKey;
+  readonly stage: FactoryStage;
   readonly capacity: DurableObjectStub<CapacityObject>;
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
   readonly writesToSource: boolean;
   readonly factoryTeamSlug: string;
+  /** The repositories the ticket's loop may change, and the one the triager chose. */
+  readonly repos: readonly string[];
+  readonly targetRepo?: string;
+  readonly notes: TicketNotes;
+  readonly agents: {
+    readonly triager: DurableObjectStub<TriagerAgent>;
+    readonly fixer: DurableObjectStub<FixerAgent>;
+    readonly reviewer: DurableObjectStub<ReviewerAgent>;
+  };
+  readonly sandbox: DurableObjectStub<SandboxObject>;
 }
 
-/** What a later Step 3 pull request adds, by command. Until then the ticket stops in `stuck`. */
-const NOT_BUILT_YET: Partial<Record<TicketCommand["kind"], string>> = {
-  gather_evidence: "evidence gathering (PR 3b)",
-  run_triager: "the triager agent (PR 3b)",
-  run_fixer: "the fixer agent (PR 3b)",
-  run_reviewer: "the reviewer agent (PR 3b)",
-  start_sandbox: "the sandbox (PR 3b)",
-  push_branch: "pushing branches (PR 3c)",
-  open_pr: "opening pull requests (PR 3c)",
-};
+/**
+ * A command's outcome: a result for the ticket machine, or `in_progress` for an agent run that
+ * hasn't settled. The ticket keeps that command pending, without counting a retry, and asks again.
+ */
+export type CommandOutcome = CommandExecutionResult | { readonly kind: "in_progress" };
 
-export async function executeCommand(
-  command: TicketCommand,
-  context: CommandContext,
-): Promise<CommandExecutionResult> {
+export async function executeCommand(command: TicketCommand, context: CommandContext): Promise<CommandOutcome> {
   try {
     return await run(command, context);
   } catch (error) {
@@ -43,7 +65,7 @@ export async function executeCommand(
   }
 }
 
-async function run(command: TicketCommand, context: CommandContext): Promise<CommandExecutionResult> {
+async function run(command: TicketCommand, context: CommandContext): Promise<CommandOutcome> {
   switch (command.kind) {
     case "request_capacity":
       await context.capacity.request(command.request);
@@ -60,9 +82,15 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
     case "cancel_capacity_request":
       await context.capacity.cancel(command.requestId);
       return { kind: "ack" };
-    case "collect_capacity":
-      // No agent runtime is deployed yet, so no paid command can still be running.
-      return { kind: "collect_result", finished: true, costMicros: ZERO_USD_MICROS };
+    case "collect_capacity": {
+      const role = roleOfCommandId(command.targetCommandId);
+      if (!role) {
+        // A sandbox start: container time isn't metered per ticket yet.
+        return { kind: "collect_result", finished: true, costMicros: ZERO_USD_MICROS };
+      }
+      const collected = await context.agents[role].collect(command.targetCommandId);
+      return { kind: "collect_result", ...collected };
+    }
 
     case "claim_issue":
       if (!context.writesToSource) {
@@ -92,23 +120,133 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       reportNeedsYou(command.ticketKey, command.reason);
       return { kind: "ack" };
 
-    // Nothing these stop can exist before the agents, sandbox and GitHub App are deployed.
-    case "stop_agent":
+    case "stop_agent": {
+      const role = roleOfCommandId(command.targetCommandId);
+      if (role) {
+        await context.agents[role].stop(command.targetCommandId);
+      }
+      return { kind: "ack" };
+    }
     case "stop_sandbox":
+      await context.sandbox.stop();
+      return { kind: "ack" };
+    // No branch or pull request exists before the GitHub App (PR 3c).
     case "close_pr":
     case "delete_branch":
       return { kind: "ack" };
 
     case "gather_evidence":
-    case "run_triager":
-    case "run_fixer":
-    case "run_reviewer":
-    case "start_sandbox":
+      await context.notes.saveEvidence(await context.source.gatherEvidence(context.ticketKey));
+      return { kind: "ack" };
+
+    case "run_triager": {
+      const state = await context.agents.triager.start({
+        commandId: command.commandId,
+        prompt: triagerPrompt({
+          evidence: await evidenceOf(context),
+          repos: context.repos,
+          ...(command.previousFixContext ? { previousFixContext: command.previousFixContext } : {}),
+          ...(command.hint ? { hint: command.hint } : {}),
+        }),
+      });
+      return settle<"triager">(state, async (result) => {
+        await context.notes.saveTriage(
+          result.verdict === "fix" ? `${result.summary}\nRoot cause to confirm: ${result.rootCauseHypothesis}` : result.summary,
+        );
+        return {
+          kind: "triaged",
+          verdict: result.verdict,
+          summary: result.summary,
+          ...("targetRepo" in result ? { targetRepo: result.targetRepo } : {}),
+          ...("findings" in result ? { findings: result.findings } : {}),
+          ...("reason" in result ? { reason: result.reason } : {}),
+        };
+      });
+    }
+
+    case "start_sandbox": {
+      const repo = context.targetRepo ?? context.repos[0];
+      if (!repo) {
+        return { kind: "needs_you_error", reason: "The ticket's loop names no repository to change." };
+      }
+      await context.sandbox.prepare({ repo, branch: ticketKeyToBranchName(context.stage, context.ticketKey) });
+      return { kind: "event", event: { kind: "sandbox_ready" }, costMicros: ZERO_USD_MICROS };
+    }
+
+    case "run_fixer": {
+      const state = await context.agents.fixer.start({
+        commandId: command.commandId,
+        prompt: fixerPrompt({
+          evidence: await evidenceOf(context),
+          triage: (await context.notes.triage()) ?? "fix",
+          round: command.round,
+          ...(command.review ? { review: command.review } : {}),
+          ...(command.ciOrPrFeedback ? { ciOrPrFeedback: command.ciOrPrFeedback } : {}),
+          ...(command.hint ? { hint: command.hint } : {}),
+        }),
+      });
+      if (state.status === "done" && state.result.outcome === "needs_you") {
+        return { kind: "needs_you_error", reason: `The fixer needs you: ${state.result.reason}`, costMicros: state.costMicros };
+      }
+      return settle<"fixer">(state, async (result) => ({
+        kind: "change_submitted",
+        commitSha: result.outcome === "change_submitted" ? result.commitSha : "",
+      }));
+    }
+
     case "push_branch":
+      // The GitHub App pushes in PR 3c. Until then the commit stays in the sandbox, where the
+      // reviewer reads it, and the ticket goes on as if it were pushed.
+      recordDrop("push_branch", "pushing arrives with the GitHub App (PR 3c); the commit stays in the sandbox", {
+        "factory.ticket_key": context.ticketKey,
+        "factory.command_id": command.commandId,
+      });
+      return { kind: "event", event: { kind: "pushed" } };
+
+    case "run_reviewer": {
+      const state = await context.agents.reviewer.start({
+        commandId: command.commandId,
+        prompt: reviewerPrompt({ evidence: await evidenceOf(context), commitSha: command.commitSha, round: command.round }),
+      });
+      return settle<"reviewer">(state, async (result) =>
+        result.decision === "passed"
+          ? { kind: "reviewer_passed", prTitle: result.prTitle, prSummary: result.prSummary }
+          : { kind: "reviewer_sent_back", review: result.review },
+      );
+    }
+
     case "open_pr":
-      return {
-        kind: "needs_you_error",
-        reason: `This stage doesn't run ${NOT_BUILT_YET[command.kind]} yet.`,
-      };
+      return { kind: "needs_you_error", reason: "This stage doesn't open pull requests yet (PR 3c)." };
   }
+}
+
+/** A settled run becomes its event, with what it cost; a run that ended without a result needs a person. */
+async function settle<R extends AgentRole>(
+  state: AgentRunState<R>,
+  toEvent: (result: Extract<AgentRunState<R>, { status: "done" }>["result"]) => Promise<TicketEvent>,
+): Promise<CommandOutcome> {
+  switch (state.status) {
+    case "running":
+      return { kind: "in_progress" };
+    case "failed":
+      return { kind: "needs_you_error", reason: state.reason, costMicros: state.costMicros };
+    case "done":
+      return { kind: "event", event: await toEvent(state.result), costMicros: state.costMicros };
+  }
+}
+
+/** Evidence saved by `gather_evidence`; gathered again if the ticket lost it. */
+async function evidenceOf(context: CommandContext): Promise<EvidenceBundle> {
+  const saved = await context.notes.evidence();
+  if (saved) return saved;
+  const evidence = await context.source.gatherEvidence(context.ticketKey);
+  await context.notes.saveEvidence(evidence);
+  return evidence;
+}
+
+const AGENT_COMMAND = /:a\d+:(triager|fixer|reviewer):\d+$/;
+
+/** Which agent ran a command, from its id (`<ticket>:a<attempt>:<role>:<seq>`). */
+function roleOfCommandId(commandId: CommandId): AgentRole | undefined {
+  return AGENT_COMMAND.exec(commandId)?.[1] as AgentRole | undefined;
 }

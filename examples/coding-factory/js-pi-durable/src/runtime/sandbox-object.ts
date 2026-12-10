@@ -1,0 +1,124 @@
+// One Sandbox Durable Object per ticket key, with its Container (PRD 6.4, 9.3): the ticket's
+// checkout, where the fixer edits and tests and the reviewer reads. pi-env's daemon runs in the
+// container; the agent objects reach it over a WebSocket this object relays to the daemon's
+// stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
+import { DurableObject } from "cloudflare:workers";
+import { REPO_DIR } from "../agents/roles.ts";
+import type { FactoryWorkerEnv } from "./worker-env.ts";
+
+const PI_ENV = "/usr/local/bin/pi-env";
+const decoder = new TextDecoder();
+
+export interface PrepareSandboxInput {
+  readonly repo: string;
+  readonly branch: string;
+}
+
+export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
+  /**
+   * Starts the container and checks the repository out on the ticket's branch. Safe to call
+   * twice: an existing checkout is kept, so a resent command doesn't lose the fixer's work.
+   * The clone is public over HTTPS for now; the GitHub App's git proxy arrives in PR 3c.
+   */
+  async prepare(input: PrepareSandboxInput): Promise<void> {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(input.repo) || !/^[\w./-]+$/.test(input.branch)) {
+      throw new Error(`Refusing repo ${input.repo} or branch ${input.branch}`);
+    }
+    const script = [
+      "set -eu",
+      `if [ ! -d ${REPO_DIR}/.git ]; then git clone --quiet https://github.com/${input.repo}.git ${REPO_DIR}; fi`,
+      `cd ${REPO_DIR}`,
+      `git config user.name "coding-factory" && git config user.email "coding-factory@users.noreply.github.com"`,
+      `git rev-parse --verify --quiet ${input.branch} >/dev/null || git checkout --quiet -b ${input.branch}`,
+      `git checkout --quiet ${input.branch}`,
+    ].join("\n");
+    const result = await this.#exec(["sh", "-c", script]);
+    if (result.exitCode !== 0) {
+      throw new Error(`Preparing the sandbox failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+    }
+  }
+
+  /** Stops the container; its checkout is gone with it. */
+  async stop(): Promise<void> {
+    const container = this.ctx.container;
+    if (container?.running) {
+      await container.destroy();
+    }
+  }
+
+  /** Relays one pi-env daemon session over a WebSocket, for an agent object's execution environment. */
+  override async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("upgrade") !== "websocket") {
+      return new Response("expected a WebSocket upgrade", { status: 426 });
+    }
+    const daemonToken = new URL(request.url).searchParams.get("daemonToken");
+    if (!daemonToken || !/^[0-9a-f]+$/.test(daemonToken)) {
+      return new Response("daemonToken must be hex", { status: 400 });
+    }
+    const process = await this.#container().exec([PI_ENV, "serve", "--token", daemonToken], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    server.accept();
+    server.binaryType = "arraybuffer";
+    const stdin = process.stdin!.getWriter();
+    server.addEventListener("message", (event) => {
+      const bytes = typeof event.data === "string" ? new TextEncoder().encode(event.data) : new Uint8Array(event.data);
+      stdin.write(bytes).catch(() => server.close(1011, "stdin closed"));
+    });
+    server.addEventListener("close", () => {
+      stdin.close().catch(() => undefined);
+      process.kill();
+    });
+    const relay = async () => {
+      await Promise.all([
+        pump(process.stdout!, (chunk) => server.send(chunk)),
+        pump(process.stderr!, (chunk) => server.send(decoder.decode(chunk))),
+      ]);
+      const code = await process.exitCode;
+      server.close(1000, `pi-env exited with ${code}`);
+    };
+    this.ctx.waitUntil(relay().catch((error: unknown) => server.close(1011, String(error).slice(0, 120))));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  #container(): Container {
+    const container = this.ctx.container;
+    if (!container) {
+      throw new Error("SandboxObject has no container binding");
+    }
+    if (!container.running) {
+      const image = container.images.SandboxImage;
+      if (!image) {
+        throw new Error(`No SandboxImage image; found ${Object.keys(container.images).join(", ")}`);
+      }
+      // Internet is on for the public clone; PR 3c locks egress down to the git proxy.
+      container.start({ image, entrypoint: ["sleep", "infinity"], enableInternet: true });
+    }
+    return container;
+  }
+
+  async #exec(argv: string[]): Promise<{ readonly exitCode: number; readonly output: string }> {
+    const process = await this.#container().exec(argv, { stdout: "pipe", stderr: "pipe" });
+    let output = "";
+    await Promise.all([
+      pump(process.stdout!, (chunk) => (output += decoder.decode(chunk))),
+      pump(process.stderr!, (chunk) => (output += decoder.decode(chunk))),
+    ]);
+    return { exitCode: await process.exitCode, output };
+  }
+}
+
+async function pump(stream: ReadableStream, onChunk: (chunk: Uint8Array) => void): Promise<void> {
+  const reader = stream.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return;
+    }
+    onChunk(value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer));
+  }
+}

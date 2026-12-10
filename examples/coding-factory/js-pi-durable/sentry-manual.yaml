@@ -1,7 +1,7 @@
 # Manual instrumentation ledger for examples/coding-factory/js-pi-durable.
 #
-# Step 3a adds the real Worker and its Ticket, Capacity and Inbox objects.
-# agent-name-per-role arrives with the agents in Step 3b.
+# Step 3a adds the real Worker and its Ticket, Capacity and Inbox objects; Step 3b adds the
+# agents (one Durable Object class per role) and the Sandbox object.
 
 - id: conversation-id-hook
   what: Stores the ticket key as each pi-durable conversation's provider session id in conversationCreated.
@@ -14,7 +14,7 @@
   since: 2026-12-09
 
 - id: trace-propagation-bindings
-  what: Lists the TICKET, CAPACITY and INBOX Durable Object bindings in rpcTracePropagationBindings.
+  what: Lists the TICKET, CAPACITY, INBOX, TRIAGER, FIXER, REVIEWER and SANDBOX Durable Object bindings in rpcTracePropagationBindings.
   why: "sentryCloudflareVitePlugin adds a Worker's own Durable Object bindings to rpcTracePropagationBindings by reading wrangler config; Alchemy deploys without one, so the plugin logs 'No parseable wrangler config found' and adds nothing (@sentry/cloudflare 11.23.0)."
   class: sdk
   owner: sentry-javascript
@@ -76,4 +76,14 @@
   owner: this-repo
   status: app-choice
   checks: [job-root]
+  since: 2026-12-10
+
+- id: agent-name-per-role
+  what: Each agent role is its own Durable Object class, wrapped with an integration whose spanStart hook sets gen_ai.agent.name to the role on every gen_ai span.
+  why: "piDurableIntegration in @sentry/cloudflare 11.23.0 starts invoke_agent with only the operation name and conversation id, and PiHarness's agentName reaches only its own OpenTelemetry tracing, so Sentry shows triager, fixer and reviewer runs as one unnamed agent (PRD 14)."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/pi-durable-agent-name.md
+  status: worked-around
+  checks: [distinct-agent-names]
   since: 2026-12-10
