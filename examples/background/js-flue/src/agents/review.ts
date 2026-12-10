@@ -5,15 +5,18 @@
 import '../instrument.ts';
 import '../openrouter.ts';
 
-import { useModel, useSubagent, useTool } from '@flue/runtime';
+import { useInstruction, useModel, usePersistentState, useSubagent, useTool } from '@flue/runtime';
 import * as v from 'valibot';
 import { commentOnPullRequest, readPullRequest, repository } from '../github.ts';
 
 // Delegate agents stay unexported: every exported capitalized function in a
-// 'use agent' module registers as a top-level agent.
-function CorrectnessReviewer() {
+// 'use agent' module registers as a top-level agent. Each gets the diff the
+// lead's read_pull_request returned from application code, so the lead never
+// has to copy it into a task message.
+function CorrectnessReviewer(diff: string) {
+	usePullRequestDiff(diff);
 	return (
-		'You review a unified diff for correctness. The full diff arrives in your task message. ' +
+		"You review a pull request's unified diff for correctness. The diff is below. " +
 		'Report only real defects: logic errors, off-by-one mistakes, dropped error handling, ' +
 		'unhandled edge cases, and unintended behavior changes. For each finding give the file, ' +
 		'the relevant added line, and why it is wrong. Reply with a Markdown bullet list, or ' +
@@ -21,14 +24,20 @@ function CorrectnessReviewer() {
 	);
 }
 
-function StyleReviewer() {
+function StyleReviewer(diff: string) {
+	usePullRequestDiff(diff);
 	return (
-		'You review a unified diff for style and maintainability. The full diff arrives in your ' +
-		'task message. Flag naming problems, outdated constructs, dead code, inconsistent ' +
+		"You review a pull request's unified diff for style and maintainability. The diff is below. " +
+		'Flag naming problems, outdated constructs, dead code, inconsistent ' +
 		'formatting, and missing clarity, never correctness bugs. For each finding give the file, ' +
 		'the relevant added line, and a concrete suggestion. Reply with a Markdown bullet list, or ' +
 		'"No style issues found." when the diff is clean.'
 	);
+}
+
+function usePullRequestDiff(diff: string) {
+	if (!diff) throw new Error('A review pass started before read_pull_request returned the diff.');
+	useInstruction(`The pull request's diff:\n\n${diff}`);
 }
 
 const REVIEWER_MODEL = 'openrouter/openai/gpt-5.6-luna';
@@ -43,18 +52,21 @@ function pullRequestNumber(): number {
 export function ReviewLead() {
 	const pr = pullRequestNumber();
 	useModel('openrouter/x-ai/grok-4.5', { thinkingLevel: 'low' });
+	// The diff read_pull_request returned in this run. A delegate's agent function renders at
+	// delegation time, so its closure reads the value as of the render that delegated.
+	const [diff, setDiff] = usePersistentState<string>('pull-request-diff', '');
 
 	useSubagent({
 		name: 'correctness-reviewer',
 		description: 'Reviews a unified diff for logic errors, edge cases, and behavioral regressions.',
-		agent: CorrectnessReviewer,
+		agent: () => CorrectnessReviewer(diff),
 		model: REVIEWER_MODEL,
 	});
 
 	useSubagent({
 		name: 'style-reviewer',
 		description: 'Reviews a unified diff for naming, clarity, dead code, and consistency.',
-		agent: StyleReviewer,
+		agent: () => StyleReviewer(diff),
 		model: REVIEWER_MODEL,
 	});
 
@@ -63,6 +75,7 @@ export function ReviewLead() {
 		description: 'Read the pull request under review: its title, description, and unified diff.',
 		async run() {
 			const pull = await readPullRequest(pr);
+			setDiff(pull.diff);
 			return `Title: ${pull.title}\n\nDescription:\n${pull.description || '(none)'}\n\nDiff:\n${pull.diff}`;
 		},
 	});
@@ -81,8 +94,8 @@ export function ReviewLead() {
 
 1. Read the pull request with the read_pull_request tool.
 2. Delegate two review passes: one task to correctness-reviewer, one task to style-reviewer.
-   Issue both tasks in a single batch so they run in parallel, and include the complete diff
-   text in each task message. Subagents cannot see this conversation.
+   Issue both tasks in a single batch so they run in parallel. Each reviewer is given the
+   pull request's diff by the application, so the task message is a one-line instruction.
 3. Synthesize both reports into one review: a one-line verdict, then the findings ordered by
    severity, correctness before style.
 4. Publish the review with the post_review tool, exactly once. If publishing fails, do not

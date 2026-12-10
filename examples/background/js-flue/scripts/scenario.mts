@@ -278,14 +278,18 @@ function messageText(raw: unknown): string {
 }
 
 /**
- * In the run whose read_pull_request returned the first patch: each
- * delegated agent span (an invoke_agent under another one) has a model call
- * whose input holds every patch the read returned, and the run posted its
- * review through an execute_tool span for post_review.
+ * In the run whose read_pull_request result holds every patch the recorded
+ * GitHub read returned: each delegated agent span (an invoke_agent under
+ * another one) has a model call whose input (system instructions and
+ * messages) holds every one of those patches, and the run posted its review
+ * through an execute_tool span for post_review.
  */
 function expectRunTrace(spans: CapturedSpan[], patches: string[]): void {
-  const read = toolSpans(spans, "read_pull_request").find((s) => text(s.data["gen_ai.tool.call.result"]).includes(patches[0]));
-  if (!read) throw new Error("no read_pull_request result holds the diff GitHub returned");
+  const read = toolSpans(spans, "read_pull_request").find((s) => {
+    const result = text(s.data["gen_ai.tool.call.result"]);
+    return patches.every((patch) => result.includes(patch));
+  });
+  if (!read) throw new Error("no read_pull_request result holds every file patch GitHub returned");
   const trace = spans.filter((s) => s.trace_id === read.trace_id);
   if (toolSpans(trace, "post_review").length === 0) throw new Error("the run has no execute_tool span for post_review");
   const byId = new Map(trace.map((s) => [s.span_id, s]));
@@ -300,7 +304,7 @@ function expectRunTrace(spans: CapturedSpan[], patches: string[]): void {
   for (const agent of delegated) {
     const got = trace.some((s) => {
       if (operation(s) !== "chat" || agentAncestor(s) !== agent) return false;
-      const input = messageText(s.data["gen_ai.input.messages"]);
+      const input = `${messageText(s.data["gen_ai.system_instructions"])}\n${messageText(s.data["gen_ai.input.messages"])}`;
       return patches.every((patch) => input.includes(patch));
     });
     if (!got) throw new Error(`delegated agent span ${agent.span_id} got no model input holding every file patch`);
