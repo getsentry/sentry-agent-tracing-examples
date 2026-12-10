@@ -177,7 +177,7 @@ Why each part looks like this:
   The SDK, the framework and the app all run for real. Only the remote API is scripted.
 - **Not the other "mocks".** Vercel AI Gateway has no mock or response cache ([research](research/2026-12-05/mocking.md), 2026-12-05). eve's `mockModel()` and the AI SDK's `ai/test` replace the model object in code, so Sentry's integrations never fire. OpenRouter's response cache reports 0 tokens on a hit, so live runs never send its header.
 - **emulate's gaps:** no embeddings (a ~50-line custom emulator in the checker fills it), no Mistral API shape, no Board. Each is covered in `checker.md`.
-- **Two CI levels.** `emulated` cells run their contract on every pull request. `live-only` cells (real Slack workspace, Board) build and lint in CI, and their contract is proven by a live run started by hand. What blocks a merge: a broken build, the ledger lint, or a check that passed on `main` and now fails. A new cell's failing checks are posted on the pull request but never block it.
+- **Two CI levels.** `emulated` cells run their contract on every pull request. `live-only` cells (Board, and anything else emulate has no copy of) build and lint in CI, and their contract is proven by a live run started by hand. What blocks a merge: a broken build, the ledger lint, or a check that passed on `main` and now fails. A new cell's failing checks are posted on the pull request but never block it.
 - **The verification loop follows Lauren Tan's pstack approach** ([research](research/2026-12-06/verification-loops.md), 2026-12-06):
   - a `doctor` check before any run
   - `inconclusive` instead of a pass when a capture is empty

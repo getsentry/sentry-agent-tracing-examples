@@ -22,7 +22,7 @@ It shows how Sentry traces many different kinds of AI agents, in every language 
 | **Scenario** | A scripted use of a cell through its real entry point, such as "two turns in one chat" or "a tool fails". The checker runs scenarios. |
 | **Checker** | One tool for all cells. It plays a scenario, captures everything the SDK sends, and checks it against the contract. See [`checker.md`](checker.md). |
 | **emulate** | [vercel-labs/emulate](https://github.com/vercel-labs/emulate): local copies of the model APIs, Slack and GitHub, with scripted replies. CI runs every cell against it, offline and free. |
-| **Live run** | The same scenario against a real model through OpenRouter and a real Sentry project, with Slack, GitHub and every other service still on emulate. Every cell passes one before it lands. |
+| **Live run** | The same scenario against a real model through OpenRouter and a real Sentry project, with Slack, GitHub and every other service still on emulate, except in a `live-only` cell. Every cell passes one before it lands. |
 | **Install check** | The files a user copies from a cell, such as a GitHub workflow or a Slack app manifest, run against the real service in a sandbox with no people in it. See [`checker.md`](checker.md#3a-install-check). |
 | **Privacy pattern** | One of the real-world ways apps limit what reaches Sentry, such as "no content in production". See [`privacy.md`](privacy.md). |
 | **Gap** | Something the contract needs that the SDK, the agent framework or the Sentry product does not provide. |
@@ -115,7 +115,7 @@ Each step ends on a check. Go to the next step only when the check is green.
 | 7 | Add the privacy patterns the matrix assigns to the cell ([`privacy.md`](privacy.md)). | Their checks pass, both the "off" and the "on" half. |
 | 8 | For each failing check, add a workaround or leave the gap visible ([`ledger.md`](ledger.md) says which). Mark every Sentry line beyond the baseline and write its ledger entry. | Every failing check is under `expected-failures` with a ledger entry. |
 | 9 | Run `pnpm --dir tools/checker ledger`. | The lint passes and the root tables are regenerated. |
-| 10 | Prove it live: someone who did not write the cell runs `--mode live` from the cell README alone, against real OpenRouter and the cell's Sentry project, with other services on emulate. A cell with setup files a user copies also passes its [install check](checker.md#3a-install-check). | They post `PASS`, `PASS+NOTES` or `FAIL` on the PR with the results table and Sentry links. The README's live-run record has the date, the cell's commit, the SDK version, the result, the cost and the links. |
+| 10 | Prove it live: someone who did not write the cell runs `--mode live` from the cell README alone, against real OpenRouter and the cell's Sentry project, with other services on emulate (or real, for a `live-only` cell). A cell with setup files a user copies also passes its [install check](checker.md#3a-install-check). | They post `PASS`, `PASS+NOTES` or `FAIL` on the PR with the results table and Sentry links. The README's live-run record has the date, the cell's commit, the SDK version, the result, the cost and the links. |
 
 A live run proves the commit it ran on. Once the cell changes after that commit, the proof is stale until the `maintain` pass reruns it ([`checker.md`](checker.md#8-keeping-cells-honest)).
 

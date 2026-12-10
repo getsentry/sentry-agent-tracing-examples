@@ -86,22 +86,38 @@ Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
 
 ## Last live run
 
-None yet. The emulated run passes: `Summary for examples/background/js-flue: PASS (2 scenarios)` with `CI=true` on 2026-12-10.
+- **Date:** 2026-12-10, on the cell at commit `bcd6270`
+- **SDK:** `@sentry/node` 11.24.0, `@flue/runtime` 2.3.1; models through OpenRouter
+- **Result:** `PASS` (2 scenarios). `live-sentry-readback` passed in both: Sentry stored every captured span of each AI trace, every model call with its model, tokens and cost, every (trace, conversation id) pair, and the `tool-failure` error event on its trace. `errors-carry-conversation` (pending, reported only) failed in `tool-failure`, as in emulated runs (see Gaps).
+- **Cost:** $0.065 on OpenRouter (`run` $0.037, `tool-failure` $0.027)
+- **Where:** GitHub was the checker's emulator, seeded from `emulate.yaml`; no GitHub credentials were set and nothing reached github.com. Sentry project `sentry-developer-experience/github-harness-flue`.
+- **Run by:** the cell's author. No one else has run it from this README yet.
+- **Command:** `OPENROUTER_API_KEY=... SENTRY_DSN=<github-harness-flue DSN> SENTRY_AUTH_TOKEN=... pnpm --dir tools/checker check examples/background/js-flue --mode live`
+- **Traces** (AI traces only, in run order):
+  - `run`: [dc4d3e91](https://sentry-developer-experience.sentry.io/explore/traces/trace/dc4d3e91fb3b42ae98d019ddf79cc7f9/) (pull request opened), [11a4063a](https://sentry-developer-experience.sentry.io/explore/traces/trace/11a4063af94d456f9d1f63e6fcc6c4a0/) (after the author's push)
+  - `tool-failure`: [34f6ad1a](https://sentry-developer-experience.sentry.io/explore/traces/trace/34f6ad1ab605467591dda502f1ea4e68/)
 
 ### Running it live
 
-No human step per run: the scenario script opens the pull request itself, runs the reviewer, checks the comment, and then closes the pull request and deletes its branch. It needs:
+Needs only these in the environment. GitHub stays on the checker's emulator, as in emulated runs, so no GitHub credentials are read and nothing is posted to GitHub.
 
 - `OPENROUTER_API_KEY`
 - `SENTRY_DSN`: the `github-harness-flue` project's DSN, `sentry dsn list sentry-developer-experience/github-harness-flue --json | jq -r '.data[0].dsn'`
-- `SENTRY_AUTH_TOKEN`: lets the checker confirm Sentry stored the spans, `sentry auth token | tail -1`
+- `SENTRY_AUTH_TOKEN`: lets the checker read back what Sentry stored, `sentry auth token | tail -1`
+
+Then `pnpm --dir tools/checker check examples/background/js-flue --mode live` (spend cap $1; a full run cost $0.065), and record the run here.
+
+## Run it for real
+
+For a demo or a workshop, against a real GitHub repository. The checker is not involved: run a scenario from this folder with `pnpm scenario run` (or `tool-failure`), then open its traces in Sentry. No human step per run: the script opens the pull request itself, runs the reviewer, checks the comment, and then closes the pull request and deletes its branch. It needs:
+
+- `OPENROUTER_API_KEY`
+- `SENTRY_DSN`: as above
 - `GITHUB_REPOSITORY`: a **public** test repository, for example a scratch repository under a test account. It must be public, because the `tool-failure` run reads it with no token. The script only creates and deletes `review-scenario-*` branches; a protected default branch is fine.
 - `GITHUB_TOKEN`: a token for that repository with contents and pull requests read and write (a fine-grained token scoped to that one repository). It creates the branches, opens, pushes to and closes the pull requests, and is the token the reviewer comments with in `run`.
 
 ```bash
-OPENROUTER_API_KEY=... SENTRY_DSN=<github-harness-flue DSN> SENTRY_AUTH_TOKEN=... \
+OPENROUTER_API_KEY=... SENTRY_DSN=<github-harness-flue DSN> \
 GITHUB_REPOSITORY=<owner>/<public-test-repo> GITHUB_TOKEN=... \
-pnpm --dir tools/checker check examples/background/js-flue --mode live
+pnpm scenario run
 ```
-
-The spend cap is $1. Record the run here: date, commit, SDK version, result, cost, and the trace links the checker prints.
