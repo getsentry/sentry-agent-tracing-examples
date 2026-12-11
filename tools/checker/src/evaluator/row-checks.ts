@@ -535,7 +535,12 @@ function validateSingleAnswer(
       }
       return undefined;
     }
-    const boolOrNum = ansRec ? (ansRec.probability ?? ansRec.answer ?? ansRec.value ?? ansRec.result) : ans;
+    if (ansRec && typeof ansRec.probability === "number") {
+      return ansRec.probability >= 0 && ansRec.probability <= 1
+        ? undefined
+        : `${spanId}: probability "${ansRec.probability}" must be between 0 and 1`;
+    }
+    const boolOrNum = ansRec ? (ansRec.answer ?? ansRec.value ?? ansRec.result) : ans;
     if (typeof boolOrNum === "boolean") return undefined;
     if (typeof boolOrNum === "number" && Number.isFinite(boolOrNum) && boolOrNum >= 0 && boolOrNum <= 1) {
       return undefined;

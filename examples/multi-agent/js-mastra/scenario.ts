@@ -41,9 +41,9 @@ try {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ eventId, message }),
   });
-  console.log(`${eventId}: ${response.status} ${await response.text()}`);
-  if (!response.ok) throw new Error("Expected HTTP 200.");
+  const { reply } = await response.json();
+  console.log(`${eventId}: ${response.status} ${reply}`);
+  if (!response.ok || !reply) throw new Error("Expected HTTP 200 and a reply.");
 } finally {
-  await sleep(2000); // let Sentry send the last spans
   app.kill();
 }

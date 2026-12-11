@@ -2,7 +2,7 @@
 
 ## What it is
 
-A Fastify app that sorts customer emails (`classifier` row, `js` column), with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. The only Sentry code is `instrument.mjs` and one line that names the conversation.
+A Fastify app that sorts customer emails (`classifier` row, `js` column), with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. A decision API is used because it is what gives a `gen_ai.decide` span; a classifier built on structured output, such as `Output.choice`, shows up as an ordinary chat span. The only Sentry code is `instrument.mjs` and one line that names the conversation.
 
 ## Scenarios
 

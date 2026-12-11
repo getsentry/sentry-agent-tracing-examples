@@ -49,10 +49,11 @@ try {
   const reply = await response.json();
   console.log(`${ticketId}: ${response.status} ${JSON.stringify(reply)}`);
   if (response.status !== scenario.status) throw new Error(`Expected HTTP ${scenario.status}.`);
-  if ("department" in scenario && reply.department !== scenario.department) {
-    throw new Error(`Expected department ${scenario.department}.`);
+  if (response.ok) {
+    if (reply.department !== scenario.department) throw new Error(`Expected department ${scenario.department}.`);
+    if (!reply.reply) throw new Error("Expected a reply.");
+    if ((reply.department === null) !== (reply.score === null)) throw new Error("Expected a score for an agent's reply only.");
   }
 } finally {
-  await sleep(2000); // let Sentry send the last spans
   app.kill();
 }
