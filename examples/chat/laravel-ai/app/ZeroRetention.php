@@ -16,14 +16,17 @@ class ZeroRetention
     ];
 
     // sentry-manual: per-customer-opt-out
-    public static function stripContent(Event $transaction): Event
+    public static function stripContent(Event $event): Event
     {
         if (request()->user()?->zero_retention) {
-            foreach ($transaction->getSpans() as $span) {
+            foreach ($event->getSpans() as $span) {
                 $span->setData(array_intersect_key(self::CONTENT, $span->getData()));
             }
+            // An error carries a copy of the data of the span it happened in.
+            $trace = $event->getContexts()['trace'] ?? [];
+            $event->setContext('trace', [...$trace, 'data' => array_diff_key($trace['data'] ?? [], self::CONTENT)]);
         }
 
-        return $transaction;
+        return $event;
     }
 }

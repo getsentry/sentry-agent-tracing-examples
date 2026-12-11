@@ -65,6 +65,7 @@ return [
 
     // sentry-manual: per-customer-opt-out
     'before_send_transaction' => [App\ZeroRetention::class, 'stripContent'],
+    'before_send' => [App\ZeroRetention::class, 'stripContent'],
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     // 'ignore_exceptions' => [],

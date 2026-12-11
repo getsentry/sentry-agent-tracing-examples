@@ -34,3 +34,9 @@ privacy:
     off: zdr-tenant
     on: regular-tenant
     seeded: ["jane.doe@example.com"]
+expected-failures:
+  - check: failed-tool-is-error
+    ledger: failed-tool-lost
+    missing: error status
+  - check: transcript-has-user-message
+    ledger: failed-call-no-prompt

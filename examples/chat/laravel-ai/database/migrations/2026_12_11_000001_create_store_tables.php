@@ -39,7 +39,7 @@ return new class extends Migration
         });
         DB::table('orders')->insert([
             ['id' => 1042, 'item' => 'Acme Mug', 'status' => 'shipped'],
-            ['id' => 1029, 'item' => 'Acme Hoodie', 'status' => 'cancelled'],
+            ['id' => 1029, 'item' => 'Acme Hoodie', 'status' => 'delivered'],
         ]);
     }
 };

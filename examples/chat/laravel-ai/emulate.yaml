@@ -25,15 +25,15 @@ tool-failure:
   rules:
     - id: order-lookup
       times: 1
-      match: { textContains: "refund it", hasToolResult: false }
+      match: { textContains: "refund it too", hasToolResult: false }
       reply: [{ type: tool_call, name: GetOrder, arguments: { order_id: "1029" } }]
     - id: refund-call
       times: 1
-      match: { textContains: "refund it", hasToolResult: true }
+      match: { textContains: "refund it too", hasToolResult: true }
       reply: [{ type: tool_call, name: RefundOrder, arguments: { order_id: "1029" } }]
     - id: refund-failed
       times: 1
-      match: { textContains: "refund it", hasToolResult: true }
+      match: { textContains: "refund it too", hasToolResult: true }
       reply: [{ type: text, text: "I found order 1029, an Acme Hoodie, but I can't refund it because the payment service is not available." }]
 
 provider-error:

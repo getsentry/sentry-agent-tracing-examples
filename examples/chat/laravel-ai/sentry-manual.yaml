@@ -1,1 +1,48 @@
-[]
+- id: record-content
+  what: Turns on data_collection.gen_ai, so that Sentry records prompts, replies and tool data.
+  why: sentry-laravel 4.31.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.
+  class: sdk
+  owner: sentry-laravel
+  tracking: https://github.com/getsentry/sentry-laravel/releases/tag/5.0.0-beta1
+  status: worked-around
+  checks: [transcript-has-user-message, content-on-elsewhere]
+  since: 2026-12-11
+
+- id: no-raw-content
+  what: Turns off user details, request bodies, query bindings and stack-trace variables.
+  why: Setting data_collection at all turns these on, and they would carry a zero-retention customer's chat to Sentry outside the AI spans.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent]
+  since: 2026-12-11
+
+- id: per-customer-opt-out
+  what: A before_send_transaction and before_send callback removes the prompts, replies and tool data from the requests of zero-retention customers.
+  why: Privacy pattern 2. The PHP SDK has no per-request content option (sentry-laravel 4.31.0).
+  class: sdk
+  owner: sentry-php
+  tracking: draft:docs/system/drafts/php-per-call-content.md
+  status: worked-around
+  checks: [content-off-keeps-spans, content-on-elsewhere, seeded-values-absent]
+  since: 2026-12-11
+
+- id: failed-tool-lost
+  what: Leaves failed tool calls without a span.
+  why: sentry-laravel 4.31.0 does not listen for laravel/ai's ToolFailed event, so the tool's span never ends and is not sent.
+  class: sdk
+  owner: sentry-laravel
+  tracking: https://github.com/getsentry/sentry-laravel/pull/1287
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-11
+
+- id: failed-call-no-prompt
+  what: Leaves gen_ai.input.messages unset on a model call that fails.
+  why: sentry-laravel 4.31.0 adds the prompt only after the agent succeeds.
+  class: sdk
+  owner: sentry-laravel
+  tracking: draft:docs/system/drafts/laravel-failed-model-call.md
+  status: visible
+  checks: [transcript-has-user-message]
+  since: 2026-12-11

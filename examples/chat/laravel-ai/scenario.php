@@ -10,7 +10,7 @@ use Symfony\Component\Process\Process;
 // scenario -> the (chat, message) pairs to send, in order, the customer's token, and the HTTP status expected back
 $scenarios = [
     'two-turns' => [[['a', 'Find me a hoodie.'], ['a', 'How much is the hoodie you just found?'], ['b', 'Where is my order 1042?']], 'token-retail', 200],
-    'tool-failure' => [[['a', 'Find order 1029, then refund it.']], 'token-retail', 200],
+    'tool-failure' => [[['a', 'What did I buy in order 1029? Please refund it too.']], 'token-retail', 200],
     'provider-error' => [[['a', 'Find me a hoodie.']], 'token-retail', 500],
     'zdr-tenant' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 200],
     'regular-tenant' => [[['a', 'Find me a hoodie.']], 'token-retail', 200],
