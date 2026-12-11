@@ -36,3 +36,12 @@
   status: visible
   checks: [agent-name-on-children]
   since: 2026-12-11
+
+- id: flush-on-exit
+  what: Calls Sentry.close when the process is told to stop.
+  why: "@sentry/node 11.26.0 sends spans in batches and does not send the last batch on SIGTERM, so a deploy or a stopped server would lose them."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [ai-spans-have-operation, model-calls-complete]
+  since: 2026-12-11

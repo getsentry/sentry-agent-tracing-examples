@@ -2,11 +2,11 @@
 
 ## What it is
 
-A Fastify app with three Mastra agents (`multi-agent` row, `js` column). A planner asks a venue agent and a catering agent, which run as its tools, and then answers the customer. The only Sentry code is `instrument.mjs` and one line that names the conversation.
+A Fastify app with three Mastra agents (`multi-agent` row, `js` column). A planner asks a venue agent and a catering agent, which run as its tools, and then answers the customer. The only Sentry code is `instrument.mjs`, one line that names the conversation, and a few that send the last spans when the app stops.
 
 ## Scenarios
 
-Run one with `pnpm scenario <name>`. It starts the app, sends one message, and stops the app.
+`scenario.ts` starts the app, sends one message, and stops the app.
 
 - **`delegate`** (1 turn): plan a party. Expected: the planner asks both agents and puts their answers together.
 - **`tool-failure`** (1 turn): cancel booking `BK-404`, which does not exist, so the venue agent's `cancelVenue` throws.
@@ -30,6 +30,8 @@ Run one with `pnpm scenario <name>`. It starts the app, sends one message, and s
    ```bash
    pnpm --dir tools/checker live examples/multi-agent/js-mastra
    ```
+
+Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
 Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
 

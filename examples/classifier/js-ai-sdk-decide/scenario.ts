@@ -56,4 +56,5 @@ try {
   }
 } finally {
   app.kill();
+  await once(app, "exit");
 }

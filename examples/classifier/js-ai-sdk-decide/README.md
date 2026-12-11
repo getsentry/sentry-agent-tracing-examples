@@ -2,11 +2,11 @@
 
 ## What it is
 
-A Fastify app that sorts customer emails (`classifier` row, `js` column), with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. A decision API is used because it is what gives a `gen_ai.decide` span; a classifier built on structured output, such as `Output.choice`, shows up as an ordinary chat span. The only Sentry code is `instrument.mjs` and one line that names the conversation.
+A Fastify app that sorts customer emails (`classifier` row, `js` column), with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. A decision API is used because it is what gives a `gen_ai.decide` span; a classifier built on structured output, such as `Output.choice`, shows up as an ordinary chat span. The only Sentry code is `instrument.mjs`, one line that names the conversation, and a few that send the last spans when the app stops.
 
 ## Scenarios
 
-Run one with `pnpm scenario <name>`. It starts the app, sends one email, and stops the app.
+`scenario.ts` starts the app, sends one email, and stops the app.
 
 - **`route`** (1 turn): a customer was charged twice. Expected: the billing agent looks up the order and answers, and the reply gets a score.
 - **`out-of-scope`** (1 turn): someone asks for a banana bread recipe. Expected: no agent runs, and a fixed reply goes out.
@@ -31,6 +31,8 @@ Run one with `pnpm scenario <name>`. It starts the app, sends one email, and sto
    ```bash
    pnpm --dir tools/checker live examples/classifier/js-ai-sdk-decide
    ```
+
+Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
 Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
 

@@ -8,5 +8,5 @@ date,cell,sdk,sdk_version,framework_hook,items_total,items_app,items_sdk,items_f
 2026-12-11,chat/python-pydantic-ai,sentry-sdk,3.1.0,no,3,0,3,0,0,0,2,12,2
 2026-12-11,classifier/python-typesafe,sentry-sdk,3.1.0,no,5,2,3,0,0,2,13,18,1
 2026-12-11,multi-agent/python-openai-agents,sentry-sdk,3.1.0,no,7,4,3,0,0,13,2,15,2
-2026-12-11,classifier/js-ai-sdk-decide,@sentry/node,11.26.0,no,2,1,0,0,1,2,0,15,2
-2026-12-11,multi-agent/js-mastra,@sentry/node,11.26.0,no,4,1,3,0,0,2,0,13,3
+2026-12-11,classifier/js-ai-sdk-decide,@sentry/node,11.26.0,no,3,2,0,0,1,6,0,16,2
+2026-12-11,multi-agent/js-mastra,@sentry/node,11.26.0,no,5,2,3,0,0,6,0,12,3

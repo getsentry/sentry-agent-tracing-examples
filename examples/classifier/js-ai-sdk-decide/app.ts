@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/node"; // sentry-manual: conversation-id
+import * as Sentry from "@sentry/node"; // sentry-manual: conversation-id, flush-on-exit
 import Fastify from "fastify";
 
 import { agents } from "./team.ts";
@@ -18,6 +18,12 @@ app.post<{ Body: { ticketId: string; body: string } }>("/emails", async (request
   const { text: reply } = await agents[department].generate({ prompt: email });
   const score = await judgeReply(email, reply);
   return { department, reply, score };
+});
+
+// sentry-manual: flush-on-exit
+process.once("SIGTERM", async () => {
+  await app.close();
+  await Sentry.close(2000);
 });
 
 app.get("/health", async () => ({ ok: true }));

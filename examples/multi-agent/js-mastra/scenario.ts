@@ -46,4 +46,5 @@ try {
   if (!response.ok || !reply) throw new Error("Expected HTTP 200 and a reply.");
 } finally {
   app.kill();
+  await once(app, "exit");
 }
