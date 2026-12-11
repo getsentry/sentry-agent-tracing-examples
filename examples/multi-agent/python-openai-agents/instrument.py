@@ -1,3 +1,4 @@
+import logging
 import os
 from contextvars import ContextVar
 
@@ -27,7 +28,7 @@ def drop_if_opted_out(item, hint):
 # sentry-manual: drop-opted-out, no-raw-user, no-frame-variables
 sentry_sdk.init(
     dsn=os.environ.get("SENTRY_DSN"),
-    integrations=[LoggingIntegration()],
+    integrations=[LoggingIntegration(level=logging.WARNING)],
     traces_sampler=sample_trace,
     before_send=drop_if_opted_out,
     before_send_log=drop_if_opted_out,

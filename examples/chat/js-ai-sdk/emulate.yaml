@@ -80,6 +80,16 @@ provider-error:
     - id: openrouter-500
       match:
         model: "*"
+      error:
+        status: 500
+        message: Upstream OpenRouter failure
+        type: server_error
+
+provider-error-zdr:
+  rules:
+    - id: openrouter-500-quoting-input
+      match:
+        model: "*"
       # Providers often quote the input that failed, so the error message carries the customer's email.
       error:
         status: 500

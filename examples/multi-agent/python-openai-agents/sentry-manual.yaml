@@ -8,8 +8,8 @@
   since: 2026-12-11
 
 - id: no-raw-user
-  what: Turns off data_collection.user_info, so the SDK records no IP address.
-  why: Implements privacy pattern 6. sentry-sdk 3.1.0 records each request's IP address by default.
+  what: Turns off data_collection.user_info, so the SDK records no IP address, and sends only warning-and-above logs.
+  why: Implements privacy pattern 6. sentry-sdk 3.1.0 records each request's IP address by default, and uvicorn's info-level access log has each client's IP address too.
   class: app
   owner: this-repo
   status: app-choice
@@ -71,4 +71,14 @@
   tracking: draft:docs/system/drafts/python-tool-error-type.md
   status: visible
   checks: [failed-tool-is-error]
+  since: 2026-12-11
+
+- id: flush-on-exit
+  what: Calls sentry_sdk.flush() when FastAPI shuts down.
+  why: Logs wait in a batch for up to 5 seconds. uvicorn 0.56.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Every stop or deploy would lose the last logs.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-logs-lost-on-uvicorn-stop.md
+  status: worked-around
+  checks: [seeded-values-absent, opted-out-sends-nothing]
   since: 2026-12-11

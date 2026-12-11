@@ -17,6 +17,10 @@ scenarios:
     run: php scenario.php provider-error
     turns: 1
     modes: [emulated]
+  provider-error-zdr:
+    run: php scenario.php provider-error-zdr
+    turns: 1
+    modes: [emulated]
   zdr-tenant:
     run: php scenario.php zdr-tenant
     turns: 1
@@ -36,7 +40,7 @@ privacy:
     seeded: ["jane.doe@example.com"]
   # The provider error happens to a zero-retention customer, and its message quotes theirs.
   - pattern: per-customer-opt-out
-    off: provider-error
+    off: provider-error-zdr
     seeded: ["jane.doe@example.com"]
 expected-failures:
   - check: failed-tool-is-error

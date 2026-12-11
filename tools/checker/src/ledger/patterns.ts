@@ -633,11 +633,10 @@ function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] 
         }
       }
       // The logs switch of sentry-sdk 3.x is baseline: the SDK has no enable_logs option, and its docs add this integration.
-      const isLogsSwitch = /\bintegrations\s*=\s*\[\s*LoggingIntegration\(\)\s*\]/.test(codeOnly);
+      const withoutLogsSwitch = codeOnly.replace(/\bintegrations\s*=\s*\[\s*LoggingIntegration\(\)\s*\]/, "");
       if (
-        !isLogsSwitch &&
-        /\b(integrations|before_send|before_send_span|traces_sampler|ignore_spans|data_collection)\s*=/.test(
-          codeOnly,
+        /\b(integrations|before_send|before_send_log|before_send_span|traces_sampler|ignore_spans|data_collection)\s*=/.test(
+          withoutLogsSwitch,
         )
       ) {
         hits.push({ line: i + 1, pattern: "non-baseline sentry_sdk.init option", snippet: trimmed });

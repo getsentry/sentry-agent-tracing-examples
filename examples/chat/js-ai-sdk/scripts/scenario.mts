@@ -167,11 +167,14 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
       return;
     }
 
-    case "provider-error": {
+    case "provider-error":
+    case "provider-error-zdr": {
+      const zdr = scenarioName === "provider-error-zdr";
       const res = await postChat(baseUrl, {
         chatId: `chat-provider-err-${suffix}`,
-        tenantId: "acme-enterprise-zdr",
-        messages: [userMsg("m1", "My email is jane.doe@example.com - find me a mug")],
+        // A zero-retention tenant, whose message the provider's error quotes back.
+        ...(zdr ? { tenantId: "acme-enterprise-zdr" } : {}),
+        messages: [userMsg("m1", zdr ? "My email is jane.doe@example.com - find me a mug" : "Find me a mug")],
       });
       if (!res.rawSse.includes("error")) {
         throw new Error(`Expected provider error in UI stream, got: ${res.rawSse}`);

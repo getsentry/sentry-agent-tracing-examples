@@ -12,7 +12,8 @@ It also shows the [privacy pattern](../../../docs/system/privacy.md) `per-custom
 
 - **`two-turns`** (3 turns): chat A asks for a hoodie, then for its price; chat B asks about order 1042.
 - **`tool-failure`** (1 turn): asks about order 1029 and for a refund. `RefundOrder` throws, because the sample store has no payment service.
-- **`provider-error`** (1 turn, emulated only): a zero-retention customer sends their email, and the model API returns HTTP 500 with an error message that quotes it.
+- **`provider-error`** (1 turn, emulated only): the model API returns HTTP 500.
+- **`provider-error-zdr`** (1 turn, emulated only): a zero-retention customer sends their email, and the model API returns HTTP 500 with an error message that quotes it.
 - **`zdr-tenant`** (1 turn): Acme Health, the zero-retention customer, asks for a hoodie and gives an email address.
 - **`regular-tenant`** (1 turn): another customer asks for a hoodie.
 
@@ -45,7 +46,8 @@ Each scenario should end with every required check at `pass`, `skipped`, `expect
 
 - `two-turns`: one trace per message, `http.server /chats/{chat}/messages` → `invoke_agent` → `chat` and `execute_tool` → `db.sql.query`. The app's other database queries are outside the tool spans. In Sentry, **Explore → Conversations** shows two conversations, one with two turns.
 - `tool-failure`: the `GetOrder` tool has a span; `RefundOrder` has none (see Gaps). Its exception is an issue in the same trace.
-- `provider-error`: the `chat` span has error status, and the error is an issue in the same trace. The error's message and its log say `[removed]`, and the email appears nowhere.
+- `provider-error`: the `chat` span has error status, and the error is an issue in the same trace.
+- `provider-error-zdr`: the same, but the error's message and its log say `[removed]`, and the email appears nowhere.
 - `zdr-tenant`: the same spans as `regular-tenant`, with model, tokens and timing, but no text.
 
 ## Gaps

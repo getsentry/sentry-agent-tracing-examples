@@ -14,6 +14,7 @@ import {
   isModelCallSpan,
   isToolSpan,
   spanKey,
+  isProviderErrorScenario,
 } from "./tree.ts";
 import type { CheckOutcomeStatus, CheckResult, EvaluationContext } from "./types.ts";
 
@@ -683,7 +684,7 @@ export function evaluateRowChecks(
             (underTool(s) || startsDuringTool(s)),
         );
         if (candidateAppSpans.length === 0) {
-          if (scenarioName === "provider-error") {
+          if (isProviderErrorScenario(scenarioName)) {
             results.push(makeResult(def, "skipped", "No tool app spans expected in provider-error."));
           } else {
             results.push(makeResult(def, "inconclusive", "No database or app HTTP spans captured while a tool ran."));
@@ -700,7 +701,7 @@ export function evaluateRowChecks(
       }
 
       case "provider-error-is-issue": {
-        if (scenarioName !== "provider-error") {
+        if (!isProviderErrorScenario(scenarioName)) {
           results.push(makeResult(def, "skipped", "Applies only to provider-error scenario."));
           break;
         }
@@ -1394,7 +1395,7 @@ export function evaluateRowChecks(
       }
 
       case "decision-before-agent": {
-        if (scenarioName === "out-of-scope" || scenarioName === "provider-error") {
+        if (scenarioName === "out-of-scope" || isProviderErrorScenario(scenarioName)) {
           results.push(makeResult(def, "skipped", `No agent or routed call expected in ${scenarioName}.`));
           break;
         }
@@ -1435,7 +1436,7 @@ export function evaluateRowChecks(
       }
 
       case "decision-content": {
-        if (scenarioName === "provider-error") {
+        if (isProviderErrorScenario(scenarioName)) {
           results.push(makeResult(def, "skipped", "Applies only to non-error decide spans (provider-error checked by provider-error-is-issue)."));
           break;
         }
@@ -1462,7 +1463,7 @@ export function evaluateRowChecks(
       }
 
       case "judge-after-agent": {
-        if (scenarioName === "out-of-scope" || scenarioName === "provider-error") {
+        if (scenarioName === "out-of-scope" || isProviderErrorScenario(scenarioName)) {
           results.push(makeResult(def, "skipped", `No judge decide span expected in ${scenarioName}.`));
           break;
         }
