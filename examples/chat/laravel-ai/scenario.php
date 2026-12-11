@@ -11,7 +11,8 @@ use Symfony\Component\Process\Process;
 $scenarios = [
     'two-turns' => [[['a', 'Find me a hoodie.'], ['a', 'How much is it?'], ['b', 'Where is my order 1042?']], 'token-retail', 200],
     'tool-failure' => [[['a', 'What did I buy in order 1029? Please refund it too.']], 'token-retail', 200],
-    'provider-error' => [[['a', 'Find me a hoodie.']], 'token-retail', 500],
+    // A zero-retention customer, whose message the provider's error quotes back.
+    'provider-error' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 500],
     'zdr-tenant' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 200],
     'regular-tenant' => [[['a', 'Find me a hoodie.']], 'token-retail', 200],
 ];

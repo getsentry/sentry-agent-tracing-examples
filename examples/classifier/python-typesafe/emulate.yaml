@@ -28,7 +28,8 @@ provider-error:
   rules:
     - id: typesafe-500
       match: { task: decision }
-      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
+      # Providers often quote the input that failed, so the error message carries the customer's email and phone.
+      error: { status: 500, message: "Upstream OpenRouter failure while reading: You can reach me at jane.doe@example.com or 415-555-0132.", type: server_error }
 
 scrub-probe:
   rules:

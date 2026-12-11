@@ -8,6 +8,8 @@ from agents import Runner
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+from instrument import opted_out  # sentry-manual: drop-opted-out
+
 from travel_desk import run_config, trip_planner
 from users import user_for
 
@@ -29,6 +31,7 @@ async def plan_trip(request: TripRequest, authorization: Annotated[str, Header()
     user = user_for(authorization)
     if user is None:
         raise HTTPException(status_code=401)
+    opted_out.set(user.opted_out)  # sentry-manual: drop-opted-out
     user_hash = hashlib.sha256(user.id.encode()).hexdigest()
     sentry_sdk.set_user({"id": user_hash})  # sentry-manual: hashed-user
     sentry_sdk.get_isolation_scope().set_attribute("user.id", user_hash)  # sentry-manual: user-on-spans

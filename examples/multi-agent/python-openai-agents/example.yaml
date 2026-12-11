@@ -16,6 +16,10 @@ scenarios:
   opted-out:
     run: uv run --no-sync python scenario.py opted-out
     turns: 1
+  opted-out-error:
+    run: uv run --no-sync python scenario.py opted-out-error
+    turns: 1
+    modes: [emulated]
 ci: emulated
 emulate: [ai]
 upstreams:
@@ -27,6 +31,8 @@ privacy:
     off: opted-out
     on: delegate
     seeded: ["user-ada-1001"]
+  - pattern: drop-opted-out
+    off: opted-out-error
 expected-failures:
   - check: transcript-has-user-message
     ledger: no-input-messages

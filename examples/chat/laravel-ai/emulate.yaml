@@ -40,7 +40,8 @@ provider-error:
   rules:
     - id: openrouter-500
       match: { model: "*" }
-      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
+      # Providers often quote the input that failed, so the error message carries the customer's email.
+      error: { status: 500, message: "Upstream OpenRouter failure while reading: My email is jane.doe@example.com. Find me a hoodie.", type: server_error }
 
 zdr-tenant:
   rules:

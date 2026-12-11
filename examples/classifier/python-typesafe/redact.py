@@ -5,6 +5,7 @@ import re
 PATTERNS = [
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+\w"), "[email]"),
     (re.compile(r"\b(?:\d[ -]?){12,18}\d\b"), "[card]"),
+    (re.compile(r"(?<!\w)\+\d{1,3}[ .-]?(?:\(?\d+\)?[ .-]?){2,5}\d{2,}\b"), "[phone]"),  # international, such as +44 20 7946 0958
     (re.compile(r"(?<!\w)(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b"), "[phone]"),
 ]
 
@@ -21,3 +22,20 @@ def redact_span(span, hint):
         if name.startswith("gen_ai.") and isinstance(value, str):
             span["attributes"][name] = redact(value)
     return span
+
+
+def redact_all(value):
+    """Masks every string inside a value, however deeply nested."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {key: redact_all(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact_all(item) for item in value]
+    return value
+
+
+# sentry-manual: pii-redaction
+def redact_event(event, hint):
+    """Error reports and logs can quote the email too, for example in a provider's error message."""
+    return redact_all(event)

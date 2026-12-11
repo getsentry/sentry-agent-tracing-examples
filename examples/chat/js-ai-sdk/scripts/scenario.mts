@@ -170,7 +170,8 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
     case "provider-error": {
       const res = await postChat(baseUrl, {
         chatId: `chat-provider-err-${suffix}`,
-        messages: [userMsg("m1", "Find me a mug")],
+        tenantId: "acme-enterprise-zdr",
+        messages: [userMsg("m1", "My email is jane.doe@example.com - find me a mug")],
       });
       if (!res.rawSse.includes("error")) {
         throw new Error(`Expected provider error in UI stream, got: ${res.rawSse}`);

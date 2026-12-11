@@ -1,6 +1,6 @@
 - id: drop-opted-out
-  what: Returns a sample rate of 0 from traces_sampler for users who opted out, and ignores the health check.
-  why: Implements privacy pattern 6. Which users opted out is this app's own data.
+  what: Returns a sample rate of 0 from traces_sampler for users who opted out, drops their errors and logs in before_send and before_send_log, and ignores the health check.
+  why: Implements privacy pattern 6. Which users opted out is this app's own data. Sampling only drops traces; an error report or log can still quote what the user asked.
   class: app
   owner: this-repo
   status: app-choice
@@ -14,6 +14,15 @@
   owner: this-repo
   status: app-choice
   checks: [user-id-pseudonymous]
+  since: 2026-12-11
+
+- id: no-frame-variables
+  what: Turns off data_collection.stack_frame_variables.
+  why: sentry-sdk 3.1.0 attaches each function's local variables to an error report by default, and here they hold the whole prompt sent to the model.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [opted-out-sends-nothing]
   since: 2026-12-11
 
 - id: hashed-user

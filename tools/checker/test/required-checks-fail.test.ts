@@ -371,6 +371,14 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     const resOff = evalFixture(fxOffFail.manifest, "regular-tenant", fxOffFail.capture, fxOffFail.calls);
     assert.equal(checkStatus(resOff, "opted-out-sends-nothing").status, "fail");
 
+    // An opted-out run that sends no spans but an error report still fails: the error can quote the user.
+    const fxErrorOnly = loadJsSpanV2Fixture("regular-tenant");
+    fxErrorOnly.manifest.privacy = [{ pattern: "drop-opted-out", off: "regular-tenant" }];
+    fxErrorOnly.capture.events = [{ exception_values: [{ type: "Error", value: "upstream failed" }], tags: {} }];
+    fxErrorOnly.capture.spans = [];
+    const resErrorOnly = evalFixture(fxErrorOnly.manifest, "regular-tenant", fxErrorOnly.capture, fxErrorOnly.calls);
+    assert.equal(checkStatus(resErrorOnly, "opted-out-sends-nothing").status, "fail");
+
     const fxUnconfirmedOff = loadJsSpanV2Fixture("zdr-tenant");
     fxUnconfirmedOff.manifest.privacy = [
       { pattern: "drop-opted-out", off: "zdr-tenant", on: "regular-tenant" },

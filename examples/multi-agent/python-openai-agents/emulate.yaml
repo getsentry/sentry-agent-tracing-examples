@@ -58,3 +58,9 @@ opted-out:
       times: 1
       match: { textContains: "trip to Lisbon", tool: find_hotel }
       reply: [{ type: text, text: "Flight AC 218 leaves on Dec 18 for $412. Hotel Acme has a room for $120 a night." }]
+
+opted-out-error:
+  rules:
+    - id: openrouter-500
+      match: { model: "*" }
+      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
