@@ -2,7 +2,7 @@
 // checkout, where the fixer edits and tests and the reviewer reads. pi-env's daemon runs in the
 // container; the agent objects reach it over a WebSocket this object relays to the daemon's
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
-import { DurableObject, exports as workerExports } from "cloudflare:workers";
+import { DurableObject } from "cloudflare:workers";
 import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
 import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgress, type SandboxEgressProps } from "./sandbox-egress.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
@@ -167,9 +167,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       if (!target) {
         throw new Error("The sandbox has no repository yet; prepare it first");
       }
-      // The module's own exports, not this.ctx.exports: Sentry wraps ctx.exports in a proxy, and
-      // interceptOutboundHttp only takes a real Fetcher.
-      const { SandboxEgress: egress } = workerExports as unknown as {
+      const { SandboxEgress: egress } = this.ctx.exports as unknown as {
         SandboxEgress: (options: { props: SandboxEgressProps }) => Fetcher & SandboxEgress;
       };
       const route = egress({ props: target });
