@@ -34,7 +34,8 @@ const META_KEY = "meta";
 const EVIDENCE_KEY = "evidence";
 const TRIAGE_KEY = "triage";
 /** A CI failure that arrived before the pull request opened, kept until it has. */
-const EARLY_CI_KEY = "early-ci";
+/** Early CI failures, one per commit: an older commit's slow check must not replace a newer one's. */
+const EARLY_CI_PREFIX = "early-ci:";
 
 /** How often the ticket asks a running agent whether it has finished. */
 const AGENT_POLL_MS = 15_000;
@@ -130,7 +131,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     // The branch is pushed before its review, so a check can fail before the ticket has a pull
     // request; the machine has no use for that yet.
     if (decision.event.kind === "ci_failed" && kind !== "pr_open") {
-      await this.ctx.storage.put(EARLY_CI_KEY, decision.event);
+      await this.ctx.storage.put(`${EARLY_CI_PREFIX}${decision.event.headSha}`, decision.event);
     }
     await this.#commit(step, decision.event.kind, decision.deliveryId);
   }
@@ -208,15 +209,19 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   /** Hands the ticket the CI failure of the commit its pull request just opened with, if any. */
   async #deliverEarlyCi(): Promise<void> {
-    const event = await this.ctx.storage.get<Extract<TicketEvent, { kind: "ci_failed" }>>(EARLY_CI_KEY);
     const record = await this.#load();
-    if (event && event.headSha === record.state.lastCommitSha) {
+    const sha = record.state.lastCommitSha;
+    const event = sha
+      ? await this.ctx.storage.get<Extract<TicketEvent, { kind: "ci_failed" }>>(`${EARLY_CI_PREFIX}${sha}`)
+      : undefined;
+    if (event) {
       const step = receiveTicketEvent(record, event, asDeliveryId(`early-ci:${event.checkSuiteId}`));
       if (!step.duplicateDelivery) {
         await this.#commit(step, event.kind, undefined, { fromAlarm: true });
       }
     }
-    await this.ctx.storage.delete(EARLY_CI_KEY);
+    const saved = await this.ctx.storage.list({ prefix: EARLY_CI_PREFIX });
+    await this.ctx.storage.delete([...saved.keys()]);
   }
 
   #key(): TicketKey {
