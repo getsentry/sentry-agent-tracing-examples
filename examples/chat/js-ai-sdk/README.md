@@ -31,12 +31,9 @@ A Next.js 16 storefront with an embedded AI shopping assistant (`chat` row, `js`
    ```bash
    pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode emulated
    ```
-3. Run live against OpenRouter and the `storefront-commerce` project in `sentry-developer-experience`. It costs about $0.05. The Sentry values come from a logged-in [`sentry` CLI](https://cli.sentry.dev/):
+3. Run live against OpenRouter and the `storefront-commerce` project in `sentry-developer-experience`. It costs about $0.05. The command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)):
    ```bash
-   export OPENROUTER_API_KEY=sk-or-v1-...
-   export SENTRY_DSN=$(sentry dsn list sentry-developer-experience/storefront-commerce --json | jq -r '.data[0].dsn')
-   export SENTRY_AUTH_TOKEN=$(sentry auth token | tail -1)   # lets the checker confirm Sentry stored the spans
-   pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode live
+   pnpm --dir tools/checker live examples/chat/js-ai-sdk
    ```
    Each scenario prints more trace IDs than it has turns: the extra ones are the server's startup (`load instrumentation module`) and the storefront page the scenario script loads first (`GET /`). The `live-sentry-readback` row counts only the AI traces, one per turn.
 

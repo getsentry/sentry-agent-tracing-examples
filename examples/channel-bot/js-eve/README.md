@@ -104,20 +104,16 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 
 ### Running it live
 
-Needs only these in the environment. Slack stays on the checker's emulator, as in emulated runs, so no Slack credentials are read and nothing is posted to Slack.
+Run `pnpm --dir tools/checker live examples/channel-bot/js-eve`. It fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). Slack stays on the checker's emulator, as in emulated runs, so no Slack credentials are read and nothing is posted to Slack.
 
-- `OPENROUTER_API_KEY`
-- `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
-- `SENTRY_AUTH_TOKEN`: lets the checker read back what Sentry stored, `sentry auth token | tail -1`
-
-Then `pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live` (spend cap $1; a full run cost $0.65), and record the run here.
+The spend cap is $1; a full run cost $0.65. Record the run here.
 
 ## Run it for real
 
 For a demo or a workshop, in a real Slack workspace. The checker is not involved: run a scenario from this folder with `pnpm scenario <name>`, then open its traces in Sentry. It needs the bot invited to a public channel and these in the environment:
 
 - `OPENROUTER_API_KEY`
-- `SENTRY_DSN`: as above
+- `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
 - `SLACK_BOT_TOKEN`: the bot token (`xoxb-…`). The bot needs `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history` and `assistant:write`; with `users:read` too, the User column gets display names, and without it each turn also sends one `users.info failed: missing_scope` error event.
 - `SLACK_CHANNEL_ID`: the public channel (or `SLACK_CHANNEL_NAME`)
 

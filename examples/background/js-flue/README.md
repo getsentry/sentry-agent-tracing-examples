@@ -99,13 +99,9 @@ Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
 
 ### Running it live
 
-Needs only these in the environment. GitHub stays on the checker's emulator, as in emulated runs, so no GitHub credentials are read and nothing is posted to GitHub.
+Run `pnpm --dir tools/checker live examples/background/js-flue`. It fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). GitHub stays on the checker's emulator, as in emulated runs, so no GitHub credentials are read and nothing is posted to GitHub.
 
-- `OPENROUTER_API_KEY`
-- `SENTRY_DSN`: the `github-harness-flue` project's DSN, `sentry dsn list sentry-developer-experience/github-harness-flue --json | jq -r '.data[0].dsn'`
-- `SENTRY_AUTH_TOKEN`: lets the checker read back what Sentry stored, `sentry auth token | tail -1`
-
-Then `pnpm --dir tools/checker check examples/background/js-flue --mode live` (spend cap $1; a full run cost $0.065), and record the run here.
+The spend cap is $1; a full run cost $0.065. Record the run here.
 
 ## Last install check
 
@@ -146,7 +142,7 @@ For a demo or a workshop: the reviewer on your own repository, on GitHub Actions
    Then delete the two scripts that need this folder's `scripts/` and `fixtures/`: `npm pkg delete scripts.scenario scripts.install-check`.
 2. Add two Actions secrets to the repository (Settings → Secrets and variables → Actions):
    - `OPENROUTER_API_KEY`
-   - `SENTRY_DSN`: as above, or your own project's DSN
+   - `SENTRY_DSN`: the `github-harness-flue` project's DSN, `sentry dsn list sentry-developer-experience/github-harness-flue --json | jq -r '.data[0].dsn'`, or your own project's DSN
 
    The workflow passes the job's own `GITHUB_TOKEN` to the reviewer, so no GitHub token is needed.
 3. Commit and push the files to the default branch. The workflow runs the reviewer from the base branch of each pull request, so it has to be there first; starting from an empty repository, this is the first commit.
@@ -157,7 +153,7 @@ Pull requests from forks are not reviewed: the job only runs for pull requests f
 Without a workflow, a scenario can open and review a pull request from your machine in one command: `pnpm scenario run` (or `tool-failure`) from this folder. No human step per run: the script opens the pull request itself, runs the reviewer, checks the comment, and then closes the pull request and deletes its branches. It needs:
 
 - `OPENROUTER_API_KEY`
-- `SENTRY_DSN`: as above
+- `SENTRY_DSN`: the `github-harness-flue` project's DSN, `sentry dsn list sentry-developer-experience/github-harness-flue --json | jq -r '.data[0].dsn'`
 - `GITHUB_REPOSITORY`: a **public** test repository, for example a scratch repository under a test account. It must be public, because the `tool-failure` run reads it with no token. The script only creates and deletes `review-scenario-*` branches; a protected default branch is fine.
 - `GITHUB_TOKEN`: a token for that repository with contents and pull requests read and write (a fine-grained token scoped to that one repository). It creates the branches, opens, pushes to and closes the pull requests, and is the token the reviewer comments with in `run`.
 
