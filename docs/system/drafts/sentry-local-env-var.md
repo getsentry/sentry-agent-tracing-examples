@@ -1,42 +1,40 @@
-# Draft upstream proposal: name the SDK setting after Sentry Local, keep `SENTRY_SPOTLIGHT` as an alias
+# To turn on Sentry Local, SDKs still make users set `SENTRY_SPOTLIGHT`, a retired product name
 
 **Target repo:** `getsentry/sentry-docs` (the SDK spec at `develop-docs/sdk/foundations/client/integrations/spotlight.mdx`), then one issue per SDK once the spec change is agreed
-**Status:** filed as getsentry/sentry-docs#21173 (2026-12-09)
-**Reopens:** getsentry/sentry-docs#21105 (merged 2026-12-05, reviewed by BYK, MathurAditya724 and dingsdax), which chose to keep the Spotlight name: "SDK options, environment variables, and APIs keep the Spotlight name."
+**Status:** filed as [getsentry/sentry-docs#21173](https://github.com/getsentry/sentry-docs/issues/21173) on 2026-12-09; the same day BYK asked to park it "until we are sure where to go with `sentry local`". Kept here as a record.
+**Versions:** spec on `master` and SDK sources as of 2026-12-09; issue state rechecked 2026-12-11.
 
-## Summary
+## Problem
+Spotlight is replaced by `sentry local` (Sentry CLI). The server, the viewer (local.sentry.dev) and the docs say Sentry Local, but every SDK still turns it on with `SENTRY_SPOTLIGHT` and a `spotlight` option. A new user who runs `sentry local` has to learn a second, retired name to configure it. This reopens the choice made in [getsentry/sentry-docs#21105](https://github.com/getsentry/sentry-docs/pull/21105) (merged 2026-12-05): "SDK options, environment variables, and APIs keep the Spotlight name."
 
-Spotlight is deprecated in favor of `sentry local` (Sentry CLI). The server, the viewer (local.sentry.dev) and the docs all say Sentry Local now, but every SDK still turns it on with `SENTRY_SPOTLIGHT` and a `spotlight` option. A new user who runs `sentry local` has to learn a second, retired product name to configure it, and the SDK docs describe the option as "Send a copy of every event to Sentry Local (Spotlight)".
+## Steps to reproduce
+Start an app with `sentry local run`. Per the spec (lines 65-75) it sets `SENTRY_SPOTLIGHT`, plus `NEXT_PUBLIC_SENTRY_SPOTLIGHT` and `VITE_SENTRY_SPOTLIGHT` for browser bundles, and that is the only variable the SDK reads. Applies to every example in this repo: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples
 
-Proposal: SDKs read **`SENTRY_LOCAL`** first and fall back to `SENTRY_SPOTLIGHT`, with the same values and parsing rules. `sentry local run` sets both. Nothing breaks, and the old name can be removed in a later major version.
+## Expected
+Proposal:
+1. SDKs MUST read `SENTRY_LOCAL`, and fall back to `SENTRY_SPOTLIGHT` when it is unset. Same values and parsing (truthy, falsy, or a URL whose path is kept). If both are set and differ, `SENTRY_LOCAL` wins and the SDK SHOULD log one debug line.
+2. `sentry local run` sets `SENTRY_LOCAL` and its prefixed forms next to the `*_SENTRY_SPOTLIGHT` ones, for at least one SDK major cycle.
+3. Option name is for the SDK owners: a bare `local` is ambiguous, so `sentryLocal` (JS, PHP, Ruby), `sentry_local` (Python) or `SentryLocal` (.NET). `spotlight` stays as a deprecated alias. Renaming only the variable already covers `sentry local run`, the path the spec calls preferred.
+4. `SENTRY_SPOTLIGHT` and `spotlight` go in each SDK's next major after every supported SDK reads `SENTRY_LOCAL`.
 
-## Proposed spec change
+## Actual
+The spec says "SDKs MUST support the `SENTRY_SPOTLIGHT` environment variable", and no SDK reads `SENTRY_LOCAL`.
 
-1. **Environment variable.** SDKs MUST read `SENTRY_LOCAL`. If it is unset, they MUST read `SENTRY_SPOTLIGHT`. Same values as today: truthy, falsy, or a URL whose path MUST be kept. If both are set and differ, `SENTRY_LOCAL` wins, and the SDK SHOULD log one debug line.
-2. **Browser prefixes.** `sentry local run` also sets `NEXT_PUBLIC_SENTRY_LOCAL`, `VITE_SENTRY_LOCAL` and the other prefixed forms, next to the `*_SENTRY_SPOTLIGHT` ones it sets today.
-3. **Option name.** Open question for the SDK owners. A bare `local` option is ambiguous in most config objects, so something like `sentryLocal` (JS, PHP, Ruby), `sentry_local` (Python) or `SentryLocal` (.NET) is more likely. `spotlight` stays as a deprecated alias with the same semantics. If the option rename is too costly, renaming only the environment variable already covers `sentry local run`, which is the path the spec calls preferred.
-4. **CLI.** `sentry local run` injects both variables for at least one SDK major cycle.
-5. **Removal.** `SENTRY_SPOTLIGHT` and `spotlight` go in each SDK's next major version after every supported SDK reads `SENTRY_LOCAL`.
+## Cause
+A naming decision in the spec ([`spotlight.mdx`](https://github.com/getsentry/sentry-docs/blob/master/develop-docs/sdk/foundations/client/integrations/spotlight.mdx), lines 8 and 65), not a bug.
 
-## Who would change
+## Workaround
+None needed: `SENTRY_SPOTLIGHT` works. The cost is the confusing name.
 
-Found by code search for `SENTRY_SPOTLIGHT` and `spotlight` in `getsentry/*` on 2026-12-09:
+## Who it affects
+Every developer who uses `sentry local`. Code that would change (code search of `getsentry/*`, 2026-12-09):
 
 | Repo | Where Spotlight is read today |
 | --- | --- |
 | `getsentry/toolkit` (Sentry CLI) | sets `SENTRY_SPOTLIGHT` and prefixed forms in `local run` |
 | `getsentry/sentry-javascript` | `packages/node/src/utils/spotlight.ts`, `packages/cloudflare/src/options.ts` |
 | `getsentry/sentry-python` | `sentry_sdk/spotlight.py` |
-| `getsentry/sentry-ruby` | `sentry-ruby/lib/sentry/configuration.rb` |
-| `getsentry/sentry-php` | `src/Options.php` |
-| `getsentry/sentry-laravel` | `config/sentry.php` (`'spotlight' => env('SENTRY_SPOTLIGHT', false)`) |
-| `getsentry/sentry-java` | `sentry-spotlight` module (`SpotlightIntegration.java`) |
-| `getsentry/sentry-dotnet` | `SentryOptions.cs`, `SpotlightHttpTransport.cs` |
-| `getsentry/sentry-cocoa` | `SentrySpotlightTransport.swift` |
-| `getsentry/sentry-dart` | `packages/dart/lib/src/spotlight/` |
-| `getsentry/sentry-go`, `getsentry/sentry-rust` | no Spotlight support; they could add `SENTRY_LOCAL` directly |
-| `getsentry/sentry-docs` | the SDK spec, plus the `spotlight` option pages for JavaScript, Python, Ruby, Apple and Java |
-
-## Why this came up
-
-The `sentry-agent-tracing-examples` checker is adding a way for a person to watch a check run in local.sentry.dev. Every place that turns this on, in docs or in code, has to say "Spotlight" for a product that now presents itself as Sentry Local.
+| `getsentry/sentry-ruby`, `sentry-php`, `sentry-laravel` | `configuration.rb`, `src/Options.php`, `config/sentry.php` |
+| `getsentry/sentry-java`, `sentry-dotnet`, `sentry-cocoa`, `sentry-dart` | Spotlight integration or transport in each |
+| `getsentry/sentry-go`, `sentry-rust` | no Spotlight support; could add `SENTRY_LOCAL` directly |
+| `getsentry/sentry-docs` | the SDK spec, plus the `spotlight` option pages |

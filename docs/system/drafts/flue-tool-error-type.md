@@ -1,13 +1,53 @@
-# Draft upstream issue: Set `error.type` on failed `execute_tool` spans in the Flue integration
+# A failed Flue tool call's span does not say what kind of error it was
 
 **Target repo:** `getsentry/sentry-javascript`
 **Status:** draft (do not file without repo owner approval)
-**Found in:** `examples/background/js-flue` (`@sentry/node` 11.24.0, `@flue/runtime` 2.3.1)
+**Versions:** `@sentry/node` 11.24.0 (Flue code unchanged in 11.27.0), `@flue/runtime` 2.3.1; checked 2026-12-11
 
-## Summary
+## Problem
+When a Flue tool throws, Sentry marks its `gen_ai.execute_tool` span as failed and captures an error event, but sets no `error.type` on the span. `error.type` is the OpenTelemetry attribute that names the kind of failure. Without it, tool failures in span queries and dashboards can't be grouped or filtered by kind; you have to open each linked error. The Vercel AI integration has the same gap. No existing issue or PR found.
 
-When a Flue tool throws, `endToolSpan` in `packages/server-utils/src/ai/flue/utils.ts` sets the span status to `internal_error` and captures the error from `observation.errorInfo`, but sets no `error.type` on the `gen_ai.execute_tool` span. The conventions ask for `error.type` on failed tool spans, and the Tool Errors widget groups by it. Same gap as the Vercel AI integration ([`vercel-ai-tool-error-type.md`](vercel-ai-tool-error-type.md)).
+## Steps to reproduce
+```ts
+'use agent';
+import { instrument, useModel, useTool } from '@flue/runtime';
+import * as Sentry from '@sentry/node';
+Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1.0 });
+instrument(Sentry.createFlueInstrumentation());
 
-## Expected behavior
+export function Poster() {
+  useModel('openrouter/x-ai/grok-4.5'); // any configured provider
+  useTool({
+    name: 'post_review', description: 'Post the review.',
+    async run() { throw new TypeError('GitHub rejected the comment'); },
+  });
+  return 'Call post_review once.';
+}
+```
+Run it and open the failed `execute_tool post_review` span.
+Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/background/js-flue
 
-Set `error.type` from `errorInfo.name ?? errorInfo.type` (Flue's classifier, for example `operation_failed`), falling back to `"Error"`.
+## Expected
+The span has status `internal_error` and `error.type: "TypeError"`: the error's name, else Flue's error class from `errorInfo.type`, else `"Error"`. This is the same fallback the integration already uses to name the captured error.
+
+## Actual
+Status `internal_error` and a linked error event, but no `error.type` attribute.
+
+## Cause
+`endToolSpan` sets the status and calls `captureToolError`, which builds the error's name from `errorInfo.name ?? errorInfo.type ?? 'Error'`, but never writes it to the span ([flue/utils.ts#L62-L81](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/utils.ts#L62-L81), [#L143-L146](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/utils.ts#L143-L146)).
+
+## Workaround
+Untested sketch using the integration's `onSpanEnd` hook, which gets Flue's `errorInfo` as `error` for a failed tool:
+```ts
+instrument(Sentry.createFlueInstrumentation({
+  onSpanEnd(span, call, { error }) {
+    if (call.operation === 'execute_tool' && error) {
+      const info = error as { name?: string; type?: string };
+      span.setAttribute('error.type', info.name ?? info.type ?? 'Error');
+    }
+  },
+}));
+```
+
+## Who it affects
+Flue 2.x apps traced with `createFlueInstrumentation()`, on every failed tool call.

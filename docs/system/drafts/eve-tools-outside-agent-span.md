@@ -1,13 +1,26 @@
-# Draft upstream issue: eve tool spans have no `invoke_agent` parent
+# One eve turn shows as several agent runs, and its tool calls belong to none of them
 
 **Target repo:** `getsentry/sentry-javascript`
 **Status:** draft (do not file without repo owner approval)
-**Found in:** `examples/channel-bot/js-eve` (`@sentry/node` 11.23.0, eve 1.10.0, `ai` 7.1.4)
+**Versions:** `@sentry/node` 11.24.0 (eve code unchanged in 11.27.0), eve 1.10.0, `ai` 7.1.4; checked 2026-12-11
 
-## Summary
+## Problem
+eve runs a turn as a loop: one model call, then the tools that call asked for, then the next model call. Sentry records each model call as its own `gen_ai.invoke_agent` span and puts the tool spans beside them, not inside. Sentry's AI Agents pages count one agent run per `invoke_agent` span, so a single reply in Slack shows as two or more agent runs, and its tool calls are not attributed to any agent. No existing issue or PR found.
 
-An eve turn is a loop of model steps. eve runs one AI SDK `streamText` per step and executes the tools itself between steps. The Vercel AI subscriber therefore emits one `gen_ai.invoke_agent` span per model call, each with a single `gen_ai.generate_content` child, and every `gen_ai.execute_tool` span is a sibling of them under the workflow step's `http.server` span:
+## Steps to reproduce
+An eve agent with one tool, set up with `defineInstrumentation(Sentry.eveInstrumentation({ dsn, tracesSampleRate: 1.0 }))` in `agent/instrumentation/sentry.ts`. Send a message that makes the model call the tool, then open the trace.
+Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/channel-bot/js-eve
 
+## Expected
+One `gen_ai.invoke_agent` span per eve turn, with the turn's model calls and tool calls as its children:
+```text
+invoke_agent mealbot
+├─ generate_content anthropic/claude-sonnet-5
+├─ execute_tool find_restaurants
+└─ generate_content anthropic/claude-sonnet-5
+```
+
+## Actual
 ```text
 http.server POST /.well-known/workflow/v1/flow
 ├─ invoke_agent mealbot
@@ -17,8 +30,13 @@ http.server POST /.well-known/workflow/v1/flow
    └─ generate_content anthropic/claude-sonnet-5
 ```
 
-The conventions put tool calls under the agent that made them, and the AI Agents views count one agent run per `invoke_agent`, so one Slack turn shows as two agent runs and its tools as belonging to no agent.
+## Cause
+In eve 1.10.0 (`dist/src/execution/model-port/call/call.js` in the npm package), each model attempt builds a new AI SDK `ToolLoopAgent` with `stopWhen: isStepCount(1)`, and eve then runs the requested tools itself (`executeInlineCalls`). The Vercel AI integration opens an `invoke_agent` span for each of those one-step agent calls. The Sentry eve integration ([packages/server-utils/src/eve.ts](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/eve.ts), [packages/node/src/eve.ts](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/node/src/eve.ts)) only sets the conversation id and content flags; it opens no span for the turn.
 
-## Expected behavior
+eve gives instrumentation files `turn.started` and `turn.settled` events, which could bound a turn span. A turn that pauses (for an approval, say) resumes in another HTTP request, so the span would have to cover more than one request.
 
-The eve integration emits one `gen_ai.invoke_agent` span per eve turn (eve publishes `turn.started` and `turn.settled` to instrumentation providers), and the model-call and tool spans of that turn are its children. The per-step AI SDK `invoke_agent` spans are dropped or become children.
+## Workaround
+None.
+
+## Who it affects
+Every eve app traced with Sentry whose agent calls a tool, on every such turn.
