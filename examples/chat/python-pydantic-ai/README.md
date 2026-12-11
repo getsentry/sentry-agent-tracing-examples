@@ -6,7 +6,7 @@ A FastAPI app with one pydantic-ai agent (`chat` row, `python` column). A custom
 
 ## Scenarios
 
-Run one with `uv run python scenario.py <name>`. It starts the app, sends the messages, and stops the app.
+`scenario.py` starts the app, sends the messages, and stops the app.
 
 - **`two-turns`** (3 turns): chat A asks for a hoodie, then for its price; chat B asks about order 1042.
 - **`tool-failure`** (1 turn): asks to refund order 1029, which has no payment, so `refund_order` raises `ToolFailed`.
@@ -32,6 +32,8 @@ Run one with `uv run python scenario.py <name>`. It starts the app, sends the me
    pnpm --dir tools/checker live examples/chat/python-pydantic-ai
    ```
 
+Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
+
 Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
 
 - `two-turns`: one trace per message, `http.server /chat` → `invoke_agent support-assistant` → `chat` and `execute_tool` → `db`. In Sentry, **Explore → Conversations** shows two conversations, one with two turns.
@@ -56,7 +58,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - **SDK:** `sentry-sdk` 3.1.0
 - **Result:** `PASS` (2 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0008 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `4152d15`
 - **Traces** (in `sentry-developer-experience/chat-python-pydantic-ai`):
   - `two-turns`: [4f1ad602](https://sentry-developer-experience.sentry.io/explore/traces/trace/4f1ad602d3d340068c4f4ff26fa52903/), [9eb5ee07](https://sentry-developer-experience.sentry.io/explore/traces/trace/9eb5ee071f5e43a2b558bb64b156ffe4/) (conversation `chat-a-ce800dbf`), [0dc0378b](https://sentry-developer-experience.sentry.io/explore/traces/trace/0dc0378b84de46f8a2be4587c773b869/) (`chat-b-ce800dbf`)
   - `tool-failure`: [a1d0b874](https://sentry-developer-experience.sentry.io/explore/traces/trace/a1d0b87401734ef6b436f32641b3d4a0/) (conversation `chat-refund-997aee96`)

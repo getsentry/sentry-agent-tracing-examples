@@ -6,7 +6,7 @@ A FastAPI app with three agents on the OpenAI Agents SDK (`multi-agent` row, `py
 
 ## Scenarios
 
-Run one with `uv run python scenario.py <name>`. It starts the app, sends one message, and stops the app.
+`scenario.py` starts the app, sends one message, and stops the app.
 
 - **`delegate`** (1 turn): plan a flight and a hotel. Expected: all three agents run, and the hotel agent answers.
 - **`tool-failure`** (1 turn): cancel booking `BK-404`, which does not exist, so the flight agent's `cancel_booking` raises `KeyError`.
@@ -32,6 +32,8 @@ Run one with `uv run python scenario.py <name>`. It starts the app, sends one me
    pnpm --dir tools/checker live examples/multi-agent/python-openai-agents
    ```
 
+Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
+
 Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
 
 - `delegate`: `http.server /trips` → `invoke_agent trip-planner`, then `flight-agent`, then `hotel-agent`, side by side. `subagent-nested` is skipped for that reason: a handoff ends one agent before the next starts. Every span's `user.id` is a 64-character hash.
@@ -56,7 +58,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - **SDK:** `sentry-sdk` 3.1.0
 - **Result:** `PASS` (3 scenarios). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0021 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `4152d15`
 - **Traces** (in `sentry-developer-experience/multi-agent-python-openai-agents`):
   - `delegate`: [78ad8b2b](https://sentry-developer-experience.sentry.io/explore/traces/trace/78ad8b2ba35d4c70aef5a5fb5b16913a/) (conversation `trip-b2172006`)
   - `tool-failure`: [97e7e4f2](https://sentry-developer-experience.sentry.io/explore/traces/trace/97e7e4f2caa64435844c9935b0217405/) (`trip-c83e7b9d`)
