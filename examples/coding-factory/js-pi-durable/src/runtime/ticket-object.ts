@@ -14,6 +14,7 @@ import {
   markCommandsDispatched,
   receiveTicketEvent,
   type TicketControllerStepResult,
+  type TicketEvent,
   type TicketRecord,
   type TicketStateKind,
 } from "../machines/ticket-machine.ts";
@@ -32,6 +33,8 @@ const RECORD_KEY = "record";
 const META_KEY = "meta";
 const EVIDENCE_KEY = "evidence";
 const TRIAGE_KEY = "triage";
+/** A CI failure that arrived before the pull request opened, kept until it has. */
+const EARLY_CI_KEY = "early-ci";
 
 /** How often the ticket asks a running agent whether it has finished. */
 const AGENT_POLL_MS = 15_000;
@@ -124,6 +127,11 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.#ensureAlarm(record);
       return;
     }
+    // The branch is pushed before its review, so a check can fail before the ticket has a pull
+    // request; the machine has no use for that yet.
+    if (decision.event.kind === "ci_failed" && kind !== "pr_open") {
+      await this.ctx.storage.put(EARLY_CI_KEY, decision.event);
+    }
     await this.#commit(step, decision.event.kind, decision.deliveryId);
   }
 
@@ -190,8 +198,24 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         });
       }
       await this.#commit(step, `${entry.command.kind}: ${result.kind}`, undefined, { fromAlarm: true });
+      if (entry.command.kind === "open_pr" && result.kind === "ack") {
+        await this.#deliverEarlyCi();
+      }
     }
     await this.#scheduleAfterAlarm(agentRunning);
+  }
+
+  /** Hands the ticket the CI failure of the commit its pull request just opened with, if any. */
+  async #deliverEarlyCi(): Promise<void> {
+    const event = await this.ctx.storage.get<Extract<TicketEvent, { kind: "ci_failed" }>>(EARLY_CI_KEY);
+    const record = await this.#load();
+    if (event && event.headSha === record.state.lastCommitSha) {
+      const step = receiveTicketEvent(record, event, asDeliveryId(`early-ci:${event.checkSuiteId}`));
+      if (!step.duplicateDelivery) {
+        await this.#commit(step, event.kind, undefined, { fromAlarm: true });
+      }
+    }
+    await this.ctx.storage.delete(EARLY_CI_KEY);
   }
 
   #key(): TicketKey {
@@ -272,6 +296,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
       ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
+      hasBranch: record.state.hasBranch,
       ...(record.state.lastCommitSha ? { lastCommitSha: record.state.lastCommitSha } : {}),
       notes: this.#notes(),
       agents: {

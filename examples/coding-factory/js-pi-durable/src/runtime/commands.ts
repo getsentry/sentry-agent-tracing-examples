@@ -39,6 +39,8 @@ export interface CommandContext {
   /** The repositories the ticket's loop may change, and the one the triager chose. */
   readonly repos: readonly string[];
   readonly targetRepo?: string;
+  /** The ticket's branch has been pushed. */
+  readonly hasBranch: boolean;
   /** The fixer's last submitted commit, which a new round must move past. */
   readonly lastCommitSha?: string;
   readonly notes: TicketNotes;
@@ -202,6 +204,10 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
     }
 
     case "run_fixer": {
+      // Does nothing while the checkout is there; after a restart it's cloned again.
+      if (context.targetRepo) {
+        await context.sandbox.prepare({ ...ticketBranch(context, context.targetRepo), resumeBranch: context.hasBranch });
+      }
       const state = await context.agents.fixer.start({
         commandId: command.commandId,
         prompt: fixerPrompt({
@@ -260,8 +266,7 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       const evidence = await evidenceOf(context);
       const pull = await context.forge.openDraftPullRequest({
         ...ticketBranch(context, repo),
-        title: command.prTitle,
-        body: pullRequestBody(context, command.prSummary, evidence),
+        ...pullRequestText(context, command.prTitle, command.prSummary, evidence),
       });
       return { kind: "ack", prOpened: true, prNumber: pull.prNumber, repo };
     }
@@ -272,16 +277,18 @@ function ticketBranch(context: CommandContext, repo: string): TicketBranch {
   return { repo, branch: ticketKeyToBranchName(context.stage, context.ticketKey) };
 }
 
-/** `Fixes <key>` makes Sentry resolve the issue at merge, which only `prod` may do (PRD 2, "rehearsal"). */
-function pullRequestBody(context: CommandContext, summary: string, evidence: EvidenceBundle): string {
-  const issue = `[${evidence.issueTitle.replace(/[[\]]/g, "")}](${evidence.issueUrl})`;
-  return [
-    summary,
-    `Issue: ${issue}`,
-    context.writesToSource
-      ? `Fixes ${context.ticketKey}`
-      : `A rehearsal by the factory's preview stage \`${context.stage}\`; merging it leaves the issue open.`,
-  ].join("\n\n");
+/**
+ * `Fixes <key>` makes Sentry resolve the issue at merge, which only `prod` may do (PRD 2,
+ * "rehearsal"). So a rehearsal's text, the agent's included, never names the key as Sentry reads it.
+ */
+function pullRequestText(context: CommandContext, title: string, summary: string, evidence: EvidenceBundle) {
+  const issue = `Issue: [${evidence.issueTitle.replace(/[[\]]/g, "")}](${evidence.issueUrl})`;
+  if (context.writesToSource) {
+    return { title, body: `${summary}\n\n${issue}\n\nFixes ${context.ticketKey}` };
+  }
+  const unlinked = (text: string) => text.replaceAll(context.ticketKey, context.ticketKey.replaceAll("-", "\u2011"));
+  const rehearsal = `A rehearsal by the factory's preview stage \`${context.stage}\`; merging it leaves the issue open.`;
+  return { title: unlinked(title), body: `${unlinked(summary)}\n\n${issue}\n\n${rehearsal}` };
 }
 
 /** A settled run becomes its event, with what it cost; a run that ended without a result needs a person. */

@@ -58,7 +58,9 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       "set -eu",
       `if [ "$(git -C ${REVIEW_DIR} rev-parse HEAD 2>/dev/null)" = "${commitSha}" ]; then exit 0; fi`,
       `rm -rf ${REVIEW_DIR}`,
-      `git clone --quiet --no-hardlinks ${REPO_DIR} ${REVIEW_DIR}`,
+      // After a restart the fixer's checkout is gone, but the commit was pushed before its review.
+      `if git -C ${REPO_DIR} cat-file -e ${commitSha}^{commit} 2>/dev/null; then from=${REPO_DIR}; else from=${await this.#remote()}; fi`,
+      `git clone --quiet --no-hardlinks "$from" ${REVIEW_DIR}`,
       `git -C ${REVIEW_DIR} checkout --quiet --detach ${commitSha}`,
     ].join("\n");
     const result = await this.#exec(["sh", "-c", script]);
@@ -68,19 +70,26 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
   }
 
   /**
-   * Pushes a commit to the ticket's branch. False when the sandbox doesn't have the commit, as
-   * after a restart. A person's newer commit on the branch is never overwritten (the lease).
+   * Pushes a commit to the ticket's branch. False when the commit is neither in the sandbox, as
+   * after a restart, nor on the branch already. A person's newer commit on the branch is never overwritten (the lease).
    */
   async push(commitSha: string): Promise<boolean> {
     if (!/^[0-9a-f]{40}$/.test(commitSha)) {
       throw new Error(`Refusing commit ${commitSha}`);
     }
     const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
-    const has = target && (await this.#exec(["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]));
-    if (!target || has?.exitCode !== 0) {
+    if (!target) {
       return false;
     }
     const remote = `refs/heads/${target.branch}`;
+    const has = await this.#exec(["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]);
+    if (has.exitCode !== 0) {
+      const listed = await this.#exec(["git", "ls-remote", await this.#remote(), remote]);
+      if (listed.exitCode !== 0) {
+        throw new Error(`Reading ${target.branch} failed (${listed.exitCode}): ${listed.output.slice(-2000)}`);
+      }
+      return listed.output.startsWith(commitSha);
+    }
     const push = ["git", "-C", REPO_DIR, "push", "--quiet", `--force-with-lease=${remote}`, "origin", `${commitSha}:${remote}`];
     const result = await this.#exec(push);
     if (result.exitCode !== 0) {
@@ -134,6 +143,14 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     };
     this.ctx.waitUntil(relay().catch((error: unknown) => server.close(1011, String(error).slice(0, 120))));
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async #remote(): Promise<string> {
+    const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
+    if (!target) {
+      throw new Error("The sandbox has no repository yet; prepare it first");
+    }
+    return `http://${GIT_PROXY_HOST}/${target.repo}.git`;
   }
 
   async #container(): Promise<Container> {

@@ -165,6 +165,12 @@ export class GitHubForge implements CodeForge {
     if (webhook.kind !== "ci_completed" || webhook.conclusion !== "failure") {
       return webhook;
     }
+    // The failure itself matters more than its output, so a failed read doesn't lose it.
+    const logExcerpt = await this.#ciOutput(webhook).catch(() => "");
+    return { ...webhook, logExcerpt: logExcerpt || "CI failed" };
+  }
+
+  async #ciOutput(webhook: Extract<VerifiedForgeWebhook, { kind: "ci_completed" }>): Promise<string> {
     const api = gitHubApiOf(this.#env);
     const failed = (await api.checkRuns(webhook.repo, webhook.checkSuiteId)).filter(
       (check) => check.conclusion === "failure" || check.conclusion === "timed_out",
@@ -183,7 +189,7 @@ export class GitHubForge implements CodeForge {
           .join("\n");
       }),
     );
-    return { ...webhook, logExcerpt: reports.join("\n\n").slice(0, MAX_CI_EXCERPT) || "CI failed" };
+    return reports.join("\n\n").slice(0, MAX_CI_EXCERPT);
   }
 }
 
