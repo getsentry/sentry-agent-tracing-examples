@@ -54,7 +54,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - Masking the spans is not enough: by default Sentry also records the HTTP request body and the local variables in error stack traces, and both hold the customer's email. `instrument.py` turns both off.
 - `scrub-probe` needs the Sentry project's **Use Default Scrubbers** setting, which is on for new projects, and one rule under **Security & Privacy → Advanced Data Scrubbing**, which the `classifier-python-typesafe` project has:
   - Method: Replace, with `[phone]`
-  - Data type: Regex, `\(?\b\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b`
+  - Data type: Regex, `(\+1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b`
   - Source: `attributes.'gen_ai.input.messages'.value || attributes.'gen_ai.request.messages'.value`
 - Don't name a module `agents.py` (here it is `team.py`). Sentry's OpenAI Agents integration imports it during `init`, which builds your agents too early and loses their spans. [Draft issue](../../../docs/system/drafts/openai-agents-imports-app-module.md).
 
