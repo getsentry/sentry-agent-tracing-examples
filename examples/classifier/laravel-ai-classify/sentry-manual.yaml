@@ -1,0 +1,28 @@
+- id: record-content
+  what: Turns on data_collection.gen_ai, so that Sentry records questions, answers, prompts and replies.
+  why: sentry-laravel 4.31.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.
+  class: sdk
+  owner: sentry-laravel
+  tracking: https://github.com/getsentry/sentry-laravel/releases/tag/5.0.0-beta1
+  status: worked-around
+  checks: [decision-content, transcript-has-user-message]
+  since: 2026-12-11
+
+- id: conversation-id
+  what: Calls Integration::setConversationId with the ticket id.
+  why: Defines one support ticket as one Sentry Conversation, so its decisions and its agent's reply show together.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary, judge-after-agent]
+  since: 2026-12-11
+
+- id: deprecated-evaluate
+  what: Leaves decisions as gen_ai.evaluate spans.
+  why: sentry-laravel 4.31.0 uses the name from before sentry-conventions renamed it to gen_ai.decide.
+  class: sdk
+  owner: sentry-laravel
+  tracking: draft:docs/system/drafts/laravel-decision-spans.md
+  status: visible
+  checks: [decision-span]
+  since: 2026-12-11

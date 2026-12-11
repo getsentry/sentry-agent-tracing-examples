@@ -1,0 +1,28 @@
+row: classifier
+column: laravel
+framework: laravel-ai-classify
+sdk: sentry/sentry-laravel
+sentry-project: classifier-laravel-ai-classify
+agents: [BillingAgent, TechnicalAgent]
+entry: http
+baseline: [config/sentry.php, bootstrap/app.php]
+scenarios:
+  route:
+    run: php scenario.php route
+    turns: 1
+  out-of-scope:
+    run: php scenario.php out-of-scope
+    turns: 1
+  provider-error:
+    run: php scenario.php provider-error
+    turns: 1
+    modes: [emulated]
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+expected-failures:
+  - check: decision-span
+    ledger: deprecated-evaluate

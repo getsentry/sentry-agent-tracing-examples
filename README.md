@@ -16,6 +16,8 @@ See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-
 | [`examples/multi-agent/python-openai-agents/`](examples/multi-agent/python-openai-agents/) | OpenAI Agents SDK | Added (Wave 2) | A travel desk of three agents with handoffs, and the `drop-opted-out` privacy pattern. |
 | [`examples/classifier/js-ai-sdk-decide/`](examples/classifier/js-ai-sdk-decide/) | Vercel AI SDK 7 + Fastify | Added (Wave 2) | An email inbox that decides, routes, answers and scores. |
 | [`examples/multi-agent/js-mastra/`](examples/multi-agent/js-mastra/) | Mastra + Fastify | Added (Wave 2) | An event planner that asks two other agents. |
+| [`examples/chat/laravel-ai/`](examples/chat/laravel-ai/) | `laravel/ai` | Added (Wave 2) | Acme Store support agent over SQLite, and the `per-customer-opt-out` privacy pattern. |
+| [`examples/classifier/laravel-ai-classify/`](examples/classifier/laravel-ai-classify/) | `laravel/ai` | Added (Wave 2) | An email inbox that decides, routes, answers and scores. |
 
 ## Existing demos (being migrated into `examples/`)
 
