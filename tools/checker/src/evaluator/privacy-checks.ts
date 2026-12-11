@@ -9,7 +9,15 @@ export const CONTENT_ATTRIBUTES = [
   "gen_ai.system_instructions",
   "gen_ai.tool.call.arguments",
   "gen_ai.tool.call.result",
+  // Old names that SDKs still write for the same content. Sentry stores them under the new name.
+  "gen_ai.request.messages",
+  "gen_ai.response.text",
 ] as const;
+
+export const CONTENT_ATTRIBUTE_STORED_AS: Record<string, string> = {
+  "gen_ai.request.messages": "gen_ai.input.messages",
+  "gen_ai.response.text": "gen_ai.output.messages",
+};
 
 // An empty container ("{}", "[]") or "null" carries no content: SDKs write it when a value was stripped.
 function isEmptyContentValue(value: unknown): boolean {
@@ -125,9 +133,15 @@ function hasUnredactedToolResponsePart(items: unknown[]): boolean {
   return false;
 }
 
+// The current name, and the old one that SDKs still write for the same content.
+const INPUT_MESSAGE_ATTRIBUTES = ["gen_ai.input.messages", "gen_ai.request.messages"];
+
 function hasUnredactedInputToolResultMessage(span: CapturedSpan): string[] {
   if (!isAiSpan(span)) return [];
-  const raw = span.data["gen_ai.input.messages"];
+  return INPUT_MESSAGE_ATTRIBUTES.flatMap((name) => unredactedToolResultIn(name, span.data[name]));
+}
+
+function unredactedToolResultIn(name: string, raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
   let parsed: unknown = raw;
   if (typeof raw === "string") {
@@ -142,23 +156,23 @@ function hasUnredactedInputToolResultMessage(span: CapturedSpan): string[] {
     if (!msg || typeof msg !== "object" || Array.isArray(msg)) continue;
     const rec = msg as Record<string, unknown>;
     if (Array.isArray(rec.parts) && hasUnredactedToolResponsePart(rec.parts)) {
-      return ["gen_ai.input.messages(tool-result)"];
+      return [`${name}(tool-result)`];
     }
     if (Array.isArray(rec.content) && hasUnredactedToolResponsePart(rec.content)) {
-      return ["gen_ai.input.messages(tool-result)"];
+      return [`${name}(tool-result)`];
     }
     if (rec.role === "tool" || rec.role === "toolResult") {
       if (Array.isArray(rec.parts) && !areMessagePartsRedacted(rec.parts)) {
-        return ["gen_ai.input.messages(tool-result)"];
+        return [`${name}(tool-result)`];
       }
       if (Array.isArray(rec.content) && !areMessagePartsRedacted(rec.content)) {
-        return ["gen_ai.input.messages(tool-result)"];
+        return [`${name}(tool-result)`];
       }
       const nonArrayRec: Record<string, unknown> = Array.isArray(rec.content)
         ? { ...rec, content: undefined }
         : rec;
       if (!isPartPayloadRedacted(nonArrayRec, false)) {
-        return ["gen_ai.input.messages(tool-result)"];
+        return [`${name}(tool-result)`];
       }
     }
   }
@@ -208,8 +222,8 @@ function messageHasRetainedText(msg: Record<string, unknown>): boolean {
 
 function hasRetainedUserQuestion(spans: CapturedSpan[]): boolean {
   return spans.some((s) =>
-    parseMessageArray(s.data["gen_ai.input.messages"]).some(
-      (msg) => msg.role === "user" && messageHasRetainedText(msg),
+    INPUT_MESSAGE_ATTRIBUTES.some((name) =>
+      parseMessageArray(s.data[name]).some((msg) => msg.role === "user" && messageHasRetainedText(msg)),
     ),
   );
 }
@@ -500,24 +514,27 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
                 "Opted-in run sent 0 spans.",
               ),
         );
-        const userIdVals = ctx.tree.spans
-          .map((s) => s.data["user.id"] ?? s.user?.id)
-          .filter((v): v is string => typeof v === "string" && v !== "");
-        const allSha256 =
-          userIdVals.length > 0 && userIdVals.every((id) => /^[0-9a-f]{64}$/i.test(id));
+        const userIdOf = (s: CapturedSpan) => s.data["user.id"] ?? s.user?.id;
+        const isHash = (id: unknown) => typeof id === "string" && /^[0-9a-f]{64}$/i.test(id);
+        // Every AI span needs a hashed id. Other spans may have none, but never a raw one.
+        const badIdSpans = ctx.tree.spans.filter((s) =>
+          isAiSpan(s) ? !isHash(userIdOf(s)) : userIdOf(s) !== undefined && !isHash(userIdOf(s)),
+        );
+        const allSha256 = aiSpans.length > 0 && badIdSpans.length === 0;
         results.push(
           allSha256
             ? makePrivacyResult(
                 "user-id-pseudonymous",
                 "required",
                 "pass",
-                "user.id is a 64-char hex digest.",
+                "user.id is a 64-char hex digest on every AI span.",
               )
             : makePrivacyResult(
                 "user-id-pseudonymous",
                 "required",
                 "fail",
-                `Expected 64-char hex user.id, got [${userIdVals.join(", ")}]`,
+                `Expected a 64-char hex user.id on every AI span, got [${badIdSpans.map((s) => `${s.op}: ${userIdOf(s) ?? "none"}`).join(", ")}]`,
+                badIdSpans.map((s) => s.span_id),
               ),
         );
       }

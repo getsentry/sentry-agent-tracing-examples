@@ -1,0 +1,31 @@
+row: chat
+column: python
+framework: pydantic-ai
+sdk: sentry-sdk
+sentry-project: chat-python-pydantic-ai
+agents: [support-assistant]
+entry: http
+baseline: [instrument.py]
+scenarios:
+  two-turns:
+    run: uv run --no-sync python scenario.py two-turns
+    turns: 3
+  tool-failure:
+    run: uv run --no-sync python scenario.py tool-failure
+    turns: 1
+  provider-error:
+    run: uv run --no-sync python scenario.py provider-error
+    turns: 1
+    modes: [emulated]
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+expected-failures:
+  - check: transcript-has-user-message
+    ledger: no-input-messages
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type

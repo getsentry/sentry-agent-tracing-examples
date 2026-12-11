@@ -1,0 +1,38 @@
+row: classifier
+column: python
+framework: typesafe
+sdk: sentry-sdk
+sentry-project: classifier-python-typesafe
+agents: [billing-agent, technical-agent]
+entry: http
+baseline: [instrument.py]
+scenarios:
+  route:
+    run: uv run --no-sync python scenario.py route
+    turns: 1
+  out-of-scope:
+    run: uv run --no-sync python scenario.py out-of-scope
+    turns: 1
+  provider-error:
+    run: uv run --no-sync python scenario.py provider-error
+    turns: 1
+    modes: [emulated]
+  scrub-probe:
+    run: uv run --no-sync python scenario.py scrub-probe
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+  decisions:
+    env: TYPESAFE_BASE_URL
+    url: https://openrouter.ai/api
+privacy:
+  - pattern: pii-redaction
+    on: scrub-probe
+    seeded: ["jane.doe@example.com", "4242 4242 4242 4242", "415-555-0132"]
+expected-failures:
+  - check: transcript-has-user-message
+    ledger: no-input-messages

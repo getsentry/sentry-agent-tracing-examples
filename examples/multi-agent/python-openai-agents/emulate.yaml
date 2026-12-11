@@ -1,0 +1,60 @@
+delegate:
+  rules:
+    - id: to-flights
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: transfer_to_flight_agent }
+      reply: [{ type: tool_call, name: transfer_to_flight_agent, arguments: {} }]
+    - id: find-flight
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: find_flight }
+      reply: [{ type: tool_call, name: find_flight, arguments: { city: Lisbon } }]
+    - id: to-hotels
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: transfer_to_hotel_agent }
+      reply: [{ type: tool_call, name: transfer_to_hotel_agent, arguments: {} }]
+    - id: find-hotel
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: find_hotel }
+      reply: [{ type: tool_call, name: find_hotel, arguments: { city: Lisbon } }]
+    - id: answer
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: find_hotel }
+      reply: [{ type: text, text: "Flight AC 218 leaves on Dec 18 for $412. Hotel Acme has a room for $120 a night." }]
+
+tool-failure:
+  rules:
+    - id: to-flights
+      times: 1
+      match: { textContains: "BK-404", tool: transfer_to_flight_agent }
+      reply: [{ type: tool_call, name: transfer_to_flight_agent, arguments: {} }]
+    - id: cancel
+      times: 1
+      match: { textContains: "BK-404", tool: cancel_booking }
+      reply: [{ type: tool_call, name: cancel_booking, arguments: { booking_id: "BK-404" } }]
+    - id: cancel-failed
+      times: 1
+      match: { textContains: "BK-404", tool: cancel_booking }
+      reply: [{ type: text, text: "I couldn't find a booking with the number BK-404." }]
+
+opted-out:
+  rules:
+    - id: to-flights
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: transfer_to_flight_agent }
+      reply: [{ type: tool_call, name: transfer_to_flight_agent, arguments: {} }]
+    - id: find-flight
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: find_flight }
+      reply: [{ type: tool_call, name: find_flight, arguments: { city: Lisbon } }]
+    - id: to-hotels
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: transfer_to_hotel_agent }
+      reply: [{ type: tool_call, name: transfer_to_hotel_agent, arguments: {} }]
+    - id: find-hotel
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: find_hotel }
+      reply: [{ type: tool_call, name: find_hotel, arguments: { city: Lisbon } }]
+    - id: answer
+      times: 1
+      match: { textContains: "trip to Lisbon", tool: find_hotel }
+      reply: [{ type: text, text: "Flight AC 218 leaves on Dec 18 for $412. Hotel Acme has a room for $120 a night." }]

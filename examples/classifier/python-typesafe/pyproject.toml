@@ -1,0 +1,18 @@
+[project]
+name = "classifier-python-typesafe"
+version = "0.1.0"
+description = "A FastAPI store assistant on pydantic-ai, traced by Sentry"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.167.0",
+    "pydantic-ai-slim[openrouter]>=2.80.0",
+    "sentry-sdk>=3.1.0",
+    "typesafe-sdk>=0.7.6",
+    "uvicorn>=0.40.0",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28.0"]
+
+[tool.uv]
+package = false

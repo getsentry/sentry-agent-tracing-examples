@@ -1,0 +1,39 @@
+two-turns:
+  rules:
+    - id: hoodie-search
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: false }
+      reply: [{ type: tool_call, name: search_products, arguments: { query: hoodie } }]
+    - id: hoodie-found
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: true }
+      reply: [{ type: text, text: "We have the Acme Hoodie, a heavyweight fleece hoodie." }]
+    - id: hoodie-price
+      times: 1
+      match: { textContains: "How much is the hoodie" }
+      reply: [{ type: text, text: "The Acme Hoodie is $50.00." }]
+    - id: order-lookup
+      times: 1
+      match: { textContains: "Where is my order 1042", hasToolResult: false }
+      reply: [{ type: tool_call, name: get_order, arguments: { order_id: "1042" } }]
+    - id: order-found
+      times: 1
+      match: { textContains: "Where is my order 1042", hasToolResult: true }
+      reply: [{ type: text, text: "Order 1042, your Acme Mug, has shipped." }]
+
+tool-failure:
+  rules:
+    - id: refund-call
+      times: 1
+      match: { textContains: "refund order 1029", hasToolResult: false }
+      reply: [{ type: tool_call, name: refund_order, arguments: { order_id: "1029" } }]
+    - id: refund-failed
+      times: 1
+      match: { textContains: "refund order 1029", hasToolResult: true }
+      reply: [{ type: text, text: "I'm sorry, order 1029 has no payment on file, so I can't refund it." }]
+
+provider-error:
+  rules:
+    - id: openrouter-500
+      match: { model: "*" }
+      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }

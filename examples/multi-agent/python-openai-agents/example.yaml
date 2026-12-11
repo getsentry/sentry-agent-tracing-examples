@@ -1,0 +1,35 @@
+row: multi-agent
+column: python
+framework: openai-agents
+sdk: sentry-sdk
+sentry-project: multi-agent-python-openai-agents
+agents: [trip-planner, flight-agent, hotel-agent]
+entry: http
+baseline: [instrument.py]
+scenarios:
+  delegate:
+    run: uv run --no-sync python scenario.py delegate
+    turns: 1
+  tool-failure:
+    run: uv run --no-sync python scenario.py tool-failure
+    turns: 1
+  opted-out:
+    run: uv run --no-sync python scenario.py opted-out
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: drop-opted-out
+    off: opted-out
+    on: delegate
+    seeded: ["user-ada-1001"]
+expected-failures:
+  - check: transcript-has-user-message
+    ledger: no-input-messages
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type

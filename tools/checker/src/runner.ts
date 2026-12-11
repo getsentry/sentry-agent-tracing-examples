@@ -5,7 +5,7 @@ import path from "node:path";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
-import { CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
+import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import { isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan } from "./evaluator/tree.ts";
 import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
@@ -107,7 +107,8 @@ function asPlainObj(v: unknown): Record<string, unknown> | undefined {
 function hasRedactionMetadata(metaEntry: unknown): boolean {
   const root = asPlainObj(metaEntry);
   if (!root) return false;
-  const targets = [root, asPlainObj(root[""])].filter(
+  const value = asPlainObj(asPlainObj(root.meta)?.value);
+  const targets = [root, asPlainObj(root[""]), asPlainObj(value?.[""])].filter(
     (t): t is Record<string, unknown> => Boolean(t),
   );
   for (const target of targets) {
@@ -242,7 +243,7 @@ export async function verifyServerScrubbingReadback(
     ? parsed.host.replace(/^[^.]+\.ingest\./, "")
     : parsed.host;
   const apiOrigin = (options.apiBaseUrl ?? process.env.SENTRY_BASE_URL ?? `https://${hostBase}`).replace(/\/+$/, "");
-  const retryDelayMs = options.retryDelayMs ?? 1500;
+  const retryDelayMs = options.retryDelayMs ?? 10_000;
 
   let verifiedSpanCount = 0;
 
@@ -251,7 +252,7 @@ export async function verifyServerScrubbingReadback(
     let spanVerified = false;
     let lastMissingDetail = "";
 
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       try {
         const res = await fetch(url, {
           headers: { authorization: `Bearer ${token}` },
@@ -272,7 +273,7 @@ export async function verifyServerScrubbingReadback(
               bodyObj?.itemId ?? bodyObj?.item_id ?? bodyObj?.span_id ?? bodyObj?.spanId;
             if (bodyObj && returnedId === spanId) {
               const missingOrUnproven = [...expectedKeys].filter(
-                (attrKey) => !traceItemAttrShowsMasking(bodyObj, attrKey),
+                (attrKey) => !traceItemAttrShowsMasking(bodyObj, CONTENT_ATTRIBUTE_STORED_AS[attrKey] ?? attrKey),
               );
               if (missingOrUnproven.length === 0) {
                 verifiedSpanCount++;
@@ -288,7 +289,7 @@ export async function verifyServerScrubbingReadback(
       } catch {
         // retry shortly while ingestion indexes trace items
       }
-      if (attempt < 4 && retryDelayMs > 0) {
+      if (attempt < 11 && retryDelayMs > 0) {
         await new Promise((r) => setTimeout(r, retryDelayMs));
       }
     }
@@ -824,7 +825,11 @@ export async function checkCell(
         },
       );
 
-      if (options.mode === "live" && liveDsnRaw && evaluation.didHappen) {
+      // A user who opted out sends nothing, so there is nothing to read back.
+      const sendsNothing = manifest.privacy.some(
+        (p) => p.pattern === "drop-opted-out" && p.off === scenario.name,
+      );
+      if (options.mode === "live" && liveDsnRaw && evaluation.didHappen && !sendsNothing) {
         const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture);
         evaluation.checks.push({
           id: "live-sentry-readback",

@@ -1,0 +1,65 @@
+- id: drop-opted-out
+  what: Returns a sample rate of 0 from traces_sampler for users who opted out, and ignores the health check.
+  why: Implements privacy pattern 6. Which users opted out is this app's own data.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [opted-out-sends-nothing, opted-in-sends]
+  since: 2026-12-11
+
+- id: no-raw-user
+  what: Turns off data_collection.user_info, so the SDK records no IP address.
+  why: Implements privacy pattern 6. sentry-sdk 3.1.0 records each request's IP address by default.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [user-id-pseudonymous]
+  since: 2026-12-11
+
+- id: hashed-user
+  what: Sets the user to a SHA-256 hash of the signed-in user's id.
+  why: Implements privacy pattern 6. Only this app knows who is signed in.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [user-id-pseudonymous]
+  since: 2026-12-11
+
+- id: user-on-spans
+  what: Repeats the hashed id as a user.id attribute on the isolation scope.
+  why: With data_collection.user_info off, sentry-sdk 3.1.0 also leaves out of spans the user that the app set itself with set_user.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-user-info-drops-set-user.md
+  status: worked-around
+  checks: [user-id-pseudonymous]
+  since: 2026-12-11
+
+- id: conversation-id
+  what: Calls set_conversation_id with the trip's id.
+  why: Defines one trip request as one Sentry Conversation, across all three agents.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-11
+
+- id: no-input-messages
+  what: Leaves gen_ai.input.messages unset on model-call spans.
+  why: The OpenAI Agents integration still writes the deprecated gen_ai.request.messages (sentry-sdk 3.1.0).
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-deprecated-ai-attributes.md
+  status: visible
+  checks: [transcript-has-user-message, no-deprecated-attributes]
+  since: 2026-12-11
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on failed execute_tool spans.
+  why: The OpenAI Agents integration sets the span's error status but no error.type (sentry-sdk 3.1.0).
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-11
