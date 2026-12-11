@@ -197,7 +197,8 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           "factory.command_id": commandId,
         });
       }
-      await this.#commit(step, `${entry.command.kind}: ${result.kind}`, undefined, { fromAlarm: true });
+      const why = "reason" in result && result.reason ? ` - ${String(result.reason).slice(0, 300)}` : "";
+      await this.#commit(step, `${entry.command.kind}: ${result.kind}${why}`, undefined, { fromAlarm: true });
       if (entry.command.kind === "open_pr" && result.kind === "ack") {
         await this.#deliverEarlyCi();
       }
