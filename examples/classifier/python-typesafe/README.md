@@ -8,7 +8,7 @@ Only a decision API produces Sentry's `gen_ai.decide` span. A classifier built o
 
 ## Scenarios
 
-Run one with `uv run python scenario.py <name>`. It starts the app, sends one email, and stops the app.
+`scenario.py` starts the app, sends one email, and stops the app.
 
 - **`route`** (1 turn): a customer was charged twice. Expected: the billing agent answers, and the reply gets a score.
 - **`out-of-scope`** (1 turn): someone asks for a banana bread recipe. Expected: no agent runs, and a fixed reply goes out.
@@ -34,6 +34,8 @@ Run one with `uv run python scenario.py <name>`. It starts the app, sends one em
    ```bash
    pnpm --dir tools/checker live examples/classifier/python-typesafe
    ```
+
+Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
 Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
 
@@ -64,7 +66,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - **SDK:** `sentry-sdk` 3.1.0
 - **Result:** `PASS` (3 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0006 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `4152d15`
 - **Traces** (in `sentry-developer-experience/classifier-python-typesafe`):
   - `route`: [f1255c7f](https://sentry-developer-experience.sentry.io/explore/traces/trace/f1255c7f0043458795b1773dc7834d27/) (conversation `ticket-b8b98138`)
   - `out-of-scope`: [f9c71d9e](https://sentry-developer-experience.sentry.io/explore/traces/trace/f9c71d9ebe5c4574b9810760c31de954/) (`ticket-50ef4180`)

@@ -11,6 +11,9 @@ See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-
 | [`examples/chat/js-ai-sdk/`](examples/chat/js-ai-sdk/) | Vercel AI SDK 7 + Next.js 16 | Migrated (Wave 0) | Acme Store shopping assistant with automatic Knex SQLite DB spans, tool failures, and `per-customer-opt-out` ZDR privacy pattern. |
 | [`examples/channel-bot/js-eve/`](examples/channel-bot/js-eve/) | eve 1.10 | Migrated (Wave 1), live run pending | Mealbot, a DoorDash ordering Slack bot: threads as conversations across restarts, and the `per-channel-audience` privacy pattern. |
 | [`examples/background/js-flue/`](examples/background/js-flue/) | Flue 2.3 | Migrated (Wave 1), live run pending | A pull request reviewer run by GitHub Actions: a lead agent and two subagents, one trace per run, delivered before the CLI exits. |
+| [`examples/chat/python-pydantic-ai/`](examples/chat/python-pydantic-ai/) | pydantic-ai + FastAPI | Added (Wave 2) | Acme Store support agent over SQLite. |
+| [`examples/classifier/python-typesafe/`](examples/classifier/python-typesafe/) | TypeSafe + pydantic-ai | Added (Wave 2) | An email inbox that decides, routes, answers and scores, and the `pii-redaction` privacy pattern. |
+| [`examples/multi-agent/python-openai-agents/`](examples/multi-agent/python-openai-agents/) | OpenAI Agents SDK | Added (Wave 2) | A travel desk of three agents with handoffs, and the `drop-opted-out` privacy pattern. |
 
 ## Existing demos (being migrated into `examples/`)
 
