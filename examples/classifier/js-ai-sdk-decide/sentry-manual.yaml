@@ -1,0 +1,27 @@
+- id: conversation-id
+  what: Calls Sentry.setConversationId with the ticket id.
+  why: Defines one support ticket as one Sentry Conversation, so its decisions and its agent's reply show together.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary, judge-after-agent]
+  since: 2026-12-11
+
+- id: no-agent-name
+  what: Leaves gen_ai.agent.name unset on the agents' spans.
+  why: "@sentry/node 11.26.0 does not read the id of an AI SDK ToolLoopAgent, so the billing and technical agents look the same."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: visible
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-11
+
+- id: flush-on-exit
+  what: Calls Sentry.close when the process is told to stop.
+  why: "@sentry/node 11.26.0 sends spans in batches and does not send the last batch on SIGTERM, so a deploy or a stopped server would lose them."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [ai-spans-have-operation, model-calls-complete]
+  since: 2026-12-11

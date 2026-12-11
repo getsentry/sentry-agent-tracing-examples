@@ -1,0 +1,29 @@
+row: multi-agent
+column: js
+framework: mastra
+sdk: "@sentry/node"
+sentry-project: multi-agent-js-mastra
+agents: [event-planner, venue-agent, catering-agent]
+entry: http
+baseline: [instrument.mjs]
+scenarios:
+  delegate:
+    run: pnpm scenario delegate
+    turns: 1
+  tool-failure:
+    run: pnpm scenario tool-failure
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+expected-failures:
+  - check: one-span-per-model-call
+    ledger: one-chat-span-per-agent
+  - check: transcript-has-user-message
+    ledger: message-format
+  - check: agent-name-on-children
+    ledger: no-agent-name-on-tools
+    missing: gen_ai.agent.name

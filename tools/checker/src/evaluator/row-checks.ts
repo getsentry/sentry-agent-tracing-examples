@@ -527,19 +527,25 @@ function validateSingleAnswer(
     }
   }
 
-  if (q.type === "noul") {
+  // TypeSafe calls a yes/no question "noul" and answers { noul }; the AI SDK calls it "boolean" and answers { probability }.
+  if (q.type === "noul" || q.type === "boolean") {
     if (ansRec && typeof ansRec.noul === "number") {
       if (!Number.isFinite(ansRec.noul) || ansRec.noul < 0 || ansRec.noul > 1) {
         return `${spanId}: noul probability "${ansRec.noul}" must be between 0 and 1`;
       }
       return undefined;
     }
+    if (ansRec && typeof ansRec.probability === "number") {
+      return ansRec.probability >= 0 && ansRec.probability <= 1
+        ? undefined
+        : `${spanId}: probability "${ansRec.probability}" must be between 0 and 1`;
+    }
     const boolOrNum = ansRec ? (ansRec.answer ?? ansRec.value ?? ansRec.result) : ans;
     if (typeof boolOrNum === "boolean") return undefined;
     if (typeof boolOrNum === "number" && Number.isFinite(boolOrNum) && boolOrNum >= 0 && boolOrNum <= 1) {
       return undefined;
     }
-    return `${spanId}: question "${qLabel}" (noul) missing valid probability/boolean answer`;
+    return `${spanId}: question "${qLabel}" (${q.type}) missing valid probability/boolean answer`;
   }
 
   if (q.type === "score") {

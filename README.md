@@ -14,6 +14,8 @@ See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-
 | [`examples/chat/python-pydantic-ai/`](examples/chat/python-pydantic-ai/) | pydantic-ai + FastAPI | Added (Wave 2) | Acme Store support agent over SQLite. |
 | [`examples/classifier/python-typesafe/`](examples/classifier/python-typesafe/) | TypeSafe + pydantic-ai | Added (Wave 2) | An email inbox that decides, routes, answers and scores, and the `pii-redaction` privacy pattern. |
 | [`examples/multi-agent/python-openai-agents/`](examples/multi-agent/python-openai-agents/) | OpenAI Agents SDK | Added (Wave 2) | A travel desk of three agents with handoffs, and the `drop-opted-out` privacy pattern. |
+| [`examples/classifier/js-ai-sdk-decide/`](examples/classifier/js-ai-sdk-decide/) | Vercel AI SDK 7 + Fastify | Added (Wave 2) | An email inbox that decides, routes, answers and scores. |
+| [`examples/multi-agent/js-mastra/`](examples/multi-agent/js-mastra/) | Mastra + Fastify | Added (Wave 2) | An event planner that asks two other agents. |
 
 ## Existing demos (being migrated into `examples/`)
 
