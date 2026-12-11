@@ -52,7 +52,8 @@ try {
   if (response.ok) {
     if (reply.department !== scenario.department) throw new Error(`Expected department ${scenario.department}.`);
     if (!reply.reply) throw new Error("Expected a reply.");
-    if ((reply.department === null) !== (reply.score === null)) throw new Error("Expected a score for an agent's reply only.");
+    const scored = Number.isFinite(reply.score);
+    if (scored !== (scenario.department !== null)) throw new Error("Expected a score for an agent's reply only.");
   }
 } finally {
   app.kill();
