@@ -34,7 +34,7 @@ A Fastify app that sorts customer emails (`classifier` row, `js` column), with t
 
 Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
+Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` check may fail. Each live scenario prints two trace ids; the first is only the startup health check. What each trace holds:
 
 - `route`: `http.server POST /emails` → `decide typesafe/jev-1.13`, then `invoke_agent`, then a second `decide`. In Sentry, **Explore → Conversations** shows both decisions with their probabilities.
 - `out-of-scope`: one `decide` span with ok status, no agent span, no error.
@@ -55,7 +55,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - **SDK:** `@sentry/node` 11.26.0
 - **Result:** `PASS` (2 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0003 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `e8aee26`
 - **Traces** (in `sentry-developer-experience/classifier-js-ai-sdk-decide`):
   - `route`: [0ba5fedf](https://sentry-developer-experience.sentry.io/explore/traces/trace/0ba5fedf34e1488b8e5b1784022eb71e/) (conversation `ticket-f11c2eb1`)
   - `out-of-scope`: [85c2fc9a](https://sentry-developer-experience.sentry.io/explore/traces/trace/85c2fc9aa8a8414699ddd6bb283a0ddf/) (conversation `ticket-3827b55a`)

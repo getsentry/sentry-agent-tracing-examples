@@ -33,7 +33,7 @@ A Fastify app with three Mastra agents (`multi-agent` row, `js` column). A plann
 
 Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
+Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` check may fail. Each live scenario prints two trace ids; the first is only the startup health check. What each trace holds:
 
 - `delegate`: `http.server POST /events` → `invoke_agent event-planner`, with `invoke_agent venue-agent` and `invoke_agent catering-agent` inside it, each under the `execute_tool` span that called it. All share one conversation.
 - `tool-failure`: the `execute_tool cancelVenue` span has error status, and the error is an issue in the same trace.
@@ -57,7 +57,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - **SDK:** `@sentry/node` 11.26.0
 - **Result:** `PASS` (2 scenarios). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0019 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `e8aee26`
 - **Traces** (in `sentry-developer-experience/multi-agent-js-mastra`):
   - `delegate`: [11a7d089](https://sentry-developer-experience.sentry.io/explore/traces/trace/11a7d089bd4d499380c19d6dc8053fe2/) (conversation `event-8405b560`)
   - `tool-failure`: [e306fe31](https://sentry-developer-experience.sentry.io/explore/traces/trace/e306fe31298043e892824228b96b067a/) (conversation `event-7df3350d`)
