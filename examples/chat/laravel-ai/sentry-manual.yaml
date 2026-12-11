@@ -18,7 +18,7 @@
   since: 2026-12-11
 
 - id: per-customer-opt-out
-  what: A before_send_transaction and before_send callback removes the prompts, replies, tool data and error messages from the requests of zero-retention customers.
+  what: before_send_transaction, before_send and before_send_log callbacks remove the prompts, replies, tool data, error messages and log text from the requests of zero-retention customers.
   why: Privacy pattern 2. The PHP SDK has no per-request content option (sentry-laravel 4.31.0).
   class: sdk
   owner: sentry-php

@@ -21,7 +21,8 @@ $scenarios = [
 $socket = stream_socket_server('tcp://127.0.0.1:0');
 $address = stream_socket_get_name($socket, false);
 fclose($socket);
-$app = new Process([PHP_BINARY, '-S', $address, '-t', 'public'], __DIR__);
+// LOG_STACK as in .env.example, which this run does not read.
+$app = new Process([PHP_BINARY, '-S', $address, '-t', 'public'], __DIR__, ['LOG_STACK' => 'single,sentry_logs']);
 $app->start(fn ($type, $output) => print $output);
 
 try {
