@@ -386,8 +386,9 @@ export function parseEnvelopeBuffer(buf: Buffer): ParsedEnvelope {
   }
   offset = headerLine.nextOffset;
 
+  let envelopeHeader: unknown;
   try {
-    parseJson(headerLine.line, "envelope header");
+    envelopeHeader = parseJson(headerLine.line, "envelope header");
   } catch {
     out.failures.push("Failed to parse Sentry envelope header.");
     return out;
@@ -448,6 +449,8 @@ export function parseEnvelopeBuffer(buf: Buffer): ParsedEnvelope {
 
     try {
       const itemBody = parseJson(payloadText, `item ${itemIndex} body`);
+      // sentry-php writes an event's id only in the envelope header.
+      if (itemType === "event" && isRecord(itemBody) && isRecord(envelopeHeader)) itemBody.event_id ??= envelopeHeader.event_id;
       parseItem(itemHeader, itemBody, out);
     } catch (error) {
       out.failures.push(

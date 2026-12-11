@@ -1,0 +1,65 @@
+two-turns:
+  rules:
+    - id: hoodie-search
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: false }
+      reply: [{ type: tool_call, name: SearchProducts, arguments: { query: hoodie } }]
+    - id: hoodie-found
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: true }
+      reply: [{ type: text, text: "We have the Acme Hoodie, a heavyweight fleece hoodie." }]
+    - id: hoodie-price
+      times: 1
+      match: { textContains: "How much is it?" }
+      reply: [{ type: text, text: "The Acme Hoodie is $50.00." }]
+    - id: order-lookup
+      times: 1
+      match: { textContains: "Where is my order 1042", hasToolResult: false }
+      reply: [{ type: tool_call, name: GetOrder, arguments: { order_id: "1042" } }]
+    - id: order-found
+      times: 1
+      match: { textContains: "Where is my order 1042", hasToolResult: true }
+      reply: [{ type: text, text: "Order 1042, your Acme Mug, has shipped." }]
+
+tool-failure:
+  rules:
+    - id: order-lookup
+      times: 1
+      match: { textContains: "refund it too", hasToolResult: false }
+      reply: [{ type: tool_call, name: GetOrder, arguments: { order_id: "1029" } }]
+    - id: refund-call
+      times: 1
+      match: { textContains: "refund it too", hasToolResult: true }
+      reply: [{ type: tool_call, name: RefundOrder, arguments: { order_id: "1029" } }]
+    - id: refund-failed
+      times: 1
+      match: { textContains: "refund it too", hasToolResult: true }
+      reply: [{ type: text, text: "I found order 1029, an Acme Hoodie, but I can't refund it because the payment service is not available." }]
+
+provider-error:
+  rules:
+    - id: openrouter-500
+      match: { model: "*" }
+      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
+
+zdr-tenant:
+  rules:
+    - id: hoodie-search
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: false }
+      reply: [{ type: tool_call, name: SearchProducts, arguments: { query: hoodie } }]
+    - id: hoodie-found
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: true }
+      reply: [{ type: text, text: "We have the Acme Hoodie, a heavyweight fleece hoodie." }]
+
+regular-tenant:
+  rules:
+    - id: hoodie-search
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: false }
+      reply: [{ type: tool_call, name: SearchProducts, arguments: { query: hoodie } }]
+    - id: hoodie-found
+      times: 1
+      match: { textContains: "Find me a hoodie", hasToolResult: true }
+      reply: [{ type: text, text: "We have the Acme Hoodie, a heavyweight fleece hoodie." }]

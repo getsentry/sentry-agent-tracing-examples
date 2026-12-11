@@ -1,0 +1,42 @@
+row: chat
+column: laravel
+framework: laravel-ai
+sdk: sentry/sentry-laravel
+sentry-project: chat-laravel-ai
+agents: [SupportAssistant]
+entry: http
+baseline: [config/sentry.php, bootstrap/app.php]
+scenarios:
+  two-turns:
+    run: php scenario.php two-turns
+    turns: 3
+  tool-failure:
+    run: php scenario.php tool-failure
+    turns: 1
+  provider-error:
+    run: php scenario.php provider-error
+    turns: 1
+    modes: [emulated]
+  zdr-tenant:
+    run: php scenario.php zdr-tenant
+    turns: 1
+  regular-tenant:
+    run: php scenario.php regular-tenant
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: per-customer-opt-out
+    off: zdr-tenant
+    on: regular-tenant
+    seeded: ["jane.doe@example.com"]
+expected-failures:
+  - check: failed-tool-is-error
+    ledger: failed-tool-lost
+    missing: error status
+  - check: transcript-has-user-message
+    ledger: failed-call-no-prompt

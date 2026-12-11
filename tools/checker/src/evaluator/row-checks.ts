@@ -670,22 +670,27 @@ export function evaluateRowChecks(
       // --- chat ---
       case "app-spans-under-tool": {
         const upstreamInfo = getUpstreamInfo(ctx);
+        const toolSpans = turnSpans.filter(isToolSpan);
+        const underTool = (s: CapturedSpan) => findAncestors(s, tree.byKey).some(isToolSpan);
+        // An app also queries its database outside its tools. Only a span that starts while a tool runs can be that tool's.
+        const startsDuringTool = (s: CapturedSpan) =>
+          toolSpans.some(
+            (t) => t.trace_id === s.trace_id && s.start_timestamp >= t.start_timestamp && s.start_timestamp <= t.timestamp,
+          );
         const candidateAppSpans = turnSpans.filter(
           (s) =>
-            isDbSpan(s) ||
-            (isHttpClientSpan(s) && !isModelApiHttpSpan(s, upstreamInfo)),
+            (isDbSpan(s) || (isHttpClientSpan(s) && !isModelApiHttpSpan(s, upstreamInfo))) &&
+            (underTool(s) || startsDuringTool(s)),
         );
         if (candidateAppSpans.length === 0) {
           if (scenarioName === "provider-error") {
             results.push(makeResult(def, "skipped", "No tool app spans expected in provider-error."));
           } else {
-            results.push(makeResult(def, "inconclusive", "No database or app HTTP spans captured inside AI turns."));
+            results.push(makeResult(def, "inconclusive", "No database or app HTTP spans captured while a tool ran."));
           }
           break;
         }
-        const outsideTool = candidateAppSpans.filter(
-          (s) => !findAncestors(s, tree.byKey).some(isToolSpan),
-        );
+        const outsideTool = candidateAppSpans.filter((s) => !underTool(s));
         results.push(
           outsideTool.length === 0
             ? makeResult(def, "pass", `All ${candidateAppSpans.length} app DB/HTTP span(s) descend from execute_tool.`, candidateAppSpans.map((s) => s.span_id))
