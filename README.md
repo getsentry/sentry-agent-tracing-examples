@@ -4,7 +4,7 @@ Example AI-agent apps across agent types and languages that show how Sentry trac
 
 ## Matrix cells and manual instrumentation ledger
 
-See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-table.md) and product questions in [`docs/system/decisions.md`](docs/system/decisions.md).
+See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-table.md) and product questions in [`docs/system/decisions.md`](docs/system/decisions.md). For what each example gets from Sentry out of the box, across traces, errors, logs and metrics, and what it adds, see [`docs/sentry-coverage.md`](docs/sentry-coverage.md).
 
 | Cell | Framework | Status | Description |
 | --- | --- | --- | --- |
