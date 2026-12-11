@@ -1,0 +1,38 @@
+- id: conversation-id
+  what: Calls Sentry.setConversationId with the event id.
+  why: Defines one customer's event as one Sentry Conversation, shared by the planner and the agents it asks.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-11
+
+- id: one-chat-span-per-agent
+  what: Leaves each agent with one gen_ai.chat span for its whole run, however many model calls it made.
+  why: "@sentry/node 11.26.0 maps Mastra's model_generation span, which covers every step of an agent's loop, and drops the model_step and model_inference spans below it. The tools and the subagents therefore sit inside their parent's chat span."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/mastra-model-call-spans.md
+  status: visible
+  checks: [one-span-per-model-call]
+  since: 2026-12-11
+
+- id: message-format
+  what: Leaves gen_ai.input.messages and gen_ai.output.messages in Mastra's own shape.
+  why: "@sentry/node 11.26.0 writes Mastra's span input and output as they are: a plain string or {messages:[...]} for the input and {text, files} for the output, instead of a list of messages with roles."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/mastra-message-format.md
+  status: visible
+  checks: [transcript-has-user-message]
+  since: 2026-12-11
+
+- id: no-agent-name-on-tools
+  what: Leaves gen_ai.agent.name unset on execute_tool spans.
+  why: "@sentry/node 11.26.0 sets the agent name only on Mastra's agent and model spans."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/mastra-tool-agent-name.md
+  status: visible
+  checks: [agent-name-on-children]
+  since: 2026-12-11

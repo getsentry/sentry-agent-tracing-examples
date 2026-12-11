@@ -1,0 +1,47 @@
+delegate:
+  rules:
+    - id: ask-both
+      times: 1
+      match: { textContains: "Plan a party", tool: agent-venueAgent }
+      reply:
+        - { type: tool_call, name: agent-venueAgent, arguments: { prompt: "Find a venue for 40 guests on Dec 18." } }
+        - { type: tool_call, name: agent-cateringAgent, arguments: { prompt: "Find food for 40 guests on Dec 18." } }
+    - id: find-venue
+      times: 1
+      match: { textContains: "Find a venue", tool: findVenue }
+      reply: [{ type: tool_call, name: findVenue, arguments: { guests: 40 } }]
+    - id: venue-found
+      times: 1
+      match: { textContains: "Find a venue", tool: findVenue }
+      reply: [{ type: text, text: "Harbour Hall holds 40 guests for $900." }]
+    - id: find-caterer
+      times: 1
+      match: { textContains: "Find food", tool: findCaterer }
+      reply: [{ type: tool_call, name: findCaterer, arguments: { guests: 40 } }]
+    - id: caterer-found
+      times: 1
+      match: { textContains: "Find food", tool: findCaterer }
+      reply: [{ type: text, text: "Acme Kitchen serves 40 guests for $1,200." }]
+    - id: answer
+      times: 1
+      match: { textContains: "Plan a party", tool: agent-venueAgent }
+      reply: [{ type: text, text: "Harbour Hall is free on Dec 18 for $900. Acme Kitchen serves 40 guests for $1,200." }]
+
+tool-failure:
+  rules:
+    - id: ask-venue
+      times: 1
+      match: { textContains: "cancel my venue", tool: agent-venueAgent }
+      reply: [{ type: tool_call, name: agent-venueAgent, arguments: { prompt: "Cancel the venue booking BK-404." } }]
+    - id: cancel
+      times: 1
+      match: { textContains: "Cancel the venue booking", tool: cancelVenue }
+      reply: [{ type: tool_call, name: cancelVenue, arguments: { bookingId: "BK-404" } }]
+    - id: cancel-failed
+      times: 1
+      match: { textContains: "Cancel the venue booking", tool: cancelVenue }
+      reply: [{ type: text, text: "There is no booking BK-404." }]
+    - id: answer
+      times: 1
+      match: { textContains: "cancel my venue", tool: agent-venueAgent }
+      reply: [{ type: text, text: "I couldn't find a booking with the number BK-404." }]
