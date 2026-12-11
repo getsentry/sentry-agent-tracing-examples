@@ -13,6 +13,6 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`classifier/js-ai-sdk-decide`](../../examples/classifier/js-ai-sdk-decide/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 3 (2 / 0 / 0 / 1) | 16 | 2 |
 | [`classifier/laravel-ai-classify`](../../examples/classifier/laravel-ai-classify/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 1 | 2 | 3 (1 / 2 / 0 / 0) | 17 | 1 |
 | [`classifier/python-typesafe`](../../examples/classifier/python-typesafe/) | `sentry-sdk` | `3.1.0` | no | 13 | 2 | 5 (2 / 3 / 0 / 0) | 18 | 1 |
-| [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.23.0` | yes (`withSentry`) | 24 | 46 | 9 (5 / 3 / 0 / 1) | — | 0 |
+| [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 24 | 46 | 9 (5 / 3 / 0 / 1) | — | 0 |
 | [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 12 | 3 |
 | [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 2 | 13 | 7 (4 / 3 / 0 / 0) | 15 | 2 |
