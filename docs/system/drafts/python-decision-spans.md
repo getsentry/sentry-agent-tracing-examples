@@ -5,7 +5,7 @@
 
 ## Summary
 
-- `TypeSafeIntegration` is opt-in (sentry-sdk 3.1.0). Every other AI integration with a detectable library turns itself on, and in JavaScript the same integration is on by default since 11.1.0. An app that installs `typesafe-sdk` gets no `gen_ai.decide` spans until someone finds the option.
+- `TypeSafeIntegration` is opt-in (sentry-sdk 3.1.0). It supports `typesafe-sdk` 0.7 and later but is missing from the list of integrations that turn themselves on. In JavaScript the same integration is on by default since 11.1.0. An app that installs `typesafe-sdk` gets no `gen_ai.decide` spans until someone finds the option.
 - OpenAI's and Google's `decisions.create`, and pydantic-ai's decision models, produce no `gen_ai.decide` spans in Python. The JavaScript SDK covers the first two (11.8.0 and 11.14.0).
 
 ## Expected behavior
