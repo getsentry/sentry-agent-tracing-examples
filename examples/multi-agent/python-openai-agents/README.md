@@ -11,6 +11,7 @@ A FastAPI app with three agents on the OpenAI Agents SDK (`multi-agent` row, `py
 - **`delegate`** (1 turn): plan a flight and a hotel. Expected: all three agents run, and the hotel agent answers.
 - **`tool-failure`** (1 turn): cancel booking `BK-404`, which does not exist, so the flight agent's `cancel_booking` raises `KeyError`.
 - **`opted-out`** (1 turn): the same message as `delegate`, from a user who opted out.
+- **`opted-out-error`** (1 turn, emulated only): the same user, but the model API returns HTTP 500, so the app answers 500.
 
 ## Entry points
 
@@ -39,6 +40,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - `delegate`: `http.server /trips` → `invoke_agent trip-planner`, then `flight-agent`, then `hotel-agent`, side by side. `subagent-nested` is skipped for that reason: a handoff ends one agent before the next starts. Every span's `user.id` is a 64-character hash.
 - `tool-failure`: the `execute_tool cancel_booking` span has error status.
 - `opted-out`: nothing at all. The app answers as usual.
+- `opted-out-error`: nothing at all, not even the error.
 
 ## Gaps
 
@@ -50,7 +52,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 - `tracing_disabled=True` in `travel_desk.py` turns off the OpenAI Agents SDK's own tracing, which uploads to OpenAI. Sentry's tracing does not need it.
 - `ignore_spans` matches a span's name as it starts, before FastAPI gives it the route name. So the health check is matched by its `url.path` attribute.
-- `traces_sampler` stops an opted-out user's traces, not their errors.
+- `traces_sampler` stops an opted-out user's traces, not their errors or logs, so `before_send` and `before_send_log` drop those. The error's local variables would also carry the whole prompt, so they are off for everyone.
 
 ## Last live run
 
