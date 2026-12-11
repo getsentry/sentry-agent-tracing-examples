@@ -4,33 +4,41 @@
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
 import { DurableObject } from "cloudflare:workers";
 import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
+import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgress, type SandboxEgressProps } from "./sandbox-egress.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PI_ENV = "/usr/local/bin/pi-env";
+/** The ticket's repository and branch, saved so a restarted container gets the same proxy. */
+const TARGET_KEY = "target";
 const decoder = new TextDecoder();
 
 export interface PrepareSandboxInput {
   readonly repo: string;
   readonly branch: string;
+  /** The ticket's branch is already on the remote: start from it, not from the default branch. */
+  readonly resumeBranch: boolean;
 }
 
 export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
   /**
    * Starts the container and checks the repository out on the ticket's branch. Safe to call
    * twice: an existing checkout is kept, so a resent command doesn't lose the fixer's work.
-   * The clone is public over HTTPS for now; the GitHub App's git proxy arrives in PR 3c.
+   * Git goes through the proxy in sandbox-egress.ts; the sandbox holds no token.
    */
   async prepare(input: PrepareSandboxInput): Promise<void> {
     if (!/^[\w.-]+\/[\w.-]+$/.test(input.repo) || !/^[\w./-]+$/.test(input.branch)) {
       throw new Error(`Refusing repo ${input.repo} or branch ${input.branch}`);
     }
+    await this.ctx.storage.put(TARGET_KEY, { repo: input.repo, branch: input.branch } satisfies SandboxEgressProps);
+    const from = input.resumeBranch ? `origin/${input.branch}` : "HEAD";
     const script = [
       "set -eu",
-      `if [ ! -d ${REPO_DIR}/.git ]; then git clone --quiet https://github.com/${input.repo}.git ${REPO_DIR}; fi`,
+      `if [ -d ${REPO_DIR}/.git ]; then exit 0; fi`,
+      `git clone --quiet http://${GIT_PROXY_HOST}/${input.repo}.git ${REPO_DIR}`,
       `cd ${REPO_DIR}`,
       `git config user.name "coding-factory" && git config user.email "coding-factory@users.noreply.github.com"`,
-      `git rev-parse --verify --quiet ${input.branch} >/dev/null || git checkout --quiet -b ${input.branch}`,
-      `git checkout --quiet ${input.branch}`,
+      `start=$(git rev-parse --verify --quiet ${from} || git rev-parse HEAD)`,
+      `git checkout --quiet --no-track -B ${input.branch} "$start"`,
     ].join("\n");
     const result = await this.#exec(["sh", "-c", script]);
     if (result.exitCode !== 0) {
@@ -59,6 +67,28 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     }
   }
 
+  /**
+   * Pushes a commit to the ticket's branch. False when the sandbox doesn't have the commit, as
+   * after a restart. A person's newer commit on the branch is never overwritten (the lease).
+   */
+  async push(commitSha: string): Promise<boolean> {
+    if (!/^[0-9a-f]{40}$/.test(commitSha)) {
+      throw new Error(`Refusing commit ${commitSha}`);
+    }
+    const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
+    const has = target && (await this.#exec(["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]));
+    if (!target || has?.exitCode !== 0) {
+      return false;
+    }
+    const remote = `refs/heads/${target.branch}`;
+    const push = ["git", "-C", REPO_DIR, "push", "--quiet", `--force-with-lease=${remote}`, "origin", `${commitSha}:${remote}`];
+    const result = await this.#exec(push);
+    if (result.exitCode !== 0) {
+      throw new Error(`Pushing ${target.branch} failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+    }
+    return true;
+  }
+
   /** Stops the container; its checkout is gone with it. */
   async stop(): Promise<void> {
     const container = this.ctx.container;
@@ -76,7 +106,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     if (!daemonToken || !/^[0-9a-f]+$/.test(daemonToken)) {
       return new Response("daemonToken must be hex", { status: 400 });
     }
-    const process = await this.#container().exec([PI_ENV, "serve", "--token", daemonToken], {
+    const process = await (await this.#container()).exec([PI_ENV, "serve", "--token", daemonToken], {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -106,7 +136,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  #container(): Container {
+  async #container(): Promise<Container> {
     const container = this.ctx.container;
     if (!container) {
       throw new Error("SandboxObject has no container binding");
@@ -116,14 +146,29 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       if (!image) {
         throw new Error(`No SandboxImage image; found ${Object.keys(container.images).join(", ")}`);
       }
-      // Internet is on for the public clone; PR 3c locks egress down to the git proxy.
-      container.start({ image, entrypoint: ["sleep", "infinity"], enableInternet: true });
+      const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
+      if (!target) {
+        throw new Error("The sandbox has no repository yet; prepare it first");
+      }
+      const { SandboxEgress: egress } = this.ctx.exports as unknown as {
+        SandboxEgress: (options: { props: SandboxEgressProps }) => Fetcher & SandboxEgress;
+      };
+      const route = egress({ props: target });
+      await container.interceptOutboundHttp(GIT_PROXY_HOST, route);
+      await container.interceptOutboundHttps(NPM_REGISTRY_HOST, route);
+      // No internet: only those two hosts, through sandbox-egress.ts.
+      container.start({
+        image,
+        entrypoint: ["sleep", "infinity"],
+        enableInternet: false,
+        env: { NODE_EXTRA_CA_CERTS: "/etc/cloudflare/certs/cloudflare-containers-ca.crt" },
+      });
     }
     return container;
   }
 
   async #exec(argv: string[]): Promise<{ readonly exitCode: number; readonly output: string }> {
-    const process = await this.#container().exec(argv, { stdout: "pipe", stderr: "pipe" });
+    const process = await (await this.#container()).exec(argv, { stdout: "pipe", stderr: "pipe" });
     let output = "";
     await Promise.all([
       pump(process.stdout!, (chunk) => (output += decoder.decode(chunk))),

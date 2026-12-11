@@ -1,11 +1,6 @@
-import type {
-  CommandId,
-  DeliveryId,
-  PullRequestStatus,
-  RepoFactoryGuide,
-  TicketKey,
-} from "../core/factory-types.ts";
-import type { RawWebhookRequest } from "./ticket-source.ts";
+// Where the code lives and changes are reviewed (PRD 8, `defineForge`). GitHub is the only
+// forge today (src/runtime/github-forge.ts).
+import type { DeliveryId, PullRequestStatus } from "../core/factory-types.ts";
 
 /** Verified pull request or CI webhook decoded by a CodeForge implementation. */
 export type VerifiedForgeWebhook =
@@ -50,36 +45,41 @@ export interface ForgePullRequestSnapshot {
   readonly status: PullRequestStatus;
   readonly prNumber?: number;
   readonly prUrl?: string;
-  readonly headBranch: string;
 }
 
-/** Parameters for idempotently opening a draft pull request for a ticket branch. */
-export interface OpenDraftPullRequestInput {
-  readonly ticketKey: TicketKey;
+/** A failed call to a forge: `retryable` may pass later; `needs_you` won't until a person acts. */
+export class ForgeCallError extends Error {
+  constructor(
+    readonly retry: "retryable" | "needs_you",
+    readonly reason: string,
+    readonly status?: number,
+  ) {
+    super(reason);
+    this.name = "ForgeCallError";
+  }
+}
+
+/** The branch a ticket's change is on. */
+export interface TicketBranch {
   readonly repo: string;
   readonly branch: string;
-  readonly baseBranch: string;
+}
+
+export interface OpenPullRequestInput extends TicketBranch {
   readonly title: string;
   readonly body: string;
-  readonly commandId: CommandId;
 }
 
-/** Reference identifying an open or newly created pull request on a code forge. */
-export interface PullRequestReference {
-  readonly prNumber: number;
-  readonly prUrl: string;
-  readonly repo: string;
-  readonly branch: string;
-}
-
-/** Seam interface for source code forges (default: GitHub) managing branches, PRs, and CI signals. */
+/** One system that holds the code. Every call is safe to send twice (PRD 6.7). */
 export interface CodeForge {
+  /** Its webhook route is `/api/webhooks/<name>`. */
   readonly name: string;
-  readonly repos?: readonly string[];
-  decodeWebhook(request: RawWebhookRequest): Promise<VerifiedForgeWebhook | null>;
-  readPullRequestStatus(repo: string, branch: string): Promise<ForgePullRequestSnapshot>;
-  openDraftPullRequest(input: OpenDraftPullRequestInput): Promise<PullRequestReference>;
-  closePullRequest(repo: string, prNumber: number, commandId: CommandId): Promise<void>;
-  deleteBranch(repo: string, branch: string, commandId: CommandId): Promise<void>;
-  readFactoryGuide(repo: string, defaultBranch: string): Promise<RepoFactoryGuide | null>;
+  /** Verifies one delivery and hands it to its ticket, answering once it's saved. */
+  receiveWebhook(request: Request): Promise<Response>;
+  readPullRequest(ticket: TicketBranch): Promise<ForgePullRequestSnapshot>;
+  /** Opens a draft pull request into the default branch, or returns the one already open. */
+  openDraftPullRequest(input: OpenPullRequestInput): Promise<{ readonly prNumber: number; readonly prUrl: string }>;
+  /** Closes any pull request open from the branch. */
+  closePullRequest(ticket: TicketBranch): Promise<void>;
+  deleteBranch(ticket: TicketBranch): Promise<void>;
 }

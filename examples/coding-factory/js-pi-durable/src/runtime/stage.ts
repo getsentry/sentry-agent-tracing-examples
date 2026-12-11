@@ -1,7 +1,8 @@
 import config from "../../factory.config.ts";
+import { GitHubApi } from "../adapters/github-api.ts";
 import { SentryApi } from "../adapters/sentry-api.ts";
 import type { WatchedProjects } from "../adapters/sentry-webhooks.ts";
-import { DEFAULT_SENTRY_API_BASE_URL, readFactoryEnv } from "../core/factory-env.ts";
+import { DEFAULT_GITHUB_API_BASE_URL, DEFAULT_SENTRY_API_BASE_URL, readFactoryEnv } from "../core/factory-env.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import type { FactoryStage } from "../core/factory-types.ts";
 import type { CapacityLimitsConfig } from "../machines/capacity-machine.ts";
@@ -11,12 +12,6 @@ import type { FactoryWorkerEnv } from "./worker-env.ts";
 /** The factory's settings, bundled from factory.config.ts. */
 export const factoryConfig = config;
 
-/**
- * Whether setup's GitHub App step is enforced. The GitHub App arrives in a later Step 3 PR;
- * until then setup goes from "needs the GitHub App" straight on, so Sentry intake can run.
- */
-const GITHUB_APP_REQUIRED = false;
-
 export function stageOf(env: FactoryWorkerEnv): FactoryStage {
   return readFactoryEnv({ FACTORY_STAGE: env.FACTORY_STAGE }).factoryStage;
 }
@@ -24,7 +19,7 @@ export function stageOf(env: FactoryWorkerEnv): FactoryStage {
 /** Setup state (PRD 6.5) from what this stage has been given. Until `ready`, webhooks are dropped. */
 export function setupStateOf(env: FactoryWorkerEnv): SetupState {
   let state = setupMachine.transition(INITIAL_SETUP_STATE, { kind: "first_deploy" }).next;
-  if (env.GITHUB_APP_ID || !GITHUB_APP_REQUIRED) {
+  if (env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && env.GITHUB_WEBHOOK_SECRET) {
     state = setupMachine.transition(state, { kind: "github_app_created" }).next;
   }
   if (env.SENTRY_WEBHOOK_SECRET && env.SENTRY_INTERNAL_TOKEN) {
@@ -56,6 +51,19 @@ export function sentryApiOf(env: FactoryWorkerEnv): SentryApi {
     org: config.sentryOrg,
     token: env.SENTRY_INTERNAL_TOKEN,
   });
+}
+
+export function gitHubApiOf(env: FactoryWorkerEnv): GitHubApi {
+  return new GitHubApi({
+    baseUrl: env.GITHUB_API_BASE_URL || DEFAULT_GITHUB_API_BASE_URL,
+    appId: env.GITHUB_APP_ID || undefined,
+    privateKey: env.GITHUB_APP_PRIVATE_KEY || undefined,
+  });
+}
+
+/** Every repository any loop may change, from factory.config.ts. */
+export function factoryRepos(): ReadonlySet<string> {
+  return new Set(Object.values(config.loops).flatMap((loop) => loop.forge.repos ?? []));
 }
 
 /**

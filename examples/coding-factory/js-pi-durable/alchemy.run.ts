@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import config from "./factory.config.ts";
+import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
 import { HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
@@ -20,6 +21,9 @@ const PROD_DOMAIN = "factory.sentry.new";
 
 /** Every Sentry project any loop watches. */
 const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.projects))];
+
+/** Every repository any loop may change. */
+const factoryRepos = [...new Set(Object.values(config.loops).flatMap((loop) => loop.forge.repos ?? []))];
 
 /** The ticket sandbox: git, Node and pi-env's daemon (container/Dockerfile), one per Sandbox object. */
 export const SandboxImage = Cloudflare.Container("SandboxImage", {
@@ -46,6 +50,11 @@ export const Factory = Effect.gen(function* () {
     org: config.sentryOrg,
     name: `coding-factory ${stage}`,
     webhookUrl,
+  });
+
+  const gitHubWebhooks = yield* GitHubWebhooks("GitHubWebhooks", {
+    repos: factoryRepos,
+    url: `https://${host}/api/webhooks/github`,
   });
 
   const projectIds: { readonly slug: string; readonly id: Output.Output<string> }[] = [];
@@ -90,6 +99,12 @@ export const Factory = Effect.gen(function* () {
       FACTORY_PROJECTS: Output.all(...projectIds.map((project) => project.id)).pipe(
         Output.map((ids: string[]) => JSON.stringify(Object.fromEntries(ids.map((id, i) => [id, projectIds[i]?.slug])))),
       ),
+      // The GitHub App, made once with scripts/create-github-app.mjs. Until it is set, setup
+      // stays at "needs the GitHub App".
+      GITHUB_APP_ID: Config.String("GITHUB_APP_ID").pipe(Config.withDefault("")),
+      GITHUB_APP_PRIVATE_KEY: Config.Redacted("GITHUB_APP_PRIVATE_KEY").pipe(Config.withDefault(Redacted.make(""))),
+      GITHUB_API_BASE_URL: Config.String("GITHUB_API_BASE_URL").pipe(Config.withDefault("https://api.github.com")),
+      GITHUB_WEBHOOK_SECRET: gitHubWebhooks.secret,
       FACTORY_TEAM_SLUG: team.slug,
       FACTORY_STAGE: stage,
     },
@@ -101,7 +116,7 @@ export const Factory = Effect.gen(function* () {
 export default Alchemy.Stack(
   "CodingFactory",
   {
-    providers: Layer.mergeAll(Cloudflare.providers(), sentryProviders()),
+    providers: Layer.mergeAll(Cloudflare.providers(), sentryProviders(), GitHubWebhooksProvider()),
     // Alchemy state lives in an R2 bucket in the Sentry Internal account, its secrets sealed
     // with ALCHEMY_STATE_PASSPHRASE (infra/r2-state.ts says why not Alchemy's Cloudflare store).
     state: r2State({ bucket: "coding-factory-alchemy-state" }).pipe(Layer.provide(passphraseEncryption().pipe(Layer.orDie))),

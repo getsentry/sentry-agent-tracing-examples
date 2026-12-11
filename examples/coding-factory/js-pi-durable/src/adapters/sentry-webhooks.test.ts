@@ -6,7 +6,8 @@ import assignedOtherProject from "./fixtures/issue-assigned-other-project.json" 
 import created from "./fixtures/issue-created.json" with { type: "json" };
 import regressed from "./fixtures/issue-regressed.json" with { type: "json" };
 import resolved from "./fixtures/issue-resolved.json" with { type: "json" };
-import { decodeSentryWebhook, validSentrySignature, type WatchedProjects } from "./sentry-webhooks.ts";
+import { decodeSentryWebhook, type WatchedProjects } from "./sentry-webhooks.ts";
+import { validWebhookSignature } from "./webhook-request.ts";
 
 const watched: WatchedProjects = {
   slugs: new Set(["coding-factory-fixture-prod"]),
@@ -50,7 +51,7 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
   });
 });
 
-describe("validSentrySignature", () => {
+describe("validWebhookSignature", () => {
   it("accepts the HMAC of the exact bytes and rejects any other bytes", async () => {
     const secret = "test-client-secret";
     const body = new TextEncoder().encode(JSON.stringify(created.body));
@@ -64,8 +65,8 @@ describe("validSentrySignature", () => {
     const mac = await crypto.subtle.sign("HMAC", key, body);
     const signature = Buffer.from(mac).toString("hex");
 
-    expect(await validSentrySignature(body, signature, secret)).toBe(true);
-    expect(await validSentrySignature(new Uint8Array([0xef, 0xbb, 0xbf, ...body]), signature, secret)).toBe(false);
-    expect(await validSentrySignature(body, signature, "other-secret")).toBe(false);
+    expect(await validWebhookSignature(body, signature, secret)).toBe(true);
+    expect(await validWebhookSignature(new Uint8Array([0xef, 0xbb, 0xbf, ...body]), signature, secret)).toBe(false);
+    expect(await validWebhookSignature(body, signature, "other-secret")).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 // Sentry as a ticket source: its internal integration's webhooks, and the issue reads and
 // writes a ticket asks for. Sentry's short ID is the ticket key.
 import { SentryApiError } from "../adapters/sentry-api.ts";
-import { decodeSentryWebhook, validSentrySignature } from "../adapters/sentry-webhooks.ts";
+import { decodeSentryWebhook } from "../adapters/sentry-webhooks.ts";
+import { readLimited, validWebhookSignature } from "../adapters/webhook-request.ts";
 import { evidenceBundle, traceIdOf } from "../adapters/sentry-evidence.ts";
 import type { CommandId, EvidenceBundle, TicketKey } from "../core/factory-types.ts";
 import { SourceCallError, type SourceIssue, type TicketSource } from "../seams/ticket-source.ts";
@@ -35,7 +36,7 @@ export class SentryTicketSource implements TicketSource {
       return new Response("body too large", { status: 413 });
     }
     // The signature covers the bytes Sentry sent, so check them before decoding.
-    if (!(await validSentrySignature(body, signature, env.SENTRY_WEBHOOK_SECRET ?? ""))) {
+    if (!(await validWebhookSignature(body, signature, env.SENTRY_WEBHOOK_SECRET ?? ""))) {
       return new Response("bad signature", { status: 401 });
     }
 
@@ -113,33 +114,4 @@ export class SentryTicketSource implements TicketSource {
       throw error;
     }
   }
-}
-
-/** The body's bytes, or undefined once it passes `maxBytes`. */
-async function readLimited(request: Request, maxBytes: number): Promise<Uint8Array | undefined> {
-  if (!request.body) {
-    return new Uint8Array();
-  }
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return undefined;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
