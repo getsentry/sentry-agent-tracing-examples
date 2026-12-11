@@ -45,7 +45,12 @@ pnpm stage:deploy --stage pr-<N> --yes   # creates team factory-pr-<N>, integrat
                                           # one hand-off alert per watched project, and the Worker
 ```
 
-The integration's token can only be created by a person: open the integration "coding-factory pr-<N>" under Settings → Developer Settings in `sentry-developer-experience`, create a token, set it as `SENTRY_INTERNAL_TOKEN` and deploy again. Then `GET /api/health` returns `"setup": "ready"`.
+Two things need a person, once for all preview stages:
+
+- **The GitHub App:** `node scripts/create-github-app.mjs <owner>/<repo>` opens a page that creates it and saves its key on your machine.
+- **A Sentry token:** previews share the read token of the integration "coding-factory previews (read token)", set as `SENTRY_INTERNAL_TOKEN`.
+
+With both set, `GET /api/health` returns `"setup": "ready"`.
 
 Hand an issue to the stage by assigning a `coding-factory-fixture-prod` issue to the team `factory-pr-<N>`, or let the hand-off alert fire on an issue seen three times within an hour. End state: the Logs view of project `coding-factory-js-pi-durable` shows the ticket's transitions, for example
 

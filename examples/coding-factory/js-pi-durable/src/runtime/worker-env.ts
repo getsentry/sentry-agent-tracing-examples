@@ -29,5 +29,10 @@ export interface FactoryWorkerEnv {
   /** The Sentry team that hands an issue to the factory when assigned. */
   readonly FACTORY_TEAM_SLUG: string;
   readonly FACTORY_STAGE: string;
+  readonly GITHUB_API_BASE_URL?: string;
   readonly GITHUB_APP_ID?: string;
+  /** The App's PEM private key. */
+  readonly GITHUB_APP_PRIVATE_KEY?: string;
+  /** Signs the repository webhooks Alchemy creates for this stage (infra/github.ts). */
+  readonly GITHUB_WEBHOOK_SECRET?: string;
 }

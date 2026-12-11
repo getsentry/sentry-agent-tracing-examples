@@ -11,6 +11,7 @@ import {
 } from "../core/factory-types.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import type { CommandExecutionResult, TicketCommand, TicketEvent } from "../machines/ticket-machine.ts";
+import { ForgeCallError, type CodeForge, type TicketBranch } from "../seams/code-forge.ts";
 import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import type { AgentRunState, FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts";
@@ -32,10 +33,14 @@ export interface CommandContext {
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
   readonly writesToSource: boolean;
+  /** Where the ticket's branch and pull request live. */
+  readonly forge: CodeForge;
   readonly factoryTeamSlug: string;
   /** The repositories the ticket's loop may change, and the one the triager chose. */
   readonly repos: readonly string[];
   readonly targetRepo?: string;
+  /** The ticket's branch has been pushed. */
+  readonly hasBranch: boolean;
   /** The fixer's last submitted commit, which a new round must move past. */
   readonly lastCommitSha?: string;
   readonly notes: TicketNotes;
@@ -57,7 +62,7 @@ export async function executeCommand(command: TicketCommand, context: CommandCon
   try {
     return await run(command, context);
   } catch (error) {
-    if (error instanceof SourceCallError) {
+    if (error instanceof SourceCallError || error instanceof ForgeCallError) {
       return error.retry === "retryable"
         ? { kind: "retryable_error", reason: error.reason }
         : { kind: "needs_you_error", reason: error.reason };
@@ -115,8 +120,14 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       return { kind: "ack" };
     case "reconcile": {
       const issue = await context.source.readIssue(context.ticketKey);
-      // PR state arrives with the GitHub App (PR 3c); until then no ticket can have a PR.
-      return { kind: "reconcile_snapshot", snapshot: { issueStatus: issue.status, prStatus: "none" } };
+      if (!context.targetRepo) {
+        return { kind: "reconcile_snapshot", snapshot: { issueStatus: issue.status, prStatus: "none" } };
+      }
+      const { status, ...pull } = await context.forge.readPullRequest(ticketBranch(context, context.targetRepo));
+      return {
+        kind: "reconcile_snapshot",
+        snapshot: { issueStatus: issue.status, prStatus: status, repo: context.targetRepo, ...pull },
+      };
     }
     case "report_factory_error":
       reportNeedsYou(command.ticketKey, command.reason);
@@ -132,9 +143,15 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
     case "stop_sandbox":
       await context.sandbox.stop();
       return { kind: "ack" };
-    // No branch or pull request exists before the GitHub App (PR 3c).
     case "close_pr":
+      if (context.targetRepo) {
+        await context.forge.closePullRequest(ticketBranch(context, context.targetRepo));
+      }
+      return { kind: "ack" };
     case "delete_branch":
+      if (context.targetRepo) {
+        await context.forge.deleteBranch(ticketBranch(context, context.targetRepo));
+      }
       return { kind: "ack" };
 
     case "gather_evidence":
@@ -182,11 +199,15 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       if (!repo) {
         return { kind: "needs_you_error", reason: "The ticket's loop names no repository to change." };
       }
-      await context.sandbox.prepare({ repo, branch: ticketKeyToBranchName(context.stage, context.ticketKey) });
+      await context.sandbox.prepare({ ...ticketBranch(context, repo), resumeBranch: command.hasExistingBranch });
       return { kind: "event", event: { kind: "sandbox_ready" }, costMicros: ZERO_USD_MICROS };
     }
 
     case "run_fixer": {
+      // Does nothing while the checkout is there; after a restart it's cloned again.
+      if (context.targetRepo) {
+        await context.sandbox.prepare({ ...ticketBranch(context, context.targetRepo), resumeBranch: context.hasBranch });
+      }
       const state = await context.agents.fixer.start({
         commandId: command.commandId,
         prompt: fixerPrompt({
@@ -214,14 +235,15 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       }));
     }
 
-    case "push_branch":
-      // The GitHub App pushes in PR 3c. Until then the commit stays in the sandbox, where the
-      // reviewer reads it, and the ticket goes on as if it were pushed.
-      recordDrop("push_branch", "pushing arrives with the GitHub App (PR 3c); the commit stays in the sandbox", {
-        "factory.ticket_key": context.ticketKey,
-        "factory.command_id": command.commandId,
-      });
-      return { kind: "event", event: { kind: "pushed" } };
+    case "push_branch": {
+      const pushed = command.commitSha ? await context.sandbox.push(command.commitSha) : false;
+      if (command.purpose === "save_stuck") {
+        return { kind: "ack", branchPushed: pushed };
+      }
+      return pushed
+        ? { kind: "event", event: { kind: "pushed" } }
+        : { kind: "needs_you_error", reason: "The sandbox restarted and lost the commit before it was pushed." };
+    }
 
     case "run_reviewer": {
       await context.sandbox.prepareReview(command.commitSha);
@@ -236,9 +258,37 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       );
     }
 
-    case "open_pr":
-      return { kind: "needs_you_error", reason: "This stage doesn't open pull requests yet (PR 3c)." };
+    case "open_pr": {
+      const repo = context.targetRepo;
+      if (!repo) {
+        return { kind: "needs_you_error", reason: "The ticket names no repository to open a pull request in." };
+      }
+      const evidence = await evidenceOf(context);
+      const pull = await context.forge.openDraftPullRequest({
+        ...ticketBranch(context, repo),
+        ...pullRequestText(context, command.prTitle, command.prSummary, evidence),
+      });
+      return { kind: "ack", prOpened: true, prNumber: pull.prNumber, repo };
+    }
   }
+}
+
+function ticketBranch(context: CommandContext, repo: string): TicketBranch {
+  return { repo, branch: ticketKeyToBranchName(context.stage, context.ticketKey) };
+}
+
+/**
+ * `Fixes <key>` makes Sentry resolve the issue at merge, which only `prod` may do (PRD 2,
+ * "rehearsal"). So a rehearsal's text, the agent's included, never names the key as Sentry reads it.
+ */
+function pullRequestText(context: CommandContext, title: string, summary: string, evidence: EvidenceBundle) {
+  const issue = `Issue: [${evidence.issueTitle.replace(/[[\]]/g, "")}](${evidence.issueUrl})`;
+  if (context.writesToSource) {
+    return { title, body: `${summary}\n\n${issue}\n\nFixes ${context.ticketKey}` };
+  }
+  const unlinked = (text: string) => text.replaceAll(context.ticketKey, context.ticketKey.replaceAll("-", "\u2011"));
+  const rehearsal = `A rehearsal by the factory's preview stage \`${context.stage}\`; merging it leaves the issue open.`;
+  return { title: unlinked(title), body: `${unlinked(summary)}\n\n${issue}\n\n${rehearsal}` };
 }
 
 /** A settled run becomes its event, with what it cost; a run that ended without a result needs a person. */

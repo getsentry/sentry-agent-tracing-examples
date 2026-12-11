@@ -5,6 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
+import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import { intakeWebhook } from "../machines/intake.ts";
 import {
   applyCommandResult,
@@ -13,13 +14,16 @@ import {
   markCommandsDispatched,
   receiveTicketEvent,
   type TicketControllerStepResult,
+  type TicketEvent,
   type TicketRecord,
   type TicketStateKind,
 } from "../machines/ticket-machine.ts";
+import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import { markTicket, recordDrop, recordTransition, type TicketAttributes } from "../sentry/telemetry.ts";
 import type { EvidenceBundle } from "../core/factory-types.ts";
+import { codeForgeOf } from "./forges.ts";
 import { executeCommand, type CommandContext, type TicketNotes } from "./commands.ts";
 import { ticketSourceOf } from "./sources.ts";
 import { factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
@@ -29,6 +33,9 @@ const RECORD_KEY = "record";
 const META_KEY = "meta";
 const EVIDENCE_KEY = "evidence";
 const TRIAGE_KEY = "triage";
+/** A CI failure that arrived before the pull request opened, kept until it has. */
+/** Early CI failures, one per commit: an older commit's slow check must not replace a newer one's. */
+const EARLY_CI_PREFIX = "early-ci:";
 
 /** How often the ticket asks a running agent whether it has finished. */
 const AGENT_POLL_MS = 15_000;
@@ -55,6 +62,7 @@ export interface TicketView {
   readonly state: TicketStateKind;
   readonly attempt: number;
   readonly stuckReason?: string;
+  readonly prNumber?: number;
   readonly spendMicros: number;
   readonly pendingCommands: readonly { readonly commandId: string; readonly kind: string; readonly retries: number }[];
   readonly alarm: number | null;
@@ -99,6 +107,35 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     return { accepted: true };
   }
 
+  /** A pull request or CI webhook for this ticket's branch. Returns once the event is saved. */
+  async receiveForge(webhook: VerifiedForgeWebhook): Promise<void> {
+    const record = await this.#load();
+    const key = this.#key();
+    const { kind, targetRepo } = record.state;
+    const decision = intakeWebhook({
+      setupState: setupStateOf(this.env),
+      stage: stageOf(this.env),
+      configuredProjects: [],
+      knownTickets: { [key]: { kind, ...(targetRepo ? { repo: targetRepo } : {}) } },
+      ticketKeyByBranch: { [ticketKeyToBranchName(stageOf(this.env), key)]: key },
+      webhook: { from: "forge", payload: webhook },
+    });
+    const step =
+      decision.kind === "deliver" ? receiveTicketEvent(record, decision.event, decision.deliveryId) : undefined;
+    if (decision.kind === "drop" || !step || step.duplicateDelivery) {
+      const reason = decision.kind === "drop" ? decision.reason : "duplicate_delivery";
+      recordDrop(`forge ${webhook.kind}`, reason, { "factory.ticket_key": key });
+      await this.#ensureAlarm(record);
+      return;
+    }
+    // The branch is pushed before its review, so a check can fail before the ticket has a pull
+    // request; the machine has no use for that yet.
+    if (decision.event.kind === "ci_failed" && kind !== "pr_open") {
+      await this.ctx.storage.put(`${EARLY_CI_PREFIX}${decision.event.headSha}`, decision.event);
+    }
+    await this.#commit(step, decision.event.kind, decision.deliveryId);
+  }
+
   /** Capacity granted a request this ticket made. Capacity may tell twice; the second is dropped. */
   async capacityGranted(grant: CapacityGrant): Promise<void> {
     const record = await this.#load();
@@ -120,6 +157,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       state: record.state.kind,
       attempt: record.state.attempt,
       ...(record.state.stuckReason ? { stuckReason: record.state.stuckReason } : {}),
+      ...(record.state.prNumber !== undefined ? { prNumber: record.state.prNumber } : {}),
       spendMicros: record.totalSpendMicros,
       pendingCommands: record.pendingCommands.map((entry) => ({
         commandId: entry.command.commandId,
@@ -160,9 +198,30 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           "factory.command_id": commandId,
         });
       }
-      await this.#commit(step, `${entry.command.kind}: ${result.kind}`, undefined, { fromAlarm: true });
+      const why = "reason" in result && result.reason ? ` - ${String(result.reason).slice(0, 300)}` : "";
+      await this.#commit(step, `${entry.command.kind}: ${result.kind}${why}`, undefined, { fromAlarm: true });
+      if (entry.command.kind === "open_pr" && result.kind === "ack") {
+        await this.#deliverEarlyCi();
+      }
     }
     await this.#scheduleAfterAlarm(agentRunning);
+  }
+
+  /** Hands the ticket the CI failure of the commit its pull request just opened with, if any. */
+  async #deliverEarlyCi(): Promise<void> {
+    const record = await this.#load();
+    const sha = record.state.lastCommitSha;
+    const event = sha
+      ? await this.ctx.storage.get<Extract<TicketEvent, { kind: "ci_failed" }>>(`${EARLY_CI_PREFIX}${sha}`)
+      : undefined;
+    if (event) {
+      const step = receiveTicketEvent(record, event, asDeliveryId(`early-ci:${event.checkSuiteId}`));
+      if (!step.duplicateDelivery) {
+        await this.#commit(step, event.kind, undefined, { fromAlarm: true });
+      }
+    }
+    const saved = await this.ctx.storage.list({ prefix: EARLY_CI_PREFIX });
+    await this.ctx.storage.delete([...saved.keys()]);
   }
 
   #key(): TicketKey {
@@ -239,9 +298,11 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(this.env, key),
       writesToSource: writesToSource(this.env),
+      forge: codeForgeOf(this.env),
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
       ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
+      hasBranch: record.state.hasBranch,
       ...(record.state.lastCommitSha ? { lastCommitSha: record.state.lastCommitSha } : {}),
       notes: this.#notes(),
       agents: {

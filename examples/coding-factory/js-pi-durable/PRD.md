@@ -1143,3 +1143,25 @@ What 3a decided and found:
   3b. The integration's org-level deletion needs `org:admin`, so a leaked
   integration from step 2 (`coding-factory pr-39 prototype`) is still waiting
   for an admin to delete it.
+
+What 3c decided and found:
+
+- **The GitHub App has no webhook of its own.** An App has one webhook URL, but
+  every stage needs deliveries, so Alchemy gives each stage a webhook on each
+  repository its loops may change (`infra/github.ts`), with its own secret. A
+  stage drops deliveries for another stage's branches.
+- **The App is public and owned by a person** (`sergical`). Creating one in
+  `getsentry` needs an org owner, and only a public App can be installed on an
+  account other than its owner's. The factory acts only on the repositories in
+  `factory.config.ts`.
+- **The sandbox has no internet and no token.** Its container starts with
+  internet off; requests to the git proxy and the npm registry go to a Worker
+  entrypoint (`src/runtime/sandbox-egress.ts`), which adds the App's token and
+  refuses a push to any ref but the ticket's branch. More hosts, from a
+  repository's `.factory/`, are not read yet.
+- **A push never overwrites a person's commit** on the ticket's branch: it uses
+  a lease, and a refused push retries, then leaves the ticket `stuck`.
+- **CI output is what checks report**, not the job log: reading logs needs the
+  App's `actions` permission, which it doesn't have.
+- **A rehearsal's pull request doesn't say `Fixes`,** so merging it doesn't
+  resolve the issue in Sentry.

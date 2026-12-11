@@ -2,35 +2,43 @@
 // checkout, where the fixer edits and tests and the reviewer reads. pi-env's daemon runs in the
 // container; the agent objects reach it over a WebSocket this object relays to the daemon's
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, exports as workerExports } from "cloudflare:workers";
 import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
+import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgress, type SandboxEgressProps } from "./sandbox-egress.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PI_ENV = "/usr/local/bin/pi-env";
+/** The ticket's repository and branch, saved so a restarted container gets the same proxy. */
+const TARGET_KEY = "target";
 const decoder = new TextDecoder();
 
 export interface PrepareSandboxInput {
   readonly repo: string;
   readonly branch: string;
+  /** The ticket's branch is already on the remote: start from it, not from the default branch. */
+  readonly resumeBranch: boolean;
 }
 
 export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
   /**
    * Starts the container and checks the repository out on the ticket's branch. Safe to call
    * twice: an existing checkout is kept, so a resent command doesn't lose the fixer's work.
-   * The clone is public over HTTPS for now; the GitHub App's git proxy arrives in PR 3c.
+   * Git goes through the proxy in sandbox-egress.ts; the sandbox holds no token.
    */
   async prepare(input: PrepareSandboxInput): Promise<void> {
     if (!/^[\w.-]+\/[\w.-]+$/.test(input.repo) || !/^[\w./-]+$/.test(input.branch)) {
       throw new Error(`Refusing repo ${input.repo} or branch ${input.branch}`);
     }
+    await this.ctx.storage.put(TARGET_KEY, { repo: input.repo, branch: input.branch } satisfies SandboxEgressProps);
+    const from = input.resumeBranch ? `origin/${input.branch}` : "HEAD";
     const script = [
       "set -eu",
-      `if [ ! -d ${REPO_DIR}/.git ]; then git clone --quiet https://github.com/${input.repo}.git ${REPO_DIR}; fi`,
+      `if [ -d ${REPO_DIR}/.git ]; then exit 0; fi`,
+      `git clone --quiet http://${GIT_PROXY_HOST}/${input.repo}.git ${REPO_DIR}`,
       `cd ${REPO_DIR}`,
       `git config user.name "coding-factory" && git config user.email "coding-factory@users.noreply.github.com"`,
-      `git rev-parse --verify --quiet ${input.branch} >/dev/null || git checkout --quiet -b ${input.branch}`,
-      `git checkout --quiet ${input.branch}`,
+      `start=$(git rev-parse --verify --quiet ${from} || git rev-parse HEAD)`,
+      `git checkout --quiet --no-track -B ${input.branch} "$start"`,
     ].join("\n");
     const result = await this.#exec(["sh", "-c", script]);
     if (result.exitCode !== 0) {
@@ -50,13 +58,44 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       "set -eu",
       `if [ "$(git -C ${REVIEW_DIR} rev-parse HEAD 2>/dev/null)" = "${commitSha}" ]; then exit 0; fi`,
       `rm -rf ${REVIEW_DIR}`,
-      `git clone --quiet --no-hardlinks ${REPO_DIR} ${REVIEW_DIR}`,
+      // After a restart the fixer's checkout is gone, but the commit was pushed before its review.
+      `if git -C ${REPO_DIR} cat-file -e ${commitSha}^{commit} 2>/dev/null; then from=${REPO_DIR}; else from=${await this.#remote()}; fi`,
+      `git clone --quiet --no-hardlinks "$from" ${REVIEW_DIR}`,
       `git -C ${REVIEW_DIR} checkout --quiet --detach ${commitSha}`,
     ].join("\n");
     const result = await this.#exec(["sh", "-c", script]);
     if (result.exitCode !== 0) {
       throw new Error(`Preparing the review checkout failed (${result.exitCode}): ${result.output.slice(-2000)}`);
     }
+  }
+
+  /**
+   * Pushes a commit to the ticket's branch. False when the commit is neither in the sandbox, as
+   * after a restart, nor on the branch already. A person's newer commit on the branch is never overwritten (the lease).
+   */
+  async push(commitSha: string): Promise<boolean> {
+    if (!/^[0-9a-f]{40}$/.test(commitSha)) {
+      throw new Error(`Refusing commit ${commitSha}`);
+    }
+    const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
+    if (!target) {
+      return false;
+    }
+    const remote = `refs/heads/${target.branch}`;
+    const has = await this.#exec(["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]);
+    if (has.exitCode !== 0) {
+      const listed = await this.#exec(["git", "ls-remote", await this.#remote(), remote]);
+      if (listed.exitCode !== 0) {
+        throw new Error(`Reading ${target.branch} failed (${listed.exitCode}): ${listed.output.slice(-2000)}`);
+      }
+      return listed.output.startsWith(commitSha);
+    }
+    const push = ["git", "-C", REPO_DIR, "push", "--quiet", `--force-with-lease=${remote}`, "origin", `${commitSha}:${remote}`];
+    const result = await this.#exec(push);
+    if (result.exitCode !== 0) {
+      throw new Error(`Pushing ${target.branch} failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+    }
+    return true;
   }
 
   /** Stops the container; its checkout is gone with it. */
@@ -76,7 +115,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     if (!daemonToken || !/^[0-9a-f]+$/.test(daemonToken)) {
       return new Response("daemonToken must be hex", { status: 400 });
     }
-    const process = await this.#container().exec([PI_ENV, "serve", "--token", daemonToken], {
+    const process = await (await this.#container()).exec([PI_ENV, "serve", "--token", daemonToken], {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -106,7 +145,15 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  #container(): Container {
+  async #remote(): Promise<string> {
+    const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
+    if (!target) {
+      throw new Error("The sandbox has no repository yet; prepare it first");
+    }
+    return `http://${GIT_PROXY_HOST}/${target.repo}.git`;
+  }
+
+  async #container(): Promise<Container> {
     const container = this.ctx.container;
     if (!container) {
       throw new Error("SandboxObject has no container binding");
@@ -116,14 +163,31 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       if (!image) {
         throw new Error(`No SandboxImage image; found ${Object.keys(container.images).join(", ")}`);
       }
-      // Internet is on for the public clone; PR 3c locks egress down to the git proxy.
-      container.start({ image, entrypoint: ["sleep", "infinity"], enableInternet: true });
+      const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
+      if (!target) {
+        throw new Error("The sandbox has no repository yet; prepare it first");
+      }
+      // The module's own exports, not this.ctx.exports: Sentry wraps ctx.exports in a proxy, and
+      // interceptOutboundHttp only takes a real Fetcher.
+      const { SandboxEgress: egress } = workerExports as unknown as {
+        SandboxEgress: (options: { props: SandboxEgressProps }) => Fetcher & SandboxEgress;
+      };
+      const route = egress({ props: target });
+      await container.interceptOutboundHttp(GIT_PROXY_HOST, route);
+      await container.interceptOutboundHttps(NPM_REGISTRY_HOST, route);
+      // No internet: only those two hosts, through sandbox-egress.ts.
+      container.start({
+        image,
+        entrypoint: ["sleep", "infinity"],
+        enableInternet: false,
+        env: { NODE_EXTRA_CA_CERTS: "/etc/cloudflare/certs/cloudflare-containers-ca.crt" },
+      });
     }
     return container;
   }
 
   async #exec(argv: string[]): Promise<{ readonly exitCode: number; readonly output: string }> {
-    const process = await this.#container().exec(argv, { stdout: "pipe", stderr: "pipe" });
+    const process = await (await this.#container()).exec(argv, { stdout: "pipe", stderr: "pipe" });
     let output = "";
     await Promise.all([
       pump(process.stdout!, (chunk) => (output += decoder.decode(chunk))),
