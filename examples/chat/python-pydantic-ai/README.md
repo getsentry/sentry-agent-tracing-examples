@@ -52,4 +52,11 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Last live run
 
-LIVE_RECORD
+- **Date:** 2026-12-11, on commit `6d4847f`
+- **SDK:** `sentry-sdk` 3.1.0
+- **Result:** `PASS` (2 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
+- **Cost:** $0.0008 on OpenRouter
+- **Run by:** the cell's author
+- **Traces** (in `sentry-developer-experience/chat-python-pydantic-ai`):
+  - `two-turns`: [4f1ad602](https://sentry-developer-experience.sentry.io/explore/traces/trace/4f1ad602d3d340068c4f4ff26fa52903/), [9eb5ee07](https://sentry-developer-experience.sentry.io/explore/traces/trace/9eb5ee071f5e43a2b558bb64b156ffe4/) (conversation `chat-a-ce800dbf`), [0dc0378b](https://sentry-developer-experience.sentry.io/explore/traces/trace/0dc0378b84de46f8a2be4587c773b869/) (`chat-b-ce800dbf`)
+  - `tool-failure`: [a1d0b874](https://sentry-developer-experience.sentry.io/explore/traces/trace/a1d0b87401734ef6b436f32641b3d4a0/) (conversation `chat-refund-997aee96`)

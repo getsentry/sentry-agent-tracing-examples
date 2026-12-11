@@ -57,4 +57,12 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Last live run
 
-LIVE_RECORD
+- **Date:** 2026-12-11, on commit `6d4847f`
+- **SDK:** `sentry-sdk` 3.1.0
+- **Result:** `PASS` (3 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
+- **Cost:** $0.0006 on OpenRouter
+- **Run by:** the cell's author
+- **Traces** (in `sentry-developer-experience/classifier-python-typesafe`):
+  - `route`: [f1255c7f](https://sentry-developer-experience.sentry.io/explore/traces/trace/f1255c7f0043458795b1773dc7834d27/) (conversation `ticket-b8b98138`)
+  - `out-of-scope`: [f9c71d9e](https://sentry-developer-experience.sentry.io/explore/traces/trace/f9c71d9ebe5c4574b9810760c31de954/) (`ticket-50ef4180`)
+  - `scrub-probe`: [1713163f](https://sentry-developer-experience.sentry.io/explore/traces/trace/1713163f170a49c4a7c7e6d8c52a36ac/) (`ticket-38b3a549`)

@@ -52,4 +52,11 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Last live run
 
-LIVE_RECORD
+- **Date:** 2026-12-11, on commit `6d4847f`
+- **SDK:** `sentry-sdk` 3.1.0
+- **Result:** `PASS` (3 scenarios). `live-sentry-readback` passed: Sentry stored every span the app sent.
+- **Cost:** $0.0021 on OpenRouter
+- **Run by:** the cell's author
+- **Traces** (in `sentry-developer-experience/multi-agent-python-openai-agents`):
+  - `delegate`: [78ad8b2b](https://sentry-developer-experience.sentry.io/explore/traces/trace/78ad8b2ba35d4c70aef5a5fb5b16913a/) (conversation `trip-b2172006`)
+  - `tool-failure`: [97e7e4f2](https://sentry-developer-experience.sentry.io/explore/traces/trace/97e7e4f2caa64435844c9935b0217405/) (`trip-c83e7b9d`)
