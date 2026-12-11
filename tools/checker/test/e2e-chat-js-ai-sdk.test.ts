@@ -569,7 +569,7 @@ test("verifyServerScrubbingReadback validates trace-item attributes across all p
           itemId,
           timestamp: "2026-12-07T00:00:00Z",
           attributes: [{ name: "gen_ai.input.messages", type: "str", value: "" }],
-          meta: { "gen_ai.input.messages": { "": { rem: [["!config", "s"]] } } },
+          meta: { "gen_ai.input.messages": { meta: { value: { "": { rem: [["@email:replace", "s", 161, 168]] } } } } },
           links: [],
         }),
       );

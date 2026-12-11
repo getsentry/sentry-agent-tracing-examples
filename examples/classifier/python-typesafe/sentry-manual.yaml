@@ -1,0 +1,47 @@
+- id: typesafe-integration
+  what: Turns on TypeSafeIntegration in the Sentry init.
+  why: sentry-sdk 3.1.0 ships the integration but does not enable it when typesafe-sdk is installed, so without this line there are no gen_ai.decide spans.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-decision-spans.md
+  status: worked-around
+  checks: [decision-span, decision-before-agent, decision-content, judge-after-agent]
+  since: 2026-12-11
+
+- id: no-raw-email
+  what: Turns off recording of HTTP request bodies and of local variables in error stack traces.
+  why: Both hold the customer's email as it arrived, and sentry-sdk 3.1.0 records them by default.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent]
+  since: 2026-12-11
+
+- id: pii-redaction
+  what: Masks emails, card numbers and phone numbers in gen_ai span attributes with before_send_span.
+  why: Implements privacy pattern 4. sentry-sdk 3.1.0 has no option to mask AI content, only to record all of it or none.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/ai-content-masking.md
+  status: worked-around
+  checks: [seeded-values-absent, server-scrubbing]
+  since: 2026-12-11
+
+- id: conversation-id
+  what: Calls set_conversation_id with the ticket id.
+  why: Defines one support ticket as one Sentry Conversation, so its decisions and its agent's reply show together.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary, judge-after-agent]
+  since: 2026-12-11
+
+- id: no-input-messages
+  what: Leaves gen_ai.input.messages unset on the agents' model-call spans.
+  why: The pydantic-ai integration still writes the deprecated gen_ai.request.messages (sentry-sdk 3.1.0).
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-deprecated-ai-attributes.md
+  status: visible
+  checks: [transcript-has-user-message, no-deprecated-attributes]
+  since: 2026-12-11

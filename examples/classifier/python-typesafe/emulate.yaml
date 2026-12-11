@@ -1,0 +1,50 @@
+route:
+  rules:
+    - id: gate
+      times: 1
+      match: { task: decision, format: typesafe-systemone, textContains: "charged twice" }
+      reply: [{ type: decision, answers: { for_support: 0.97, department: billing } }]
+    - id: order-lookup
+      times: 1
+      match: { task: text, textContains: "charged twice", hasToolResult: false }
+      reply: [{ type: tool_call, name: get_order, arguments: { order_id: "1042" } }]
+    - id: billing-reply
+      times: 1
+      match: { task: text, textContains: "charged twice", hasToolResult: true }
+      reply: [{ type: text, text: "I'm sorry about the double charge on order 1042. Your refund will arrive within five days." }]
+    - id: judge
+      times: 1
+      match: { task: decision, format: typesafe-systemone, textContains: "double charge" }
+      reply: [{ type: decision, answers: { helpful: 2 } }]
+
+out-of-scope:
+  rules:
+    - id: gate
+      times: 1
+      match: { task: decision, format: typesafe-systemone, textContains: "banana bread" }
+      reply: [{ type: decision, answers: { for_support: 0.02, department: technical } }]
+
+provider-error:
+  rules:
+    - id: typesafe-500
+      match: { task: decision }
+      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
+
+scrub-probe:
+  rules:
+    - id: gate
+      times: 1
+      match: { task: decision, format: typesafe-systemone, textContains: "charged twice" }
+      reply: [{ type: decision, answers: { for_support: 0.97, department: billing } }]
+    - id: order-lookup
+      times: 1
+      match: { task: text, textContains: "charged twice", hasToolResult: false }
+      reply: [{ type: tool_call, name: get_order, arguments: { order_id: "1042" } }]
+    - id: billing-reply
+      times: 1
+      match: { task: text, textContains: "charged twice", hasToolResult: true }
+      reply: [{ type: text, text: "I'm sorry about the double charge on order 1042. Your refund will arrive within five days." }]
+    - id: judge
+      times: 1
+      match: { task: decision, format: typesafe-systemone, textContains: "double charge" }
+      reply: [{ type: decision, answers: { helpful: 2 } }]

@@ -24,6 +24,16 @@ function readStreamText(req: http.IncomingMessage): Promise<string> {
   });
 }
 
+/** OpenRouter names the provider that answered in every completion, and pydantic-ai rejects one without it. */
+function addOpenRouterProvider(body: Buffer): Buffer {
+  try {
+    const completion = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+    return Buffer.from(JSON.stringify({ provider: "Emulated", ...completion }));
+  } catch {
+    return body; // a streamed reply: the field is optional in chunks
+  }
+}
+
 function normalizeHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
@@ -305,7 +315,10 @@ export class EmulateHarness {
         ? await this.embeddingsRuntime!.fetch(webReq)
         : await this.aiInstance!.app.fetch(webReq);
 
-    const responseBuf = Buffer.from(await response.arrayBuffer());
+    let responseBuf: Buffer = Buffer.from(await response.arrayBuffer());
+    if (this.isOpenRouter && response.ok && url.pathname.endsWith("/chat/completions")) {
+      responseBuf = addOpenRouterProvider(responseBuf);
+    }
     const responseText = responseBuf.toString("utf8");
 
     if (!isAiControl && !isEmbeddingsControl && url.pathname !== "/health") {

@@ -1,0 +1,29 @@
+- id: conversation-id
+  what: Calls set_conversation_id with the chat's id before each agent run.
+  why: The app already passes the id to pydantic-ai as `conversation_id`, but the Sentry integration does not read it (sentry-sdk 3.1.0), so turns would not group into conversations.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/pydantic-ai-conversation-id.md
+  status: worked-around
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-11
+
+- id: no-input-messages
+  what: Leaves gen_ai.input.messages unset on model-call spans.
+  why: The pydantic-ai integration still writes the deprecated gen_ai.request.messages (sentry-sdk 3.1.0).
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-deprecated-ai-attributes.md
+  status: visible
+  checks: [transcript-has-user-message, no-deprecated-attributes]
+  since: 2026-12-11
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on failed execute_tool spans.
+  why: The pydantic-ai integration sets the span's error status but no error.type (sentry-sdk 3.1.0).
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-11

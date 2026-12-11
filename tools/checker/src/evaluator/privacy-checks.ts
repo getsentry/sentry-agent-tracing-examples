@@ -9,7 +9,15 @@ export const CONTENT_ATTRIBUTES = [
   "gen_ai.system_instructions",
   "gen_ai.tool.call.arguments",
   "gen_ai.tool.call.result",
+  // Old names that SDKs still write for the same content. Sentry stores them under the new name.
+  "gen_ai.request.messages",
+  "gen_ai.response.text",
 ] as const;
+
+export const CONTENT_ATTRIBUTE_STORED_AS: Record<string, string> = {
+  "gen_ai.request.messages": "gen_ai.input.messages",
+  "gen_ai.response.text": "gen_ai.output.messages",
+};
 
 // An empty container ("{}", "[]") or "null" carries no content: SDKs write it when a value was stripped.
 function isEmptyContentValue(value: unknown): boolean {
