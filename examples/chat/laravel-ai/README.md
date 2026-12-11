@@ -14,7 +14,7 @@ It also shows the [privacy pattern](../../../docs/system/privacy.md) `per-custom
 - **`tool-failure`** (1 turn): asks about order 1029 and for a refund. `RefundOrder` throws, because the sample store has no payment service.
 - **`provider-error`** (1 turn, emulated only): the model API returns HTTP 500.
 - **`zdr-tenant`** (1 turn): Acme Health, the zero-retention customer, asks for a hoodie and gives an email address.
-- **`regular-tenant`** (1 turn): another customer asks the same.
+- **`regular-tenant`** (1 turn): another customer asks for a hoodie.
 
 ## Entry points
 
@@ -39,9 +39,9 @@ Both need `Authorization: Bearer <customer's token>`.
    pnpm --dir tools/checker live examples/chat/laravel-ai
    ```
 
-Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
+Add `--scenario <name>` to run one. A live run may ask you to approve 1Password. It takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` or `advice` check may fail. Each live scenario also prints the trace ids of requests without AI, such as the startup health check. What each AI trace holds:
+Each scenario should end with every required check at `pass`, `skipped`, `expected-fail` or `UNEXPECTED-PASS` (`transcript-has-user-message` fails only in `provider-error`), and the run with `PASS`. A `pending` or `advice` check may fail. Each live scenario also prints the trace ids of `POST /chats`, which hold no AI spans. What each AI trace holds:
 
 - `two-turns`: one trace per message, `http.server /chats/{chat}/messages` → `invoke_agent` → `chat` and `execute_tool` → `db.sql.query`. The app's other database queries are outside the tool spans. In Sentry, **Explore → Conversations** shows two conversations, one with two turns.
 - `tool-failure`: the `GetOrder` tool has a span; `RefundOrder` has none (see Gaps). Its exception is an issue in the same trace.
@@ -65,11 +65,11 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Last live run
 
-- **Date:** 2026-12-11
+- **Date:** 2026-12-11, on commit `28a68c1`
 - **SDK:** `sentry/sentry-laravel` 4.31.0
 - **Result:** `PASS` (4 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0014 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `026dfe4`; Sentry stored that run's `two-turns` spans too late for the check, and the reviewer found them all later
 - **Traces** (in `sentry-developer-experience/chat-laravel-ai`):
   - `two-turns`: [f47f350a](https://sentry-developer-experience.sentry.io/explore/traces/trace/f47f350a8eb9429092f0601ba17f7c0f/), [b2712b7c](https://sentry-developer-experience.sentry.io/explore/traces/trace/b2712b7cb2d34bb78280c727b55ca86a/) (conversation `01a26658-aa0b-79d7-a11b-6f732a93dc77`), [b84b8387](https://sentry-developer-experience.sentry.io/explore/traces/trace/b84b8387d5b246e1b93847de25d2c021/) (`01a26658-b1d5-7522-a8a7-84832cfd9a7e`)
   - `tool-failure`: [1eeeb0c5](https://sentry-developer-experience.sentry.io/explore/traces/trace/1eeeb0c5b0e748d39bce1df2bc07b61b/) (conversation `01a26659-a603-710a-aa00-d41ce5d6fa18`)

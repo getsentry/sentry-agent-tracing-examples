@@ -8,10 +8,10 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 12 | 3 |
 | [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 21 | 62 | 13 (6 / 5 / 1 / 1) | 12 | 4 |
 | [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.24.0` | yes (`withSentryConfig`) | 7 | 55 | 15 (8 / 5 / 1 / 1) | 15 | 3 |
-| [`chat/laravel-ai`](../../examples/chat/laravel-ai/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 23 | 0 | 5 (1 / 4 / 0 / 0) | 17 | 2 |
+| [`chat/laravel-ai`](../../examples/chat/laravel-ai/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 23 | 0 | 5 (1 / 4 / 0 / 0) | 16 | 2 |
 | [`chat/python-pydantic-ai`](../../examples/chat/python-pydantic-ai/) | `sentry-sdk` | `3.1.0` | no | 2 | 0 | 3 (0 / 3 / 0 / 0) | 12 | 2 |
 | [`classifier/js-ai-sdk-decide`](../../examples/classifier/js-ai-sdk-decide/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 3 (2 / 0 / 0 / 1) | 16 | 2 |
-| [`classifier/laravel-ai-classify`](../../examples/classifier/laravel-ai-classify/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 1 | 2 | 3 (1 / 2 / 0 / 0) | 16 | 1 |
+| [`classifier/laravel-ai-classify`](../../examples/classifier/laravel-ai-classify/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 1 | 2 | 3 (1 / 2 / 0 / 0) | 17 | 1 |
 | [`classifier/python-typesafe`](../../examples/classifier/python-typesafe/) | `sentry-sdk` | `3.1.0` | no | 13 | 2 | 5 (2 / 3 / 0 / 0) | 18 | 1 |
 | [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.23.0` | yes (`withSentry`) | 24 | 46 | 9 (5 / 3 / 0 / 1) | — | 0 |
 | [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 12 | 3 |

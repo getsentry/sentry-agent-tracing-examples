@@ -55,7 +55,7 @@ return [
 
     // Configures which data is collected automatically, `null` keeps collecting data based on `send_default_pii`
     // sentry-manual: record-content
-    'data_collection' => ['gen_ai' => ['inputs' => true, 'outputs' => true]],
+    'data_collection' => ['gen_ai' => ['inputs' => true, 'outputs' => true], 'http_bodies' => []],
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     // 'ignore_exceptions' => [],

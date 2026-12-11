@@ -1,5 +1,5 @@
 - id: record-content
-  what: Turns on data_collection.gen_ai, so that Sentry records questions, answers, prompts and replies.
+  what: Turns on data_collection.gen_ai, so that Sentry records questions, answers, prompts and replies, and turns off http_bodies, which setting data_collection would turn on.
   why: sentry-laravel 4.31.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.
   class: sdk
   owner: sentry-laravel

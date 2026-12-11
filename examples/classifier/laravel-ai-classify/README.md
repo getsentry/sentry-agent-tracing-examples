@@ -32,9 +32,9 @@ A Laravel app that sorts customer emails (`classifier` row, `laravel` column), w
    pnpm --dir tools/checker live examples/classifier/laravel-ai-classify
    ```
 
-Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
+Add `--scenario <name>` to run one. A live run may ask you to approve 1Password. It takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` or `advice` check may fail. Each live scenario also prints the trace ids of requests without AI, such as the startup health check. What each AI trace holds:
+Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` or `advice` check may fail. What each AI trace holds:
 
 - `route`: `http.server /emails` → `evaluate typesafe/jev-1.13`, then `invoke_agent`, then a second `evaluate`. They share one conversation id.
 - `out-of-scope`: one `evaluate` span with ok status, no agent span, no error.
@@ -47,15 +47,16 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Gotchas
 
+- Setting `data_collection` also turns on request and response bodies, query values, stack-trace variables and user details. `config/sentry.php` turns the bodies off again and leaves the rest.
 - Use the `typesafe` driver with its `url` set to OpenRouter's. The `openrouter` driver can also classify, but it calls another OpenRouter address, outside `MODEL_BASE_URL`, so the checker cannot see it.
 
 ## Last live run
 
-- **Date:** 2026-12-11
+- **Date:** 2026-12-11, on commit `026dfe4`
 - **SDK:** `sentry/sentry-laravel` 4.31.0
 - **Result:** `PASS` (2 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
 - **Cost:** $0.0003 on OpenRouter
-- **Run by:** the cell's author
+- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `026dfe4`
 - **Traces** (in `sentry-developer-experience/classifier-laravel-ai-classify`):
   - `route`: [9db6e678](https://sentry-developer-experience.sentry.io/explore/traces/trace/9db6e6785d71496caa6a963a5a907303/) (conversation `ticket-c2e33706`)
   - `out-of-scope`: [6f2ea863](https://sentry-developer-experience.sentry.io/explore/traces/trace/6f2ea86368dd407bb44a3f9da8281c73/) (conversation `ticket-1c88e683`)
