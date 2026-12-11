@@ -1,0 +1,46 @@
+<?php
+
+/** Starts the app, plays one scenario over HTTP, and stops the app. */
+
+require __DIR__.'/vendor/autoload.php';
+
+use Illuminate\Http\Client\Factory as Http;
+use Symfony\Component\Process\Process;
+
+// scenario -> the (chat, message) pairs to send, in order, the customer's token, and the HTTP status expected back
+$scenarios = [
+    'two-turns' => [[['a', 'Find me a hoodie.'], ['a', 'How much is the hoodie you just found?'], ['b', 'Where is my order 1042?']], 'token-retail', 200],
+    'tool-failure' => [[['a', 'Find order 1029, then refund it.']], 'token-retail', 200],
+    'provider-error' => [[['a', 'Find me a hoodie.']], 'token-retail', 500],
+    'zdr-tenant' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 200],
+    'regular-tenant' => [[['a', 'Find me a hoodie.']], 'token-retail', 200],
+];
+[$turns, $token, $status] = $scenarios[$argv[1] ?? ''] ?? exit('Pick a scenario: '.implode(', ', array_keys($scenarios)).PHP_EOL);
+
+// A new database for each run.
+$database = tempnam(sys_get_temp_dir(), 'store');
+(new Process([PHP_BINARY, 'artisan', 'migrate', '--force'], __DIR__, ['DB_DATABASE' => $database, 'SENTRY_DSN' => '']))->mustRun();
+
+$socket = stream_socket_server('tcp://127.0.0.1:0');
+$address = stream_socket_get_name($socket, false);
+fclose($socket);
+$app = new Process([PHP_BINARY, '-S', $address, '-t', 'public'], __DIR__, ['DB_DATABASE' => $database]);
+$app->start(fn ($type, $output) => print $output);
+
+try {
+    $http = (new Http)->baseUrl("http://{$address}")->timeout(90)->acceptJson()->withToken($token);
+    retry(120, fn () => $http->get('/up')->throw(), 250);
+
+    $chats = [];
+    foreach ($turns as [$chat, $message]) {
+        $chats[$chat] ??= $http->post('/chats')->throw()->json('chat_id');
+        $response = $http->post("/chats/{$chats[$chat]}/messages", ['message' => $message]);
+        echo "> {$message}\n{$response->status()} ".substr($response->body(), 0, 500).PHP_EOL;
+        if ($response->status() !== $status) {
+            throw new RuntimeException("Expected HTTP {$status}.");
+        }
+    }
+} finally {
+    $app->stop();
+    unlink($database);
+}
