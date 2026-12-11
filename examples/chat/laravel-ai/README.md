@@ -59,7 +59,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 - `laravel/ai` can start a chat by itself (`continueOrStart()`), but if that first message fails, its trace has no conversation id. That is why the app has `POST /chats`. [Draft issue](../../../docs/system/drafts/laravel-failed-model-call.md).
 - `laravel/ai` does not check who owns a chat it continues. The app does.
-- An error event copies the data of the span it happened in, prompt included, so `stripContent` is set as `before_send` as well as `before_send_transaction`.
+- An error event copies the data of the span it happened in, prompt included, and its message can quote the model provider's reply. So `stripContent` is set as `before_send` as well as `before_send_transaction`.
 - Setting `data_collection` turns on several other kinds of data, such as request bodies. `config/sentry.php` turns them off again.
 - `config/ai.php` turns off `generate_title`, which makes an extra model call for each new chat.
 

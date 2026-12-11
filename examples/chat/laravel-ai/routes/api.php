@@ -19,7 +19,7 @@ Route::post('/chats/{chat}/messages', function (Request $request, Conversation $
 
     $reply = (new SupportAssistant($customer))
         ->continue($chat->id, as: $customer)
-        ->prompt($request->input('message'));
+        ->prompt($request->json('message'));
 
     return ['reply' => $reply->text];
 });

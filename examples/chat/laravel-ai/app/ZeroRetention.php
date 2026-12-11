@@ -25,6 +25,11 @@ class ZeroRetention
             // An error carries a copy of the data of the span it happened in.
             $trace = $event->getContexts()['trace'] ?? [];
             $event->setContext('trace', [...$trace, 'data' => array_diff_key($trace['data'] ?? [], self::CONTENT)]);
+            // Its message, and the log lines before it, can quote a model provider's reply.
+            foreach ($event->getExceptions() as $exception) {
+                $exception->setValue('[removed]');
+            }
+            $event->setBreadcrumb([]);
         }
 
         return $event;

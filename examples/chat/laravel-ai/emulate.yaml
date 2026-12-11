@@ -10,7 +10,7 @@ two-turns:
       reply: [{ type: text, text: "We have the Acme Hoodie, a heavyweight fleece hoodie." }]
     - id: hoodie-price
       times: 1
-      match: { textContains: "How much is the hoodie" }
+      match: { textContains: "How much is it?" }
       reply: [{ type: text, text: "The Acme Hoodie is $50.00." }]
     - id: order-lookup
       times: 1

@@ -9,7 +9,7 @@ use Symfony\Component\Process\Process;
 
 // scenario -> the (chat, message) pairs to send, in order, the customer's token, and the HTTP status expected back
 $scenarios = [
-    'two-turns' => [[['a', 'Find me a hoodie.'], ['a', 'How much is the hoodie you just found?'], ['b', 'Where is my order 1042?']], 'token-retail', 200],
+    'two-turns' => [[['a', 'Find me a hoodie.'], ['a', 'How much is it?'], ['b', 'Where is my order 1042?']], 'token-retail', 200],
     'tool-failure' => [[['a', 'What did I buy in order 1029? Please refund it too.']], 'token-retail', 200],
     'provider-error' => [[['a', 'Find me a hoodie.']], 'token-retail', 500],
     'zdr-tenant' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 200],
@@ -36,8 +36,12 @@ try {
         $chats[$chat] ??= $http->post('/chats')->throw()->json('chat_id');
         $response = $http->post("/chats/{$chats[$chat]}/messages", ['message' => $message]);
         echo "> {$message}\n{$response->status()} ".substr($response->body(), 0, 500).PHP_EOL;
-        if ($response->status() !== $status) {
-            throw new RuntimeException("Expected HTTP {$status}.");
+        if ($response->status() !== $status || ($status === 200 && ! $response->json('reply'))) {
+            throw new RuntimeException("Expected HTTP {$status}, with a reply if it is 200.");
+        }
+        // Answering this needs the earlier message of the chat.
+        if ($message === 'How much is it?' && ! str_contains($response->json('reply'), '$50')) {
+            throw new RuntimeException('Expected the price of the hoodie.');
         }
     }
 } finally {
