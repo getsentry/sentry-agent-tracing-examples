@@ -11,6 +11,7 @@
   },
   "scripts": {
     "check": "node src/cli.ts check",
+    "live": "bash scripts/live.sh",
     "doctor": "node src/cli.ts doctor",
     "ledger": "node src/cli.ts ledger",
     "contracts": "node src/cli.ts contracts",

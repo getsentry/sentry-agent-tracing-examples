@@ -59,6 +59,7 @@ Each cell is self-contained: it has its own lockfile and installs alone, as the 
 row: chat
 column: js
 framework: ai-sdk                  # the agent framework, or "raw-client"
+sentry-project: storefront-commerce # the project its live runs send to
 sdk: "@sentry/nextjs"              # the Sentry package the baseline uses
 agents: [shopping-assistant]       # every gen_ai.agent.name the cell may emit
 entry: http                        # http | webhook | cli | queue | cron | mcp

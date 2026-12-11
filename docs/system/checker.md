@@ -114,7 +114,11 @@ pnpm --dir tools/checker check <cell> --mode live
   - **model-calls:** every model-call span, by the rules of `model-calls-complete` ([contracts](contracts.md)) on what Sentry stored: a provider and a request model; for a call with ok status also a response model, input tokens above 0, output tokens above 0 unless it is an embeddings call, and a cost above 0 (`gen_ai.cost.total_tokens`, which Sentry computes)
   - **conversations:** every pair of trace and `gen_ai.conversation.id` on the captured AI spans, the spans `conversation-on-ai-spans` requires it on
   - **errors:** every captured error event, by event id, on the trace it was sent with (`dataset=errors`). An event captured without an event id or a trace id fails
-- **Credentials:** kept in 1Password or a local `.env`, never in the repo. A maintainer runs `op run --env-file=.env.op -- pnpm --dir tools/checker check <cell> --mode live`, where the gitignored `.env.op` holds `op://` references.
+- **Credentials:** `pnpm --dir tools/checker live <cell>` fetches them and then runs the check above, so nobody has to paste a key:
+  - `OPENROUTER_API_KEY` comes from the 1Password Environment **Agent Tracing Examples**, in the `sentry.1password.com` account. It's a copy of the item "OpenRouter API Key - Agents Playground". To rotate it, run `op environment secret edit OPENROUTER_API_KEY - --environment aorges2f7xdq5iap7juiaaad4q` with `{"value": "..."}` on stdin.
+  - `SENTRY_DSN` and `SENTRY_AUTH_TOKEN` come from the logged-in [`sentry` CLI](https://cli.sentry.dev/), for the cell's `sentry-project` in `example.yaml`.
+
+  A variable that is already set wins, so anyone without access to that Environment can export their own. An agent that needs the key runs this command; it does not ask for the key.
 - **Where it runs:** on a maintainer's machine. The repo has no GitHub secrets (checked 2026-12-05), so there is no scheduled `live` workflow in CI, and the weekly run is part of the [`maintain`](#8-keeping-cells-honest) pass. A cell whose owner runs nothing locally (such as `coding-factory`) may run `--mode live` manually through `workflow_dispatch` on a GitHub Actions runner with repository secrets, with the app still running next to the checker.
 - **Output:** the run's cost and the trace and conversation links in Sentry.
 
