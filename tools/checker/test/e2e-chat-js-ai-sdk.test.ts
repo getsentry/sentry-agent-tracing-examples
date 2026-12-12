@@ -36,7 +36,7 @@ test("end-to-end checkCell runs examples/chat/js-ai-sdk in isolated runsDir and 
   assert.equal(summary.cell, "chat/js-ai-sdk");
   assert.equal(summary.mode, "emulated");
   assert.equal(summary.blocked, false);
-  assert.equal(summary.scenarios.length, 5);
+  assert.equal(summary.scenarios.length, 6);
 
   const cellRunsDir = path.join(tmpRuns, "examples", "chat", "js-ai-sdk");
   const summaryFile = JSON.parse(fs.readFileSync(path.join(cellRunsDir, "summary.json"), "utf8")) as {
@@ -47,7 +47,7 @@ test("end-to-end checkCell runs examples/chat/js-ai-sdk in isolated runsDir and 
   assert.equal(summaryFile.passed, true);
   assert.equal(summaryFile.fullRun, true);
 
-  for (const scenarioName of ["two-turns", "tool-failure", "provider-error", "zdr-tenant", "regular-tenant"]) {
+  for (const scenarioName of ["two-turns", "tool-failure", "provider-error", "provider-error-zdr", "zdr-tenant", "regular-tenant"]) {
     const resPath = path.join(cellRunsDir, scenarioName, "results.json");
     assert.equal(fs.existsSync(resPath), true, `Missing ${resPath}`);
     assert.equal(fs.existsSync(path.join(cellRunsDir, scenarioName, "extra-calls.json")), false);
