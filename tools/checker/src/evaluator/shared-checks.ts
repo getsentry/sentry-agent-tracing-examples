@@ -748,6 +748,19 @@ export function evaluateSharedChecks(
         break;
       }
 
+      case "logs-delivered": {
+        if (!isProviderErrorScenario(scenarioName) || capture.events.length === 0) {
+          results.push(makeResult(def, "skipped", "Applies only to a provider-error scenario that captured an error."));
+          break;
+        }
+        results.push(
+          capture.logs.length > 0
+            ? makeResult(def, "pass", `${capture.logs.length} log(s) delivered.`)
+            : makeResult(def, "fail", "The model call failed and an error was captured, but no log was delivered."),
+        );
+        break;
+      }
+
       case "logs-carry-conversation": {
         if (capture.logs.length === 0) {
           results.push(makeResult(def, "skipped", "No logs captured."));

@@ -142,6 +142,12 @@ checks:
     passesWhen: >-
       Every error event captured during a turn carries the turn's conversation id. Proposed
       key: tag `gen_ai.conversation.id`.
+  - id: logs-delivered
+    level: pending
+    passesWhen: >-
+      In `provider-error`, where the app logs the failure, at least one log reaches the
+      receiver. Without it, a log filter (`before_send_log`) passes the privacy checks by
+      sending nothing, and a lost shutdown flush goes unnoticed.
   - id: logs-carry-conversation
     level: pending
     passesWhen: >-

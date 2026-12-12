@@ -318,6 +318,14 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     assert.equal(checkStatus(res2, "provider-error-is-issue").status, "fail");
   }
 
+  // shared: logs-delivered
+  {
+    const fx = loadJsSpanV2Fixture("provider-error");
+    fx.capture.logs = [];
+    const res = evalFixture(fx.manifest, "provider-error", fx.capture, fx.calls);
+    assert.equal(checkStatus(res, "logs-delivered").status, "fail");
+  }
+
   // privacy: content-off-keeps-spans, content-on-elsewhere, seeded-values-absent
   {
     const fxLeak = loadJsSpanV2Fixture("zdr-tenant");
