@@ -32,7 +32,7 @@ upstreams:
 privacy:
   - pattern: pii-redaction
     on: scrub-probe
-    seeded: ["jane.doe@example.com", "4242 4242 4242 4242", "415-555-0132"]
+    seeded: ["jane.doe@example.com", "4242 4242 4242 4242", "415-555-0132", "+44\u00a020\u00a07946\u00a00958"]
 expected-failures:
   - check: transcript-has-user-message
     ledger: no-input-messages

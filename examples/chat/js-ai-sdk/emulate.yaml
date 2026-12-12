@@ -85,6 +85,17 @@ provider-error:
         message: Upstream OpenRouter failure
         type: server_error
 
+provider-error-zdr:
+  rules:
+    - id: openrouter-500-quoting-input
+      match:
+        model: "*"
+      # Providers often quote the input that failed, so the error message carries the customer's email.
+      error:
+        status: 500
+        message: "Upstream OpenRouter failure while reading: My email is jane.doe@example.com - find me a mug"
+        type: server_error
+
 zdr-tenant:
   rules:
     - id: zdr-search-call

@@ -21,6 +21,11 @@ export interface SpanTree {
   turns: LogicalTurn[];
 }
 
+/** A scenario where the model provider fails: `provider-error`, or a variant such as `provider-error-zdr`. */
+export function isProviderErrorScenario(scenarioName: string): boolean {
+  return scenarioName === "provider-error" || scenarioName.startsWith("provider-error-");
+}
+
 export function spanKey(traceId: string, spanId: string): string {
   return `${traceId}:${spanId}`;
 }

@@ -1,13 +1,25 @@
 import instrument  # noqa: F401  (first, so Sentry is set up before the agents are built)
 
-import sentry_sdk  # sentry-manual: conversation-id
+import logging
+from contextlib import asynccontextmanager
+
+import sentry_sdk  # sentry-manual: conversation-id, flush-on-exit
 from fastapi import FastAPI
 from pydantic import BaseModel
 
 from team import agents
 from triage import choose_department, judge_reply
 
-app = FastAPI(title="Acme Store inbox")
+
+# sentry-manual: flush-on-exit
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    sentry_sdk.flush()
+
+
+app = FastAPI(title="Acme Store inbox", lifespan=lifespan)  # sentry-manual: flush-on-exit
+logger = logging.getLogger("inbox")
 
 NOT_FOR_US = "Thanks for writing. This inbox is for Acme Store orders, so we can't help with this one."
 
@@ -27,7 +39,11 @@ class Reply(BaseModel):
 async def receive(email: Email) -> Reply:
     sentry_sdk.ai.set_conversation_id(email.ticket_id)  # sentry-manual: conversation-id
 
-    department = await choose_department(email.body)
+    try:
+        department = await choose_department(email.body)
+    except Exception as error:
+        logger.warning("Could not triage ticket %s: %s", email.ticket_id, error)
+        raise
     if department is None:
         return Reply(department=None, reply=NOT_FOR_US, score=None)
 

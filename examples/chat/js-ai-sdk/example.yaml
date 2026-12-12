@@ -23,6 +23,10 @@ scenarios:
     run: pnpm scenario provider-error
     turns: 1
     modes: [emulated]
+  provider-error-zdr:
+    run: pnpm scenario provider-error-zdr
+    turns: 1
+    modes: [emulated]
   zdr-tenant:
     run: pnpm scenario zdr-tenant
     turns: 1
@@ -39,6 +43,10 @@ privacy:
   - pattern: per-customer-opt-out
     off: zdr-tenant
     on: regular-tenant
+    seeded: ["jane.doe@example.com"]
+  # The provider error happens to a zero-retention customer, and its message quotes theirs.
+  - pattern: per-customer-opt-out
+    off: provider-error-zdr
     seeded: ["jane.doe@example.com"]
 expected-failures:
   - check: agents-named

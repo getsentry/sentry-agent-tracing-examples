@@ -14,6 +14,7 @@ import {
   isToolSpan,
   nearestAncestor,
   spanKey,
+  isProviderErrorScenario,
 } from "./tree.ts";
 import type { CheckOutcomeStatus, CheckResult, EvaluationContext } from "./types.ts";
 
@@ -291,7 +292,7 @@ export function evaluateSharedChecks(
         if (agentSpans.length === 0) {
           if (
             scenarioName === "out-of-scope" ||
-            (manifest.row === "classifier" && scenarioName === "provider-error")
+            (manifest.row === "classifier" && isProviderErrorScenario(scenarioName))
           ) {
             results.push(makeResult(def, "skipped", `No invoke_agent spans expected in ${scenarioName}.`));
           } else {
@@ -327,7 +328,7 @@ export function evaluateSharedChecks(
         if (childrenWithAgent.length === 0) {
           if (
             scenarioName === "out-of-scope" ||
-            (manifest.row === "classifier" && scenarioName === "provider-error")
+            (manifest.row === "classifier" && isProviderErrorScenario(scenarioName))
           ) {
             results.push(makeResult(def, "skipped", `No agent children expected in ${scenarioName}.`));
           } else {
@@ -361,7 +362,7 @@ export function evaluateSharedChecks(
 
       case "tools-under-agent": {
         if (toolSpans.length === 0) {
-          if (scenarioName === "provider-error" || scenarioName === "out-of-scope") {
+          if (isProviderErrorScenario(scenarioName) || scenarioName === "out-of-scope") {
             results.push(makeResult(def, "skipped", `No tool spans expected in ${scenarioName}.`));
           } else if (manifest.row === "mcp") {
             results.push(makeResult(def, "skipped", "MCP client has no tool span; checked by client-tool-span."));
@@ -743,6 +744,19 @@ export function evaluateSharedChecks(
           missing.length === 0
             ? makeResult(def, "pass", `All ${capture.events.length} error event(s) carry gen_ai.conversation.id tag.`)
             : makeResult(def, "fail", `${missing.length} error event(s) missing or mismatched gen_ai.conversation.id tag.`),
+        );
+        break;
+      }
+
+      case "logs-delivered": {
+        if (!isProviderErrorScenario(scenarioName) || capture.events.length === 0) {
+          results.push(makeResult(def, "skipped", "Applies only to a provider-error scenario that captured an error."));
+          break;
+        }
+        results.push(
+          capture.logs.length > 0
+            ? makeResult(def, "pass", `${capture.logs.length} log(s) delivered.`)
+            : makeResult(def, "fail", "The model call failed and an error was captured, but no log was delivered."),
         );
         break;
       }

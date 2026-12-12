@@ -12,6 +12,8 @@ $scenarios = [
     'two-turns' => [[['a', 'Find me a hoodie.'], ['a', 'How much is it?'], ['b', 'Where is my order 1042?']], 'token-retail', 200],
     'tool-failure' => [[['a', 'What did I buy in order 1029? Please refund it too.']], 'token-retail', 200],
     'provider-error' => [[['a', 'Find me a hoodie.']], 'token-retail', 500],
+    // A zero-retention customer, whose message the provider's error quotes back.
+    'provider-error-zdr' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 500],
     'zdr-tenant' => [[['a', 'My email is jane.doe@example.com. Find me a hoodie.']], 'token-health', 200],
     'regular-tenant' => [[['a', 'Find me a hoodie.']], 'token-retail', 200],
 ];
@@ -24,7 +26,8 @@ $database = tempnam(sys_get_temp_dir(), 'store');
 $socket = stream_socket_server('tcp://127.0.0.1:0');
 $address = stream_socket_get_name($socket, false);
 fclose($socket);
-$app = new Process([PHP_BINARY, '-S', $address, '-t', 'public'], __DIR__, ['DB_DATABASE' => $database]);
+// LOG_STACK as in .env.example, which this run does not read.
+$app = new Process([PHP_BINARY, '-S', $address, '-t', 'public'], __DIR__, ['DB_DATABASE' => $database, 'LOG_STACK' => 'single,sentry_logs']);
 $app->start(fn ($type, $output) => print $output);
 
 try {

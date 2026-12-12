@@ -344,3 +344,11 @@ test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skip
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
 });
+
+test("Python's logs switch is basic setup, but other options on the same line are not", () => {
+  const hits = (content: string) =>
+    scanFileSentryPatterns({ column: "python", framework: "x", relPath: "instrument.py", content, isBaselineFile: true });
+  assert.deepEqual(hits('sentry_sdk.init(dsn="x", integrations=[LoggingIntegration()])'), []);
+  assert.equal(hits('sentry_sdk.init(dsn="x", integrations=[LoggingIntegration()], before_send=f)').length, 1);
+  assert.equal(hits("    before_send_log=f,").length, 1);
+});

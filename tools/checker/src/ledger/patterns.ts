@@ -632,9 +632,11 @@ function scanPythonFile(content: string, isBaselineFile: boolean): PatternHit[] 
           });
         }
       }
+      // The logs switch of sentry-sdk 3.x is baseline: the SDK has no enable_logs option, and its docs add this integration.
+      const withoutLogsSwitch = codeOnly.replace(/\bintegrations\s*=\s*\[\s*LoggingIntegration\(\)\s*\]/, "");
       if (
-        /\b(integrations|before_send|before_send_span|traces_sampler|ignore_spans|data_collection)\s*=/.test(
-          codeOnly,
+        /\b(integrations|before_send|before_send_log|before_send_span|traces_sampler|ignore_spans|data_collection)\s*=/.test(
+          withoutLogsSwitch,
         )
       ) {
         hits.push({ line: i + 1, pattern: "non-baseline sentry_sdk.init option", snippet: trimmed });
@@ -756,6 +758,8 @@ function scanPhpOrLaravelFile(
             pattern: "non-baseline SENTRY_TRACES_SAMPLE_RATE (baseline must be 1.0)",
             snippet: trimmed,
           });
+        } else if (m[1] === "SENTRY_ENABLE_LOGS" && parseDotenvValue(m[2]) === "true") {
+          // Turning logs on is baseline.
         } else if (
           !["SENTRY_DSN", "SENTRY_TRACES_SAMPLE_RATE", "SENTRY_ORG", "SENTRY_PROJECT", "SENTRY_AUTH_TOKEN"].includes(
             m[1],

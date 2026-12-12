@@ -1,6 +1,6 @@
 - id: drop-opted-out
-  what: Returns a sample rate of 0 from traces_sampler for users who opted out, and ignores the health check.
-  why: Implements privacy pattern 6. Which users opted out is this app's own data.
+  what: Returns a sample rate of 0 from traces_sampler for users who opted out, drops their errors and logs in before_send and before_send_log, and ignores the health check.
+  why: Implements privacy pattern 6. Which users opted out is this app's own data. Sampling only drops traces; an error report or log can still quote what the user asked.
   class: app
   owner: this-repo
   status: app-choice
@@ -8,12 +8,21 @@
   since: 2026-12-11
 
 - id: no-raw-user
-  what: Turns off data_collection.user_info, so the SDK records no IP address.
-  why: Implements privacy pattern 6. sentry-sdk 3.1.0 records each request's IP address by default.
+  what: Turns off data_collection.user_info, so the SDK records no IP address, and sends only warning-and-above logs.
+  why: Implements privacy pattern 6. sentry-sdk 3.1.0 records each request's IP address by default, and uvicorn's info-level access log has each client's IP address too.
   class: app
   owner: this-repo
   status: app-choice
   checks: [user-id-pseudonymous]
+  since: 2026-12-11
+
+- id: no-frame-variables
+  what: Turns off data_collection.stack_frame_variables.
+  why: sentry-sdk 3.1.0 attaches each function's local variables to an error report by default, and here they hold the whole prompt sent to the model.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [opted-out-sends-nothing]
   since: 2026-12-11
 
 - id: hashed-user
@@ -62,4 +71,14 @@
   tracking: draft:docs/system/drafts/python-tool-error-type.md
   status: visible
   checks: [failed-tool-is-error]
+  since: 2026-12-11
+
+- id: flush-on-exit
+  what: Calls sentry_sdk.flush() when FastAPI shuts down.
+  why: Logs wait in a batch for up to 5 seconds. uvicorn 0.56.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Every stop or deploy would lose the last logs. No required check proves delivery yet; logs-carry-conversation is the only one that reads the delivered logs.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-logs-lost-on-uvicorn-stop.md
+  status: worked-around
+  checks: [logs-carry-conversation]
   since: 2026-12-11

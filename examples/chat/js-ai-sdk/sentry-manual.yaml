@@ -19,8 +19,8 @@
   since: 2026-12-06
 
 - id: per-customer-opt-out
-  what: Passes per-call recordInputs/recordOutputs predicates and onSpanStart tenant.id on vercelAIIntegration.
-  why: Implements privacy pattern 2 (per-customer zero-data-retention opt-out) using AsyncLocalStorage tenant state.
+  what: Passes per-call recordInputs/recordOutputs predicates and onSpanStart tenant.id on vercelAIIntegration. For a zero-retention tenant, beforeSend removes error messages and breadcrumbs, and beforeSendSpan removes the AI spans' status message.
+  why: Implements privacy pattern 2 (per-customer zero-data-retention opt-out) using AsyncLocalStorage tenant state. recordInputs and recordOutputs cover only AI span content; a provider's error message can quote the customer's message, and @sentry/nextjs 11.24.0 sends it as the error's text and the failed span's status message.
   class: app
   owner: this-repo
   status: app-choice

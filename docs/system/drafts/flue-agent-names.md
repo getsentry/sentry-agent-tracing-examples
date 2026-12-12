@@ -1,30 +1,63 @@
-# Draft upstream issue: Flue subagents are named after the lead agent, and model and tool spans carry no agent name
+# Flue subagent runs show up under the lead agent's name
 
 **Target repo:** `getsentry/sentry-javascript`
 **Status:** draft (do not file without repo owner approval)
-**Found in:** `examples/background/js-flue` (`@sentry/node` 11.24.0, `@flue/runtime` 2.3.1)
+**Kind:** bug
+**Versions:** `@sentry/node` 11.24.0 (Flue code unchanged in 11.27.0), `@flue/runtime` and `@flue/cli` 2.3.1; checked 2026-12-11
 
-## Summary
+## Problem
+When a Flue agent hands work to a subagent (`useSubagent()`, which the model calls through Flue's `task` tool), Sentry names the subagent's `invoke_agent` span after the lead agent. Sentry's AI Agents pages group runs and token use by `gen_ai.agent.name`, so every subagent run and its tokens are counted as the lead's. No existing issue found. Open PR [#27282](https://github.com/getsentry/sentry-javascript/pull/27282) adds agent names to a different integration (Flue 3 on pi-durable) and doesn't touch this code.
 
-A Flue agent that delegates with `useSubagent()` (the model calls Flue's `task` tool) produces this tree with `instrument(Sentry.createFlueInstrumentation())`:
+## Steps to reproduce
+```ts
+'use agent'; // src/agents/review.ts, with an OpenRouter provider registered
+import { instrument, useModel, useSubagent } from '@flue/runtime';
+import * as Sentry from '@sentry/node';
+Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1.0 });
+// `flue run` exits without flushing (separate issue), so flush first.
+instrument({
+  key: Symbol.for('app.sentry-flush'),
+  observe: () => {},
+  interceptor: (_operation, _ctx, next) => next(),
+  async dispose() { await Sentry.flush(5000); },
+});
+instrument(Sentry.createFlueInstrumentation());
 
+export function ReviewLead() {
+  useModel('openrouter/x-ai/grok-4.5');
+  useSubagent({
+    name: 'correctness-reviewer', description: 'Reviews a diff.',
+    agent: () => 'You review diffs.', model: 'openrouter/openai/gpt-5.6-luna',
+  });
+  return 'You are the lead reviewer.';
+}
+ReviewLead.agentName = 'review-lead';
+```
+```sh
+NODE_OPTIONS='--import=@sentry/node/import' flue run src/agents/review.ts \
+  --message 'Delegate one task to correctness-reviewer, then summarize.'
+```
+Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/background/js-flue
+
+## Expected
+The subagent's span is `invoke_agent correctness-reviewer` with `gen_ai.agent.name: correctness-reviewer`.
+
+## Actual
+Captured from the run above:
 ```text
-invoke_agent review-lead              gen_ai.agent.name: review-lead
-├─ chat x-ai/grok-4.5                 gen_ai.agent.name: (none)
-├─ execute_tool task                  gen_ai.agent.name: (none)
-│  └─ invoke_agent review-lead        gen_ai.agent.name: review-lead   ← the correctness-reviewer subagent
-│     └─ chat openai/gpt-5.6-luna     gen_ai.agent.name: (none)
-└─ execute_tool task
-   └─ invoke_agent review-lead        ← the style-reviewer subagent
-      └─ chat openai/gpt-5.6-luna
+invoke_agent review-lead                  gen_ai.agent.name: review-lead
+├─ chat x-ai/grok-4.5
+├─ execute_tool task
+│  └─ invoke_agent review-lead            gen_ai.agent.name: review-lead
+│     └─ chat openai/gpt-5.6-luna
+└─ chat x-ai/grok-4.5
 ```
 
-1. **Subagents get the lead's name.** The agent span takes its name from `ctx.agentName` and later `observation.agentName`, which inside a task session are the top-level agent's. The subagent's own name is only on the `task_start` and `task` observations (`agent`), which carry the child's `conversationId`. So the AI Agents views count every subagent run, and its tokens, as the lead.
-2. **Children have no agent name.** `chat` spans (from the pi-ai integration) and `execute_tool` spans carry no `gen_ai.agent.name`; the conventions say they should carry the agent that made them.
+## Cause
+The agent span takes its name from `ctx.agentName`, then from `observation.agentName` ([flue/index.ts#L176-L186](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/index.ts#L176-L186), [#L219-L228](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/index.ts#L219-L228)). Inside a task both hold the top-level agent's name. Flue puts the subagent's name only on the `task_start` and `task` observations, as `agent`. Flue's own OpenTelemetry tracing in `@flue/runtime` 2.3.1 names the subagent span from `task_start.agent`.
 
-## Expected behavior
+## Workaround
+None that fixes the subagent name.
 
-- The agent span of a task session is named after `task_start.agent` (`invoke_agent correctness-reviewer`), falling back to the parent's name only when the task used no named subagent.
-- Model-call and tool spans under an agent span carry that agent's `gen_ai.agent.name`.
-
-Flue's own `flue add tooling sentry` blueprint restored the subagent name from `task_start` in `beforeSendSpan`.
+## Who it affects
+Flue 2.x apps traced with `createFlueInstrumentation()` that use subagents: every subagent run is misnamed.

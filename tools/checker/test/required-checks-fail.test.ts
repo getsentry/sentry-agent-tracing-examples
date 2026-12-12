@@ -318,6 +318,14 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     assert.equal(checkStatus(res2, "provider-error-is-issue").status, "fail");
   }
 
+  // shared: logs-delivered
+  {
+    const fx = loadJsSpanV2Fixture("provider-error");
+    fx.capture.logs = [];
+    const res = evalFixture(fx.manifest, "provider-error", fx.capture, fx.calls);
+    assert.equal(checkStatus(res, "logs-delivered").status, "fail");
+  }
+
   // privacy: content-off-keeps-spans, content-on-elsewhere, seeded-values-absent
   {
     const fxLeak = loadJsSpanV2Fixture("zdr-tenant");
@@ -360,6 +368,13 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     fxSeeded.capture.rawTexts.push("jane.doe@example.com");
     const res4 = evalFixture(fxSeeded.manifest, "zdr-tenant", fxSeeded.capture, fxSeeded.calls);
     assert.equal(checkStatus(res4, "seeded-values-absent").status, "fail");
+
+    // Python writes non-ASCII as \uXXXX, and an AI attribute is JSON inside the envelope's JSON.
+    const fxEscaped = loadJsSpanV2Fixture("zdr-tenant");
+    fxEscaped.manifest.privacy = [{ pattern: "per-customer-opt-out", off: "zdr-tenant", seeded: ["+44 20"] }];
+    fxEscaped.capture.rawTexts.push(String.raw`{"gen_ai.input.messages":"[{\"content\": \"+44\\u00a020\"}]"}`);
+    const resEscaped = evalFixture(fxEscaped.manifest, "zdr-tenant", fxEscaped.capture, fxEscaped.calls);
+    assert.equal(checkStatus(resEscaped, "seeded-values-absent").status, "fail");
   }
 
   // privacy pattern 6: drop-opted-out + unconfirmed off run -> inconclusive
@@ -370,6 +385,14 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     ];
     const resOff = evalFixture(fxOffFail.manifest, "regular-tenant", fxOffFail.capture, fxOffFail.calls);
     assert.equal(checkStatus(resOff, "opted-out-sends-nothing").status, "fail");
+
+    // An opted-out run that sends no spans but an error report still fails: the error can quote the user.
+    const fxErrorOnly = loadJsSpanV2Fixture("regular-tenant");
+    fxErrorOnly.manifest.privacy = [{ pattern: "drop-opted-out", off: "regular-tenant" }];
+    fxErrorOnly.capture.events = [{ exception_values: [{ type: "Error", value: "upstream failed" }], tags: {} }];
+    fxErrorOnly.capture.spans = [];
+    const resErrorOnly = evalFixture(fxErrorOnly.manifest, "regular-tenant", fxErrorOnly.capture, fxErrorOnly.calls);
+    assert.equal(checkStatus(resErrorOnly, "opted-out-sends-nothing").status, "fail");
 
     const fxUnconfirmedOff = loadJsSpanV2Fixture("zdr-tenant");
     fxUnconfirmedOff.manifest.privacy = [

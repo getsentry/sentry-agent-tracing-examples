@@ -16,6 +16,8 @@ SCENARIOS = {
     "delegate": ("token-ada", TRIP, "hotel-agent"),
     "tool-failure": ("token-ada", "Please cancel my flight booking BK-404.", "flight-agent"),
     "opted-out": ("token-grace", TRIP, "hotel-agent"),
+    # The model provider fails, so the app answers 500 and Sentry would report the error.
+    "opted-out-error": ("token-grace", TRIP, None),
 }
 
 
@@ -49,6 +51,10 @@ def main() -> None:
                 headers={"Authorization": f"Bearer {token}"},
             )
             print(f"{trip_id}: {response.status_code} {response.text}", flush=True)
+            if agent is None:
+                if response.status_code != 500:
+                    sys.exit("Expected HTTP 500.")
+                return
             if not response.is_success:
                 sys.exit("Expected HTTP 200.")
             if response.json()["agent"] != agent:

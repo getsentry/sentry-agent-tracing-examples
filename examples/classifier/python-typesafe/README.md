@@ -12,7 +12,7 @@ Only a decision API produces Sentry's `gen_ai.decide` span. A classifier built o
 
 - **`route`** (1 turn): a customer was charged twice. Expected: the billing agent answers, and the reply gets a score.
 - **`out-of-scope`** (1 turn): someone asks for a banana bread recipe. Expected: no agent runs, and a fixed reply goes out.
-- **`provider-error`** (1 turn, emulated only): the decision API returns HTTP 500.
+- **`provider-error`** (1 turn, emulated only): the decision API returns HTTP 500, with an error message that quotes the customer's email and phone number.
 - **`scrub-probe`** (1 turn): the same as `route`, with the app's own masking off, to show that Sentry's servers mask the email, card and phone numbers too.
 
 ## Entry points
@@ -41,7 +41,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 - `route`: `http.server /emails` → `decide typesafe/jev-1.13`, then `invoke_agent billing-agent`, then a second `decide`. The card number reads `[card]` in every span. In Sentry, **Explore → Conversations** shows both decisions with their probabilities.
 - `out-of-scope`: one `decide` span with ok status, no agent span, no error.
-- `provider-error`: the `decide` span has error status, and the error is an issue in the same trace.
+- `provider-error`: the `decide` span has error status, and the error is an issue in the same trace. The email and phone number in its message are masked.
 - `scrub-probe`: as `route`. In Sentry the email reads `[email]`, the card `[creditcard]` and the phone number `[phone]`, which are the marks Sentry's servers leave.
 
 ## Gaps

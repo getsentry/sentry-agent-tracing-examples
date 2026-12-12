@@ -434,10 +434,16 @@ function aiContentAttributesContainSeeded(ctx: EvaluationContext, seeded: string
 }
 
 function rawContainsSeededValue(rawTexts: string[], seeded: string): boolean {
+  // Python's json.dumps writes non-ASCII as \uXXXX, and an AI attribute is JSON inside the JSON envelope.
+  const asciiEscaped = JSON.stringify(seeded)
+    .slice(1, -1)
+    .replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const variants = [
     seeded,
     encodeURIComponent(seeded),
     JSON.stringify(seeded).slice(1, -1),
+    asciiEscaped,
+    JSON.stringify(asciiEscaped).slice(1, -1),
   ];
   for (const text of rawTexts) {
     for (const v of variants) {
@@ -480,20 +486,23 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
     // Pattern 6: drop opted-out users + pseudonymous user ids
     if (spec.pattern === "drop-opted-out") {
       if (spec.off === ctx.scenarioName) {
+        // Errors and logs count too: an opted-out user's error report carries their data as much as a span does.
+        const { spans, events, logs } = ctx.capture;
+        const sent = spans.length + events.length + logs.length;
         results.push(
-          ctx.tree.spans.length === 0
+          sent === 0
             ? makePrivacyResult(
                 "opted-out-sends-nothing",
                 "required",
                 "pass",
-                "Opted-out run sent 0 spans/transactions.",
+                "Opted-out run sent 0 spans, error events and logs.",
               )
             : makePrivacyResult(
                 "opted-out-sends-nothing",
                 "required",
                 "fail",
-                `Opted-out run still sent ${ctx.tree.spans.length} span(s).`,
-                ctx.tree.spans.map((s) => s.span_id),
+                `Opted-out run still sent ${spans.length} span(s), ${events.length} error event(s) and ${logs.length} log(s).`,
+                spans.map((s) => s.span_id),
               ),
         );
       }

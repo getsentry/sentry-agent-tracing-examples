@@ -3,6 +3,7 @@
 namespace App;
 
 use Sentry\Event; // sentry-manual: per-customer-opt-out
+use Sentry\Logs\Log; // sentry-manual: per-customer-opt-out
 
 /** Keeps the chats of customers with a zero-retention contract out of Sentry. */
 class ZeroRetention
@@ -33,5 +34,16 @@ class ZeroRetention
         }
 
         return $event;
+    }
+
+    // sentry-manual: per-customer-opt-out
+    public static function stripLog(Log $log): Log
+    {
+        // Laravel logs every error, with the same message the error has.
+        if (request()->user()?->zero_retention) {
+            $log->setBody('[removed]');
+        }
+
+        return $log;
     }
 }
