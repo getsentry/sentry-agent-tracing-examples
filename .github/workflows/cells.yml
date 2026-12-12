@@ -233,16 +233,29 @@ jobs:
         continue-on-error: ${{ matrix.is_new == true }}
         run: pnpm --dir tools/checker check "${{ matrix.path }}" --mode emulated
 
+      # Each cell sends to its own project (`sentry-project` in example.yaml), as local live runs do.
+      - name: Look up the cell's Sentry DSN (live)
+        if: needs.discover.outputs.run_mode == 'live'
+        env:
+          CELL_PATH: ${{ matrix.path }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'sentry-developer-experience' }}
+        run: |
+          project=$(sed -nE "s/^sentry-project: *[\"']?([a-z0-9-]+).*/\1/p" "$CELL_PATH/example.yaml")
+          [ -n "$project" ] || { echo "::error::$CELL_PATH/example.yaml has no sentry-project"; exit 1; }
+          dsn=$(curl -fsS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" \
+            "https://sentry.io/api/0/projects/$SENTRY_ORG/$project/keys/" | jq -er '.[0].dsn.public')
+          echo "SENTRY_DSN=$dsn" >> "$GITHUB_ENV"
+          echo "NEXT_PUBLIC_SENTRY_DSN=$dsn" >> "$GITHUB_ENV"
+
       - name: Run contract checks (live)
         if: needs.discover.outputs.run_mode == 'live'
         env:
           CELL_PATH: ${{ matrix.path }}
           MAX_COST: ${{ inputs.max_cost || '2.0' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || 'sentry-developer-experience' }}
         run: pnpm --dir tools/checker check "$CELL_PATH" --mode live --max-cost "$MAX_COST"
 
       - name: Post summary and notices
