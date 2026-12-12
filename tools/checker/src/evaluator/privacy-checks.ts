@@ -434,10 +434,16 @@ function aiContentAttributesContainSeeded(ctx: EvaluationContext, seeded: string
 }
 
 function rawContainsSeededValue(rawTexts: string[], seeded: string): boolean {
+  // Python's json.dumps writes non-ASCII as \uXXXX, and an AI attribute is JSON inside the JSON envelope.
+  const asciiEscaped = JSON.stringify(seeded)
+    .slice(1, -1)
+    .replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const variants = [
     seeded,
     encodeURIComponent(seeded),
     JSON.stringify(seeded).slice(1, -1),
+    asciiEscaped,
+    JSON.stringify(asciiEscaped).slice(1, -1),
   ];
   for (const text of rawTexts) {
     for (const v of variants) {

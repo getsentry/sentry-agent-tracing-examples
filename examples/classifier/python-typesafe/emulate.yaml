@@ -29,7 +29,7 @@ provider-error:
     - id: typesafe-500
       match: { task: decision }
       # Providers often quote the input that failed, so the error message carries the customer's email and phone.
-      error: { status: 500, message: "Upstream OpenRouter failure while reading: You can reach me at jane.doe@example.com or 415-555-0132, or +44 20 7946 0958 while I'm in London.", type: server_error }
+      error: { status: 500, message: "Upstream OpenRouter failure while reading: You can reach me at jane.doe@example.com or 415-555-0132, or +44\u00a020\u00a07946\u00a00958 while I'm in London.", type: server_error }
 
 scrub-probe:
   rules:

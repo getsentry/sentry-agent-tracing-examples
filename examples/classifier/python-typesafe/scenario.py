@@ -11,7 +11,7 @@ import httpx
 
 REFUND = (
     "Hi, I was charged twice for order 1042. Please refund the second charge to my card 4242 4242 4242 4242. "
-    "You can reach me at jane.doe@example.com or 415-555-0132, or +44 20 7946 0958 while I'm in London."
+    "You can reach me at jane.doe@example.com or 415-555-0132, or +44\u00a020\u00a07946\u00a00958 while I'm in London."
 )
 RECIPE = "Hello! Do you have a good recipe for banana bread?"
 

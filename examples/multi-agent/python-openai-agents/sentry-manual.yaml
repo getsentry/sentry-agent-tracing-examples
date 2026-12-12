@@ -75,10 +75,10 @@
 
 - id: flush-on-exit
   what: Calls sentry_sdk.flush() when FastAPI shuts down.
-  why: Logs wait in a batch for up to 5 seconds. uvicorn 0.56.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Every stop or deploy would lose the last logs.
+  why: Logs wait in a batch for up to 5 seconds. uvicorn 0.56.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Every stop or deploy would lose the last logs. No required check proves delivery yet; logs-carry-conversation is the only one that reads the delivered logs.
   class: sdk
   owner: sentry-python
   tracking: draft:docs/system/drafts/python-logs-lost-on-uvicorn-stop.md
   status: worked-around
-  checks: [seeded-values-absent, opted-out-sends-nothing]
+  checks: [logs-carry-conversation]
   since: 2026-12-11

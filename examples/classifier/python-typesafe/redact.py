@@ -1,5 +1,6 @@
 """Masks personal data in what the models read and wrote, before it leaves the app."""
 
+import json
 import re
 
 PATTERNS = [
@@ -20,8 +21,17 @@ def redact(text: str) -> str:
 def redact_span(span, hint):
     for name, value in span["attributes"].items():
         if name.startswith("gen_ai.") and isinstance(value, str):
-            span["attributes"][name] = redact(value)
+            span["attributes"][name] = redact_text_or_json(value)
     return span
+
+
+def redact_text_or_json(text: str) -> str:
+    """Messages arrive as JSON, which writes a non-breaking space as \\u00a0, so mask the decoded strings."""
+    try:
+        decoded = json.loads(text)
+    except ValueError:
+        return redact(text)
+    return json.dumps(redact_all(decoded))
 
 
 def redact_all(value):
