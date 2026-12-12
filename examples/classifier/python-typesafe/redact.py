@@ -31,6 +31,8 @@ def redact_text_or_json(text: str) -> str:
         decoded = json.loads(text)
     except ValueError:
         return redact(text)
+    if not isinstance(decoded, (dict, list, str)):
+        return redact(text)  # a bare phone number parses as a JSON number
     return json.dumps(redact_all(decoded))
 
 
