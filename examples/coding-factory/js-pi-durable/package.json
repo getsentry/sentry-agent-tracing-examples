@@ -20,7 +20,7 @@
     "@earendil-works/pi-env": "1.8.0",
     "@earendil-works/pi-schema": "1.8.0",
     "@earendil-works/pi-telemetry": "1.8.0",
-    "@sentry/cloudflare": "11.23.0",
+    "@sentry/cloudflare": "11.26.0",
     "agents": "0.35.1",
     "effect": "4.2.1"
   },

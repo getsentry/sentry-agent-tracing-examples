@@ -12,3 +12,4 @@ date,cell,sdk,sdk_version,framework_hook,items_total,items_app,items_sdk,items_f
 2026-12-11,multi-agent/js-mastra,@sentry/node,11.26.0,no,5,2,3,0,0,6,0,12,3
 2026-12-11,chat/laravel-ai,sentry/sentry-laravel,4.31.0,yes,5,1,4,0,0,0,30,16,2
 2026-12-11,classifier/laravel-ai-classify,sentry/sentry-laravel,4.31.0,yes,3,1,2,0,0,2,1,17,1
+2026-12-11,coding-factory/js-pi-durable,@sentry/cloudflare,11.26.0,yes,9,5,3,0,1,46,24,,0
