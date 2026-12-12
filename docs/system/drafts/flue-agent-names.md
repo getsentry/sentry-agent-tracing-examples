@@ -61,5 +61,3 @@ None that fixes the subagent name.
 
 ## Who it affects
 Flue 2.x apps traced with `createFlueInstrumentation()` that use subagents: every subagent run is misnamed.
-
-Related, smaller request: the `chat` and `execute_tool` spans carry no `gen_ai.agent.name` at all ([flue/utils.ts#L101-L113](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/utils.ts#L101-L113)). Adding it would let model and tool spans be filtered by agent. That is an enhancement and could be a separate issue.

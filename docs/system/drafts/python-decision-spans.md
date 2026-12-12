@@ -22,7 +22,7 @@ original = AsyncTypeSafeClient.system_one
 sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], traces_sample_rate=1.0)  # no TypeSafeIntegration()
 print("TypeSafe calls traced:", AsyncTypeSafeClient.system_one is not original)
 
-client = AsyncTypeSafeClient(api_key=os.environ["TYPESAFE_API_KEY"], model="typesafe/jev-1.13")
+client = AsyncTypeSafeClient(api_key=os.environ["TYPESAFE_API_KEY"])  # the client's default model
 
 async def main():
     with sentry_sdk.start_span(name="triage"):
@@ -35,10 +35,10 @@ sentry_sdk.flush()
 The first print needs no network. The call needs a TypeSafe key.
 
 ## Expected
-`TypeSafe calls traced: True`, and a `gen_ai.decide` span (name `decide typesafe/jev-1.13`) under `triage`, as there is when `TypeSafeIntegration()` is listed.
+`TypeSafe calls traced: True`, and a `gen_ai.decide` span (named `decide <model>`) under `triage`, as there is when `TypeSafeIntegration()` is listed.
 
 ## Actual
-`TypeSafe calls traced: False` (checked offline; with `integrations=[TypeSafeIntegration()]` it prints `True`). The enabled integrations include `OpenAIIntegration` and `PydanticAIIntegration` but not `TypeSafeIntegration`. Only the `triage` span is sent.
+`TypeSafe calls traced: False` (checked offline; with `integrations=[TypeSafeIntegration()]` it prints `True`). The enabled integrations include `OpenAIIntegration` and `PydanticAIIntegration` but not `TypeSafeIntegration`. The `triage` span and the HTTP span for the request (`POST https://api.typesafe.ai/v1/systemone`, from the HTTPX integration) are sent, but no `gen_ai.decide` span.
 
 ## Cause
 `TypeSafeIntegration` has a minimum version entry (`"typesafe": (0, 7)` in [`integrations/__init__.py` L180](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/__init__.py#L180)) but is not in [`_AUTO_ENABLING_INTEGRATIONS` (L72-112)](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/__init__.py#L72-L112). Adding `"sentry_sdk.integrations.typesafe.TypeSafeIntegration"` there would do it; the integration already raises `DidNotEnable` when `typesafe_sdk` is missing.

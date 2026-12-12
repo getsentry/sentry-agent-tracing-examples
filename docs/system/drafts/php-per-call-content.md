@@ -6,7 +6,7 @@
 **Versions:** sentry/sentry 4.40.0 and 5.0.0, sentry-laravel 4.31.0, laravel/ai 1.6.0; checked 2026-12-11
 
 ## Problem
-Some apps must record prompts and replies for most customers but never for those with a zero-retention contract. In PHP, `data_collection.gen_ai.inputs` and `.outputs` accept only booleans, set once in config. The JavaScript SDK's AI integrations accept a function for `recordInputs`/`recordOutputs` that decides per call (11.15.0, for example [sentry-javascript#26468](https://github.com/getsentry/sentry-javascript/pull/26468)). A PHP app has to strip the content after the fact from several places, which is easy to get wrong. No existing issue or PR found.
+Some apps must record prompts and replies for most customers but never for those with a zero-retention contract. In PHP, `data_collection.gen_ai.inputs` and `.outputs` accept only booleans, set once in config. The JavaScript SDK's AI integrations accept a function for `recordInputs`/`recordOutputs` that decides per call (11.15.0, for example [sentry-javascript#26468](https://github.com/getsentry/sentry-javascript/pull/26468)). A PHP app can flip the client's options per request with the public `DataCollectionOptions::setGenAi()` ([DataCollectionOptions.php#L175-L188](https://github.com/getsentry/sentry-php/blob/4.40.0/src/DataCollection/DataCollectionOptions.php#L175-L188)), which Laravel reads for each span. But those options belong to the shared client, so under Octane, queue workers or concurrent requests one request's setting leaks into another, and the app must remember to reset it. The other way is to strip the content after the fact from several places, which is easy to get wrong. A request-scoped callback avoids both. No existing issue or PR found.
 
 ## Steps to reproduce
 ```php
@@ -56,7 +56,7 @@ class ZeroRetention {
     }
 }
 ```
-Limits: the app must list every content attribute, so one that a later SDK version adds leaks until the list is updated. `Span::setData()` merges, so the keys stay on the span with value `null`. The callback blanks every exception message and log line for these customers, not just AI content.
+Limits: the app must list every content attribute, so one that a later SDK version adds leaks until the list is updated. `Span::setData()` merges, so the keys stay on the span with value `null`. The callback blanks every exception message and log body for these customers, not just AI content. It still leaves log attributes, including the message parameters ([LogsAggregator.php#L105-L145](https://github.com/getsentry/sentry-php/blob/4.40.0/src/Logs/LogsAggregator.php#L105-L145)), and captured HTTP request bodies ([RequestIntegration.php#L134-L140](https://github.com/getsentry/sentry-php/blob/4.40.0/src/Integration/RequestIntegration.php#L134-L140)), so it does not guarantee zero retention on its own.
 
 ## Who it affects
 PHP and Laravel apps with tenants or customers under different data-retention terms, on every request for the restricted ones.

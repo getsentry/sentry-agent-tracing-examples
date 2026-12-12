@@ -42,7 +42,7 @@ Two things to decide first:
 ## Actual
 - Spans: have `gen_ai.conversation.id: "conv-123"`.
 - Error event `Error: refund failed`: `trace_id` of the request; no tag, context or extra with the id.
-- Log `refund.issued`: `orderId`, `sentry.release`, `sentry.sdk.*`, `sentry.trace.parent_span_id`; no `gen_ai.conversation.id`.
+- Log `refund.issued`: `orderId` and the `sentry.sdk.*` attributes; no `gen_ai.conversation.id`.
 
 ## Cause
 The id lives on the scope, but only the span hook above reads it. Neither the event pipeline (`applyScopeDataToEvent`) nor the log pipeline (`_INTERNAL_captureLog`, which copies scope `attributes` onto every log) reads `conversationId`.

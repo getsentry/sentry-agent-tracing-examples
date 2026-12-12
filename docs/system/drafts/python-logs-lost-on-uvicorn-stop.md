@@ -62,4 +62,4 @@ app = FastAPI(lifespan=lifespan)
 ```
 
 ## Who it affects
-Apps that send Sentry logs and run under uvicorn (FastAPI, Starlette and other ASGI apps), on every stop and deploy. Error events are sent immediately and are not affected. In the same test with `traces_sample_rate=1.0`, the request's spans were sent; metrics, which are batched the same way as logs, were not tested.
+Apps that send Sentry logs and run under uvicorn (FastAPI, Starlette and other ASGI apps), on every stop and deploy. This report covers pending logs only. In the same test with `traces_sample_rate=1.0`, the request's spans were sent. Error events and spans also go through the transport's background queue, so an immediate SIGTERM could in principle cut those off too; that was not seen here. Metrics, which are batched the same way as logs, were not tested.

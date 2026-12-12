@@ -21,16 +21,15 @@ export default defineInstrumentation(
   Sentry.eveInstrumentation({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1.0 }),
 );
 ```
-Run in production mode (`eve build && eve start`), DM the bot, open the trace.
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/channel-bot/js-eve
+Run in production mode (`eve build && eve start`), DM the bot, open the trace. The [example app](https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/channel-bot/js-eve) already overrides the policy as in the workaround below; replace its `agent/instrumentation/sentry.ts` with the file above to see the default.
 
 ## Expected
-In a DM, the `invoke_agent` and `generate_content` spans keep their timings, model and token counts but have no `gen_ai.input.messages` or `gen_ai.output.messages`, as eve's default would give. In a public channel they have both.
+In a DM, the `invoke_agent` and `generate_content` spans have no `gen_ai.input.messages` or `gen_ai.output.messages`, as eve's own per-audience rule would give. In a public channel they have both.
+
+The improvement asked for is to also keep timings, model and token counts in the DM case. Under eve's default alone that doesn't happen: the `ai` package drops usage when recording is off, which is why #26150 turned recording on. So this needs usage to reach Sentry some other way, not just a revert.
 
 ## Actual
 The DM spans carry `gen_ai.input.messages` with the DM text and `gen_ai.output.messages` with the reply.
-
-Separate from the AI recording: the `http.server` span of Slack's webhook (`POST /eve/v1/slack`) carries the DM text in its request body, because `dataCollection.httpBodies` collects incoming request bodies by default ([resolveDataCollectionOptions.ts#L12](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/core/src/utils/data-collection/resolveDataCollectionOptions.ts#L12)). That is ordinary HTTP body capture, unrelated to eve's policy, but the eve guide could mention it for chat channels.
 
 ## Cause
 `eveInstrumentation()` sets `tracePolicy: eveTracePolicy` ([node/src/eve.ts#L68](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/node/src/eve.ts#L68)), which always returns `{ emit: true, recordInputs: true, recordOutputs: true }` ([server-utils/src/eve.ts#L85-L87](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/eve.ts#L85-L87)). eve's docs (`docs/observability/instrumentation.mdx` in eve 1.10.0) say a model call includes content "when the process-wide `otel(...)` policy or any file's `tracePolicy` allows them", and that every AI SDK telemetry integration in the process then receives it.
@@ -51,7 +50,7 @@ export default defineInstrumentation({
   }),
 });
 ```
-This does not guarantee privacy. If another instrumentation file or an `otel(...)` policy asks for content, eve turns it on for the call and Sentry records it anyway. A model call a tool makes itself (its own `generateText`) gets no flags from eve, so it needs `telemetry: { recordInputs, recordOutputs }` set from `ctx.conversation?.audience`. Only `dataCollection: { genAI: { inputs: false, outputs: false } }` is certain, and it drops content in public channels too.
+This does not guarantee privacy. If another instrumentation file or an `otel(...)` policy asks for content, eve turns it on for the call and Sentry records it anyway. A model call a tool makes itself (its own `generateText`) gets no flags from eve, so it needs `telemetry: { recordInputs, recordOutputs }` set from `ctx.conversation?.audience`. Only `dataCollection: { genAI: { inputs: false, outputs: false } }` is certain, and it drops content in public channels too. The workaround also turns off request bodies because the `http.server` span of Slack's webhook (`POST /eve/v1/slack`) otherwise carries the DM text: `dataCollection.httpBodies` collects incoming bodies by default ([resolveDataCollectionOptions.ts#L12](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/core/src/utils/data-collection/resolveDataCollectionOptions.ts#L12)). That is ordinary HTTP body capture, separate from eve's policy, but the eve guide could mention it for chat channels.
 
 ## Who it affects
 Every eve app set up the way the Sentry guide shows, on any channel with DMs or private conversations (Slack, Teams, Discord and others), on every message.
