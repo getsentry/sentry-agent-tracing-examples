@@ -2,6 +2,7 @@
 
 **Target repo:** `getsentry/sentry-python`
 **Status:** draft (do not file without repo owner approval)
+**Kind:** bug
 **Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1), pydantic-ai-slim 2.80.0; checked 2026-12-11
 
 ## Problem
@@ -9,12 +10,12 @@ On pydantic-ai `chat` spans, `gen_ai.system_instructions` holds the agent's `ins
 
 ## Steps to reproduce
 ```python
-import asyncio, sentry_sdk
+import asyncio, os, sentry_sdk
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-sentry_sdk.init(dsn="...", traces_sample_rate=1.0)
+sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], traces_sample_rate=1.0)
 
 def model(messages, info):
     print("model got:", info.instructions)

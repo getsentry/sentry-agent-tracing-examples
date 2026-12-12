@@ -1,50 +1,57 @@
-# pydantic-ai, OpenAI Agents and OpenAI write deprecated AI attribute names, so privacy code written for the documented names misses prompts
+# Comment for #8426: deprecated AI attribute names let prompts and replies past `before_send_span` hooks
 
 **Target repo:** `getsentry/sentry-python`
-**Status:** draft (do not file without repo owner approval). Already tracked upstream: post the privacy point below as a comment on [#8426](https://github.com/getsentry/sentry-python/issues/8426) rather than filing a new issue.
+**Status:** draft comment for getsentry/sentry-python#8426, do not post without repo owner approval
+**Kind:** bug
 **Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1), pydantic-ai-slim 2.80.0, openai-agents 0.27.0; checked 2026-12-11
 
-## Problem
-These integrations write prompt and reply content under names that [sentry-conventions](https://github.com/getsentry/sentry-conventions) marks deprecated, without the replacements. Sentry renames them on ingest (their deprecation status is `normalize`), so the Conversations view still works. But `before_send_span` runs in the SDK, before that rename: a hook that masks or drops `gen_ai.input.messages`, the documented name, silently lets the prompt through. Already tracked in [#8426](https://github.com/getsentry/sentry-python/issues/8426) (all deprecated attributes), [#5758](https://github.com/getsentry/sentry-python/issues/5758) (pydantic-ai), [#5759](https://github.com/getsentry/sentry-python/issues/5759) (openai-agents) and [#5754](https://github.com/getsentry/sentry-python/issues/5754) (openai), all open; none mentions the privacy effect.
+## Comment to post on [#8426](https://github.com/getsentry/sentry-python/issues/8426)
 
-## Steps to reproduce
-```python
-import sentry_sdk
-from pydantic_ai import Agent
+One effect of the deprecated names that this issue doesn't mention yet: privacy hooks written for the documented names miss the content.
 
-def drop_prompts(span, hint):
-    span["attributes"].pop("gen_ai.input.messages", None)
-    return span
+Ingest renames the deprecated attributes, so the Conversations view looks right. But `before_send_span` runs in the SDK, before that rename. A hook that drops `gen_ai.input.messages` and `gen_ai.output.messages`, the names in the docs, lets the prompt and reply through, because the pydantic-ai, OpenAI Agents and OpenAI integrations write them as:
 
-sentry_sdk.init(dsn="...", traces_sample_rate=1.0, before_send_span=drop_prompts)
-with sentry_sdk.start_span(name="turn"):
-    Agent("openai:gpt-4o-mini", name="a").run_sync("My email is jane@example.com")
-```
-Examples: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/chat/python-pydantic-ai and https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/multi-agent/python-openai-agents
-
-## Expected
-The prompt is under `gen_ai.input.messages`, the hook removes it, and the email never reaches Sentry.
-
-## Actual
-The prompt is under `gen_ai.request.messages` on the `chat` and `invoke_agent` spans and reaches Sentry. Names written, from the 3.1.0 source (pydantic-ai also checked on captured spans):
-
-| Written | Replacement | Integrations |
+| Written | Documented name | Integrations |
 | --- | --- | --- |
 | `gen_ai.request.messages` | `gen_ai.input.messages` | pydantic-ai, OpenAI Agents, OpenAI |
 | `gen_ai.response.text` | `gen_ai.output.messages` | pydantic-ai (`invoke_agent` span), OpenAI Agents, OpenAI |
 | `gen_ai.request.available_tools` | `gen_ai.tool.definitions` | pydantic-ai |
 
-pydantic-ai `chat` spans already write `gen_ai.output.messages`, so one span mixes old and new names.
+pydantic-ai `chat` spans already write `gen_ai.output.messages`, so one hook can work on one span and fail on its parent.
 
-## Cause
-For example [`pydantic_ai/spans/ai_client.py` L203](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/pydantic_ai/spans/ai_client.py#L203), [`pydantic_ai/spans/invoke_agent.py` L123 and L148](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/pydantic_ai/spans/invoke_agent.py#L123), [`pydantic_ai/utils.py` L91](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/pydantic_ai/utils.py#L91), [`openai_agents/utils.py` L123 and L159](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/openai_agents/utils.py#L123). #8426 lists every file.
-
-## Workaround
-Match both names in privacy hooks, or every `gen_ai.*` string attribute:
+Reproduction (pydantic-ai, no network):
 ```python
-for name in ("gen_ai.input.messages", "gen_ai.request.messages", "gen_ai.response.text"):
+import os, sentry_sdk
+from pydantic_ai import Agent
+from pydantic_ai.models.test import TestModel
+
+def drop_content(span, hint):
+    for name in ("gen_ai.input.messages", "gen_ai.output.messages"):
+        span["attributes"].pop(name, None)
+    print(span["name"], sorted(k for k in span["attributes"] if "messages" in k or "text" in k))
+    return span
+
+sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], traces_sample_rate=1.0,
+                before_send_span=drop_content)
+with sentry_sdk.start_span(name="turn"):
+    Agent(TestModel(), name="a").run_sync("My email is jane@example.com")
+sentry_sdk.flush()
+```
+It prints:
+```
+chat test ['gen_ai.request.messages']
+invoke_agent a ['gen_ai.request.messages', 'gen_ai.response.text']
+turn []
+```
+Both AI spans still send the prompt with the email under `gen_ai.request.messages`, and `invoke_agent` still sends the reply under `gen_ai.response.text`.
+
+Until the names change, a hook has to drop both spellings:
+```python
+for name in ("gen_ai.input.messages", "gen_ai.request.messages",
+             "gen_ai.output.messages", "gen_ai.response.text"):
     span["attributes"].pop(name, None)
 ```
+It would help to call this out in the changelog when the rename ships, since hooks written against the old names will then stop matching.
 
-## Who it affects
-Users of these three integrations who mask or drop AI content in `before_send_span`, following the documented attribute names. Everyone else sees no difference, because ingest renames the attributes.
+## Notes for the repo owner (not part of the comment)
+Related open issues per integration: [#5758](https://github.com/getsentry/sentry-python/issues/5758) (pydantic-ai), [#5759](https://github.com/getsentry/sentry-python/issues/5759) (openai-agents), [#5754](https://github.com/getsentry/sentry-python/issues/5754) (openai). Source lines: [`pydantic_ai/spans/invoke_agent.py` L123](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/pydantic_ai/spans/invoke_agent.py#L123), [`openai_agents/utils.py` L123](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/openai_agents/utils.py#L123).

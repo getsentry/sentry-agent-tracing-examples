@@ -2,15 +2,18 @@
 
 **Target repo:** `getsentry/sentry-python` (the same gap likely exists in other SDKs; not checked)
 **Status:** draft (do not file without repo owner approval)
+**Kind:** feature request
 **Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1); checked 2026-12-11
 
 ## Problem
-`data_collection={"gen_ai": {"inputs": ..., "outputs": ...}}` takes two booleans: the SDK records prompts and replies in full, or not at all. An app that wants the content for debugging but must not send emails, card numbers or phone numbers has to write a `before_send_span` that knows which attributes hold AI content. That list is easy to get wrong, because integrations also write deprecated names for the same content (see the draft on `gen_ai.request.messages`). Langfuse (`mask`), LangSmith (`hide_inputs` / `hide_outputs` as functions) and Logfire (`ScrubbingOptions(callback=...)`) each offer a hook for this. No upstream issue or PR found.
+`data_collection={"gen_ai": {"inputs": ..., "outputs": ...}}` takes two booleans: the SDK records prompts and replies in full, or not at all. An app that wants the content for debugging but must not send emails, card numbers or phone numbers has to write a `before_send_span` that knows which attributes hold AI content. That list is easy to get wrong, because integrations also write deprecated names for the same content ([#8426](https://github.com/getsentry/sentry-python/issues/8426)): the prompt can be under `gen_ai.request.messages` instead of `gen_ai.input.messages`. Langfuse (`mask`), LangSmith (`hide_inputs` / `hide_outputs` as functions) and Logfire (`ScrubbingOptions(callback=...)`) each offer a hook for this. No upstream issue or PR found.
 
 ## Steps to reproduce
-What an app must write today, to keep the content but mask emails:
+What an app must write today to keep the content but mask emails. Runs offline with pydantic-ai's test model:
 ```python
-import re, sentry_sdk
+import os, re, sentry_sdk
+from pydantic_ai import Agent
+from pydantic_ai.models.test import TestModel
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+\w")
 
@@ -18,11 +21,24 @@ def mask_ai_content(span, hint):
     for name, value in span["attributes"].items():
         if name.startswith("gen_ai.") and isinstance(value, str):
             span["attributes"][name] = EMAIL.sub("[email]", value)
+    if span["name"].startswith("invoke_agent"):
+        print(span["attributes"]["gen_ai.request.messages"])
+        print(span["attributes"]["gen_ai.response.text"])
     return span
 
-sentry_sdk.init(dsn="...", traces_sample_rate=1.0, before_send_span=mask_ai_content)
+sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], traces_sample_rate=1.0,
+                before_send_span=mask_ai_content)
+agent = Agent(TestModel(custom_output_text="I wrote to jane@example.com."), name="support")
+with sentry_sdk.start_span(name="turn"):
+    agent.run_sync("My email is jane@example.com")
+sentry_sdk.flush()
 ```
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/classifier/python-typesafe (`redact.py`)
+It prints the masked prompt and reply that are sent:
+```
+[{"content": [{"text": "My email is [email]", "type": "text"}], "role": "user"}]
+I wrote to [email].
+```
+No sent span contains `jane@example.com`. The hook works only because it touches every `gen_ai.*` string; a hook that matched `gen_ai.input.messages` and `gen_ai.output.messages` would send both unmasked.
 
 ## Expected
 One option, for example:
