@@ -11,6 +11,9 @@ export const TicketRow = Schema.Struct({
   revision: Schema.String,
   spendMicros: Schema.Number,
   budgetMicros: Schema.Number,
+  budgetSpentMicros: Schema.Number,
+  phase: Schema.String,
+  step: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
   pull: Schema.optional(Schema.Struct({ repo: Schema.String, number: Schema.Number, previous: Schema.optional(Schema.Boolean) })),
 });
@@ -44,7 +47,6 @@ export const FactoryScreen = Schema.TaggedUnion({
       reservedMicros: Schema.Number,
       waiting: Schema.Number,
     }),
-    budget: Schema.String,
     tickets: Schema.Array(TicketRow),
     total: Schema.Number,
     page: Schema.Number,

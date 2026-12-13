@@ -68,6 +68,9 @@ export interface TicketView {
   readonly prNumber?: number;
   readonly spendMicros: number;
   readonly budgetMicros: number;
+  readonly budgetSpentMicros: number;
+  readonly phase: string;
+  readonly step?: string;
   readonly pendingCommands: readonly { readonly commandId: string; readonly kind: string; readonly retries: number }[];
   readonly alarm: number | null;
   readonly meta: TicketMeta;
@@ -181,6 +184,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       ...(record.state.prNumber !== undefined ? { prNumber: record.state.prNumber } : {}),
       spendMicros: record.totalSpendMicros,
       budgetMicros: record.state.budgetLimitMicros,
+      budgetSpentMicros: record.state.budgetSpentMicros,
+      phase: record.state.resumeState ?? record.state.kind,
+      step: record.state.stoppedAt?.kind ?? record.state.fixLoop?.kind,
       pendingCommands: record.pendingCommands.map((entry) => ({
         commandId: entry.command.commandId,
         kind: entry.command.kind,

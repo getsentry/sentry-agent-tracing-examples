@@ -138,11 +138,11 @@ test("only the signed-in operator can finish setup and act on the current stop o
     const resume = { action: "resume", ticket, revision: firstStop.revision, hint: "Check the new release" };
     expect((await post("control", resume, "https://other.example")).status).toBe(403);
     issueAccess = true;
-    expect((await post("control", resume)).headers.get("location")).toBe("/");
+    expect((await post("control", resume)).headers.get("location")).toBe(`/?ticket=${ticket}`);
     const next = await stopped(firstStop.revision);
     expect(agentRequest).toContain(resume.hint);
     expect(next.attempt).toBe(firstStop.attempt);
-    expect((await post("control", resume)).headers.get("location")).toBe("/?notice=changed");
+    expect((await post("control", resume)).headers.get("location")).toBe(`/?ticket=${ticket}&notice=changed`);
     await post("control", { action: "ignore", ticket, revision: next.revision });
     expect(await read()).toMatchObject({ tickets: [{ key: ticket, state: "abandoned" }] });
     expect(await (await get()).json()).toMatchObject({ _tag: "SignedOut" });

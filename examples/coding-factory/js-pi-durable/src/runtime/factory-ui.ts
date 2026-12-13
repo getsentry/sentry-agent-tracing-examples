@@ -1,5 +1,5 @@
 import { readLimited } from "../adapters/webhook-request.ts";
-import { DEFAULT_SENTRY_API_BASE_URL } from "../core/factory-env.ts";
+import { DEFAULT_GITHUB_API_BASE_URL, DEFAULT_SENTRY_API_BASE_URL } from "../core/factory-env.ts";
 import type { FactoryScreen, TicketRow } from "../core/factory-screen.ts";
 import { githubManifest } from "../core/github-manifest.ts";
 import { callback, githubState, redirect, signIn, signInConfigured, signOut } from "./sign-in.ts";
@@ -27,6 +27,9 @@ function row(view: TicketView): TicketRow {
     revision: view.revision,
     spendMicros: view.spendMicros,
     budgetMicros: view.budgetMicros,
+    budgetSpentMicros: view.budgetSpentMicros,
+    phase: view.phase,
+    step: view.step,
     reason: view.stuckReason,
     pull,
   };
@@ -54,7 +57,7 @@ async function screen(env: FactoryWorkerEnv, state: string, page: number): Promi
   const { ticketKeys, total, ...limits } = await capacity.view(page, PAGE_SIZE);
   const tickets = await Promise.all(ticketKeys.map(async (key) => row(await env.TICKET.getByName(key).view())));
   return {
-    _tag: "Floor", ...stage, capacity: limits, tickets, budget: factoryConfig.rules.ticketBudget,
+    _tag: "Floor", ...stage, capacity: limits, tickets,
     total, page, pages: Math.ceil(total / PAGE_SIZE),
   };
 }
@@ -64,7 +67,8 @@ async function createApp(env: FactoryWorkerEnv, params: URLSearchParams, state: 
   if (!code || params.get("state") !== state) return redirect("/?notice=github");
   const setup = env.SETUP.getByName("setup");
   if ((await setup.credentials()).github) return redirect("/");
-  const response = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
+  const baseUrl = env.GITHUB_API_BASE_URL || DEFAULT_GITHUB_API_BASE_URL;
+  const response = await fetch(`${baseUrl}/app-manifests/${encodeURIComponent(code)}/conversions`, {
     method: "POST",
     headers: { accept: "application/vnd.github+json", "user-agent": "coding-factory" },
     redirect: "manual",
@@ -172,7 +176,11 @@ async function route(req: Request, bindings: FactoryWorkerEnv): Promise<Response
       return new Response(null, { status: 400 });
     }
     const applied = await env.TICKET.getByName(key).control(form.get("revision") ?? "", action, hint);
-    return redirect(applied ? "/" : "/?notice=changed");
+    const back = new URLSearchParams({ ticket: key });
+    const page = form.get("page");
+    if (page && /^[1-9]\d*$/.test(page)) back.set("page", page);
+    if (!applied) back.set("notice", "changed");
+    return redirect("/?" + back);
   }
   if (setup === "needs_github_app" && path === "/api/factory/installed") return checkInstallation(env);
   if (setup === "needs_sentry" && path === "/api/factory/connect" && canSave(env)) {

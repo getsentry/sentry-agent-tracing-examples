@@ -1,35 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 440" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 448" fill="none" stroke="#292a26" stroke-width="1.6" stroke-linejoin="round">
   <defs>
-    <pattern id="grid" width="32" height="18" patternUnits="userSpaceOnUse">
-      <path d="m0 0 32 18m0-18L0 18" stroke="#9784e1" stroke-opacity=".16" stroke-width=".7"/>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path stroke="#97978c" stroke-width=".75" d="M-1 4 4-1M1 6 6 1"/>
     </pattern>
-    <g id="unit" stroke="#211537" stroke-width="2" stroke-linejoin="round">
-      <path fill="#ad9afb" d="m0 0 67-38 67 38-67 38Z"/>
-      <path fill="#8160d7" d="m0 0 67 38v50L0 50Z"/>
-      <path fill="#6041b8" d="m134 0-67 38v50l67-38Z"/>
-      <path d="m8 34 50 28m-50-18 50 28" stroke="#a696ff"/>
-      <path d="m76 53 48-27m-48 36 48-27" stroke="#30205b" stroke-width="4"/>
-      <path fill="#daceff" d="m24 0 43-24 43 24-43 24Z"/>
-      <path d="m56-6-12 6 12 7m21 0 13-7-13-7M70-10 64 10" stroke="#39255e" stroke-width="4"/>
+    <pattern id="mesh" width="36" height="18" patternUnits="userSpaceOnUse">
+      <path stroke="#e4e4dd" stroke-width=".8" d="M0 0l36 18M0 18 36 0"/>
+    </pattern>
+    <g id="roof">
+      <path fill="#fcfcf9" d="m0 0 50-48 180 90-50 48Z"/>
+      <path stroke="#aeaea2" stroke-width="1" d="m20 10 50-48M40 20l50-48M60 30l50-48M80 40l50-48M100 50l50-48M120 60l50-48M140 70l50-48M160 80l50-48"/>
+      <path fill="#252622" d="m0 0 180 90v4L0 4z"/>
     </g>
-    <g id="node" stroke="#20143c" stroke-width="2">
-      <path d="m-14 0 14-8 14 8v8l-14 8-14-8Z" fill="#29a392"/>
-      <path d="m-14 0 14-8 14 8-14 8Z" fill="#86f0c8"/>
+    <g id="vent" stroke-width="1.2">
+      <path fill="#fff" d="M0 0h28v32H0z"/>
+      <path fill="#343631" d="M4 4h20v24H4z"/>
+      <path stroke="#fff" d="M14 4v24M4 16h20"/>
+    </g>
+    <g id="chimney">
+      <path fill="#fff" d="M-11 0h22l3 82a14 6 0 0 1-28 0Z"/>
+      <path fill="url(#hatch)" stroke="none" d="M0 0h11l3 82q-5 7-14 6Z"/>
+      <path fill="#ff6824" d="M-12 13q12 8 24 0v13q-12 8-24 0Z"/>
+      <ellipse fill="white" rx="11" ry="5"/><ellipse fill="#292a26" rx="7" ry="2.4"/>
+    </g>
+    <g id="box">
+      <path fill="#ffa56e" d="m0 0 24-12L48 0 24 12Z"/>
+      <path fill="#ff6928" d="m0 0 24 12v25L0 25Z"/>
+      <path fill="#ec5516" d="M24 12 48 0v25L24 37Z"/>
+      <path d="M12-6 36 6v7"/>
+      <path stroke="#fff" stroke-width="2" d="m8 12-4 2 4 6m8-4 4 6-4 2m-3-11-3 10"/>
     </g>
   </defs>
-  <path fill="url(#grid)" d="M0 0h440v440H0z"/>
-  <g stroke-linejoin="round">
-    <path d="m-50 177 134 76 132-75 127 71 140-80M69 448l90-51v-39l100-56 196 110M-26 48l157 89 113-64 91 51L488 37" stroke="#9784e1" stroke-width="2"/>
-    <path d="M-20 311 97 245l121 68 128-72 114 64m-243 8v60l128 72" stroke="#87e5c4" stroke-width="4"/>
-    <path d="M23 362l58-32m288-152 77-43M235 29l74 42" stroke="#f29161" stroke-width="3"/>
-    <use href="#node" x="61" y="97"/><use href="#node" x="368" y="105"/>
-    <use href="#unit" x="152" y="109"/>
-    <use href="#unit" x="49" y="202"/>
-    <use href="#unit" x="252" y="202"/>
-    <path d="M183 202v-37l36-20 33 19v38m-33-57v64l44 25" stroke="#261740" stroke-width="13"/>
-    <path d="M183 202v-37l36-20 33 19v38m-33-57v64l44 25" stroke="#ff996d" stroke-width="8"/>
-    <path d="M183 200v-37l36-20 33 19v38" stroke="#ffcf9e" stroke-width="2"/>
-    <use href="#node" x="217" y="313"/><use href="#node" x="217" y="366"/>
-    <use href="#node" x="62" y="265"/><use href="#node" x="390" y="266"/>
+  <path fill="url(#mesh)" stroke="none" d="m3 251 248-125 304 152-248 125Z"/>
+  <path d="M51 272 491 52M40 119l490 245M265 401V68M109 279V81m230 286 193-96" stroke="#b9b9ae" stroke-width="1" stroke-dasharray="4 5"/>
+  <path fill="url(#hatch)" stroke="none" d="M35 270 226 174l231 115-69 35 110 55-84 42-116-58-36 18Z"/>
+  <g transform="translate(5 0)">
+    <path fill="#fff" d="m80 140 180 90v113L80 253Z"/>
+    <path fill="#efefea" d="m260 230 50-48v23l50-48v23l50-48v136l-150 75Z"/>
+    <path fill="url(#hatch)" stroke="none" d="m260 230 50-48v23l50-48v23l50-48v136l-150 75Z"/>
+    <use href="#roof" x="180" y="90"/><use href="#roof" x="130" y="115"/>
+    <use href="#chimney" x="189" y="39"/><use href="#chimney" x="147" y="60"/>
+    <use href="#roof" x="80" y="140"/>
+    <g transform="matrix(1 .5 0 1 80 140)">
+      <path d="M0 12h180M0 103h180"/>
+      <use href="#vent" x="14" y="28"/><use href="#vent" x="53" y="28"/>
+      <use href="#vent" x="92" y="28"/><use href="#vent" x="131" y="28"/>
+      <path fill="#eff0eb" d="M12 76h39v37H12Z"/>
+      <path fill="url(#hatch)" d="M16 80h31v33H16Z"/>
+      <path stroke-width="2" d="M115 79h42m-42 5h42m-42 5h42m-42 5h42"/>
+      <path fill="#ff6522" d="M62 74h12v18H62Z"/>
+    </g>
+    <path fill="#fff" d="m297 324v-81l73-36v81Z"/>
+    <path fill="#292a26" d="m302 322v-76l63-31v75Z"/>
+    <path fill="#fff" d="m312 224 40-20v-15l-40 20Z"/>
+    <path stroke="#f56722" stroke-width="6" d="m321 212 21-10"/>
+    <path fill="white" d="m302 294 63-31 145 72-63 32Z"/>
+    <path d="m316 301 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31m-49 38 63-31"/>
+    <path fill="#fff" d="m302 294 145 73 63-32v12l-63 32-145-73Z"/>
+    <path fill="#363732" d="m309 309 7 4v18l-7-4ZM436 374l7 3v19l-7-3ZM502 351l6-3v17l-6 3Z"/>
+    <use href="#box" x="334" y="266"/><use href="#box" x="395" y="297"/>
+    <path d="m261 334 35-17m75-37 39-20M450 371l55-28"/>
   </g>
 </svg>
