@@ -11,7 +11,7 @@ import * as Redacted from "effect/Redacted";
 import config from "./factory.config.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
-import { checkPreviewCleanup, FactoryLogin, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
+import { checkPreviewCleanup, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
@@ -46,11 +46,21 @@ export const Factory = Effect.gen(function* () {
   // an issue to hand it to `prod` doesn't start a rehearsal too.
   const teamSlug = stage === "prod" ? "factory" : `factory-${stage}`;
 
+  // sentry-manual: factory-sign-in
+  const operator = yield* Config.String("FACTORY_OPERATOR_ID").pipe(Config.withDefault(""));
+  const clientId = yield* Config.String("SENTRY_OAUTH_CLIENT_ID").pipe(Config.withDefault(""));
+  const clientSecret = yield* Config.Redacted("SENTRY_OAUTH_CLIENT_SECRET").pipe(Config.withDefault(Redacted.make("")));
+  if (Boolean(operator) !== Boolean(clientId) || Boolean(clientId) !== Boolean(Redacted.value(clientSecret))) {
+    return yield* Effect.die(new Error("Set FACTORY_OPERATOR_ID, SENTRY_OAUTH_CLIENT_ID and SENTRY_OAUTH_CLIENT_SECRET together to enable sign-in."));
+  }
+  // sentry-manual-end
+
   const team = yield* SentryTeam("FactoryTeam", { org: config.sentryOrg, slug: teamSlug, projects: watchedProjects });
   const integration = yield* SentryIntegration("Integration", {
     org: config.sentryOrg,
     name: `coding-factory ${stage}`,
     webhookUrl,
+    readOnly: stage !== "prod", // sentry-manual: factory-sign-in
   });
 
   const gitHubWebhooks = yield* GitHubWebhooks("GitHubWebhooks", {
@@ -74,18 +84,6 @@ export const Factory = Effect.gen(function* () {
     }
   }
 
-  // sentry-manual: factory-sign-in
-  const operator = yield* Config.String("FACTORY_OPERATOR_ID").pipe(Config.withDefault(""));
-  // Some Sentry deployments allow OAuth client registration only in Account Settings.
-  const clientId = yield* Config.String("SENTRY_OAUTH_CLIENT_ID").pipe(Config.withDefault(""));
-  const clientSecret = yield* Config.Redacted("SENTRY_OAUTH_CLIENT_SECRET").pipe(Config.withDefault(Redacted.make("")));
-  if (Boolean(clientId) !== Boolean(Redacted.value(clientSecret))) {
-    return yield* Effect.die(new Error("Supply both SENTRY_OAUTH_CLIENT_ID and SENTRY_OAUTH_CLIENT_SECRET, or neither."));
-  }
-  const login = operator && !clientId
-    ? yield* FactoryLogin("Login", { name: `Coding factory (${stage})`, origin: `https://${host}` })
-    : undefined;
-
   const website = yield* Cloudflare.Website.EffectUI("Factory", {
     name: workerName,
     domain,
@@ -97,9 +95,10 @@ export const Factory = Effect.gen(function* () {
       FACTORY_OPERATOR_ID: operator,
       FACTORY_ENCRYPTION_KEY: Config.Redacted("FACTORY_ENCRYPTION_KEY").pipe(Config.withDefault(Redacted.make(""))),
       // sentry-manual: factory-sign-in
-      SENTRY_OAUTH_CLIENT_ID: login?.clientId ?? clientId,
-      SENTRY_OAUTH_CLIENT_SECRET: login?.clientSecret ?? clientSecret,
+      SENTRY_OAUTH_CLIENT_ID: clientId,
+      SENTRY_OAUTH_CLIENT_SECRET: clientSecret,
       SENTRY_INTEGRATION_SLUG: integration.slug,
+      // sentry-manual-end
       TICKET: Cloudflare.DurableObject("TicketObject"),
       CAPACITY: Cloudflare.DurableObject("CapacityObject"),
       INBOX: Cloudflare.DurableObject("IssueInboxObject"),

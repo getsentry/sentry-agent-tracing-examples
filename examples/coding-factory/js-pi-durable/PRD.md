@@ -681,8 +681,8 @@ const fixLoop = machine({
 
 1. Make a repo from the template on GitHub.
 2. Supply the deploy credentials, OpenRouter key and stable encryption key
-   described in [.env.example](.env.example). Set the operator's Sentry user
-   ID to enable sign-in.
+   described in [.env.example](.env.example). To enable sign-in, configure the
+   operator's Sentry user ID and the stage's confidential OAuth application.
 3. Run the **Set up** action. It lists your Sentry projects with their linked
    repos, monitors and code mappings, and opens a PR that adds the projects
    you named to `factory.config.ts`, with `takeIssuesFrom: ["Issue Stream"]`.
@@ -1169,9 +1169,11 @@ What 3c decided and found:
 
 What 3d decided and found:
 
-- **One operator per stage.** With an operator ID, Alchemy registers a Sentry
-  OAuth application unless an existing client is supplied. Its redirect is
-  the stage's callback at `/api/factory/callback`. The Worker
+- **One operator per stage.** Register a confidential OAuth application in
+  [Sentry Account Settings](https://sentry.io/settings/account/api/applications/).
+  Sentry requires a browser session to register it. Its only redirect is the
+  stage's callback at `/api/factory/callback`. Supply the client ID and secret
+  with the operator ID on deploy. Retire the application with the stage. The Worker
   checks the user ID and selected organization, discards the OAuth token and
   signs an hour-long session for this origin. OAuth and setup requests stay
   outside the webhook tracing wrapper. Sign-in and the integration that works

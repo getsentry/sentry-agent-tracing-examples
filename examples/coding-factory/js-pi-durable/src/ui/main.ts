@@ -6,6 +6,8 @@ import { BrowserHost, Html } from "effect/ui/html";
 import { FactoryScreen, type TicketRow } from "../core/factory-screen.ts";
 
 const params = new URLSearchParams(location.search);
+const withoutNotice = new URL(location.href);
+withoutNotice.searchParams.delete("notice");
 const notices: Record<string, string> = {
   expired: "Your session expired. Sign in and try again.",
   denied: "Sign-in failed. Choose the configured Sentry account and organization, then try again.",
@@ -37,9 +39,9 @@ class ReadFactory extends Query.Service<ReadFactory>()("factory/Screen", {
 
 const Message = UiSchema.TaggedEnum({
   Select: { key: Schema.String },
-  Draft: { id: Schema.String, text: Schema.String },
+  Draft: { key: Schema.String, id: Schema.String, text: Schema.String },
   Filter: { value: Schema.String },
-  ConfirmIgnore: { revision: Schema.String },
+  ConfirmIgnore: { key: Schema.String, revision: Schema.String },
 });
 type H = Html.H<typeof Message.Type>;
 type Setup = Extract<FactoryScreen, { _tag: "Setup" }>;
@@ -63,10 +65,10 @@ const FactoryHome = Html.component({
     init: () => ({ selected: params.get("ticket") ?? "", search: "", confirm: "", drafts: {} }),
     update: ({ model }, message) => {
       switch (message._tag) {
-        case "Draft": return { ...model, drafts: { ...model.drafts, [message.id]: message.text } };
+        case "Draft": return { ...model, selected: message.key, drafts: { ...model.drafts, [message.id]: message.text } };
         case "Select": return { ...model, selected: message.key, confirm: "" };
         case "Filter": return { ...model, search: message.value };
-        case "ConfirmIgnore": return { ...model, confirm: message.revision };
+        case "ConfirmIgnore": return { ...model, selected: message.key, confirm: message.revision };
       }
     },
     view: (h, model) => {
@@ -83,7 +85,7 @@ const FactoryHome = Html.component({
       const offline = AsyncResult.isFailure(result);
       const notice = notices[params.get("notice") ?? ""];
       const error = typeof notice === "string" && h.p.class("notice").attr("role", "alert").children(
-        notice, " ", h.a.attr("href", "/").children("Dismiss"),
+        notice, " ", h.a.attr("href", withoutNotice.pathname + withoutNotice.search).children("Dismiss"),
       );
       if (value._tag === "SignedOut") {
         return h.main.class("gate").children(
@@ -96,7 +98,7 @@ const FactoryHome = Html.component({
               ? h.a.class("button primary").attr("href", "/api/factory/sign-in").children(
                   icon(h, "sentry"), "Sign in with Sentry", icon(h, "right"),
                 )
-              : h.p.class("notice").children("Sign-in is unavailable. Set FACTORY_OPERATOR_ID at deploy time."),
+              : h.p.class("notice").children("Sign-in is unavailable. Configure the Sentry application and operator at deploy time."),
           ),
           drawing(h),
         );
@@ -253,7 +255,7 @@ function floor(h: H, data: Floor, model: typeof Model.Type) {
   const tickets = data.tickets.toSorted((a, b) => group(a) - group(b));
   const query = model.search.trim().toLowerCase();
   const visible = tickets.filter((t) => (t.key + " " + t.title).toLowerCase().includes(query));
-  const selected = tickets.find((t) => t.key === model.selected) ?? tickets[0];
+  const selected = model.selected ? tickets.find((t) => t.key === model.selected) : tickets[0];
   return h.main.class("workbench").children(
     h.aside.class("sidebar").children(
       h.div.class("queue-title").children(h.h2("Tickets"), h.span(String(data.total)),
@@ -288,7 +290,9 @@ function floor(h: H, data: Floor, model: typeof Model.Type) {
       capacity(h, data.capacity),
     ),
     h.div.class("desk").children(
-      selected ? detail(h, selected, sentry, model) : h.section.class("empty").children(
+      selected ? detail(h, selected, sentry, model) : model.selected ? h.section.class("empty").children(
+        h.h1("Ticket no longer on this page"), h.p("Select another ticket or check the next page."),
+      ) : h.section.class("empty").children(
         drawing(h), h.h1("No tickets yet"),
         h.p("Assign an issue in ", h.b(data.projects.join(", ")), " to ", h.b("#" + data.team), " to start the first run."),
         external(h, sentry + "/issues/").class("button primary").children("Find an issue", icon(h, "external")),
@@ -355,15 +359,16 @@ function controls(h: H, ticket: TicketRow, model: typeof Model.Type) {
     h.label.attr("for", "hint").children("Hint for the agent ", h.span("Optional")),
     h.textarea.attrs({ id: "hint", name: "hint", rows: "3", placeholder: "What should the agent try next?", maxlength: "1000" })
       .value(model.drafts[choice] ?? "")
-      .on("input", ({ value }) => Message.Draft({ id: choice, text: value })),
+      .on("focus", Message.Select({ key: ticket.key }))
+      .on("input", ({ value }) => Message.Draft({ key: ticket.key, id: choice, text: value })),
     ignoring ? h.div.class("confirm").children(
       h.p("Abandon this ticket, close its open PR, and delete its branch? The Sentry issue will stay unchanged."),
       h.div.class("actions").children(
-        h.button.class("secondary").attr("type", "button").on("click", Message.ConfirmIgnore({ revision: "" })).children("Cancel"),
+        h.button.class("secondary").attr("type", "button").on("click", Message.ConfirmIgnore({ key: ticket.key, revision: "" })).children("Cancel"),
         h.button.class("danger").attrs({ name: "action", value: "ignore" }).children("Abandon ticket"),
       ),
     ) : h.div.class("actions").children(
-      h.button.class("quiet ignore").attr("type", "button").on("click", Message.ConfirmIgnore({ revision: choice })).children("Ignore…"),
+      h.button.class("quiet ignore").attr("type", "button").on("click", Message.ConfirmIgnore({ key: ticket.key, revision: choice })).children("Ignore…"),
       h.span.class("fine").children(`Fresh budget of ${money(ticket.budgetMicros)}`),
       h.button.class("primary").attrs({ name: "action", value: "resume" }).children(icon(h, "play"), "Resume"),
     ),
