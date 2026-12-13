@@ -1,0 +1,39 @@
+# MCP reference client
+
+This command-line agent asks a local order service about a package. The planned Go and Rust examples will use this same client to check that a trace crosses a language boundary over Streamable HTTP.
+
+## Try both scenarios offline
+
+Use Node 24 and pnpm 12. From the repo root, run
+
+```sh
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir tools/checker/mcp-client install --frozen-lockfile
+pnpm --dir tools/checker/mcp-client test
+```
+
+The test starts a local MCP server with the official TypeScript SDK and runs the CLI in a separate process. The checker supplies scripted model replies and receives Sentry envelopes locally. No credentials are needed.
+
+For each tool request the test follows the incoming `sentry-trace` header back to the named client tool span and the CLI root. It also checks that the model gets the tool result and that each model call has a span.
+
+## Connect your own local server
+
+Set `OPENROUTER_API_KEY` and `SENTRY_DSN` for the example. These commands make paid model calls and send traces. The checker can override the model endpoint with `MODEL_BASE_URL`.
+
+```sh
+pnpm --dir tools/checker/mcp-client scenario call-tools http://127.0.0.1:3000/mcp
+pnpm --dir tools/checker/mcp-client scenario tool-failure http://127.0.0.1:3000/mcp
+```
+
+| Scenario | Calls | Expected server reply |
+| --- | --- | --- |
+| `call-tools` | `getOrder({orderId: "1042"})` then `trackPackage({trackingId})` | The first reply supplies a tracking ID. The second gives the package location. |
+| `tool-failure` | `getOrder({orderId: "0000"})` | A tool result with `isError: true` and an explanation. |
+
+The agent uses only the tools listed for the scenario. It exits unsuccessfully if it misses a call, gets an unexpected error or success, or returns no answer.
+
+## What remains to check
+
+With AI SDK 7.1.4 and Sentry Node 11.26.0 the client records named tool spans automatically. The missing order still produces an `ok` tool span without `error.type`, even though the model receives the error. The [MCP contract](../../../docs/system/contracts.md#mcp-an-agent-calling-its-own-mcp-server) expects an error span. The client leaves the SDK's status unchanged.
+
+The test checks propagation up to the server's HTTP request. Each example must also verify the server's own spans and their parentage. The [manual setup](sentry-manual.yaml) lists the client code shared by those examples.

@@ -1,0 +1,26 @@
+- id: cli-trace
+  what: Starts a CLI span around the run and sends trace headers only to the local MCP server.
+  why: The CLI has no incoming request to start a trace. The model proxy also runs locally and forwards headers upstream.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace, server-in-client-trace]
+  since: 2026-12-13
+
+- id: conversation-id
+  what: Assigns a fresh conversation ID to each invocation.
+  why: The order lookup and package lookup are part of the same question.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-boundary, conversation-on-ai-spans]
+  since: 2026-12-13
+
+- id: flush-on-exit
+  what: Waits for Sentry to send the last batch of spans.
+  why: The checker reads the capture as soon as the short-lived client exits.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [model-calls-complete, client-tool-span]
+  since: 2026-12-13
