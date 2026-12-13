@@ -185,7 +185,7 @@ function traceItemAttrShowsMasking(
 }
 
 // Sentry has taken six minutes to index an accepted trace. Check often for
-// the first minute, then twice a minute for seven more. Only repeat reads.
+// the first minute, then twice a minute for seven more. Never rerun the model.
 const READBACK_ATTEMPTS = 21;
 async function waitForIndex(attempt: number, delayMs?: number) {
   const delay = delayMs ?? (attempt < 6 ? 10_000 : 30_000);

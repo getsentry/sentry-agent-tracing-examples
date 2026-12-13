@@ -48,11 +48,13 @@ async function replay(recording: Recording, indexedAt?: number) {
 
 test("a live trace that becomes searchable after six minutes still passes without another model run", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
-  const result = replay(loadRecording(), Date.now() + 360_000);
-  for (let i = 0; i < 40; i++) {
+  let settled = false;
+  const result = replay(loadRecording(), Date.now() + 360_000).finally(() => { settled = true; });
+  for (let i = 0; !settled && i < 60; i++) {
     await setImmediate();
     t.mock.timers.tick(10_000);
   }
+  assert.ok(settled, "Sentry readback did not finish within ten simulated minutes");
   const readback = await result;
   assert.equal(readback.ok, true, readback.detail);
 });
