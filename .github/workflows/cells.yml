@@ -157,13 +157,21 @@ jobs:
           cache: pnpm
           cache-dependency-path: |
             tools/checker/pnpm-lock.yaml
+            tools/checker/mcp-client/pnpm-lock.yaml
             examples/chat/js-ai-sdk/pnpm-lock.yaml
       - run: pnpm --dir tools/checker install --frozen-lockfile
+      - run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
       - run: pnpm --dir examples/chat/js-ai-sdk install --frozen-lockfile
       - run: pnpm --dir examples/chat/js-ai-sdk build
       - run: pnpm --dir tools/checker typecheck
       - run: pnpm --dir tools/checker lint
       - run: pnpm --dir tools/checker test
+      - name: Check the MCP reference client
+        working-directory: tools/checker/mcp-client
+        run: |
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run test
 
   cell:
     name: cell:${{ matrix.id }}
