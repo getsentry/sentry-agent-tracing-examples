@@ -38,7 +38,7 @@ pnpm test
 
 Expected end state for Step 1: clean frozen-lockfile install, zero TypeScript or oxlint errors, and all property tests for the state machines (`src/machines/ticket-machine.test.ts`) and Capacity invariants (`src/machines/capacity-machine.test.ts`) passing.
 
-A preview stage, from this directory, with the deploy variables in [.env.example](.env.example) set:
+For a preview, set the deploy variables in [.env.example](.env.example). Before creating anything, Alchemy checks whether the deployer's `SENTRY_AUTH_TOKEN` has `org:admin` to delete the integration and `team:admin` to delete the team. Keep this credential separate from the read-only preview Worker and checker tokens. Run from this directory.
 
 ```bash
 pnpm stage:deploy --stage pr-<N> --yes   # creates team factory-pr-<N>, integration "coding-factory pr-<N>",
@@ -78,7 +78,7 @@ Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/
 ## Gotchas
 
 - **Scenarios not yet runnable:** the `pnpm scenario ...` scripts in [example.yaml](example.yaml) arrive later in Step 3, with the Sentry emulator.
-- **One integration token per stage, by hand:** Sentry has no API to create an internal integration's token, so each new stage needs a person to create one in the UI (see Driving it). Until then the stage drops every webhook with `setup_not_ready`.
+- **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command. The shared preview token stays in place.
 - **Alerts fire late:** the hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives, so it fires on the third event of a new issue, not the first.
 - **No content-capture env vars:** Following `docs/system/baseline.md` and `PRD.md` Section 7.3, prompt/completion capture uses the SDK default and reads no environment variable.
 - **Sentry's Vite plugin needs `wrangler`:** `@sentry/cloudflare/vite` imports it even though nothing here runs Wrangler, so it stays a dev dependency.

@@ -1,6 +1,6 @@
 // Alchemy resources for the Sentry objects the factory owns (PRD 7.2): the `factory` team, the
 // stage's internal integration, and one hand-off alert per watched project. They use the
-// deploying person's token (SENTRY_AUTH_TOKEN, `org:write` and `alerts:write`), never the
+// deploying person's token (SENTRY_AUTH_TOKEN), never the
 // factory's own integration token.
 import { Resource } from "alchemy";
 import * as Provider from "alchemy/Provider";
@@ -12,7 +12,7 @@ import * as Redacted from "effect/Redacted";
 
 const API = "https://sentry.io/api/0";
 
-export class SentryProviderError extends Data.TaggedError("SentryProviderError")<{ readonly message: string }> {}
+export class SentryProviderError extends Data.TaggedError("SentryProviderError")<{ readonly message: string; readonly status?: number }> {}
 
 const sentryToken = Config.Redacted("SENTRY_AUTH_TOKEN");
 
@@ -39,13 +39,31 @@ const call = <T = unknown>(method: string, path: string, body?: unknown) =>
     }
     const text = yield* Effect.promise(() => response.text());
     if (!response.ok) {
-      return yield* new SentryProviderError({ message: `${method} ${path}: HTTP ${response.status} ${text.slice(0, 500)}` });
+      return yield* new SentryProviderError({
+        status: response.status,
+        message: `${method} ${path}: HTTP ${response.status} ${text.slice(0, 500)}`,
+      });
     }
     return (text ? JSON.parse(text) : undefined) as T;
   });
 
 const must = <T>(value: T | null, what: string) =>
   value === null ? Effect.fail(new SentryProviderError({ message: `${what} not found` })) : Effect.succeed(value);
+
+// Creating a team and app needs less access than deleting them. Check the
+// deployer's effective permissions in this org before planning any resources.
+export const checkPreviewCleanup = (org: string) =>
+  Effect.gen(function* () {
+    const organization = yield* call<{ access: string[] }>("GET", `/organizations/${org}/`).pipe(
+      Effect.flatMap((found) => must(found, `organization ${org}`)),
+    );
+    const missing = ["org:admin", "team:admin"].filter((scope) => !organization.access.includes(scope));
+    if (missing.length) {
+      return yield* new SentryProviderError({
+        message: `Cannot clean up a preview in ${org}. The deployer's SENTRY_AUTH_TOKEN needs ${missing.join(" and ")}. Leave the Worker and checker tokens read-only.`,
+      });
+    }
+  });
 
 // ---------------------------------------------------------------------------------------
 // The `factory` team: assigning an issue to it hands the issue to the factory (PRD 12.7).
@@ -138,9 +156,8 @@ interface SentryAppBody {
  */
 const integrationAttributes = (org: string, slug: string, known?: Redacted.Redacted<string>) =>
   Effect.gen(function* () {
-    const app = yield* call<SentryAppBody>("GET", `/sentry-apps/${slug}/`).pipe(
-      Effect.flatMap((found) => must(found, `integration ${slug}`)),
-    );
+    const app = yield* call<SentryAppBody>("GET", `/sentry-apps/${slug}/`);
+    if (!app) return null;
     const installations = yield* call<{ app: { slug: string; sentryAppId: number } }[]>(
       "GET",
       `/organizations/${org}/sentry-app-installations/`,
@@ -159,10 +176,29 @@ const integrationAttributes = (org: string, slug: string, known?: Redacted.Redac
     return { slug, sentryAppId: String(installation.app.sentryAppId), clientSecret: secret };
   });
 
+// If the deployer lost delete access, stop deliveries but fail destroy so
+// Alchemy keeps the slug for a retry. A 404 already counts as gone.
+export const deleteIntegration = (slug: string) => {
+  const path = `/sentry-apps/${slug}/`;
+  return call("DELETE", path).pipe(
+    Effect.catch((error) => Effect.gen(function* () {
+      if (error.status !== 403) return yield* error;
+      const disabled = yield* call("PUT", path, { events: [], isAlertable: false, webhookUrl: "" });
+      if (disabled === null) return;
+      return yield* new SentryProviderError({
+        message: `Disabled ${slug}. Retry destroy with org:admin to delete it.`,
+      });
+    })),
+    Effect.asVoid,
+  );
+};
+
 export const SentryIntegrationProvider = () =>
   Provider.succeed(SentryIntegration, {
     read: ({ olds, output }) =>
-      output ? integrationAttributes(olds.org, output.slug, output.clientSecret).pipe(Effect.catch(() => Effect.succeed(undefined))) : Effect.succeed(undefined),
+      output
+        ? integrationAttributes(olds.org, output.slug, output.clientSecret).pipe(Effect.map((app) => app ?? undefined))
+        : Effect.succeed(undefined),
     reconcile: ({ news, output }) =>
       Effect.gen(function* () {
         let slug = output?.slug;
@@ -183,29 +219,10 @@ export const SentryIntegrationProvider = () =>
           }).pipe(Effect.flatMap((app) => must(app, "new integration")));
           slug = created.slug;
         }
-        return yield* integrationAttributes(news.org, slug, output?.slug === slug ? output.clientSecret : undefined);
+        const attributes = yield* integrationAttributes(news.org, slug, output?.slug === slug ? output.clientSecret : undefined);
+        return yield* must(attributes, `integration ${slug}`);
       }),
-    // Deleting needs `org:admin`. Without it, turn the integration off: no events, no alert
-    // action, so nothing is sent to the stage's dead URL. An org admin can delete it later.
-    delete: ({ olds, output }) =>
-      Effect.gen(function* () {
-        const deleted = yield* call("DELETE", `/sentry-apps/${output.slug}/`).pipe(
-          Effect.as(true),
-          Effect.catch(() => Effect.succeed(false)),
-        );
-        if (!deleted) {
-          yield* call("PUT", `/sentry-apps/${output.slug}/`, {
-            ...INTEGRATION_SETTINGS,
-            name: olds.name,
-            webhookUrl: olds.webhookUrl,
-            events: [],
-            isAlertable: false,
-          });
-          yield* Effect.logWarning(
-            `Sentry integration '${olds.name}' (${output.slug}) was turned off, not deleted: deleting needs org:admin.`,
-          );
-        }
-      }),
+    delete: ({ output }) => deleteIntegration(output.slug),
   });
 
 // ---------------------------------------------------------------------------------------

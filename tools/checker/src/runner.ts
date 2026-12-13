@@ -184,6 +184,14 @@ function traceItemAttrShowsMasking(
   return hasMaskMarker || hasRedactionMetadata(metaEntry);
 }
 
+// Sentry has taken six minutes to index an accepted trace. Check often for
+// the first minute, then twice a minute for seven more. Never rerun the model.
+const READBACK_ATTEMPTS = 21;
+async function waitForIndex(attempt: number, delayMs?: number) {
+  const delay = delayMs ?? (attempt < 6 ? 10_000 : 30_000);
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+}
+
 export async function verifyServerScrubbingReadback(
   liveDsnRaw: string,
   capture: { spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }> },
@@ -243,8 +251,6 @@ export async function verifyServerScrubbingReadback(
     ? parsed.host.replace(/^[^.]+\.ingest\./, "")
     : parsed.host;
   const apiOrigin = (options.apiBaseUrl ?? process.env.SENTRY_BASE_URL ?? `https://${hostBase}`).replace(/\/+$/, "");
-  const retryDelayMs = options.retryDelayMs ?? 10_000;
-
   let verifiedSpanCount = 0;
 
   for (const { traceId, spanId, attrs: expectedKeys } of probeSpans.values()) {
@@ -252,11 +258,16 @@ export async function verifyServerScrubbingReadback(
     let spanVerified = false;
     let lastMissingDetail = "";
 
-    for (let attempt = 0; attempt < 12; attempt++) {
+    for (let attempt = 0; attempt < READBACK_ATTEMPTS; attempt++) {
+      if (attempt > 0) await waitForIndex(attempt - 1, options.retryDelayMs);
       try {
         const res = await fetch(url, {
           headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(15_000),
         });
+        if (res.status === 401 || res.status === 403) {
+          return { checked: false, masked: false, detail: `Sentry denied trace-item read-back (HTTP ${res.status}).` };
+        }
         if (res.ok) {
           const text = await res.text();
           if (text.trim()) {
@@ -288,9 +299,6 @@ export async function verifyServerScrubbingReadback(
         }
       } catch {
         // retry shortly while ingestion indexes trace items
-      }
-      if (attempt < 11 && retryDelayMs > 0) {
-        await new Promise((r) => setTimeout(r, retryDelayMs));
       }
     }
 
@@ -365,8 +373,8 @@ export async function verifyLiveTracesInSentry(
     ? parsed.host.replace(/^[^.]+\.ingest\./, "")
     : parsed.host;
   const apiOrigin = (options.apiBaseUrl ?? process.env.SENTRY_BASE_URL ?? `https://${hostBase}`).replace(/\/+$/, "");
-  const attempts = options.attempts ?? 12;
-  const retryDelayMs = options.retryDelayMs ?? 10_000;
+  const attempts = options.attempts ?? READBACK_ATTEMPTS;
+  let denied = false;
 
   // GET /api/0/organizations/<org>/events/ (Discover), the endpoint behind the trace and AI views.
   const query = async (dataset: string, fields: string[], search: string): Promise<Array<Record<string, unknown>>> => {
@@ -374,7 +382,9 @@ export async function verifyLiveTracesInSentry(
     for (const f of fields) params.append("field", f);
     const res = await fetch(`${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/events/?${params}`, {
       headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
     });
+    if (res.status === 401 || res.status === 403) denied = true;
     if (!res.ok) throw new Error(`Sentry API returned HTTP ${res.status} for dataset=${dataset}`);
     return ((await res.json()) as { data?: Array<Record<string, unknown>> }).data ?? [];
   };
@@ -478,6 +488,7 @@ export async function verifyLiveTracesInSentry(
 
   const results = new Map<LiveReadbackPart["part"], LiveReadbackPart>();
   for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await waitForIndex(attempt - 1, options.retryDelayMs);
     for (const [name, read] of Object.entries(readers) as Array<[LiveReadbackPart["part"], () => Promise<LiveReadbackPart>]>) {
       if (results.get(name)?.ok) continue;
       try {
@@ -486,10 +497,7 @@ export async function verifyLiveTracesInSentry(
         results.set(name, { part: name, ok: false, detail: err instanceof Error ? err.message : String(err) });
       }
     }
-    if ([...results.values()].every((r) => r.ok)) break;
-    if (attempt < attempts - 1 && retryDelayMs > 0) {
-      await new Promise((r) => setTimeout(r, retryDelayMs));
-    }
+    if (denied || [...results.values()].every((r) => r.ok)) break;
   }
   const parts = [...results.values()];
   const failed = parts.filter((p) => !p.ok);

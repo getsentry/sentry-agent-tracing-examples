@@ -11,7 +11,7 @@ import * as Redacted from "effect/Redacted";
 import config from "./factory.config.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
-import { HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
+import { checkPreviewCleanup, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
@@ -33,6 +33,7 @@ export const SandboxImage = Cloudflare.Container("SandboxImage", {
 
 export const Factory = Effect.gen(function* () {
   const stage = yield* Alchemy.Stage;
+  if (stage !== "prod") yield* checkPreviewCleanup(config.sentryOrg).pipe(Effect.orDie);
   const workerName = `coding-factory-${stage}`;
   // `prod` lives at a fixed custom domain; a preview stage per pull request keeps its
   // workers.dev address and is destroyed when the pull request merges.

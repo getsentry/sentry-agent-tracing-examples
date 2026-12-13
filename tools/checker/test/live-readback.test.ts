@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { verifyLiveTracesInSentry } from "../src/runner.ts";
 import { checkerFixturesDir } from "./fixture-loader.ts";
 
@@ -17,7 +18,7 @@ function loadRecording(): Recording {
   return JSON.parse(fs.readFileSync(file, "utf8")) as Recording;
 }
 
-async function replay(recording: Recording): Promise<Awaited<ReturnType<typeof verifyLiveTracesInSentry>>> {
+async function replay(recording: Recording, indexedAt?: number) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
@@ -25,6 +26,7 @@ async function replay(recording: Recording): Promise<Awaited<ReturnType<typeof v
       (r) => r.dataset === url.searchParams.get("dataset") && r.query === url.searchParams.get("query"),
     );
     if (!hit) throw new Error(`No recorded Sentry response for ${url.search}`);
+    if (indexedAt !== undefined && Date.now() < indexedAt) return Response.json({ data: [] });
     const fields = url.searchParams.getAll("field");
     const data = hit.data.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => fields.includes(k))));
     return new Response(JSON.stringify({ data }), { headers: { "content-type": "application/json" } });
@@ -35,7 +37,7 @@ async function replay(recording: Recording): Promise<Awaited<ReturnType<typeof v
     return await verifyLiveTracesInSentry(
       `https://public@o1.ingest.us.sentry.io/${recording.projectId}`,
       recording.capture,
-      { attempts: 1, retryDelayMs: 0 },
+      indexedAt === undefined ? { attempts: 1 } : {},
     );
   } finally {
     globalThis.fetch = realFetch;
@@ -43,6 +45,19 @@ async function replay(recording: Recording): Promise<Awaited<ReturnType<typeof v
     else process.env.SENTRY_AUTH_TOKEN = savedToken;
   }
 }
+
+test("a live trace that becomes searchable after six minutes still passes without another model run", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  let settled = false;
+  const result = replay(loadRecording(), Date.now() + 360_000).finally(() => { settled = true; });
+  for (let i = 0; !settled && i < 60; i++) {
+    await setImmediate();
+    t.mock.timers.tick(10_000);
+  }
+  assert.ok(settled, "Sentry readback did not finish within ten simulated minutes");
+  const readback = await result;
+  assert.equal(readback.ok, true, readback.detail);
+});
 
 test("live readback passes on a recorded Sentry answer and fails when Sentry lost a provider or a span", async () => {
   const passed = await replay(loadRecording());
