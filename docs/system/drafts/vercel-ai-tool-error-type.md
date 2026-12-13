@@ -57,3 +57,11 @@ Read from the source (the hook gets the channel result as `response`); not tried
 
 ## Who it affects
 Every AI SDK user whose tools can throw, on `@sentry/node` or `@sentry/nextjs`. Every failed tool call hits it.
+
+## Related MCP evidence for the repo owner
+
+The [shared MCP client](../../../tools/checker/mcp-client/) found a second way an AI SDK tool can fail. Keep this separate from the thrown exception above when deciding what to report.
+
+With `@ai-sdk/mcp` 2.0.114, `ai` 7.1.4 and `@sentry/node` 11.26.0, a missing order returns an MCP result with `isError: true`. The model receives “Unknown order”. The tool returns normally, so the client span shows `ok` with no `error.type`. The [MCP check](../../../tools/checker/contracts/rows/mcp.yaml) calls for error status and `error.type: "tool_error"`. This case needs a way to recognize an MCP error result. A general AI SDK tool may use a field named `isError` in ordinary data.
+
+To reproduce locally, follow the [offline instructions](../../../tools/checker/mcp-client/README.md#try-both-scenarios-offline) and remove the `onSpanEnd` hook from the [client's Sentry setup](../../../tools/checker/mcp-client/instrument.mjs). Only `tool-failure` fails. Restoring the hook fixes the status and type on the existing span. The same result was observed with a real model and a local receiver on 2026-12-13.

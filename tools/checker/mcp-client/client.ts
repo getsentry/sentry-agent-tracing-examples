@@ -3,14 +3,7 @@ import { createMCPClient } from "@ai-sdk/mcp";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import * as Sentry from "@sentry/node"; // sentry-manual: cli-trace, conversation-id, flush-on-exit
 import { stepCountIs, ToolLoopAgent } from "ai";
-
-const [, , scenario, url] = process.argv;
-if (scenario !== "call-tools" && scenario !== "tool-failure") {
-  throw new Error("Choose call-tools or tool-failure and supply a local MCP server URL.");
-}
-if (!url || !/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) {
-  throw new Error("Expected a local Streamable HTTP URL like http://127.0.0.1:3000/mcp");
-}
+import { scenario, url } from "./args.ts";
 
 const failure = scenario === "tool-failure";
 const calls = failure ? ["getOrder"] : ["getOrder", "trackPackage"];
@@ -20,6 +13,10 @@ const openrouter = createOpenRouter({
   extraBody: { provider: { data_collection: "deny" } },
 });
 
+function isToolError(output: unknown) {
+  return typeof output === "object" && output !== null && "isError" in output && output.isError === true;
+}
+
 async function run() {
   Sentry.setConversationId(randomUUID()); // sentry-manual: conversation-id
   const client = await createMCPClient({ transport: { type: "http", url } });
@@ -27,8 +24,9 @@ async function run() {
     const available = await client.tools();
     const tools = Object.fromEntries(
       calls.map((name) => {
-        if (!available[name]) throw new Error(`Server did not advertise ${name}`);
-        return [name, available[name]];
+        const tool = available[name];
+        if (!tool) throw new Error(`Server did not advertise ${name}`);
+        return [name, tool];
       }),
     );
     const agent = new ToolLoopAgent({
@@ -51,8 +49,7 @@ async function run() {
       throw new Error(`Expected ${calls.length} completed tool calls and an answer`);
     }
     for (const [index, { toolName, output }] of results.entries()) {
-      const isError = typeof output === "object" && output !== null && "isError" in output && output.isError === true;
-      if (toolName !== calls[index] || isError !== failure) {
+      if (toolName !== calls[index] || isToolError(output) !== failure) {
         throw new Error(`Unexpected ${toolName} result in ${scenario}`);
       }
     }

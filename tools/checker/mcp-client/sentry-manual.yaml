@@ -24,3 +24,13 @@
   status: app-choice
   checks: [model-calls-complete, client-tool-span]
   since: 2026-12-13
+
+- id: mcp-tool-error
+  what: Marks the client tool span as failed with error.type set to tool_error for an MCP error result.
+  why: "@ai-sdk/mcp 2.0.114 returns isError instead of throwing. The AI SDK 7.1.4 tool completes normally, so @sentry/node 11.26.0 records ok even though the model sees the error."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
+  status: worked-around
+  checks: [mcp-tool-error]
+  since: 2026-12-13

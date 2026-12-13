@@ -10,7 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { EmulateHarness } from "../src/emulate/server.ts";
-import { buildSpanTree, findAncestors, isModelCallSpan, isToolSpan, spanKey } from "../src/evaluator/tree.ts";
+import { buildSpanTree, findAncestors, isErrorStatus, isModelCallSpan, isToolSpan, spanKey } from "../src/evaluator/tree.ts";
 import { LocalReceiver } from "../src/receiver/server.ts";
 
 function orderServer() {
@@ -97,7 +97,11 @@ for (const scenario of ["call-tools", "tool-failure"]) {
       assert.ok(parent);
       const chain = [parent, ...findAncestors(parent, tree.byKey)];
       assert.ok(chain.includes(root));
-      assert.equal(chain.find(isToolSpan)?.data["gen_ai.tool.name"], name);
+      const tool = chain.find(isToolSpan);
+      assert.ok(tool);
+      assert.equal(tool.data["gen_ai.tool.name"], name);
+      assert.equal(isErrorStatus(tool), failure);
+      if (failure) assert.equal(tool.data["error.type"], "tool_error");
     }
   });
 }
