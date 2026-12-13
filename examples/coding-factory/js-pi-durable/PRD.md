@@ -1170,15 +1170,16 @@ What 3c decided and found:
 What 3d decided and found:
 
 - **One operator per stage.** With an operator ID, Alchemy registers a Sentry
-  OAuth application whose sole redirect is the stage's callback. The Worker
+  OAuth application unless an existing client is supplied. Its redirect is
+  the stage's callback at `/api/factory/callback`. The Worker
   checks the user ID and selected organization, discards the OAuth token and
   signs an hour-long session for this origin. OAuth and setup requests stay
   outside the webhook tracing wrapper. Sign-in and the integration that works
   on issues have different credentials and lifetimes.
 - **Live state.** Every five seconds the UI asks Capacity for limits and a
   page of ticket names, then reads the corresponding Ticket objects. Capacity
-  records names with requests and includes earlier queued requests and grants.
-  The UI keeps no second copy of ticket state.
+  already retains the waiting queue, grants and cancelled request IDs for
+  deduplication. This includes tickets from before the UI was deployed.
 - **Stuck tickets.** Resume and Ignore use the same transitions as reassignment
   and ignoring the issue. Both check the attempt and command sequence that the
   operator saw. A stale form cannot grant another budget or abandon a later stop.

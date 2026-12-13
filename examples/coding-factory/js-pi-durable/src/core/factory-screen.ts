@@ -10,6 +10,7 @@ export const TicketRow = Schema.Struct({
   attempt: Schema.Number,
   revision: Schema.String,
   spendMicros: Schema.Number,
+  budgetMicros: Schema.Number,
   reason: Schema.optional(Schema.String),
   pull: Schema.optional(Schema.Struct({ repo: Schema.String, number: Schema.Number, previous: Schema.optional(Schema.Boolean) })),
 });

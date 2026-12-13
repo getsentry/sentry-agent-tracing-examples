@@ -1,14 +1,15 @@
-import { GitHubApi } from "../adapters/github-api.ts";
 import { readLimited } from "../adapters/webhook-request.ts";
+import { DEFAULT_SENTRY_API_BASE_URL } from "../core/factory-env.ts";
 import type { FactoryScreen, TicketRow } from "../core/factory-screen.ts";
 import { githubManifest } from "../core/github-manifest.ts";
 import { callback, githubState, redirect, signIn, signInConfigured, signOut } from "./sign-in.ts";
-import { configuredStage, factoryConfig, factoryRepos, setupStateOf, stageOf, watchedProjectsOf } from "./stage.ts";
+import { configuredStage, factoryConfig, factoryRepos, gitHubApiOf, setupStateOf, stageOf, watchedProjectsOf } from "./stage.ts";
 import type { TicketView } from "./ticket-object.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const GITHUB_CALLBACK = "/api/factory/github";
 const PAGE_SIZE = 20;
+const canSave = (env: FactoryWorkerEnv) => (env.FACTORY_ENCRYPTION_KEY?.length ?? 0) >= 32;
 
 function row(view: TicketView): TicketRow {
   // When a PR closes the machine keeps its identity for late GitHub deliveries.
@@ -25,6 +26,7 @@ function row(view: TicketView): TicketRow {
     state: view.state,
     revision: view.revision,
     spendMicros: view.spendMicros,
+    budgetMicros: view.budgetMicros,
     reason: view.stuckReason,
     pull,
   };
@@ -41,7 +43,7 @@ async function screen(env: FactoryWorkerEnv, state: string, page: number): Promi
   const setup = setupStateOf(env).kind;
   if (setup !== "ready") {
     const base = { _tag: "Setup" as const, ...stage, integration: env.SENTRY_INTEGRATION_SLUG };
-    if ((env.FACTORY_ENCRYPTION_KEY?.length ?? 0) < 32) return { ...base, step: "missing_key" };
+    if (!canSave(env)) return { ...base, step: "missing_key" };
     if (setup === "needs_sentry") return { ...base, step: "sentry" };
     const { github } = await env.SETUP.getByName("setup").credentials();
     if (github) return { ...base, step: "install", app: github.slug };
@@ -49,8 +51,8 @@ async function screen(env: FactoryWorkerEnv, state: string, page: number): Promi
   }
 
   const capacity = env.CAPACITY.getByName("capacity");
-  const [limits, { keys, total }] = await Promise.all([capacity.view(), capacity.ticketPage(page, PAGE_SIZE)]);
-  const tickets = await Promise.all(keys.map(async (key) => row(await env.TICKET.getByName(key).view())));
+  const { ticketKeys, total, ...limits } = await capacity.view(page, PAGE_SIZE);
+  const tickets = await Promise.all(ticketKeys.map(async (key) => row(await env.TICKET.getByName(key).view())));
   return {
     _tag: "Floor", ...stage, capacity: limits, tickets, budget: factoryConfig.rules.ticketBudget,
     total, page, pages: Math.ceil(total / PAGE_SIZE),
@@ -79,7 +81,7 @@ async function checkInstallation(env: FactoryWorkerEnv) {
   const setup = env.SETUP.getByName("setup");
   const { github } = await setup.credentials();
   if (!github) return redirect("/");
-  const api = new GitHubApi({ baseUrl: "https://api.github.com", appId: github.id, privateKey: github.pem });
+  const api = gitHubApiOf({ ...env, GITHUB_APP_ID: github.id, GITHUB_APP_PRIVATE_KEY: github.pem });
   try {
     for (const repo of factoryRepos()) await api.defaultBranch(repo);
   } catch {
@@ -94,14 +96,19 @@ async function checkInstallation(env: FactoryWorkerEnv) {
 async function connectSentry(env: FactoryWorkerEnv, token: string) {
   const invalid = () => redirect("/?notice=token");
   if (!token || /\s/.test(token)) return invalid();
-  const get = (path: string) => fetch(`https://sentry.io/api/0/${path}`, {
+  const baseUrl = env.SENTRY_API_BASE_URL || DEFAULT_SENTRY_API_BASE_URL;
+  const get = (path: string) => fetch(`${baseUrl}/${path}`, {
     headers: { authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(10_000),
     redirect: "manual",
   });
   const auth = await get("");
   if (!auth.ok) return invalid();
-  const scopes = (await auth.json<{ auth?: { scopes?: string[] } }>()).auth?.scopes ?? [];
+  // Legacy personal and integration tokens can have the same format and scopes.
+  // Only the integration's proxy user should ever post the factory's own notes.
+  const identity = await auth.json<{ user?: { email?: string }; auth?: { scopes?: string[] } }>();
+  if (!identity.user?.email?.endsWith("@proxy-user.sentry.io")) return invalid();
+  const scopes = identity.auth?.scopes ?? [];
   const needed = ["event:read", "org:read", "project:read"];
   if (stageOf(env) === "prod") needed.push("event:write", "team:read");
   if (!needed.every((scope) => scopes.includes(scope))) return invalid();
@@ -131,7 +138,9 @@ async function route(req: Request, bindings: FactoryWorkerEnv): Promise<Response
     if (path === "/api/factory/callback" && configured) return callback(req, bindings);
     if (path === "/api/factory" && !state) return Response.json({ _tag: "SignedOut", configured });
   }
-  if (!state) return new Response(null, { status: 401 });
+  if (!state) return req.headers.get("sec-fetch-mode") === "navigate"
+    ? redirect("/?notice=expired")
+    : new Response(null, { status: 401 });
   if (req.method === "POST") {
     if (req.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
     if (path === "/api/factory/sign-out") return signOut();
@@ -144,7 +153,7 @@ async function route(req: Request, bindings: FactoryWorkerEnv): Promise<Response
       const page = Number(url.searchParams.get("page"));
       return Response.json(await screen(env, state, Number.isSafeInteger(page) && page > 0 ? page : 0));
     }
-    if (path === GITHUB_CALLBACK && setup === "needs_github_app" && env.FACTORY_ENCRYPTION_KEY) {
+    if (path === GITHUB_CALLBACK && setup === "needs_github_app" && canSave(env)) {
       return createApp(env, url.searchParams, state);
     }
     return missing();
@@ -166,7 +175,7 @@ async function route(req: Request, bindings: FactoryWorkerEnv): Promise<Response
     return redirect(applied ? "/" : "/?notice=changed");
   }
   if (setup === "needs_github_app" && path === "/api/factory/installed") return checkInstallation(env);
-  if (setup === "needs_sentry" && path === "/api/factory/connect" && env.FACTORY_ENCRYPTION_KEY) {
+  if (setup === "needs_sentry" && path === "/api/factory/connect" && canSave(env)) {
     return connectSentry(env, form.get("token")?.trim() ?? "");
   }
   return missing();

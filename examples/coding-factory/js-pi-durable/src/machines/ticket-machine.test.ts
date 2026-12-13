@@ -1237,7 +1237,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
     expect(afterPush.record.state.hasBranch).toBe(true);
     expect(afterPush.record.state.kind).toBe("waiting");
-    expect(afterPush.record.state.stoppedAt?.kind).toBe("run_reviewer");
+    const reviewRequest = afterPush.emittedCommands.find((c) => c.kind === "request_capacity")!;
+    const reviewGrant = capacityMachine.transition(cap, toCapacityRequestEvent(reviewRequest)).commands[0]!;
+    const reviewing = receiveTicketEvent(afterPush.record, capacityGrantToTicketEvent(reviewGrant));
+    expect(reviewing.emittedCommands).toContainEqual(expect.objectContaining({ kind: "run_reviewer", hint: "Keep going" }));
   });
 
   it("preserves run_fixer and review feedback when push_branch(save_stuck) fails after reviewer_sent_back at budget limit", () => {

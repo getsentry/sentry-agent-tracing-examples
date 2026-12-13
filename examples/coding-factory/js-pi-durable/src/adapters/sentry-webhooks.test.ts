@@ -46,6 +46,16 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
     });
   });
 
+  it("keeps a factory note from authorizing more spend even under a user actor", () => {
+    const comment = (text: string) => decodeSentryWebhook("comment", "delivery", {
+      action: "created",
+      actor: { type: "user" },
+      data: { issue_id: "1234", project_slug: "coding-factory-fixture-prod", comment: text },
+    }, watched);
+    expect(comment("Budget spent\n\n[BOOKS-24:a1:note_stuck:8]")).toMatchObject({ webhook: { isBotAuthor: true } });
+    expect(comment("Try the empty list case")).toMatchObject({ webhook: { isBotAuthor: false } });
+  });
+
   it("drops issues from projects the factory doesn't watch", () => {
     expect(decode(assignedOtherProject)).toEqual({ route: "drop", reason: "unconfigured_project" });
   });

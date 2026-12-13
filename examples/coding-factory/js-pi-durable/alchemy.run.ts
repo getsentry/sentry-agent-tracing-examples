@@ -76,7 +76,13 @@ export const Factory = Effect.gen(function* () {
 
   // sentry-manual: factory-sign-in
   const operator = yield* Config.String("FACTORY_OPERATOR_ID").pipe(Config.withDefault(""));
-  const login = operator
+  // Some Sentry deployments allow OAuth client registration only in Account Settings.
+  const clientId = yield* Config.String("SENTRY_OAUTH_CLIENT_ID").pipe(Config.withDefault(""));
+  const clientSecret = yield* Config.Redacted("SENTRY_OAUTH_CLIENT_SECRET").pipe(Config.withDefault(Redacted.make("")));
+  if (Boolean(clientId) !== Boolean(Redacted.value(clientSecret))) {
+    return yield* Effect.die(new Error("Supply both SENTRY_OAUTH_CLIENT_ID and SENTRY_OAUTH_CLIENT_SECRET, or neither."));
+  }
+  const login = operator && !clientId
     ? yield* FactoryLogin("Login", { name: `Coding factory (${stage})`, origin: `https://${host}` })
     : undefined;
 
@@ -91,8 +97,8 @@ export const Factory = Effect.gen(function* () {
       FACTORY_OPERATOR_ID: operator,
       FACTORY_ENCRYPTION_KEY: Config.Redacted("FACTORY_ENCRYPTION_KEY").pipe(Config.withDefault(Redacted.make(""))),
       // sentry-manual: factory-sign-in
-      SENTRY_OAUTH_CLIENT_ID: login?.clientId ?? "",
-      SENTRY_OAUTH_CLIENT_SECRET: login?.clientSecret ?? Redacted.make(""),
+      SENTRY_OAUTH_CLIENT_ID: login?.clientId ?? clientId,
+      SENTRY_OAUTH_CLIENT_SECRET: login?.clientSecret ?? clientSecret,
       SENTRY_INTEGRATION_SLUG: integration.slug,
       TICKET: Cloudflare.DurableObject("TicketObject"),
       CAPACITY: Cloudflare.DurableObject("CapacityObject"),

@@ -16,7 +16,6 @@ import { withRolloverMonitor } from "../sentry/telemetry.ts";
 import { capacityLimits } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
-const TICKET_PREFIX = "ticket:";
 const STATE_KEY = "state";
 const OUTBOX_KEY = "outbox";
 /** The last UTC day the rollover monitor checked in. */
@@ -25,6 +24,8 @@ const RETRY_GRANT_AFTER_MS = 10_000;
 
 /** Capacity as the Factory UI reads it. */
 export interface CapacityView {
+  readonly ticketKeys: readonly string[];
+  readonly total: number;
   readonly dayKey: string;
   readonly reviewSlots: number;
   readonly slotsHeld: number;
@@ -65,10 +66,21 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     await this.#apply({ kind: "cancel", requestId });
   }
 
-  async view(): Promise<CapacityView> {
+  async view(page = 0, size = 20): Promise<CapacityView> {
     const state = await this.#load();
     const outbox = (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
+    // Settling spend and releasing slots preserve grants for deduplication. Only
+    // cancellation removes a grant, leaving its formatCapacityRequestId instead.
+    const keys = new Set<string>();
+    for (const request of state.waitingQueue.toReversed()) keys.add(request.ticketKey);
+    for (const grant of Object.values(state.activeGrants).reverse()) keys.add(grant.ticketKey);
+    for (const id of Object.keys(state.cancelledRequestIds)) {
+      const key = /^(.+):a\d+:capacity_\w+:\d+$/.exec(id)?.[1];
+      if (key) keys.add(key);
+    }
     return {
+      ticketKeys: [...keys].slice(page * size, (page + 1) * size),
+      total: keys.size,
       dayKey: state.dayKey,
       reviewSlots: state.config.reviewSlots,
       slotsHeld: Object.keys(state.activeSlots).length,
@@ -78,17 +90,6 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       waiting: state.waitingQueue.length,
       undeliveredGrants: outbox.length,
     };
-  }
-
-  /** A page of names, not a copy of ticket states. Include grants from before the index existed. */
-  async ticketPage(page: number, size: number) {
-    const recent = await this.ctx.storage.list<number>({ prefix: TICKET_PREFIX });
-    const names = new Set(
-      [...recent].sort((a, b) => b[1] - a[1]).map(([name]) => name.slice(TICKET_PREFIX.length)),
-    );
-    const state = await this.#load();
-    for (const request of [...state.waitingQueue, ...Object.values(state.activeGrants)]) names.add(request.ticketKey);
-    return { keys: [...names].slice(page * size, (page + 1) * size), total: names.size };
   }
 
   /** At midnight UTC: start the new day. At any time: deliver grants tickets don't have yet. */
@@ -153,8 +154,6 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
 
     await this.ctx.storage.transaction(async (txn) => {
       await txn.put(STATE_KEY, transition.next);
-      // Every ticket requests capacity before triage, including tickets that must wait.
-      if (event.kind === "request") await txn.put(TICKET_PREFIX + event.request.ticketKey, Date.now());
       const outbox = (await txn.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
       const queued = new Set(outbox.map((grant) => grant.requestId));
       await txn.put(OUTBOX_KEY, [...outbox, ...grants.filter((grant) => !queued.has(grant.requestId))]);

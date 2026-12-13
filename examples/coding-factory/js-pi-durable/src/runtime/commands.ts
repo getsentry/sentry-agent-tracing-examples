@@ -249,7 +249,12 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       await context.sandbox.prepareReview(command.commitSha);
       const state = await context.agents.reviewer.start({
         commandId: command.commandId,
-        prompt: reviewerPrompt({ evidence: await evidenceOf(context), commitSha: command.commitSha, round: command.round }),
+        prompt: reviewerPrompt({
+          evidence: await evidenceOf(context),
+          commitSha: command.commitSha,
+          round: command.round,
+          hint: command.hint,
+        }),
       });
       return settle<"reviewer">(state, async (result) =>
         result.decision === "passed"

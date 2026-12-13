@@ -70,6 +70,7 @@ export type ResumableCommandSpec =
     }
   | {
       readonly kind: "run_reviewer";
+      readonly hint?: string;
       readonly commitSha: string;
       readonly round: number;
     }
@@ -310,6 +311,7 @@ export type TicketCommand =
     }
   | {
       readonly kind: "run_reviewer";
+      readonly hint?: string;
       readonly commandId: CommandId;
       readonly reservationId: CapacityRequestId;
       readonly ticketKey: TicketKey;
@@ -683,7 +685,7 @@ function withHint(spec: ResumableCommandSpec, hint: string | undefined): Resumab
   if (spec.kind === "push_branch" && spec.afterPush) {
     return { ...spec, afterPush: withHint(spec.afterPush, hint) };
   }
-  if (spec.kind === "run_triager" || spec.kind === "run_fixer" || spec.kind === "claim_and_fix") {
+  if (spec.kind === "run_triager" || spec.kind === "run_fixer" || spec.kind === "claim_and_fix" || spec.kind === "run_reviewer") {
     return { ...spec, hint };
   }
   return spec;
@@ -1355,6 +1357,7 @@ function executeResumedCommand(
         deliveryId: state.triggerDeliveryId,
         commitSha: stoppedAt.commitSha,
         round: stoppedAt.round,
+        hint: stoppedAt.hint,
       });
     } else {
       if (!reservationId) {
@@ -1882,6 +1885,7 @@ function createTicketMachine(estimates: AgentCostEstimates = DEFAULT_AGENT_COST_
                     deliveryId: state.triggerDeliveryId,
                     commitSha: nextAction.commitSha,
                     round: nextAction.round,
+                    hint: nextAction.hint,
                   },
                 ],
               };
@@ -2885,7 +2889,7 @@ function commandToResumableSpec(
         hint: command.hint,
       };
     case "run_reviewer":
-      return { kind: "run_reviewer", commitSha: command.commitSha, round: command.round };
+      return { kind: "run_reviewer", commitSha: command.commitSha, round: command.round, hint: command.hint };
     case "push_branch":
       return {
         kind: "push_branch",

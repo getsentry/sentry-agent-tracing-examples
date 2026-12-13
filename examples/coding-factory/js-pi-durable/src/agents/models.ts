@@ -2,7 +2,9 @@
 // strong one fixes, and a model from another maker reviews the fix, so the reviewer doesn't
 // share the fixer's blind spots. Prices are OpenRouter's, in dollars per million tokens, and
 // are what pi-ai's cost estimate (and so the ticket's spend) is computed from.
-import { createModels, createProvider, type Model, type MutableModels } from "@earendil-works/pi-ai";
+import type { Model } from "@earendil-works/pi-ai";
+// Import the model registry directly so Worker bundles initialize it before the first agent runs.
+import { createModels, createProvider, type MutableModels } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { AgentRole } from "../core/factory-types.ts";
 

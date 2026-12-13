@@ -78,12 +78,12 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
   const { access_token, user } = await response.json<{ access_token?: string; user?: { id: string } }>();
   if (!access_token || user?.id !== env.FACTORY_OPERATOR_ID) return denied();
   // OAuth grants access to the organization selected during sign-in.
-  const orgs = await fetch("https://sentry.io/api/0/organizations/", {
+  const org = await fetch(`https://sentry.io/api/0/organizations/${factoryConfig.sentryOrg}/`, {
     headers: { authorization: `Bearer ${access_token}` },
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   });
-  if (!orgs.ok || !(await orgs.json<{ slug: string }[]>()).some(({ slug }) => slug === factoryConfig.sentryOrg)) {
+  if (!org.ok || (await org.json<{ slug: string }>()).slug !== factoryConfig.sentryOrg) {
     return denied();
   }
 

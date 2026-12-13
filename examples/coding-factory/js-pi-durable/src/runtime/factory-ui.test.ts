@@ -1,5 +1,5 @@
 // Drive the Worker, including its real storage, alarms, and signed webhook boundary.
-// Only the two external providers are offline. No test credentials can reach the network.
+// Sentry, GitHub and the model provider are offline. Test credentials never reach the network.
 import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
@@ -16,6 +16,8 @@ test("only the signed-in operator can finish setup and act on the current stop o
     conditions: ["workerd", "worker", "browser"], external: ["cloudflare:*", "node:*"],
   });
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  let issueAccess = false;
+  let agentRequest = "";
   let challenge: string | null;
   let selectedOrg = "another-org";
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -25,6 +27,7 @@ test("only the signed-in operator can finish setup and act on the current stop o
     compatibilityFlags: ["nodejs_compat"],
     cf: false,
     bindings: {
+      OPENROUTER_API_KEY: "local-only",
       FACTORY_ORIGIN: origin, FACTORY_OPERATOR_ID: "42", FACTORY_STAGE: "pr-5",
       FACTORY_ENCRYPTION_KEY: "k".repeat(32), FACTORY_PROJECTS: JSON.stringify({ "123": project }),
       FACTORY_TEAM_SLUG: "factory-pr-5", SENTRY_INTEGRATION_SLUG: "internal",
@@ -33,7 +36,7 @@ test("only the signed-in operator can finish setup and act on the current stop o
     },
     durableObjects: {
       SETUP: "SetupObject", TICKET: "TicketObject", CAPACITY: "CapacityObject", INBOX: "IssueInboxObject",
-      TRIAGER: "TriagerAgent", FIXER: "FixerAgent", REVIEWER: "ReviewerAgent", SANDBOX: "SandboxObject",
+      TRIAGER: { className: "TriagerAgent", useSQLite: true }, FIXER: "FixerAgent", REVIEWER: "ReviewerAgent", SANDBOX: "SandboxObject",
     },
     async outboundService(request) {
       const { pathname } = new URL(request.url);
@@ -43,16 +46,35 @@ test("only the signed-in operator can finish setup and act on the current stop o
         if (hash !== challenge) return new Response(null, { status: 400 });
         return Response.json({ access_token: "session", user: { id: form.get("code") } });
       }
-      if (pathname === "/api/0/organizations/") return Response.json([{ slug: selectedOrg }]);
+      if (pathname === "/api/0/organizations/sentry-developer-experience/") {
+        return Response.json({ slug: selectedOrg });
+      }
       if (pathname === "/app-manifests/app/conversions") {
         return Response.json({ id: 1, slug: "app", pem: privateKey.export({ type: "pkcs1", format: "pem" }) });
       }
       if (pathname.endsWith("/installation")) return Response.json({ id: 2 });
       if (pathname.endsWith("/access_tokens")) return Response.json({ token: "installed", expires_at: "2030-01-01" });
       if (pathname.startsWith("/repos/")) return Response.json({ default_branch: "main" });
-      if (request.headers.get("authorization") === "Bearer read-only") {
-        if (pathname === "/api/0/") return Response.json({ auth: { scopes: ["org:read", "project:read", "event:read"] } });
+      if (pathname.endsWith("/chat/completions")) {
+        agentRequest = await request.text();
+        return Response.json({ error: { message: "Access revoked" } }, { status: 403 });
+      }
+      if (pathname === "/api/0/") {
+        const integration = request.headers.get("authorization") === "Bearer read-only";
+        return Response.json({
+          auth: { scopes: ["org:read", "project:read", "event:read"] },
+          user: { email: integration ? "internal@proxy-user.sentry.io" : "human@example.com" },
+        });
+      }
+      const token = request.headers.get("authorization");
+      if (token === "Bearer read-only" || token === "Bearer personal") {
         if (pathname.endsWith(`/${project}/`)) return Response.json({ slug: project });
+        if (issueAccess && pathname.includes("/shortids/")) {
+          return Response.json({ group: {
+            id: "1234", shortId: ticket, title: "Missing book", status: "unresolved", project: { slug: project },
+          } });
+        }
+        if (issueAccess && pathname.endsWith("/events/latest/")) return Response.json({ title: "Missing book" });
         // A revoked permission on the issue stops the ticket at evidence gathering.
         return new Response("No issue access", { status: 403 });
       }
@@ -90,7 +112,7 @@ test("only the signed-in operator can finish setup and act on the current stop o
     expect(await read()).toMatchObject({ step: "install" });
     await post("installed", {});
     expect(await read()).toMatchObject({ step: "sentry" });
-    expect((await post("connect", { token: "invalid" })).headers.get("location")).toBe("/?notice=token");
+    expect((await post("connect", { token: "personal" })).headers.get("location")).toBe("/?notice=token");
     await post("connect", { token: "read-only" });
     expect(await read()).toMatchObject({ _tag: "Floor", tickets: [] });
 
@@ -112,10 +134,13 @@ test("only the signed-in operator can finish setup and act on the current stop o
     }, { timeout: 12_000, interval: 100 });
     const firstStop: TicketRow = await stopped();
     expect(firstStop.reason).toContain("403");
+    expect(firstStop.budgetMicros).toBe(5_000_000);
     const resume = { action: "resume", ticket, revision: firstStop.revision, hint: "Check the new release" };
     expect((await post("control", resume, "https://other.example")).status).toBe(403);
+    issueAccess = true;
     expect((await post("control", resume)).headers.get("location")).toBe("/");
     const next = await stopped(firstStop.revision);
+    expect(agentRequest).toContain(resume.hint);
     expect(next.attempt).toBe(firstStop.attempt);
     expect((await post("control", resume)).headers.get("location")).toBe("/?notice=changed");
     await post("control", { action: "ignore", ticket, revision: next.revision });

@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
@@ -7,10 +7,11 @@ import { FactoryScreen, type TicketRow } from "../core/factory-screen.ts";
 
 const params = new URLSearchParams(location.search);
 const notices: Record<string, string> = {
+  expired: "Your session expired. Sign in and try again.",
   denied: "Sign-in failed. Choose the configured Sentry account and organization, then try again.",
   github: "GitHub couldn’t finish registering this app. Start again from this page.",
   installation: "The app can’t read every listed repository yet. Check its installation and try again.",
-  token: "This token can’t access the watched projects with the required permissions. Check its scopes and try again.",
+  token: "Use the internal integration token. Check its project access and permissions, then try again.",
   changed: "The ticket changed since you opened it. No action was taken.",
   unavailable: "The service didn’t respond. Please try again.",
 };
@@ -49,40 +50,47 @@ const FactoryHome = Html.component({
   .make({
     init: () => "",
     update: (_, message) => message.revision,
-    view: (h, confirm) => AsyncResult.match(h.queries.screen, {
-      onInitial: () => h.main.class("center").attr("role", "status").children("Loading the factory…"),
-      onFailure: () => h.main.class("center").attr("role", "alert").children(
-        h.h2("Couldn’t reach the factory"), h.p("Reconnecting in a few seconds…"), h.a.attr("href", "/").children("Try now"),
-      ),
-      onSuccess: ({ value }) => {
-        const notice = notices[params.get("notice") ?? ""];
-        const error = typeof notice === "string" && h.p.class("notice").attr("role", "alert").children(notice);
-        if (value._tag === "SignedOut") {
-          return h.main.class("center").children(
-            h.section.class("welcome").children(
-              h.div.class("intro").children(
-                brand(h),
-                h.h1("Sign in"),
-                h.p("Connect your repositories, follow fixes, and help agents when they get stuck."),
-                error,
-                value.configured
-                  ? h.a.class("button primary").attr("href", "/api/factory/sign-in").children("Sign in with Sentry", h.span("→"))
-                  : h.p.class("notice").children("Sign-in is unavailable. Set FACTORY_OPERATOR_ID at deploy time."),
-              ),
-              h.div.class("illustration").attr("aria-hidden", "true"),
-            ),
-          );
-        }
-        return h.div(
-          h.header(h.div.class("wrap bar").children(
-            brand(h), h.span.class("stage").children(value.stage),
-            h.span.class("org").children(value.org),
-            post(h, "sign-out").children(h.button.class("quiet").children("Sign out")),
-          )),
-          h.main.class("wrap").children(error, value._tag === "Setup" ? wizard(h, value) : floor(h, value, confirm)),
+    view: (h, confirm) => {
+      const result = h.queries.screen;
+      if (AsyncResult.isInitial(result)) {
+        return h.main.class("center").attr("role", "status").children("Loading the factory…");
+      }
+      const value = Option.getOrUndefined(AsyncResult.value(result));
+      if (!value) {
+        return h.main.class("center").attr("role", "alert").children(
+          h.h2("Couldn’t reach the factory"), h.p("Reconnecting in a few seconds…"), h.a.attr("href", "/").children("Try now"),
         );
-      },
-    }),
+      }
+      const offline = AsyncResult.isFailure(result);
+      const notice = notices[params.get("notice") ?? ""];
+      const error = typeof notice === "string" && h.p.class("notice").attr("role", "alert").children(
+        notice, " ", h.a.attr("href", "/").children("Dismiss"),
+      );
+      if (value._tag === "SignedOut") {
+        return h.main.class("center").children(
+          h.section.class("welcome").children(
+            h.div.class("intro").children(
+              brand(h),
+              h.h1("Sign in"),
+              h.p("Connect your repositories, follow fixes, and help agents when they get stuck."),
+              error,
+              value.configured
+                ? h.a.class("button primary").attr("href", "/api/factory/sign-in").children("Sign in with Sentry", h.span("→"))
+                : h.p.class("notice").children("Sign-in is unavailable. Set FACTORY_OPERATOR_ID at deploy time."),
+            ),
+            h.div.class("illustration").attr("aria-hidden", "true"),
+          ),
+        );
+      }
+      return h.div(
+        h.header(h.div.class("wrap bar").children(
+          brand(h), h.span.class("stage").children(value.stage),
+          h.span.class("org").children(value.org),
+          post(h, "sign-out").children(h.button.class("quiet").children("Sign out")),
+        )),
+        h.main.class("wrap").children(error, value._tag === "Setup" ? wizard(h, value) : floor(h, value, confirm, offline)),
+      );
+    },
   })
   .pipe(Component.provide(ReadFactory.layer));
 
@@ -121,7 +129,7 @@ function wizard(h: H, setup: Setup) {
           external(h, setup.stage === "prod" ? root + encodeURIComponent(setup.integration) + "/" : root)
             .children("Open Sentry integrations ↗"),
           setup.stage === "prod" ? " and create a token for this stage’s internal integration." :
-            " and create a read-only token for previews. You can also supply the shared preview token at deploy time.",
+            " and use the shared read-only preview integration. A personal token won’t work.",
         ),
         post(h, "connect").children(
           h.label.attr("for", "token").children("Integration token"),
@@ -148,13 +156,13 @@ function wizard(h: H, setup: Setup) {
 
 const money = (micros: number) => micros > 0 && micros < 10_000 ? "<$0.01" : "$" + (micros / 1e6).toFixed(2);
 
-function floor(h: H, data: Floor, confirm: string) {
+function floor(h: H, data: Floor, confirm: string, offline: boolean) {
   const c = data.capacity;
   // sentry-manual: factory-sign-in
   const sentry = `https://${data.org}.sentry.io`;
   // sentry-manual-end
   return h.section.class("floor").children(
-    h.div.class("heading").children(h.h1("Tickets"), h.span.class("live").children("Live · 5s")),
+    h.div.class("heading").children(h.h1("Tickets"), h.span.class(offline ? "notice" : "live").attr("role", "status").children(offline ? "Reconnecting…" : "Live · 5s")),
     h.section.class("panel stats").attr("aria-label", "Capacity").children(
       h.div(h.p("Review slots"), h.strong(String(c.slotsHeld), h.small(` / ${c.reviewSlots}`)),
         h.div.class("slots").attr("aria-hidden", "true").children(
@@ -173,7 +181,7 @@ function floor(h: H, data: Floor, confirm: string) {
       external(h, sentry + "/issues/").class("button primary").children("Find an issue ↗"),
     ) : h.div.class("panel table").children(
       h.div.class("columns labels").attr("aria-hidden", "true").children(h.span("Issue"), h.span("Status"), h.span("Spend"), h.span("Links")),
-      data.tickets.map((ticket) => ticketRow(h, ticket, sentry, data.budget, confirm)),
+      data.tickets.map((ticket) => ticketRow(h, ticket, sentry, confirm)),
     ),
     (data.pages > 1 || data.page > 0) && h.nav(
       data.page > 0 && h.a.attr("href", "/?page=" + (data.page - 1)).children("← Previous"),
@@ -188,7 +196,7 @@ const states: Record<string, string> = {
   declined: "Declined", merged: "Merged", resolved: "Resolved", abandoned: "Abandoned", stuck: "Stuck",
 };
 
-function ticketRow(h: H, ticket: TicketRow, sentry: string, budget: string, confirm: string) {
+function ticketRow(h: H, ticket: TicketRow, sentry: string, confirm: string) {
   const id = encodeURIComponent(ticket.key);
   // Only link to a permalink in the configured organization. Old deliveries may lack one.
   // sentry-manual: factory-sign-in
@@ -225,7 +233,7 @@ function ticketRow(h: H, ticket: TicketRow, sentry: string, budget: string, conf
       ignoring ? h.div.class("warning").children(
         h.p("Abandon this ticket, close its open PR, and delete its branch? The Sentry issue will stay unchanged."),
         h.button.class("danger").attrs({ name: "action", value: "ignore" }).children("Abandon ticket"),
-      ) : h.p.class("sub").children(`Resume keeps this attempt and grants a fresh ${budget} budget.`),
+      ) : h.p.class("sub").children(`Resume keeps this attempt and grants a fresh ${money(ticket.budgetMicros)} budget.`),
     ),
   );
 }

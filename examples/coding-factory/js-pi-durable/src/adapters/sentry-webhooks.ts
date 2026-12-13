@@ -125,8 +125,10 @@ export function decodeSentryWebhook(
         issueId: String(comment.value.data.issue_id),
         projectSlug: comment.value.data.project_slug,
         commentBody: comment.value.data.comment,
-        // The factory's own notes are posted by the integration, an "application" actor.
-        isBotAuthor: comment.value.actor?.type === "application",
+        // A factory note ends in its command id. Never let our own stuck note
+        // grant another budget, even if Sentry delivered it as a user comment.
+        isBotAuthor: comment.value.actor?.type === "application" ||
+          /\[[^\]\n]+:a\d+:note_\w+:\d+\]\s*$/.test(comment.value.data.comment),
       },
     };
   }
