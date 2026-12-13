@@ -16,6 +16,7 @@ import { withRolloverMonitor } from "../sentry/telemetry.ts";
 import { capacityLimits } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
+const TICKET_PREFIX = "ticket:";
 const STATE_KEY = "state";
 const OUTBOX_KEY = "outbox";
 /** The last UTC day the rollover monitor checked in. */
@@ -77,6 +78,17 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       waiting: state.waitingQueue.length,
       undeliveredGrants: outbox.length,
     };
+  }
+
+  /** A page of names, not a copy of ticket states. Include grants from before the index existed. */
+  async ticketPage(page: number, size: number) {
+    const recent = await this.ctx.storage.list<number>({ prefix: TICKET_PREFIX });
+    const names = new Set(
+      [...recent].sort((a, b) => b[1] - a[1]).map(([name]) => name.slice(TICKET_PREFIX.length)),
+    );
+    const state = await this.#load();
+    for (const request of [...state.waitingQueue, ...Object.values(state.activeGrants)]) names.add(request.ticketKey);
+    return { keys: [...names].slice(page * size, (page + 1) * size), total: names.size };
   }
 
   /** At midnight UTC: start the new day. At any time: deliver grants tickets don't have yet. */
@@ -141,6 +153,8 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
 
     await this.ctx.storage.transaction(async (txn) => {
       await txn.put(STATE_KEY, transition.next);
+      // Every ticket requests capacity before triage, including tickets that must wait.
+      if (event.kind === "request") await txn.put(TICKET_PREFIX + event.request.ticketKey, Date.now());
       const outbox = (await txn.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
       const queued = new Set(outbox.map((grant) => grant.requestId));
       await txn.put(OUTBOX_KEY, [...outbox, ...grants.filter((grant) => !queued.has(grant.requestId))]);

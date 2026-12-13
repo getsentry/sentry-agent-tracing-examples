@@ -5,7 +5,7 @@
 A `coding-factory` cell built with TypeScript and `@sentry/cloudflare` for the `pi-durable` agent runtime on Cloudflare Durable Objects. Sentry issues arrive by webhook, pass through capacity-gated state machines (`triager`, `fixer`, and `reviewer`), and produce draft pull requests while keeping one Sentry Conversation per ticket key across attempts and restarts.
 
 > [!NOTE]
-> This cell implements **Steps 1, 2 and 3a** of [PRD.md](PRD.md). Step 3a is the real Worker: Sentry intake, the Ticket, Capacity and Issue Inbox Durable Objects driven by the Step 1 state machines, and the Alchemy stack on the Sentry Internal Cloudflare account. The agents arrive in Step 3b, so a ticket currently stops in `stuck` at `gather_evidence` ("This stage doesn't run evidence gathering yet"). Step 2's results are in [PRD.md section 21](PRD.md#21-step-2-results-2026-12-09).
+> The Worker, agents, GitHub App and Factory UI are implemented through [Step 3d](PRD.md#22-step-3-the-split-and-step-3as-results-2026-12-10). The scenario runner and Sentry emulator are next.
 
 ## Scenarios
 
@@ -20,13 +20,14 @@ Planned scenarios declared in [example.yaml](example.yaml) (scenario runner adde
 ## Entry points
 
 - **`POST /api/webhooks/<source>`** ([src/worker.ts](src/worker.ts)): each ticket source's webhooks go to that source ([src/seams/ticket-source.ts](src/seams/ticket-source.ts)), which checks, decodes and hands them to the ticket. Sentry is the only source so far, at `/api/webhooks/sentry` ([src/runtime/sentry-source.ts](src/runtime/sentry-source.ts)). It checks `Sentry-Hook-Signature` on at most 256 KB of body, uses the `request-id` header as the delivery id, and decodes the delivery ([src/adapters/sentry-webhooks.ts](src/adapters/sentry-webhooks.ts)). Issue created, assigned (to the stage's team), resolved, ignored and reopened go straight to the issue's Ticket object. A hand-off alert (`event_alert`) or a comment names the issue only by number, so it goes to that issue's Issue Inbox object, which looks up the short ID (the ticket key) and passes it on. Issues from projects the stage doesn't watch are dropped. Past the source, nothing knows where a ticket came from: claiming, notes and status reads go back through the ticket's source, found from its key.
-- **`GET /api/health`**: `{ stage, setup }`; `setup` is `ready` once the stage has its webhook secret and integration token.
-- **`GET /`**: a minimal Effect UI page showing the same. The Factory UI arrives in Step 3d.
+- **`GET /api/health`** returns only the stage name and setup state. The stage needs both providers to be ready for intake.
+- **`GET /`** opens the [Effect UI](src/ui/main.ts). [The Worker](src/runtime/factory-ui.ts) serves the dashboard and accepts operator actions under `/api/factory`. Anonymous visitors can see whether sign-in is configured.
+
 - **Prod** serves at `https://factory.sentry.new`; a preview stage `pr-<N>` at `https://coding-factory-pr-<N>.sentry-internal.workers.dev`.
 
 ## Driving it
 
-Step 1 verification from `examples/coding-factory/js-pi-durable/`:
+From this directory, check the Worker, browser build and state machines locally.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -34,34 +35,30 @@ pnpm typecheck
 pnpm build
 pnpm lint
 pnpm test
+pnpm exec vite build
 ```
 
-Expected end state for Step 1: clean frozen-lockfile install, zero TypeScript or oxlint errors, and all property tests for the state machines (`src/machines/ticket-machine.test.ts`) and Capacity invariants (`src/machines/capacity-machine.test.ts`) passing.
+The [Worker test](src/runtime/factory-ui.test.ts) exercises sign-in, setup and a signed issue delivery through to Resume and Ignore in workerd. External provider responses are local fixtures. No account or live agent is needed.
+
+### Set up a preview
 
 For a preview, set the deploy variables in [.env.example](.env.example). Before creating anything, Alchemy checks whether the deployer's `SENTRY_AUTH_TOKEN` has `org:admin` to delete the integration and `team:admin` to delete the team. Keep this credential separate from the read-only preview Worker and checker tokens. Run from this directory.
 
-```bash
-pnpm stage:deploy --stage pr-<N> --yes   # creates team factory-pr-<N>, integration "coding-factory pr-<N>",
-                                          # one hand-off alert per watched project, and the Worker
-```
+1. Supply the deploy credentials in [.env.example](.env.example) and set `FACTORY_OPERATOR_ID` to the numeric Sentry user ID of the person who may grant a fresh budget. To use your own account, read the `id` from `sentry api https://sentry.io/api/0/users/me/`. Only that user can sign in with the organization in [the factory config](factory.config.ts).
+2. Generate `FACTORY_ENCRYPTION_KEY` once with `openssl rand -hex 32`. Keep it in the stage's secret store across deploys. Losing the key makes the wizard's saved credentials unreadable. For a shared preview App, supply `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and the shared read-only `SENTRY_INTERNAL_TOKEN` to skip setup entirely.
+3. Run `pnpm stage:deploy --stage pr-<N> --yes`. Alchemy creates a team, a hand-off alert per project, an internal integration, repository webhooks, and the Worker. Setting the operator ID also registers a confidential [Sentry OAuth application](https://sentry.io/settings/account/api/applications/) under the deploying account. Use the same account for redeploy and destroy. Without that ID the UI stays locked and a configured stage can still process webhooks.
+4. Open the preview and **Sign in with Sentry**. Select the configured organization. Sign-in asks for `org:read` and creates a one-hour session. It never grants issue write access.
+5. For missing credentials, follow the wizard. Name the GitHub App, install it only on the listed repositories and verify the installation. Enter the internal integration token once. A preview needs `org:read`, `project:read` and `event:read`. Use the shared **coding-factory previews (read token)** integration. Production uses its own integration and also requires `team:read` and `event:write`. The wizard checks the token and saves both credentials [encrypted in the stage](src/runtime/setup-object.ts). No redeploy is required.
 
-Two things need a person, once for all preview stages:
+### Watch and act
 
-- **The GitHub App:** `node scripts/create-github-app.mjs <owner>/<repo>` opens a page that creates it and saves its key on your machine.
-- **A Sentry token:** previews share the read token of the integration "coding-factory previews (read token)", set as `SENTRY_INTERNAL_TOKEN`.
+Once health reports `ready`, assign an issue in `coding-factory-fixture-prod` to `factory-pr-<N>` or let its hand-off alert fire. Previews can open draft PRs and spend the model budget. Only production claims issues or posts notes in Sentry.
 
-With both set, `GET /api/health` returns `"setup": "ready"`.
+The dashboard refreshes every five seconds. Open a ticket's Sentry conversation or PR to inspect the work. On a stuck ticket, **Resume** can pass a hint and grants a fresh budget on the same attempt. **Ignore** asks for confirmation before abandoning the ticket and scheduling branch and PR cleanup. It leaves the Sentry issue unchanged. Rules, models and repositories stay in [git](factory.config.ts).
 
-Hand an issue to the stage by assigning a `coding-factory-fixture-prod` issue to the team `factory-pr-<N>`, or let the hand-off alert fire on an issue seen three times within an hour. End state: the Logs view of project `coding-factory-js-pi-durable` shows the ticket's transitions, for example
+![The dashboard with three example tickets, including one waiting for a hint and a fresh budget](docs/factory-ui.png)
 
-```
-ticket CODING-FACTORY-FIXTURE-PROD-2 none -> waiting (assigned)
-ticket CODING-FACTORY-FIXTURE-PROD-2 waiting -> triaging (capacity_granted)
-ticket CODING-FACTORY-FIXTURE-PROD-2 triaging -> stuck (gather_evidence: needs_you_error)
-dropped note_issue: preview stage: no writes to Sentry
-```
-
-and the webhook's trace has a `POST /api/webhooks/sentry` span with the Durable Object calls under it. Preview stages make no writes to Sentry issues; only `prod` claims issues and posts notes. Remove the stage with `pnpm stage:destroy --stage pr-<N> --yes` when its pull request merges.
+Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. This removes the stage's OAuth client. An integration that the deploy token cannot delete is disabled and needs an org admin for removal. Shared GitHub Apps and integration tokens are managed separately.
 
 Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/coding-factory/js-pi-durable`) will drive the webhook entry point and verify `gen_ai.conversation.id = <ticket-key>`, `restart-no-repeat`, and `stuck-not-error`.
 
@@ -70,15 +67,16 @@ Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/
 [sentry-manual.yaml](sentry-manual.yaml) has these entries:
 
 - Gaps: `conversation-id-hook` (the ticket key written as pi-durable's provider session id, so it becomes `gen_ai.conversation.id`), `trace-propagation-bindings` (the Durable Object bindings Sentry's Vite plugin can't find without a wrangler config), and `webhook-ignores-unsampled-parent` (Sentry's webhooks arrive with an unsampled trace header, so the cell samples that route itself).
-- App choices: `ticket-attributes`, `transition-logs`, `needs-you-error` and `capacity-rollover-monitor`.
+- App choices include ticket attributes, transition logs, operator errors, the rollover monitor and `factory-sign-in` for operator access and conversation links.
 - Still to settle: `cloudflare-baseline-wrap` (the baseline `withSentry` wrap, marked until the ledger lint recognizes it).
 
-`piDurableIntegration` sets no `gen_ai.agent.name`; `agent-name-per-role` arrives in Step 3b with the three agents.
+`agent-name-per-role` distinguishes the three agents in Sentry.
 
 ## Gotchas
 
 - **Scenarios not yet runnable:** the `pnpm scenario ...` scripts in [example.yaml](example.yaml) arrive later in Step 3, with the Sentry emulator.
 - **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command. The shared preview token stays in place.
+- **Incomplete setup drops webhooks.** A delivery received before `ready` is acknowledged and dropped. Assign the issue again after setup.
 - **Alerts fire late:** the hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives, so it fires on the third event of a new issue, not the first.
 - **No content-capture env vars:** Following `docs/system/baseline.md` and `PRD.md` Section 7.3, prompt/completion capture uses the SDK default and reads no environment variable.
 - **Sentry's Vite plugin needs `wrangler`:** `@sentry/cloudflare/vite` imports it even though nothing here runs Wrangler, so it stays a dev dependency.
@@ -87,4 +85,4 @@ Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/
 
 ## Last live run
 
-Pending: no scenario has run yet. The scenarios arrive later in Step 3. The intake path was last checked by hand on stage `pr-44` on 2026-12-10 (the transitions shown under Driving it).
+The end-to-end scenario run is planned for Step 3e. [The Step 3 notes](PRD.md#22-step-3-the-split-and-step-3as-results-2026-12-10) record earlier live checks.

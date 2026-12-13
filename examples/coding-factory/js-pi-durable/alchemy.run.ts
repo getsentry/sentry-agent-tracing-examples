@@ -11,7 +11,7 @@ import * as Redacted from "effect/Redacted";
 import config from "./factory.config.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
-import { checkPreviewCleanup, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
+import { checkPreviewCleanup, FactoryLogin, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
@@ -74,12 +74,26 @@ export const Factory = Effect.gen(function* () {
     }
   }
 
+  // sentry-manual: factory-sign-in
+  const operator = yield* Config.String("FACTORY_OPERATOR_ID").pipe(Config.withDefault(""));
+  const login = operator
+    ? yield* FactoryLogin("Login", { name: `Coding factory (${stage})`, origin: `https://${host}` })
+    : undefined;
+
   const website = yield* Cloudflare.Website.EffectUI("Factory", {
     name: workerName,
     domain,
     main: "src/worker.ts",
     assets: { runWorkerFirst: ["/api/*"] },
     env: {
+      SETUP: Cloudflare.DurableObject("SetupObject"),
+      FACTORY_ORIGIN: `https://${host}`,
+      FACTORY_OPERATOR_ID: operator,
+      FACTORY_ENCRYPTION_KEY: Config.Redacted("FACTORY_ENCRYPTION_KEY").pipe(Config.withDefault(Redacted.make(""))),
+      // sentry-manual: factory-sign-in
+      SENTRY_OAUTH_CLIENT_ID: login?.clientId ?? "",
+      SENTRY_OAUTH_CLIENT_SECRET: login?.clientSecret ?? Redacted.make(""),
+      SENTRY_INTEGRATION_SLUG: integration.slug,
       TICKET: Cloudflare.DurableObject("TicketObject"),
       CAPACITY: Cloudflare.DurableObject("CapacityObject"),
       INBOX: Cloudflare.DurableObject("IssueInboxObject"),
@@ -91,17 +105,14 @@ export const Factory = Effect.gen(function* () {
       MODEL_BASE_URL: Config.String("MODEL_BASE_URL").pipe(Config.withDefault("https://openrouter.ai/api/v1")),
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
-      // Made once by a person in Sentry's UI: prod's own, or the one read token every preview
-      // stage shares (.env.example). Until it is set, setup stays at "needs Sentry" and
-      // webhooks are answered and dropped (PRD 6.5).
+      // Deployment credentials take precedence over the wizard, so previews can share a read token.
       SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN").pipe(Config.withDefault(Redacted.make(""))),
       SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(Config.withDefault("https://sentry.io/api/0")),
       // `{ "<project id>": "<slug>" }`: the hand-off alert's webhook names its project by id.
       FACTORY_PROJECTS: Output.all(...projectIds.map((project) => project.id)).pipe(
         Output.map((ids: string[]) => JSON.stringify(Object.fromEntries(ids.map((id, i) => [id, projectIds[i]?.slug])))),
       ),
-      // The GitHub App, made once with scripts/create-github-app.mjs. Until it is set, setup
-      // stays at "needs the GitHub App".
+      // An existing App can be shared by previews without exporting keys from the wizard.
       GITHUB_APP_ID: Config.String("GITHUB_APP_ID").pipe(Config.withDefault("")),
       GITHUB_APP_PRIVATE_KEY: Config.Redacted("GITHUB_APP_PRIVATE_KEY").pipe(Config.withDefault(Redacted.make(""))),
       GITHUB_API_BASE_URL: Config.String("GITHUB_API_BASE_URL").pipe(Config.withDefault("https://api.github.com")),

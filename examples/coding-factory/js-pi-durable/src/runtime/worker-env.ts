@@ -2,10 +2,20 @@ import type { FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts"
 import type { CapacityObject } from "./capacity-object.ts";
 import type { IssueInboxObject } from "./issue-inbox-object.ts";
 import type { SandboxObject } from "./sandbox-object.ts";
+import type { SetupObject } from "./setup-object.ts";
 import type { TicketObject } from "./ticket-object.ts";
 
 /** The bindings `alchemy.run.ts` gives the factory Worker and its Durable Objects. */
 export interface FactoryWorkerEnv {
+  readonly SETUP: DurableObjectNamespace<SetupObject>;
+  readonly FACTORY_ORIGIN: string;
+  readonly FACTORY_OPERATOR_ID?: string;
+  readonly FACTORY_ENCRYPTION_KEY?: string;
+  // sentry-manual: factory-sign-in
+  readonly SENTRY_OAUTH_CLIENT_ID?: string;
+  readonly SENTRY_OAUTH_CLIENT_SECRET?: string;
+  readonly SENTRY_INTEGRATION_SLUG: string;
+  // sentry-manual-end
   readonly TICKET: DurableObjectNamespace<TicketObject>;
   readonly CAPACITY: DurableObjectNamespace<CapacityObject>;
   readonly INBOX: DurableObjectNamespace<IssueInboxObject>;

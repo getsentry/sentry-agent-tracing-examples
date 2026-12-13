@@ -307,11 +307,11 @@ delivery twice is matched by its id and dropped.
 | State | Event | Next state |
 | --- | --- | --- |
 | `new` | first deploy | `needs_github_app` |
-| `needs_github_app` | GitHub App created from the setup UI | `needs_sentry` |
-| `needs_sentry` | Sentry integration token added, deploy ran | `ready` |
+| `needs_github_app` | GitHub App created and installation verified, or supplied on deploy | `needs_sentry` |
+| `needs_sentry` | Sentry integration token verified and stored, or supplied on deploy | `ready` |
 
 Until `ready`, every webhook is answered and dropped, and the Worker's Factory
-UI shows the setup wizard and the next step. Once `ready`, the same URL opens
+UI shows the signed-in operator the next setup step. Once `ready`, the same URL opens
 the live factory floor behind sign-in.
 
 ### 6.6 Capacity
@@ -668,7 +668,8 @@ const fixLoop = machine({
 | Per-repo notes and commands | `.factory/` in each target repo | A PR there |
 | Infrastructure and the factory's Sentry objects | Alchemy, from `alchemy.run.ts`; its state in Cloudflare | Deploy on merge |
 | Your monitors and code mappings | Sentry (in code later, step 7) | You |
-| Secrets: Cloudflare token, Sentry integration token, model key, GitHub App key, webhook secrets | GitHub Actions secrets, passed to Cloudflare secrets by Alchemy | You, once |
+| Deploy credentials, encryption key, model key, webhook secrets | Deploy secrets and encrypted Alchemy state. Only runtime secrets go to the Worker | You, once |
+| GitHub App key and integration token supplied in the wizard | Encrypted in the stage's Setup Durable Object | The operator |
 | Ticket state, attempts, events, commands | Ticket Durable Objects | The factory |
 | Review slots, today's spend, the waiting line | The Capacity Durable Object | The factory |
 | Agent conversations | pi-durable, in Agent Durable Objects | The factory |
@@ -679,8 +680,9 @@ const fixLoop = machine({
 ### Setup
 
 1. Make a repo from the template on GitHub.
-2. Add four GitHub Actions secrets: Cloudflare API token, a Sentry auth token,
-   the OpenRouter key, and a random encryption key.
+2. Supply the deploy credentials, OpenRouter key and stable encryption key
+   described in [.env.example](.env.example). Set the operator's Sentry user
+   ID to enable sign-in.
 3. Run the **Set up** action. It lists your Sentry projects with their linked
    repos, monitors and code mappings, and opens a PR that adds the projects
    you named to `factory.config.ts`, with `takeIssuesFrom: ["Issue Stream"]`.
@@ -688,10 +690,10 @@ const fixLoop = machine({
    changes nothing in Sentry.
 4. Merge. The **Deploy** action deploys `prod`, including the factory's own
    Sentry project and monitors.
-5. Sign in to the Worker's Factory UI once (6.5): the setup wizard creates the
-   GitHub App from a manifest and shows the exact values for the Sentry internal
-   integration (webhook URL, scopes, alert rule action on). Paste the integration's
-   token as a secret; Deploy runs again, switching the UI to the live factory floor.
+5. Sign in with Sentry. Create and install a GitHub App using the manifest,
+   verify repository access and paste the token from the internal integration
+   that Alchemy created. The wizard saves the credentials encrypted in the
+   stage's Setup object. Credentials supplied on deploy skip those steps.
 6. Run the **Rehearse** action on one issue. You get a draft PR and a trace.
 
 ### How a change ships
@@ -1140,9 +1142,8 @@ What 3a decided and found:
 - **Checked live on `pr-44`:** assigning `CODING-FACTORY-FIXTURE-PROD-2` to
   `factory-pr-44` moved its ticket `none -> waiting -> triaging -> stuck`
   within a second, stopping at `gather_evidence` because the agents arrive in
-  3b. The integration's org-level deletion needs `org:admin`, so a leaked
-  integration from step 2 (`coding-factory pr-39 prototype`) is still waiting
-  for an admin to delete it.
+  3b. Removing integrations needs `org:admin`. The prototype integration and
+  the retired preview integrations and teams were removed on 2026-12-13.
 
 What 3c decided and found:
 
@@ -1165,3 +1166,19 @@ What 3c decided and found:
   App's `actions` permission, which it doesn't have.
 - **A rehearsal's pull request doesn't say `Fixes`,** so merging it doesn't
   resolve the issue in Sentry.
+
+What 3d decided and found:
+
+- **One operator per stage.** With an operator ID, Alchemy registers a Sentry
+  OAuth application whose sole redirect is the stage's callback. The Worker
+  checks the user ID and selected organization, discards the OAuth token and
+  signs an hour-long session for this origin. OAuth and setup requests stay
+  outside the webhook tracing wrapper. Sign-in and the integration that works
+  on issues have different credentials and lifetimes.
+- **Live state.** Every five seconds the UI asks Capacity for limits and a
+  page of ticket names, then reads the corresponding Ticket objects. Capacity
+  records names with requests and includes earlier queued requests and grants.
+  The UI keeps no second copy of ticket state.
+- **Stuck tickets.** Resume and Ignore use the same transitions as reassignment
+  and ignoring the issue. Both check the attempt and command sequence that the
+  operator saw. A stale form cannot grant another budget or abandon a later stop.

@@ -329,6 +329,48 @@ const findWorkflow = (props: HandoffAlertProps, projectId: string, detectorIds: 
     ),
   );
 
+// Each stage gets one confidential OAuth client, separate from its integration. Sentry
+// returns the secret only briefly after creation. Keep it in encrypted stack state.
+// sentry-manual: factory-sign-in
+export type FactoryLogin = Resource<
+  "Factory.SentryLogin",
+  { origin: string; name: string },
+  { clientId: string; clientSecret: Redacted.Redacted<string> }
+>;
+export const FactoryLogin = Resource<FactoryLogin>("Factory.SentryLogin");
+const loginPath = (id: string) => `/api-applications/${encodeURIComponent(id)}/`;
+
+export const FactoryLoginProvider = () =>
+  Provider.succeed(FactoryLogin, {
+    read: ({ output }) => Effect.gen(function* () {
+      if (!output) return undefined;
+      const client = yield* call("GET", loginPath(output.clientId));
+      return client ? output : undefined;
+    }),
+    reconcile: ({ news, output }) => Effect.gen(function* () {
+      const create = Effect.gen(function* () {
+        const client = yield* call<{ clientID: string; clientSecret: string }>("POST", "/api-applications/", {
+          isPublic: false,
+        });
+        if (!client?.clientID || !client.clientSecret) {
+          return yield* new SentryProviderError({ message: "Could not register the stage's Sentry OAuth client" });
+        }
+        return { clientId: client.clientID, clientSecret: Redacted.make(client.clientSecret) };
+      });
+      const client = output ?? (yield* create);
+      const path = loginPath(client.clientId);
+      yield* call("PUT", path, {
+        name: news.name, homepageUrl: news.origin, redirectUris: [news.origin + "/api/factory/callback"],
+      }).pipe(
+        Effect.flatMap((response) => must(response, "OAuth client")),
+        Effect.onError(() => output ? Effect.void : call("DELETE", path).pipe(Effect.ignore)),
+      );
+      return client;
+    }),
+    delete: ({ output }) => call("DELETE", loginPath(output.clientId)).pipe(Effect.asVoid),
+  });
+// sentry-manual-end
+
 /** The providers for every Sentry resource above. */
 export const sentryProviders = () =>
-  Layer.mergeAll(SentryTeamProvider(), SentryIntegrationProvider(), HandoffAlertProvider());
+  Layer.mergeAll(FactoryLoginProvider(), SentryTeamProvider(), SentryIntegrationProvider(), HandoffAlertProvider());

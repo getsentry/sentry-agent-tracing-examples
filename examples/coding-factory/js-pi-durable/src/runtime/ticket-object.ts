@@ -26,7 +26,7 @@ import type { EvidenceBundle } from "../core/factory-types.ts";
 import { codeForgeOf } from "./forges.ts";
 import { executeCommand, type CommandContext, type TicketNotes } from "./commands.ts";
 import { ticketSourceOf } from "./sources.ts";
-import { factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
+import { configuredStage, factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const RECORD_KEY = "record";
@@ -62,6 +62,9 @@ export interface TicketView {
   readonly state: TicketStateKind;
   readonly attempt: number;
   readonly stuckReason?: string;
+  readonly revision: string;
+  readonly targetRepo?: string;
+  readonly lastPull?: string;
   readonly prNumber?: number;
   readonly spendMicros: number;
   readonly pendingCommands: readonly { readonly commandId: string; readonly kind: string; readonly retries: number }[];
@@ -72,10 +75,11 @@ export interface TicketView {
 export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   /** A webhook from this ticket's source. Returns once the event is saved (PRD 6.3). */
   async receive(webhook: SourceWebhook): Promise<{ readonly accepted: boolean; readonly reason?: string }> {
+    const env = await configuredStage(this.env);
     const record = await this.#load();
     const source = ticketSourceOf(this.env, this.#key());
     const decision = intakeWebhook({
-      setupState: setupStateOf(this.env),
+      setupState: setupStateOf(env),
       stage: stageOf(this.env),
       configuredProjects: source.projects,
       knownTickets: { [this.#key()]: { kind: record.state.kind } },
@@ -109,11 +113,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   /** A pull request or CI webhook for this ticket's branch. Returns once the event is saved. */
   async receiveForge(webhook: VerifiedForgeWebhook): Promise<void> {
+    const env = await configuredStage(this.env);
     const record = await this.#load();
     const key = this.#key();
     const { kind, targetRepo } = record.state;
     const decision = intakeWebhook({
-      setupState: setupStateOf(this.env),
+      setupState: setupStateOf(env),
       stage: stageOf(this.env),
       configuredProjects: [],
       knownTickets: { [key]: { kind, ...(targetRepo ? { repo: targetRepo } : {}) } },
@@ -149,6 +154,18 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     await this.#commit(step, "capacity_granted");
   }
 
+  /** An old tab or a double submit must never authorize a later budget or abandon a new attempt. */
+  async control(revision: string, action: "resume" | "ignore", hint?: string): Promise<boolean> {
+    const record = await this.#load();
+    if (record.state.kind !== "stuck" || revision !== revisionOf(record)) return false;
+    const event: TicketEvent = action === "resume" ? { kind: "assigned", comment: hint } : { kind: "issue_ignored" };
+    const id = asDeliveryId(`operator:${revision}:${action}`);
+    const step = receiveTicketEvent(record, event, id);
+    if (!step.applied || step.duplicateDelivery) return false;
+    await this.#commit(step, action, id);
+    return true;
+  }
+
   /** Stored state only; it never sends a command or touches the alarm. */
   async view(): Promise<TicketView> {
     const record = await this.#load();
@@ -156,6 +173,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       ticketKey: this.#key(),
       state: record.state.kind,
       attempt: record.state.attempt,
+      revision: revisionOf(record),
+      targetRepo: record.state.targetRepo,
+      lastPull: record.state.retiredPrKeys?.at(-1),
       ...(record.state.stuckReason ? { stuckReason: record.state.stuckReason } : {}),
       ...(record.state.prNumber !== undefined ? { prNumber: record.state.prNumber } : {}),
       spendMicros: record.totalSpendMicros,
@@ -291,14 +311,15 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   async #commandContext(record: TicketRecord): Promise<CommandContext> {
     const key = this.#key();
     const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
+    const env = await configuredStage(this.env);
     const loop = meta.loop ? factoryConfig.loops[meta.loop] : undefined;
     return {
       ticketKey: key,
       stage: stageOf(this.env),
       capacity: this.env.CAPACITY.getByName("capacity"),
-      source: ticketSourceOf(this.env, key),
+      source: ticketSourceOf(env, key),
       writesToSource: writesToSource(this.env),
-      forge: codeForgeOf(this.env),
+      forge: codeForgeOf(env),
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
       ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
@@ -337,6 +358,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         : {}),
     };
   }
+}
+
+function revisionOf(record: TicketRecord): string {
+  return `${record.state.attempt}-${record.state.commandSeq}`;
 }
 
 function nextRetryAt(record: TicketRecord): number {

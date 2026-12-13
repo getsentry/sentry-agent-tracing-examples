@@ -9,7 +9,7 @@ import { HANDOFF_ALERT_PREFIX, type IssueIdWebhook } from "../adapters/sentry-we
 import { asTicketKey } from "../core/factory-types.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
-import { sentryApiOf, watchedProjectsOf } from "./stage.ts";
+import { configuredStage, sentryApiOf, watchedProjectsOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PENDING_KEY = "pending";
@@ -103,7 +103,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     if (cached && !options.fresh) {
       return cached;
     }
-    const issue = await sentryApiOf(this.env).getIssue(issueId);
+    const issue = await sentryApiOf(await configuredStage(this.env)).getIssue(issueId);
     const ref = { shortId: issue.shortId, title: issue.title, url: issue.url, status: issue.status };
     await this.ctx.storage.put(ISSUE_KEY, ref);
     return ref;
