@@ -20,6 +20,8 @@ function row(view: TicketView): TicketRow {
     : closed && repo && Number(number) ? { repo, number: Number(number), previous: true } : undefined;
   return {
     key: view.ticketKey,
+    project: view.meta.projectSlug,
+    activity: view.meta.activity ?? [],
     issueUrl: view.meta.issueUrl,
     title: view.meta.title ?? view.ticketKey,
     attempt: view.attempt,

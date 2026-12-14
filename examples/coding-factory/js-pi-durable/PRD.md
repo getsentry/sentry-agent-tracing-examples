@@ -1182,6 +1182,11 @@ What 3d decided and found:
   page of ticket names, then reads the corresponding Ticket objects. Capacity
   already retains the waiting queue, grants and cancelled request IDs for
   deduplication. This includes tickets from before the UI was deployed.
+- **Project board.** The Effect UI board groups each page by who acts next.
+  Paused tickets and pull requests with a confirmed GitHub number need the
+  operator. A draft still being created stays in progress. Each Ticket saves
+  up to 20 recent changes with its state. Older tickets start with an empty
+  history. No prompts, hints or command errors go into the activity list.
 - **Stuck tickets.** Resume and Ignore use the same transitions as reassignment
   and ignoring the issue. Both check the attempt and command sequence that the
   operator saw. A stale form cannot grant another budget or abandon a later stop.

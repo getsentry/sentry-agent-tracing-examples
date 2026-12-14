@@ -1,9 +1,20 @@
 import * as Schema from "effect/Schema";
 
+export const TicketActivity = Schema.Struct({
+  at: Schema.Number,
+  attempt: Schema.Number,
+  event: Schema.String,
+  state: Schema.String,
+  spendMicros: Schema.Number,
+});
+export type TicketActivity = typeof TicketActivity.Type;
+
 // Only the information the page needs crosses the Worker boundary. Never serialize
 // a command (prompts), ticket record (evidence), or the setup object's stored data.
 export const TicketRow = Schema.Struct({
   key: Schema.String,
+  project: Schema.optional(Schema.String),
+  activity: Schema.Array(TicketActivity),
   title: Schema.String,
   issueUrl: Schema.optional(Schema.String),
   state: Schema.String,

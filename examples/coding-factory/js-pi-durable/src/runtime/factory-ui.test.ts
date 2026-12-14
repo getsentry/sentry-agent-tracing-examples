@@ -133,6 +133,9 @@ test("only the signed-in operator can finish setup and act on the current stop o
       return row && row.state === "stuck" && row.revision !== previous ? row : undefined;
     }, { timeout: 12_000, interval: 100 });
     const firstStop: TicketRow = await stopped();
+    expect(firstStop.project).toBe(project);
+    expect(firstStop.activity[0]).toMatchObject({ state: "stuck", attempt: 1 });
+    expect(firstStop.activity.at(-1)?.event).toBe("assigned");
     expect(firstStop.reason).toContain("403");
     expect(firstStop.budgetMicros).toBe(5_000_000);
     const resume = { action: "resume", ticket, revision: firstStop.revision, hint: "Check the new release" };
@@ -142,6 +145,8 @@ test("only the signed-in operator can finish setup and act on the current stop o
     const next = await stopped(firstStop.revision);
     expect(agentRequest).toContain(resume.hint);
     expect(next.attempt).toBe(firstStop.attempt);
+    expect(next.activity).toContainEqual(expect.objectContaining({ event: "resume", attempt: firstStop.attempt }));
+    expect(JSON.stringify(next.activity)).not.toContain(resume.hint);
     expect((await post("control", resume)).headers.get("location")).toBe(`/?ticket=${ticket}&notice=changed`);
     await post("control", { action: "ignore", ticket, revision: next.revision });
     expect(await read()).toMatchObject({ tickets: [{ key: ticket, state: "abandoned" }] });

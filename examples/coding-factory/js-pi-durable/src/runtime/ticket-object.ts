@@ -3,6 +3,7 @@
 // that sends them, in one transaction; the alarm sends the commands and saves each result
 // the same way. A crash after a commit loses nothing: the alarm is part of the commit.
 import { DurableObject } from "cloudflare:workers";
+import type { TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
@@ -50,6 +51,7 @@ function retryDelayMs(retries: number): number {
 
 /** What the ticket knows about its issue beyond the machine's state. */
 interface TicketMeta {
+  readonly activity?: readonly TicketActivity[];
   readonly projectSlug?: string;
   readonly loop?: string;
   readonly issueUrl?: string;
@@ -227,7 +229,11 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         });
       }
       const why = "reason" in result && result.reason ? ` - ${String(result.reason).slice(0, 300)}` : "";
-      await this.#commit(step, `${entry.command.kind}: ${result.kind}${why}`, undefined, { fromAlarm: true });
+      const event = result.kind === "event" ? result.event.kind
+        : result.kind === "ack" && result.prOpened ? "draft_opened"
+        : result.kind === "ack" && entry.command.kind === "gather_evidence" ? "evidence_gathered"
+        : "transition";
+      await this.#commit(step, event, undefined, { reason: `${entry.command.kind}: ${result.kind}${why}` });
       if (entry.command.kind === "open_pr" && result.kind === "ack") {
         await this.#deliverEarlyCi();
       }
@@ -245,7 +251,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     if (event) {
       const step = receiveTicketEvent(record, event, asDeliveryId(`early-ci:${event.checkSuiteId}`));
       if (!step.duplicateDelivery) {
-        await this.#commit(step, event.kind, undefined, { fromAlarm: true });
+        await this.#commit(step, event.kind, undefined, { reason: event.kind });
       }
     }
     const saved = await this.ctx.storage.list({ prefix: EARLY_CI_PREFIX });
@@ -280,20 +286,33 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
    */
   async #commit(
     step: TicketControllerStepResult,
-    reason: string,
+    event: TicketEvent["kind"] | "draft_opened" | "resume" | "ignore" | "transition",
     deliveryId?: string,
-    options: { readonly fromAlarm?: boolean } = {},
+    alarm?: { readonly reason: string },
   ): Promise<void> {
-    await this.ctx.storage.transaction(async (txn) => {
+    const transition = step.transition?.from !== step.transition?.to ? step.transition : undefined;
+    const meta = await this.ctx.storage.transaction(async (txn) => {
       await txn.put(RECORD_KEY, step.record);
       if (step.record.pendingCommands.length > 0) {
-        await txn.setAlarm(options.fromAlarm ? nextRetryAt(step.record) : Date.now());
+        await txn.setAlarm(alarm ? nextRetryAt(step.record) : Date.now());
       }
+      const saved = (await txn.get<TicketMeta>(META_KEY)) ?? {};
+      // Keep only event names. Command errors, agent output and hints never enter the timeline.
+      if (step.applied && (transition || (alarm && event !== "transition"))) {
+        const entry: TicketActivity = {
+          at: Date.now(),
+          attempt: step.record.state.attempt,
+          event,
+          state: step.record.state.kind,
+          spendMicros: step.record.totalSpendMicros,
+        };
+        await txn.put(META_KEY, { ...saved, activity: [entry, ...(saved.activity ?? [])].slice(0, 20) });
+      }
+      return saved;
     });
-    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
     const ticket = this.#attributes(step.record, meta, deliveryId);
-    if (step.transition && step.transition.from !== step.transition.to) {
-      recordTransition(ticket, step.transition.from, reason);
+    if (transition) {
+      recordTransition(ticket, transition.from, alarm?.reason ?? event);
     } else {
       markTicket(ticket);
     }

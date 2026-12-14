@@ -6,8 +6,13 @@ import { BrowserHost, Html } from "effect/ui/html";
 import { FactoryScreen, type TicketRow } from "../core/factory-screen.ts";
 
 const params = new URLSearchParams(location.search);
-const withoutNotice = new URL(location.href);
-withoutNotice.searchParams.delete("notice");
+// Form redirects select a ticket once. Reloading the board keeps only its page.
+if (params.has("ticket") || params.has("notice")) {
+  const url = new URL(location.href);
+  url.searchParams.delete("ticket");
+  url.searchParams.delete("notice");
+  history.replaceState(history.state, "", url);
+}
 const notices: Record<string, string> = {
   expired: "Your session expired. Sign in and try again.",
   denied: "Sign-in failed. Choose the configured Sentry account and organization, then try again.",
@@ -39,9 +44,11 @@ class ReadFactory extends Query.Service<ReadFactory>()("factory/Screen", {
 
 const Message = UiSchema.TaggedEnum({
   Select: { key: Schema.String },
-  Draft: { key: Schema.String, id: Schema.String, text: Schema.String },
+  Dismiss: {},
+  Draft: { id: Schema.String, text: Schema.String },
+  Project: { value: Schema.String },
   Filter: { value: Schema.String },
-  ConfirmIgnore: { key: Schema.String, revision: Schema.String },
+  ConfirmIgnore: { revision: Schema.String },
 });
 type H = Html.H<typeof Message.Type>;
 type Setup = Extract<FactoryScreen, { _tag: "Setup" }>;
@@ -49,6 +56,8 @@ type Floor = Extract<FactoryScreen, { _tag: "Floor" }>;
 
 const Model = Schema.Struct({
   selected: Schema.String,
+  notice: Schema.String,
+  project: Schema.String,
   search: Schema.String,
   confirm: Schema.String,
   drafts: Schema.Record(Schema.String, Schema.String),
@@ -62,13 +71,18 @@ const FactoryHome = Html.component({
   queries: { screen: { query: ReadFactory, args: () => ({}) } },
 })
   .make({
-    init: () => ({ selected: params.get("ticket") ?? "", search: "", confirm: "", drafts: {} }),
+    init: () => ({
+      selected: params.get("ticket") ?? "", notice: params.get("notice") ?? "",
+      project: "", search: "", confirm: "", drafts: {},
+    }),
     update: ({ model }, message) => {
       switch (message._tag) {
-        case "Draft": return { ...model, selected: message.key, drafts: { ...model.drafts, [message.id]: message.text } };
-        case "Select": return { ...model, selected: message.key, confirm: "" };
+        case "Draft": return { ...model, drafts: { ...model.drafts, [message.id]: message.text } };
+        case "Select": return { ...model, selected: message.key, confirm: "", notice: "" };
+        case "Dismiss": return { ...model, notice: "" };
+        case "Project": return { ...model, project: message.value };
         case "Filter": return { ...model, search: message.value };
-        case "ConfirmIgnore": return { ...model, selected: message.key, confirm: message.revision };
+        case "ConfirmIgnore": return { ...model, confirm: message.revision };
       }
     },
     view: (h, model) => {
@@ -83,24 +97,18 @@ const FactoryHome = Html.component({
         );
       }
       const offline = AsyncResult.isFailure(result);
-      const notice = notices[params.get("notice") ?? ""];
-      const error = typeof notice === "string" && h.p.class("notice").attr("role", "alert").children(
-        notice, " ", h.a.attr("href", withoutNotice.pathname + withoutNotice.search).children("Dismiss"),
-      );
       if (value._tag === "SignedOut") {
         return h.main.class("gate").children(
           h.div.class("gate-copy").children(
-            brand(h),
             h.h1("Software factory"),
             h.p("Follow a Sentry issue from triage to pull request. Step in when an agent needs a decision."),
-            error,
+            notice(h, model.notice),
             value.configured
               ? h.a.class("button primary").attr("href", "/api/factory/sign-in").children(
                   icon(h, "sentry"), "Sign in with Sentry", icon(h, "right"),
                 )
               : h.p.class("notice").children("Sign-in is unavailable. Configure the Sentry application and operator at deploy time."),
           ),
-          drawing(h),
         );
       }
       return h.div.class("app").children(
@@ -114,8 +122,8 @@ const FactoryHome = Html.component({
           }).children(offline ? "Reconnecting…" : "Live"),
           post(h, "sign-out").children(h.button.class("quiet").children(icon(h, "exit"), "Sign out")),
         ),
-        error,
-        value._tag === "Setup" ? wizard(h, value) : floor(h, value, model),
+        (value._tag === "Setup" || !model.selected) && notice(h, model.notice),
+        value._tag === "Setup" ? wizard(h, value) : floor(h, value, model, offline),
       );
     },
   })
@@ -129,8 +137,6 @@ const paths = {
   external: "M5 19 19 5M6 5h13v13",
   exit: "M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m0-8h11m-4-4 4 4-4 4",
   check: "m5 12 5 5L20 7",
-  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
-  progress: "M12 3a9 9 0 1 1-9 9M4 8l.6-1M8 4l-1 .6M12 7v5l3 2",
   pause: "M8 6v12M16 6v12",
   play: "M6 4v16l13-8Z",
   close: "m6 6 12 12M6 18 18 6",
@@ -150,15 +156,16 @@ function icon(h: H, name: keyof typeof paths) {
 }
 
 function brand(h: H) {
-  return h.a.class("brand").attr("href", "/").children(
-    h.svg.attrs({ viewBox: "0 0 32 32", width: "28", height: "28", "aria-hidden": "true" }).children(
-      h.path.attrs({ d: "M1 27V13l9-6v8l9-6v8l5-3 1-10h5l1 23Z", fill: "#ef581d" }),
-      h.path.attrs({ d: "M6 22h4m3 0h4m3 0h5", stroke: "white", "stroke-width": "2.5" }),
-    ), "Factory",
+  return h.a.class("brand").attr("href", "/").children("Factory");
+}
+
+function notice(h: H, key: string) {
+  const text = notices[key];
+  return typeof text === "string" && h.p.class("notice").attr("role", "alert").children(
+    text, " ", h.button.on("click", Message.Dismiss()).children("Dismiss"),
   );
 }
 
-const drawing = (h: H) => h.div.class("illustration").attr("aria-hidden", "true");
 const post = (h: H, path: string) => h.form.attrs({ method: "post", action: "/api/factory/" + path });
 const hidden = (h: H, name: string, value: string) => h.input.attrs({ type: "hidden", name, value });
 const external = (h: H, href: string) => h.a.attrs({ href, target: "_blank", rel: "noopener noreferrer" });
@@ -212,94 +219,131 @@ function wizard(h: H, setup: Setup) {
 
 const money = (n: number) => n > 0 && n < 10_000 ? "<$0.01" : "$" + (n / 1e6).toFixed(2);
 
-const states: Record<string, string> = {
-  waiting: "Waiting", triaging: "Triaging", fixing: "Fixing", pr_open: "PR open", reported: "Reported",
-  declined: "Declined", merged: "Merged", resolved: "Resolved", abandoned: "Abandoned", stuck: "Needs you",
-};
-function group(t: TicketRow) {
-  if (t.state === "stuck") return 0;
-  return ["waiting", "triaging", "fixing", "pr_open"].includes(t.state) ? 1 : 2;
+const lanes = ["Needs you", "In progress", "Finished"] as const;
+function lane(t: TicketRow) {
+  switch (t.state) {
+    case "stuck": return "Needs you";
+    case "pr_open": return t.pull && !t.pull.previous ? "Needs you" : "In progress";
+    case "waiting":
+    case "triaging":
+    case "fixing": return "In progress";
+    default: return "Finished";
+  }
 }
 
-function statusIcon(t: TicketRow): keyof typeof paths {
-  if (t.state === "stuck") return "pause";
-  if (t.state === "waiting") return "clock";
-  if (t.state === "pr_open") return "pull";
-  if (t.state === "abandoned" || t.state === "declined") return "close";
-  return group(t) === 1 ? "progress" : "check";
+const states: Record<string, string> = {
+  waiting: "Waiting for capacity", triaging: "Triaging issue", fixing: "Working on a fix",
+  pr_open: "Opening draft", reported: "Reported", declined: "Declined", merged: "Merged",
+  resolved: "Resolved", abandoned: "Abandoned", stuck: "Work paused",
+};
+const paused: Record<string, string> = {
+  triage_gather_and_run: "Paused while reading evidence", claim_and_fix: "Paused while claiming issue",
+  open_pr: "Couldn’t open draft", push_branch: "Couldn’t push branch",
+  run_fixer: "Paused while fixing", run_reviewer: "Paused during review", run_triager: "Paused during triage",
+};
+
+function status(t: TicketRow) {
+  if (t.state === "stuck") {
+    if (t.budgetSpentMicros >= t.budgetMicros) return "Budget reached";
+    return paused[t.step ?? ""] ?? states.stuck;
+  }
+  if (t.state === "pr_open" && lane(t) === "Needs you") return "Ready for review";
+  if (t.state === "fixing" && t.step === "reviewing") return "Checking the fix";
+  if (t.state === "fixing" && t.step === "pushing") return "Pushing changes";
+  if (t.state === "abandoned" && t.activity[0]?.event === "pr_closed") return "Closed without merge";
+  return states[t.state] ?? t.state;
+}
+
+const timestamp = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC",
+});
+
+function card(h: H, t: TicketRow) {
+  const last = t.activity[0];
+  return h.button.key(t.key).class("ticket", t.state).attr("aria-haspopup", "dialog")
+    .on("click", Message.Select({ key: t.key })).children(
+      h.span.class("split").children(h.code(t.key), h.span(t.spendMicros ? money(t.spendMicros) : "No spend")),
+      h.span.class("summary").children(t.title),
+      h.span.class("status").children(status(t)),
+      h.span.class("split").children(
+        h.span(t.pull ? `PR #${t.pull.number}` : `Attempt ${t.attempt}`),
+        last && h.time.attr("datetime", new Date(last.at).toISOString()).children(timestamp.format(last.at)),
+      ),
+    );
 }
 
 function capacity(h: H, c: Floor["capacity"]) {
-  const fraction = (amount: number) => c.dailySpendMicros ? Math.min(1, amount / c.dailySpendMicros) : 0;
-  const used = fraction(c.spentTodayMicros);
-  const committed = fraction(c.spentTodayMicros + c.reservedMicros);
-  return h.section.class("capacity").attr("aria-label", "Capacity").children(
-    h.div.class("split").children(h.span("Daily spend"), h.span(h.b(money(c.spentTodayMicros)), " / " + money(c.dailySpendMicros))),
-    h.div.class("meter").attr("aria-hidden", "true").children(
-      Array.from({ length: 40 }, (_, i) => h.i.class(i < used * 40 ? "spent" : i < committed * 40 ? "reserved" : "")),
+  return h.section.class("capacity").attr("aria-label", "Factory capacity").children(
+    h.span.attr("title", "Resets at 00:00 UTC").children(
+      "Today ", h.b(money(c.spentTodayMicros)), " of " + money(c.dailySpendMicros),
     ),
-    h.div.class("split fine").children(h.span(money(c.reservedMicros) + " reserved"), h.span("Resets 00:00 UTC")),
-    h.div.class("split slots").children(
-      h.span("Review slots"), h.span.class("marks").attr("aria-hidden", "true").children(
-        Array.from({ length: Math.min(12, c.reviewSlots) }, (_, i) => h.i.class(i < c.slotsHeld && "held")),
-      ), h.span(h.b(String(c.slotsHeld)), " / " + c.reviewSlots),
-    ),
-    c.waiting > 0 && h.p.class("fine").children(c.waiting + " waiting for capacity"),
+    c.reservedMicros > 0 && h.span(money(c.reservedMicros) + " reserved"),
+    h.span(h.b(String(c.slotsHeld)), " of " + c.reviewSlots + " review slots in use"),
+    c.waiting > 0 && h.span(c.waiting + " waiting"),
   );
 }
 
-function floor(h: H, data: Floor, model: typeof Model.Type) {
+function floor(h: H, data: Floor, model: typeof Model.Type, offline: boolean) {
   // sentry-manual: factory-sign-in
   const sentry = `https://${data.org}.sentry.io`;
   // sentry-manual-end
-  const tickets = data.tickets.toSorted((a, b) => group(a) - group(b));
   const query = model.search.trim().toLowerCase();
-  const visible = tickets.filter((t) => (t.key + " " + t.title).toLowerCase().includes(query));
-  const selected = model.selected ? tickets.find((t) => t.key === model.selected) : tickets[0];
-  return h.main.class("workbench").children(
-    h.aside.class("sidebar").children(
-      h.div.class("queue-title").children(h.h2("Tickets"), h.span(String(data.total)),
-        external(h, sentry + "/issues/").children("Sentry", icon(h, "external"))),
-      data.total > 0 && h.label.class("search", model.search && "filtered").children(icon(h, "search"),
+  const visible = data.tickets
+    .filter((t) => (!model.project || t.project === model.project) && (t.key + " " + t.title).toLowerCase().includes(query))
+    .sort((a, b) => (b.activity[0]?.at ?? 0) - (a.activity[0]?.at ?? 0));
+  const selected = data.tickets.find((t) => t.key === model.selected);
+  const close = Message.Select({ key: "" });
+  return h.main.class("floor").children(
+    h.div.class("heading").children(
+      h.h1(data.projects.length === 1 ? data.projects[0] : "All tickets"),
+      data.projects.length > 1 && h.select.attr("aria-label", "Filter by project").value(model.project)
+        .on("change", ({ value }) => Message.Project({ value })).children(
+          h.option.attr("value", "").children("All projects"),
+          data.projects.map((project) => h.option.attr("value", project).children(project)),
+        ),
+      h.div.class("spacer"),
+      data.total > 0 && external(h, sentry + "/issues/").children("Sentry issues", icon(h, "external")),
+    ),
+    h.div.class("tools").children(
+      capacity(h, data.capacity),
+      data.total > 0 && h.label.class("search").children(icon(h, "search"),
         h.input.attrs({ type: "search", placeholder: data.pages > 1 ? "Filter this page" : "Find a ticket", "aria-label": "Filter tickets" })
-          .on("input", ({ value }) => Message.Filter({ value }))),
-      h.div.class("queue").children(
-        data.total === 0 ? h.p.class("fine").children("Tickets will appear here.") :
-        visible.length === 0 ? h.p.class("fine").children("No matching tickets") :
-        ["Needs you", "In progress", "Closed"].map((label, i) => {
-          const rows = visible.filter((ticket) => group(ticket) === i);
-          return rows.length > 0 && h.section.key(label).children(
-            h.h3(label, h.span(String(rows.length))),
-            rows.map((ticket) => h.button.class("ticket", ticket.state).key(ticket.key)
-              .attr("aria-pressed", ticket.key === selected?.key ? "true" : "false")
-              .on("click", Message.Select({ key: ticket.key })).children(
-                h.span.class("state-icon").children(icon(h, statusIcon(ticket))),
-                h.span.class("ticket-copy").children(
-                  h.span.class("ticket-top").children(h.code(ticket.key), group(ticket) !== 0 && h.span(states[ticket.state])),
-                  h.span.class("summary").children(ticket.title),
-                ),
-              )),
-          );
-        }),
-      ),
+          .value(model.search).on("input", ({ value }) => Message.Filter({ value }))),
+    ),
+    data.total === 0 ? h.section.class("empty").children(
+      h.h2("No tickets yet"),
+      h.p("Assign an issue in ", h.b(data.projects.join(", ")), " to ", h.b("#" + data.team), " to start the first run."),
+      external(h, sentry + "/issues/").class("button primary").children("Find an issue", icon(h, "external")),
+    ) : visible.length === 0 ? h.p.class("empty").children(data.pages > 1 ? "No matching tickets on this page" : "No matching tickets") :
+      h.div.class("lanes").children(lanes.map((title) => {
+        const rows = visible.filter((t) => lane(t) === title);
+        return h.section.class("lane").key(title).attr("aria-label", title).children(
+          h.h2(title, h.span(String(rows.length))),
+          rows.map((ticket) => card(h, ticket)),
+        );
+      })),
+    data.total > 0 && h.footer(
+      h.span("Times in UTC"),
       data.pages > 1 && h.nav(
         data.page > 0 && h.a.attr("href", "/?page=" + (data.page - 1)).children("Previous"),
-        h.span(`${data.page + 1} / ${data.pages}`),
+        h.span(`Page ${data.page + 1} of ${data.pages} · ${data.total} tickets`),
         data.page + 1 < data.pages && h.a.attr("href", "/?page=" + (data.page + 1)).children("Next"),
       ),
-      capacity(h, data.capacity),
     ),
-    h.div.class("desk").children(
-      selected ? detail(h, selected, sentry, model) : model.selected ? h.section.class("empty").children(
-        h.h1("Ticket no longer on this page"), h.p("Select another ticket or check the next page."),
-      ) : h.section.class("empty").children(
-        drawing(h), h.h1("No tickets yet"),
-        h.p("Assign an issue in ", h.b(data.projects.join(", ")), " to ", h.b("#" + data.team), " to start the first run."),
-        external(h, sentry + "/issues/").class("button primary").children("Find an issue", icon(h, "external")),
+    h.dialog.key("ticket").modal(!!model.selected).attrs({ closedby: "any", "aria-label": "Ticket details" })
+      .on("cancel", close).on("close", close).children(
+        h.header(
+          h.code(model.selected),
+          h.button.class("quiet").attr("aria-label", "Close ticket").on("click", close).children(icon(h, "close")),
+        ),
+        notice(h, model.notice),
+        offline && h.p.class("notice").attr("role", "status").children("Reconnecting… Actions are paused."),
+        selected ? detail(h, selected, sentry, model, offline) :
+          h.section.class("empty").children(h.h2("Ticket no longer on this page"), h.p("Check the next page for this ticket.")),
       ),
-    ),
   );
 }
+
 
 function workflow(h: H, ticket: TicketRow) {
   const current = ticket.phase === "pr_open" ? 3
@@ -314,7 +358,34 @@ function workflow(h: H, ticket: TicketRow) {
   );
 }
 
-function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Type) {
+const events: Record<string, string> = {
+  assigned: "Assigned to Factory", alert_fired: "Received an alert", capacity_granted: "Capacity granted",
+  evidence_gathered: "Collected evidence", triaged: "Finished triage", sandbox_ready: "Sandbox ready",
+  change_submitted: "Committed changes", pushed: "Pushed changes", reviewer_passed: "Agent review passed",
+  reviewer_sent_back: "Agent requested changes", changes_requested: "GitHub reviewer requested changes",
+  ci_failed: "Checks failed", draft_opened: "Opened draft PR", pr_merged: "Merged pull request",
+  pr_closed: "Closed pull request", issue_resolved: "Issue resolved", issue_regressed: "Issue regressed",
+  issue_commented: "Received a comment", issue_ignored: "Issue ignored", budget_spent: "Budget reached",
+  resume: "Resumed with a fresh budget", ignore: "Abandoned ticket",
+};
+
+const activityTime = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: "UTC",
+});
+
+function activity(h: H, ticket: TicketRow) {
+  return h.section.class("activity").children(
+    h.h2("Recent activity"),
+    ticket.activity.length === 0 ? h.p.class("fine").children("New changes will appear here.") :
+      h.ol(ticket.activity.map((entry) => h.li(
+        h.time.attr("datetime", new Date(entry.at).toISOString()).children(activityTime.format(entry.at), " UTC"),
+        h.div(h.b(events[entry.event] ?? states[entry.state] ?? entry.state),
+          h.p.class("fine").children(`Attempt ${entry.attempt} · ${money(entry.spendMicros)} total`)),
+      ))),
+  );
+}
+
+function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Type, offline: boolean) {
   const id = encodeURIComponent(ticket.key);
   // sentry-manual: factory-sign-in
   const permalink = ticket.issueUrl && URL.parse(ticket.issueUrl);
@@ -323,29 +394,32 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
   const conversation = `${sentry}/explore/agents/conversations/${id}/`;
   // sentry-manual-end
   const pull = ticket.pull;
+  const url = pull && `https://github.com/${pull.repo}/pull/${pull.number}`;
+  const review = ticket.state === "pr_open" && lane(ticket) === "Needs you";
   return h.article.class("detail", ticket.state).key(ticket.key).children(
-    h.div.class("identity").children(
-      external(h, issue).children(h.code(ticket.key), icon(h, "external")),
-      h.span.class("status").children(icon(h, statusIcon(ticket)), states[ticket.state]),
-    ),
+    ticket.state !== "stuck" && h.span.class("status").children(status(ticket)),
     h.h1(ticket.title),
     h.div.class("metadata").children(
       h.span("Attempt ", h.b(String(ticket.attempt))),
       h.span("Budget used ", h.b(money(ticket.budgetSpentMicros)), " of ", h.b(money(ticket.budgetMicros))),
       h.span("Total spent ", h.b(money(ticket.spendMicros))),
     ),
-    group(ticket) !== 2 && workflow(h, ticket),
-    ticket.state === "stuck" && controls(h, ticket, model),
+    lane(ticket) !== "Finished" && workflow(h, ticket),
+    ticket.state === "stuck" && controls(h, ticket, model, offline),
     h.div.class("resources").children(
-      external(h, conversation).children(icon(h, "trace"), "Sentry conversation", icon(h, "external")),
-      pull && external(h, `https://github.com/${pull.repo}/pull/${pull.number}`).children(
-        icon(h, "pull"), `${pull.previous ? "Last PR" : "PR"} #${pull.number}`, h.span(pull.repo), icon(h, "external"),
+      pull && url && external(h, url).class(review && "button primary").children(
+        icon(h, "pull"), `${review ? "Review PR" : pull.previous ? "Last PR" : "PR"} #${pull.number}`, icon(h, "external"),
       ),
+      url && external(h, url + "/files").children(icon(h, "fix"), "Code and tests", icon(h, "external")),
+      external(h, issue).children(icon(h, "sentry"), "Issue", icon(h, "external")),
+      external(h, conversation).children(icon(h, "trace"), "Conversation", icon(h, "external")),
     ),
+    activity(h, ticket),
   );
 }
 
-function controls(h: H, ticket: TicketRow, model: typeof Model.Type) {
+
+function controls(h: H, ticket: TicketRow, model: typeof Model.Type, offline: boolean) {
   const choice = ticket.key + ":" + ticket.revision;
   const ignoring = choice === model.confirm;
   return post(h, "control").key(choice).class("controls").children(
@@ -353,22 +427,21 @@ function controls(h: H, ticket: TicketRow, model: typeof Model.Type) {
     hidden(h, "page", params.get("page") ?? "0"),
     h.div.class("reason").children(
       h.span.class("signal").children(icon(h, "pause")),
-      h.div(h.h2(ticket.budgetSpentMicros >= ticket.budgetMicros ? "Budget reached" : "Work paused"),
+      h.div(h.h2(status(ticket)),
         h.p(ticket.reason || "Open the Sentry conversation for details.")),
     ),
     h.label.attr("for", "hint").children("Hint for the agent ", h.span("Optional")),
     h.textarea.attrs({ id: "hint", name: "hint", rows: "3", placeholder: "What should the agent try next?", maxlength: "1000" })
       .value(model.drafts[choice] ?? "")
-      .on("focus", Message.Select({ key: ticket.key }))
-      .on("input", ({ value }) => Message.Draft({ key: ticket.key, id: choice, text: value })),
-    ignoring ? h.div.class("confirm").children(
+      .on("input", ({ value }) => Message.Draft({ id: choice, text: value })),
+    offline ? h.p.class("fine").children("Waiting for a connection to resume or ignore.") : ignoring ? h.div.class("confirm").children(
       h.p("Abandon this ticket, close its open PR, and delete its branch? The Sentry issue will stay unchanged."),
       h.div.class("actions").children(
-        h.button.class("secondary").attr("type", "button").on("click", Message.ConfirmIgnore({ key: ticket.key, revision: "" })).children("Cancel"),
+        h.button.class("secondary").attr("type", "button").on("click", Message.ConfirmIgnore({ revision: "" })).children("Cancel"),
         h.button.class("danger").attrs({ name: "action", value: "ignore" }).children("Abandon ticket"),
       ),
     ) : h.div.class("actions").children(
-      h.button.class("quiet ignore").attr("type", "button").on("click", Message.ConfirmIgnore({ key: ticket.key, revision: choice })).children("Ignore…"),
+      h.button.class("quiet ignore").attr("type", "button").on("click", Message.ConfirmIgnore({ revision: choice })).children("Ignore…"),
       h.span.class("fine").children(`Fresh budget of ${money(ticket.budgetMicros)}`),
       h.button.class("primary").attrs({ name: "action", value: "resume" }).children(icon(h, "play"), "Resume"),
     ),
@@ -379,6 +452,21 @@ function controls(h: H, ticket: TicketRow, model: typeof Model.Type) {
 // Submit the named button so the browser sends the same action as a pointer click.
 document.addEventListener("keydown", (event) => {
   const field = event.target;
+  if (field instanceof HTMLButtonElement && field.matches(".ticket") && event.key.startsWith("Arrow")) {
+    const columns = Array.from(document.querySelectorAll(".lane"), (lane) => [...lane.querySelectorAll<HTMLButtonElement>(".ticket")])
+      .filter((cards) => cards.length > 0);
+    const column = columns.findIndex((cards) => cards.includes(field));
+    const row = columns[column].indexOf(field);
+    const step = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
+    const next = columns[column + step];
+    const target = event.key === "ArrowUp" || event.key === "ArrowDown"
+      ? columns[column][row + step] : next?.[Math.min(row, next.length - 1)];
+    if (target) {
+      event.preventDefault();
+      target.focus();
+    }
+    return;
+  }
   if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || !(field instanceof HTMLTextAreaElement)) return;
   const resume = field.form?.querySelector<HTMLButtonElement>('button[value="resume"]');
   if (resume) {

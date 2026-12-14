@@ -55,9 +55,13 @@ For a preview, set the deploy variables in [.env.example](.env.example). Before 
 
 Once health reports `ready`, assign an issue in `coding-factory-fixture-prod` to `factory-pr-<N>` or let its hand-off alert fire. Previews can open draft PRs and spend the model budget. Only production claims issues or posts notes in Sentry.
 
-The dashboard refreshes every five seconds. Each page puts stuck tickets first. Choose a ticket to see its progress, current budget and total spend. Draft hints stay in this tab while switching tickets. Open a ticket's Sentry conversation or PR to inspect the work. On a stuck ticket, **Resume** can pass a hint and grants a fresh budget on the same attempt. Press ⌘ Enter or Ctrl Enter in the hint field to resume. **Ignore** asks for confirmation before abandoning the ticket and scheduling branch and PR cleanup. It leaves the Sentry issue unchanged. Rules, models and repositories stay in [git](factory.config.ts).
+The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next. **Needs you** holds paused tickets and pull requests ready for review. **In progress** includes queued work and drafts still opening on GitHub. **Finished** includes merged, resolved, reported, declined and abandoned tickets. Search and project filters apply to this page. Spend and review slots cover the whole stage.
 
-![The dashboard with three example tickets, including one waiting for a hint and a fresh budget](docs/factory-ui.png)
+![The project board with seven example tickets, including a paused fix and a pull request ready for review](docs/factory-ui.png)
+
+Open a card for recent activity, budget and links to the issue, agent conversation and any pull request. Use the arrow keys to move between cards and Escape to return to the board. Draft hints stay in this tab while switching tickets.
+
+On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the same attempt. Press ⌘ Enter or Ctrl Enter in the hint field to resume. **Ignore** asks for confirmation before abandoning the ticket and scheduling branch and PR cleanup. It leaves the Sentry issue unchanged. Rules, models and repositories stay in [git](factory.config.ts).
 
 Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. Shared GitHub Apps and integration tokens are managed separately.
 
