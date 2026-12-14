@@ -40,6 +40,21 @@ pnpm exec vite build
 
 The [Worker test](src/runtime/factory-ui.test.ts) exercises sign-in, setup and a signed issue delivery through to Resume and Ignore in workerd. External provider responses are local fixtures. No account or live agent is needed.
 
+### Choose the model accounts
+
+The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.
+
+To use subscription API grants on a deployed stage, first check the receiving organizations in [Claude billing](https://platform.claude.com/spending/billing) and [OpenAI credit grants](https://platform.openai.com/settings/organization/billing/credit-grants). Create a dedicated Claude workspace and OpenAI project there. Set spend limits on each. Other apps can spend the same credits and usage after expiry or exhaustion can cost money.
+
+Set `FACTORY_DIRECT_STAGE` to the exact stage name, such as `pr-123` for `--stage pr-123`, and supply both secrets to Alchemy. A different stage fails deployment. Clear this setting to use OpenRouter.
+
+- `ANTHROPIC_API_KEY` pays for triage and fixing through Claude Messages.
+- `OPENAI_API_KEY` pays for review through OpenAI Responses. Allow GPT-6.2 Sol and grant Responses write access.
+
+Only the selected credentials are bound to the Worker. Direct requests use the providers’ own endpoints and never fall back to OpenRouter. Change routes with no agent commands running. Existing conversations pick up the new route on their next command. Rotate expiring keys by redeploying the same stage.
+
+The board shows the route and estimated model spend. Provider balances and reset dates are separate. Sentry sign-in controls who operates the factory.
+
 ### Set up a preview
 
 For a preview, set the deploy variables in [.env.example](.env.example). Before creating anything, Alchemy checks whether the deployer's `SENTRY_AUTH_TOKEN` has `org:admin` to delete the integration and `team:admin` to delete the team. Keep this credential separate from the read-only preview Worker and checker tokens. Run from this directory.

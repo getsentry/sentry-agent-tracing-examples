@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import config from "./factory.config.ts";
+import { DEFAULT_MODEL_BASE_URL } from "./src/core/factory-env.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
 import { checkPreviewCleanup, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
@@ -33,6 +34,21 @@ export const SandboxImage = Cloudflare.Container("SandboxImage", {
 
 export const Factory = Effect.gen(function* () {
   const stage = yield* Alchemy.Stage;
+  const directStage = yield* Config.String("FACTORY_DIRECT_STAGE").pipe(Config.withDefault(""));
+  if (directStage && directStage !== stage) {
+    return yield* Effect.die(new Error("FACTORY_DIRECT_STAGE must match --stage. Clear it to deploy with OpenRouter."));
+  }
+  const route = directStage ? "direct" : config.provider.kind;
+  const modelKey = (name: string) => Config.Redacted(name).pipe(Effect.map((key) => {
+    if (!Redacted.value(key).trim()) throw new Error(`${name} is empty`);
+    return key;
+  }));
+  const modelBindings: Record<string, string | Redacted.Redacted<string>> = route === "direct"
+    ? { ANTHROPIC_API_KEY: yield* modelKey("ANTHROPIC_API_KEY"), OPENAI_API_KEY: yield* modelKey("OPENAI_API_KEY") }
+    : {
+        OPENROUTER_API_KEY: yield* modelKey("OPENROUTER_API_KEY"),
+        MODEL_BASE_URL: yield* Config.String("MODEL_BASE_URL").pipe(Config.withDefault(DEFAULT_MODEL_BASE_URL)),
+      };
   if (stage !== "prod") yield* checkPreviewCleanup(config.sentryOrg).pipe(Effect.orDie);
   const workerName = `coding-factory-${stage}`;
   // `prod` lives at a fixed custom domain; a preview stage per pull request keeps its
@@ -106,8 +122,8 @@ export const Factory = Effect.gen(function* () {
       FIXER: Cloudflare.DurableObject("FixerAgent"),
       REVIEWER: Cloudflare.DurableObject("ReviewerAgent"),
       SANDBOX: Cloudflare.DurableObject("SandboxObject", { containers: [SandboxImage] }),
-      OPENROUTER_API_KEY: Config.Redacted("OPENROUTER_API_KEY"),
-      MODEL_BASE_URL: Config.String("MODEL_BASE_URL").pipe(Config.withDefault("https://openrouter.ai/api/v1")),
+      FACTORY_MODEL_ROUTE: route,
+      ...modelBindings,
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
       // Deployment credentials take precedence over the wizard, so previews can share a read token.

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { MODEL_ROUTES } from "./factory-types.ts";
 
 export const TicketActivity = Schema.Struct({
   at: Schema.Number,
@@ -49,6 +50,7 @@ export const FactoryScreen = Schema.TaggedUnion({
   },
   Floor: {
     ...stage,
+    modelRoute: Schema.Literals(MODEL_ROUTES),
     capacity: Schema.Struct({
       dayKey: Schema.String,
       reviewSlots: Schema.Number,

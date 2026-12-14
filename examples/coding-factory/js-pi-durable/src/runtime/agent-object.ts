@@ -9,7 +9,7 @@ import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
-import { modelOf, modelsOf } from "../agents/models.ts";
+import { agentModels } from "../agents/models.ts";
 import { MAX_TURNS, REPO_DIR, REVIEW_DIR, roleExtension } from "../agents/roles.ts";
 import {
   asUsdMicros,
@@ -49,6 +49,7 @@ const SUBMISSION_KEY = "submission";
 
 abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWorkerEnv> {
   readonly harness: PiHarness;
+  readonly #model: { provider: string; id: string };
   readonly lifecycle: unknown;
   #connection: Connection | undefined;
 
@@ -62,20 +63,21 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
       registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
     }
     registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
-    const model = modelOf(role, env);
+    const { model, models } = agentModels(role, env);
+    this.#model = { provider: model.provider, id: model.id };
     this.harness = new PiHarness({
       harness: ({ storage, context, instrument }) =>
         Harness.open(
           storage,
           instrument({
-            models: modelsOf(role, env),
+            models,
             registry,
             conversationCreated: useTicketKeyAsConversationId(this.#ticketKey()), // sentry-manual: conversation-id-hook
             ...(role === "triager" ? {} : { env: () => this.#sandboxEnv() }),
           }),
           context,
         ),
-      defaults: { model: { provider: model.provider, id: model.id }, maxTurns: MAX_TURNS[role] },
+      defaults: { model: this.#model, maxTurns: MAX_TURNS[role] },
       agentName: role,
     });
     this.lifecycle = Lifecycle.install(this).use(this.harness);
@@ -85,6 +87,9 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   async start(input: StartRunInput): Promise<AgentRunState<R>> {
     const startKey = `run:${input.commandId}`;
     if (!(await this.ctx.storage.get<RunStart>(startKey))) {
+      // Pi keeps the model on existing sessions. Apply a stage change between commands,
+      // never while polling a command that has already been submitted.
+      await this.harness.session().setModel(this.#model);
       await this.ctx.storage.put(startKey, {
         spentBefore: await this.#spentUsd(),
         submissionsBefore: (await this.#lastSubmission())?.count ?? 0,

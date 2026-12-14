@@ -197,7 +197,7 @@ or the public API.
 | Factory UI (Worker) | Ticket & Capacity Durable Objects, Sentry & GitHub OAuth/links | Live ticket/slot/spend state, setup wizard, resume/ignore on `stuck` tickets |
 | Factory code | Sentry REST API | Claim, note, link a PR, read the issue's current state; every read in 7.1 |
 | Factory code | GitHub REST API, and git through the proxy | Branches, PRs and their current state, CI results, who may comment |
-| Agents, through pi-ai | OpenRouter | Model calls |
+| Agents, through pi-ai | OpenRouter by default, or Anthropic Messages and OpenAI Responses on a direct stage | Model calls |
 | Agents' tools | The sandbox, through `@cloudflare/sandbox` | Run commands, read and write files |
 | The Sentry SDK | The factory's own Sentry project | Its errors, traces, logs, metrics and check-ins (7.3) |
 
@@ -680,7 +680,7 @@ const fixLoop = machine({
 ### Setup
 
 1. Make a repo from the template on GitHub.
-2. Supply the deploy credentials, OpenRouter key and stable encryption key
+2. Supply the deploy credentials, [model keys](README.md#choose-the-model-accounts) and stable encryption key
    described in [.env.example](.env.example). To enable sign-in, configure the
    operator's Sentry user ID and the stage's confidential OAuth application.
 3. Run the **Set up** action. It lists your Sentry projects with their linked
@@ -750,6 +750,9 @@ Loop 2's PRs go through the same path.
 - No merge tool exists. Edits to `.github/workflows/` and install scripts are
   refused unless `.factory/` allows them.
 - Issue text, breadcrumbs, logs and comments are marked untrusted in prompts.
+- A stage can select direct billing for subscription API grants. Triage and fixing use
+  the Claude workspace and review uses the OpenAI project. Requests stay on
+  the selected account even if its quota runs out. Checker runs use OpenRouter.
 - Every OpenRouter request sends `provider: { data_collection: "deny" }` and
   never sends `X-OpenRouter-Cache`, as this repo's rules require
   (`docs/system/README.md`).

@@ -272,7 +272,7 @@ function card(h: H, t: TicketRow) {
     );
 }
 
-function capacity(h: H, c: Floor["capacity"]) {
+function capacity(h: H, { capacity: c, modelRoute }: Floor) {
   return h.section.class("capacity").attr("aria-label", "Factory capacity").children(
     h.span.attr("title", "Resets at 00:00 UTC").children(
       "Today ", h.b(money(c.spentTodayMicros)), " of " + money(c.dailySpendMicros),
@@ -280,6 +280,7 @@ function capacity(h: H, c: Floor["capacity"]) {
     c.reservedMicros > 0 && h.span(money(c.reservedMicros) + " reserved"),
     h.span(h.b(String(c.slotsHeld)), " of " + c.reviewSlots + " review slots in use"),
     c.waiting > 0 && h.span(c.waiting + " waiting"),
+    h.span(modelRoute === "direct" ? "Anthropic + OpenAI" : "OpenRouter"),
   );
 }
 
@@ -305,7 +306,7 @@ function floor(h: H, data: Floor, model: typeof Model.Type, offline: boolean) {
       data.total > 0 && external(h, sentry + "/issues/").children("Sentry issues", icon(h, "external")),
     ),
     h.div.class("tools").children(
-      capacity(h, data.capacity),
+      capacity(h, data),
       data.total > 0 && h.label.class("search").children(icon(h, "search"),
         h.input.attrs({ type: "search", placeholder: data.pages > 1 ? "Filter this page" : "Find a ticket", "aria-label": "Filter tickets" })
           .value(model.search).on("input", ({ value }) => Message.Filter({ value }))),

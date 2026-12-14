@@ -59,7 +59,7 @@ async function screen(env: FactoryWorkerEnv, state: string, page: number): Promi
   const { ticketKeys, total, ...limits } = await capacity.view(page, PAGE_SIZE);
   const tickets = await Promise.all(ticketKeys.map(async (key) => row(await env.TICKET.getByName(key).view())));
   return {
-    _tag: "Floor", ...stage, capacity: limits, tickets,
+    _tag: "Floor", ...stage, modelRoute: env.FACTORY_MODEL_ROUTE ?? "openrouter", capacity: limits, tickets,
     total, page, pages: Math.ceil(total / PAGE_SIZE),
   };
 }
