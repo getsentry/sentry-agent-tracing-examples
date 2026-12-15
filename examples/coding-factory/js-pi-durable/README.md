@@ -12,7 +12,7 @@ Run from the repository root with Node 24 or newer, pnpm, Docker and `pgrep`. Th
 pnpm --dir tools/checker check examples/coding-factory/js-pi-durable
 ```
 
-The [checker](../../../docs/system/checker.md) supplies the local endpoints and runs [these scenarios](example.yaml). Add `--scenario ticket` for just the first. The Worker receives signed webhook requests in workerd. The agents run git, pi-env and Node tests in an isolated container against a [small copy](scenarios/fixture/src/books.js) of the [fixture](https://github.com/getsentry/coding-factory-fixture/blob/baseline/src/books.js). GitHub and the Sentry issue API are local. A separate receiver captures SDK envelopes. The checker's `live` command sends model requests and telemetry to the real services and keeps issue and repository writes local.
+The [checker](../../../docs/system/checker.md) supplies the local endpoints and runs [these scenarios](example.yaml). Add `--scenario ticket` for just the first. The Worker receives signed webhook requests in workerd. The agents run git, pi-env and Node tests in an isolated container against a [small copy](scenarios/fixture/src/books.js) of the [fixture](https://github.com/getsentry/coding-factory-fixture/blob/baseline/src/books.js). GitHub and the Sentry issue API are local. Sentry Local captures SDK envelopes in emulated mode. The checker's `live` command sends model requests and telemetry to the real services and keeps issue and repository writes local.
 
 - **`ticket`** (`pnpm scenario ticket`, 2 turns): Hand-off alert opens a ticket, fixes and opens a draft PR, merges, resolves, and handles a post-merge regression on a new attempt.
 - **`ticket-restart`** (`pnpm scenario ticket-restart`, 1 turn, `modes: [emulated]`): Kills workerd and stops the sandbox mid-`fixer`, restarts, and completes without repeating finished pushes, notes, or PRs.
@@ -83,7 +83,7 @@ On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the 
 
 Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. Shared GitHub Apps and integration tokens are managed separately.
 
-The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. Prompts, input hashes and hints stay off the board.
+The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. The board keeps the latest 20 events and up to 20 runs, with any spend outside that list shown separately. Prompts, input hashes and hints stay off the board.
 
 ## Gaps
 
@@ -98,7 +98,6 @@ The ticket key joins all attempts into one Sentry conversation. Each role submis
 
 ## Gotchas
 
-- **Scenarios not yet runnable:** the `pnpm scenario ...` scripts in [example.yaml](example.yaml) arrive later in Step 3, with the Sentry emulator.
 - **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command. The shared preview token stays in place.
 - **Incomplete setup drops webhooks.** A delivery received before `ready` is acknowledged and dropped. Assign the issue again after setup.
 - **Alerts fire late:** the hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives, so it fires on the third event of a new issue, not the first.
@@ -109,6 +108,8 @@ The ticket key joins all attempts into one Sentry conversation. Each role submis
 
 ## Last live run
 
-On December 14, 2026 the deployed fixture produced [a paused fix](https://github.com/getsentry/coding-factory-fixture/pull/4) and [an automatic hand-off](https://github.com/getsentry/coding-factory-fixture/pull/5). The first resumed at review with the same commit. The second [issue](https://sentry-developer-experience.sentry.io/issues/7900173945/) resolved when Sentry received the release containing the merge, then regressed on the next release. Both tickets were ignored after the test. The [fixture reset](https://github.com/getsentry/coding-factory-fixture/commit/614d843ddd3304f9d06430d8350d20db2172f03b) preserves CI.
+On December 14, 2026 the deployed fixture produced [a paused fix](https://github.com/getsentry/coding-factory-fixture/pull/4) and [an automatic hand-off](https://github.com/getsentry/coding-factory-fixture/pull/5). The first resumed at review with the same commit. The second [issue](https://sentry-developer-experience.sentry.io/issues/7900173945/) resolved when Sentry received the release containing the merge, then regressed on the next release. On the second attempt the triager stopped without submitting a decision. Both tickets were ignored after the test. The [fixture reset](https://github.com/getsentry/coding-factory-fixture/commit/614d843ddd3304f9d06430d8350d20db2172f03b) preserves CI.
 
 To repeat the deployed test, follow [tests 1 and 3](PRD.md#16-tests) with permission for model spend and external writes. Give each run a fresh `RUN_ID`. After the merge, register a release for just the fixture project with the repository and merge SHA. Wait for resolution. Restore the planted bug, register the new commit as a later release and send the same fingerprint with that release in the event. A merge alone can leave Sentry waiting for a release.
+
+After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this directory with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions. Step 5 will enable the monitor.

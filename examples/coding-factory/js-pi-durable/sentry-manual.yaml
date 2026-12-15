@@ -52,7 +52,7 @@
   since: 2026-12-10
 
 - id: transition-logs
-  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, and one log per webhook or command result the factory drops.
+  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, one log per webhook or command result the factory drops, and the live query that counts stuck transitions.
   why: "The ticket machine's states and the reasons it drops input are business events of this app; they are how a person reads what the factory did with an issue."
   class: app
   owner: this-repo
