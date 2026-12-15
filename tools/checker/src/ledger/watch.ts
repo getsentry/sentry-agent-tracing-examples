@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
 import { discoverCells, repoRootDir } from "../manifest.ts";
+import { retestRelease, type Probe } from "./retest.ts";
 import { loadSentryManualYaml } from "./lint.ts";
 
 export interface GitHubRef {
@@ -33,7 +34,7 @@ export type FixUse =
       status: "visible" | "worked-around";
       checks: string[];
     }
-  | { kind: "upstream"; what: string; issue?: string; retest: string };
+  | { kind: "upstream"; what: string; issue?: string; retest: string; probe?: Probe; replaces?: string };
 
 export interface TrackedFix {
   url: string;
@@ -41,6 +42,7 @@ export interface TrackedFix {
   uses: FixUse[];
   state?: FixState;
   title?: string;
+  draft?: boolean;
   fixCommit?: string;
   latestStable?: string;
   error?: string;
@@ -93,7 +95,8 @@ export function collectTrackedFixes(repoRoot: string): Omit<UpstreamReport, "fai
     byUrl.set(url, fix);
   };
 
-  for (const cell of discoverCells(repoRoot)) {
+  const cells = discoverCells(repoRoot);
+  for (const cell of cells) {
     if (!fs.existsSync(path.join(cell.absPath, "sentry-manual.yaml"))) continue;
     for (const entry of loadSentryManualYaml(cell.absPath)) {
       if (entry.status !== "visible" && entry.status !== "worked-around") continue;
@@ -118,14 +121,24 @@ export function collectTrackedFixes(repoRoot: string): Omit<UpstreamReport, "fai
     const raw = YAML.parse(fs.readFileSync(upstreamPath, "utf8")) ?? [];
     if (!Array.isArray(raw)) throw new Error(`${UPSTREAM_YAML}: expected a list`);
     for (const item of raw as Array<Record<string, unknown>>) {
-      const { tracking, what, issue, retest } = item;
+      const { tracking, what, issue, retest, replaces } = item;
       if (typeof tracking !== "string" || !parseGitHubTrackingUrl(tracking)) {
         throw new Error(`${UPSTREAM_YAML}: "${String(tracking)}" is not a GitHub issue or pull request URL`);
       }
       if (typeof what !== "string" || typeof retest !== "string") {
         throw new Error(`${UPSTREAM_YAML}: ${tracking} needs "what" and "retest"`);
       }
+      const probe = item.probe as Probe | undefined;
+      if (probe) {
+        const example = cells.find(c => c.id === probe.cell)?.manifest;
+        if (example?.ci !== "emulated" || (probe.check !== "invalid-photo" &&
+            (!["current-instructions", "function-id"].includes(probe.check) || !example.scenarios[probe.scenario]))) {
+          throw new Error(`${UPSTREAM_YAML}: invalid emulated probe for ${tracking}`);
+        }
+      }
       add(tracking, UPSTREAM_YAML, {
+        probe,
+        ...(typeof replaces === "string" ? { replaces } : {}),
         kind: "upstream",
         what,
         retest,
@@ -226,7 +239,7 @@ async function resolveRelease(get: GitHubGet, fix: TrackedFix, commit: string): 
   )) as { status: string };
   if (cmp.status === "ahead" || cmp.status === "identical") {
     fix.state = "released-needs-verification";
-    fix.nextStep = `${latest.tag} contains the fix commit. Not verified here: retest without the workaround.`;
+    fix.nextStep = `${latest.tag} contains the fix commit. Confirm the behavior before changing the ledger.`;
     fix.retest = retestSteps(fix, latest.tag, latest.version);
   } else {
     fix.state = "merged-awaiting-release";
@@ -241,11 +254,13 @@ async function resolveFix(get: GitHubGet, fix: TrackedFix): Promise<void> {
       title: string;
       state: string;
       merged: boolean;
+      draft: boolean;
       merge_commit_sha: string | null;
     };
     fix.title = pr.title;
     if (pr.state === "open") {
       fix.state = "open";
+      fix.draft = pr.draft;
       fix.nextStep = `[Review and checks](${fix.url}/checks)`;
     } else if (!pr.merged || !pr.merge_commit_sha) {
       fix.state = "closed-unmerged";
@@ -307,7 +322,9 @@ export async function buildUpstreamReport(
 
 function usedBy(fix: TrackedFix): string {
   return fix.uses
-    .map((u) => (u.kind === "ledger" ? `\`${u.cell}\` ${u.entryId} (${u.status})` : `upstream.yaml: ${u.what}`))
+    .map((u) => u.kind === "ledger"
+      ? `\`${u.cell}\` ${u.entryId} (${u.status})`
+      : u.what + (u.replaces ? ` ([replaces closed PR](${u.replaces}))` : ""))
     .join("<br>");
 }
 
@@ -324,7 +341,7 @@ export function formatUpstreamReport(report: UpstreamReport): string {
   for (const fix of report.fixes) {
     const name = `[${fix.ref.repo}#${fix.ref.number}](${fix.url})${fix.title ? ` ${cell(fix.title)}` : ""}`;
     lines.push(
-      `| ${name} | ${fix.state ?? ""} | ${usedBy(fix)} | ${cell(fix.error ? `${fix.nextStep} ${fix.error}` : fix.nextStep)} |`,
+      `| ${name} | ${fix.draft ? "draft" : fix.state ?? ""} | ${usedBy(fix)} | ${cell(fix.error ? `${fix.nextStep} ${fix.error}` : fix.nextStep)} |`,
     );
   }
   const released = report.fixes.filter((f) => f.retest && f.retest.length > 0);
@@ -342,13 +359,27 @@ export function formatUpstreamReport(report: UpstreamReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-export async function runLedgerWatch(options: { repoRoot?: string; github?: GitHubGet } = {}): Promise<UpstreamReport> {
+export async function runLedgerWatch(options: { repoRoot?: string; github?: GitHubGet; retest?: boolean } = {}): Promise<UpstreamReport> {
   const report = await buildUpstreamReport(options);
-  const markdown = formatUpstreamReport(report);
+  let markdown = formatUpstreamReport(report);
+  if (options.retest) {
+    const results = report.fixes.flatMap(fix => {
+      if (fix.state !== "released-needs-verification" || !fix.latestStable) return [];
+      const version = fix.latestStable.replace(/^v/, "");
+      return fix.uses.map(use => {
+        const label = use.kind === "ledger" ? use.cell : use.probe?.cell ?? use.what;
+        const result = retestRelease(options.repoRoot ?? repoRootDir(), version, REPO_COLUMNS[fix.ref.repo] ?? [], use);
+        if (result.failed) report.failures.push(`${fix.url} ${label}: ${result.detail}`);
+        return `- [${fix.ref.repo}#${fix.ref.number}](${fix.url}) ${version} · ${label} · ${result.detail}`;
+      });
+    });
+    markdown += "\n## Isolated emulated checks\n\n" +
+      (results.join("\n") || "No release candidates found.") + "\n";
+  }
   console.log(markdown);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown, "utf8");
   if (report.failures.length > 0) {
-    throw new Error(`upstream-watch could not read ${report.failures.length} item(s): ${report.failures.join("; ")}`);
+    throw new Error(`upstream-watch could not verify ${report.failures.length} item(s): ${report.failures.join("; ")}`);
   }
   return report;
 }

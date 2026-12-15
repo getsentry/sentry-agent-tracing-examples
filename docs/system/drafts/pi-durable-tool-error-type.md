@@ -1,6 +1,6 @@
 # A failed pi-durable tool span lacks error.type
 
-Draft for [sentry-javascript](https://github.com/getsentry/sentry-javascript).
+[Draft SDK fix](https://github.com/getsentry/sentry-javascript/pull/27475) pending the [failure type discussion](https://github.com/getsentry/sentry-javascript/discussions/27457).
 Tested with `@sentry/cloudflare` 11.26.0 and `@earendil-works/pi-durable` 1.8.0.
 
 ## Reproduce

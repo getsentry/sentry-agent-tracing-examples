@@ -8,7 +8,9 @@
     In a new virtualenv without openai-agents, `pip install 'sentry-sdk=={version}'`, add an agents.py
     that raises on import, and call `sentry_sdk.init()` from a script in the same folder: startup must not
     raise. Upstream test: tests/test_shadowed_module.py at {tag}.
-- tracking: https://github.com/getsentry/sentry-python/pull/8522
+- tracking: https://github.com/getsentry/sentry-python/pull/8535
+  replaces: https://github.com/getsentry/sentry-python/pull/8522
+  probe: { cell: chat/python-pydantic-ai, scenario: two-turns, check: current-instructions }
   issue: https://github.com/getsentry/sentry-python/issues/8520
   what: Pydantic AI chat spans repeat earlier turns' instructions when message history is reused
   retest: >-
@@ -17,6 +19,7 @@
     second turn's chat span holds the system prompt and only that turn's instructions. Upstream test:
     tests/integrations/pydantic_ai/test_pydantic_ai.py at {tag}.
 - tracking: https://github.com/getsentry/sentry-laravel/pull/1315
+  probe: { cell: classifier/laravel-ai-classify, check: invalid-photo }
   issue: https://github.com/getsentry/sentry-laravel/issues/1314
   what: A Laravel AI classification that fails before the HTTP request leaves its span unfinished
   retest: >-
@@ -24,6 +27,7 @@
     classify an unsupported GIF attachment: the transaction holds one finished classification span with
     status internal_error. Upstream test: test/Sentry/Features/ClassificationIntegrationTest.php at {tag}.
 - tracking: https://github.com/getsentry/sentry-javascript/pull/27455
+  probe: { cell: mcp/js-mcp-sdk, scenario: call-tools, check: function-id }
   issue: https://github.com/getsentry/sentry-javascript/issues/27322
   what: An explicit Vercel AI functionId reaches only the agent span, not its model and tool spans
   retest: >-
@@ -31,3 +35,13 @@
     `pnpm --dir tools/checker check examples/chat/js-ai-sdk`: the model and tool spans under the agent carry
     gen_ai.function_id=shopping-assistant. Repeat in examples/channel-bot/js-eve with @sentry/node@{version}
     (nutrition-estimator).
+- tracking: https://github.com/getsentry/sentry-javascript/pull/27458
+  what: Trace OpenAI Agents in JavaScript
+  retest: >-
+    No JavaScript OpenAI Agents example yet. Check the upstream SDK integration tests at {tag}
+    before adding an example. The Python example cannot verify this change.
+- tracking: https://github.com/getsentry/sentry-javascript/pull/27317
+  what: Configure Cloudflare Workers through Vite without a separate configuration file
+  retest: >-
+    In a disposable coding-factory checkout, install @sentry/cloudflare@{version} and use
+    the released Vite setup. Check the build and local worker before changing deployment settings.

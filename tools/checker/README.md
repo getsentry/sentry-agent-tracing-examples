@@ -20,11 +20,13 @@ Retrieval scenarios need Docker. The checker starts one PostgreSQL container wit
 
 The [outcomes guide](outcomes.md) explains the SDK, hosted Sentry and application code columns. It lists the evidence for each expected failure and when to ask a maintainer to act. Emulated runs leave hosted results unchecked. A live pass can depend on an app workaround.
 
-Start with `pnpm --dir tools/checker run doctor chat/js-ai-sdk` to check local setup. Use `pnpm --dir tools/checker ledger watch` for the read-only upstream release report.
+Start with `pnpm --dir tools/checker run doctor chat/js-ai-sdk` to check local setup. Use `pnpm --dir tools/checker ledger watch` for the read-only upstream release report. The [weekly job](../../.github/workflows/upstream-watch.yml) adds `--retest` to [check released fixes in isolation](ledger/retests.md). A passing emulated check still needs a live run before removing a workaround that affects hosted data.
 
 ## Check a conversation
 
 Every example declares an [app evidence record](evidence.md). Conversation checks compare the actual prompts and replies with the SDK output and, on live runs, the Conversations API. Classifiers compare the chosen route. Jobs compare the agents that participated. Content-off scenarios report only that the action occurred.
+
+To check the deployed page, follow `Open transcript` in the live output for a turn that records content on Sentry SaaS. Check the project and conversation, then read the **Transcript** tab. Compare the user message and final answer with the app for each turn in order. Expand wrapped Slack content. A tool call or a delegate's answer does not count as the final answer. Record the link, date and result separately. CI never signs in to the deployed page.
 
 To replay a conversation, point a live run at a trusted [Sentry checkout](https://github.com/getsentry/sentry) with its JavaScript dependencies installed.
 

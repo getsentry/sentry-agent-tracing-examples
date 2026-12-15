@@ -11,7 +11,7 @@ function printHelp(): void {
   console.log(`Usage:
   pnpm --dir tools/checker check <cell|--all> [--scenario <name>] [--mode emulated|live] [--max-cost <usd>] [--latest]
   pnpm --dir tools/checker doctor <cell> [--latest]
-  pnpm --dir tools/checker ledger [lint [cell] | report [--check] | watch]
+  pnpm --dir tools/checker ledger [lint [cell] | report [--check] | watch [--retest]]
   pnpm --dir tools/checker contracts generate [--check]
   pnpm --dir tools/checker conventions sync`);
 }
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
         const repOk = runLedgerReport({ check });
         if (!repOk) process.exit(1);
       } else if (sub === "watch") {
-        await runLedgerWatch();
+        await runLedgerWatch({ retest: rest.includes("--retest") });
       } else {
         throw new Error(`Unknown ledger subcommand "${sub}"`);
       }

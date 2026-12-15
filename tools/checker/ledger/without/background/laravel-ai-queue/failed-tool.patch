@@ -1,0 +1,24 @@
+--- a/bootstrap/app.php
++++ b/bootstrap/app.php
+@@ -22,21 +22,2 @@
+     });
+-
+-    // sentry-manual: failed-tool
+-    Event::listen(ToolFailed::class, function (ToolFailed $event) {
+-        $hub = SentrySdk::getCurrentHub();
+-        $tool = $hub->getSpan();
+-        if ($tool?->getOp() !== 'gen_ai.execute_tool') {
+-            return;
+-        }
+-        $tool->setData(['error.type' => $event->exception::class]);
+-        $tool->setStatus(SpanStatus::internalError());
+-        $tool->finish();
+-        // Resume the agent so the next model call is a sibling of the failed tool.
+-        foreach ($tool->getSpanRecorder()?->getSpans() ?? [] as $span) {
+-            if ($span->getSpanId() == $tool->getParentSpanId()) {
+-                $hub->setSpan($span);
+-                break;
+-            }
+-        }
+-    });
+ });
