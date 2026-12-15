@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { MonitorReading } from "./monitor.ts";
 import { MODEL_ROUTES } from "./factory-types.ts";
 
 // A run is an operation, distinct from the ticket's attempt and review round.
@@ -27,6 +28,11 @@ export const TicketActivity = Schema.Struct({
   spendMicros: Schema.Number,
 });
 export type TicketActivity = typeof TicketActivity.Type;
+export const ActivityPage = Schema.Struct({
+  entries: Schema.Array(TicketActivity),
+  before: Schema.optional(Schema.Number),
+});
+export type ActivityPage = typeof ActivityPage.Type;
 
 // Only the information the page needs crosses the Worker boundary. Never serialize
 // a command (prompts), ticket record (evidence), or the setup object's stored data.
@@ -34,6 +40,7 @@ export const TicketRow = Schema.Struct({
   key: Schema.String,
   project: Schema.optional(Schema.String),
   activity: Schema.Array(TicketActivity),
+  before: Schema.optional(Schema.Number),
   title: Schema.String,
   issueUrl: Schema.optional(Schema.String),
   state: Schema.String,
@@ -43,6 +50,9 @@ export const TicketRow = Schema.Struct({
   budgetMicros: Schema.Number,
   budgetSpentMicros: Schema.Number,
   phase: Schema.String,
+  monitor: Schema.optional(MonitorReading),
+  missing: Schema.optional(Schema.Array(Schema.String)),
+  goal: Schema.optional(Schema.Literals(["fix", "instrument"])),
   step: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
   pull: Schema.optional(Schema.Struct({ repo: Schema.String, number: Schema.Number, previous: Schema.optional(Schema.Boolean) })),

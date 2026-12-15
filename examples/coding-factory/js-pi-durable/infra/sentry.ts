@@ -17,7 +17,7 @@ export class SentryProviderError extends Data.TaggedError("SentryProviderError")
 const sentryToken = Config.Redacted("SENTRY_AUTH_TOKEN");
 
 /** One Sentry API call with the deployer's token. `null` for a 404, so reads can say "gone". */
-const call = <T = unknown>(method: string, path: string, body?: unknown) =>
+const request = <T = unknown>(method: string, path: string, body?: unknown) =>
   Effect.gen(function* () {
     const token = yield* sentryToken.pipe(
       Effect.mapError(() => new SentryProviderError({ message: "SENTRY_AUTH_TOKEN is not set" })),
@@ -44,8 +44,11 @@ const call = <T = unknown>(method: string, path: string, body?: unknown) =>
         message: `${method} ${path}: HTTP ${response.status} ${text.slice(0, 500)}`,
       });
     }
-    return (text ? JSON.parse(text) : undefined) as T;
+    return { data: (text ? JSON.parse(text) : undefined) as T, links: response.headers.get("link") };
   });
+
+const call = <T = unknown>(method: string, path: string, body?: unknown) =>
+  request<T>(method, path, body).pipe(Effect.map((response) => response === null ? null : response.data));
 
 const must = <T>(value: T | null, what: string) =>
   value === null ? Effect.fail(new SentryProviderError({ message: `${what} not found` })) : Effect.succeed(value);
@@ -234,15 +237,50 @@ export const SentryIntegrationProvider = () =>
 
 // ---------------------------------------------------------------------------------------
 // One hand-off alert per watched project (PRD 7.2): on a new or regressed issue from the
-// chosen monitors that passes the filter, Sentry sends `event_alert` to the integration.
+// chosen monitors that passes the filter, Sentry notifies the integration.
+
+// sentry-manual: monitor-evidence
+type Detector = { id: string; name: string };
+
+// Resolve during planning, including when the workflow was already provisioned.
+// Passing the resolved IDs to Alchemy also detects a monitor recreated under the same name.
+export const resolveMonitors = (org: string, project: string, names: readonly string[]) =>
+  Effect.gen(function* () {
+    const { id: projectId } = yield* call<{ id: string }>("GET", `/projects/${org}/${project}/`).pipe(
+      Effect.flatMap((found) => must(found, `project ${project}`)),
+    );
+    const detectors: Detector[] = [];
+    const params = new URLSearchParams({ project: projectId, per_page: "100" });
+    for (;;) {
+      const page = yield* request<Detector[]>("GET", `/organizations/${org}/detectors/?${params}`);
+      if (!page) break;
+      detectors.push(...page.data);
+      const next = page.links?.split(",").find((link) => link.includes('rel="next"') && link.includes('results="true"'));
+      const cursor = next?.match(/cursor="([^"]+)"/)?.[1];
+      if (!cursor) break;
+      params.set("cursor", cursor);
+    }
+    const detectorIds: string[] = [];
+    for (const name of names) {
+      const matches = detectors.filter((detector) => detector.name === name);
+      if (matches.length !== 1) {
+        return yield* new SentryProviderError({
+          message: `Expected one monitor called "${name}" in ${project}, found ${matches.length}. Check takeIssuesFrom.`,
+        });
+      }
+      detectorIds.push(matches[0]!.id);
+    }
+    return { projectId, detectorIds };
+  });
+// sentry-manual-end
 
 export interface HandoffAlertProps {
   readonly org: string;
   readonly name: string;
   readonly project: string;
   readonly sentryAppId: string;
-  /** Monitor names, such as "Issue Stream". Deploy fails if one doesn't exist. */
-  readonly monitors: readonly string[];
+  readonly projectId: string;
+  readonly detectorIds: readonly string[];
   readonly seenAtLeast: number;
   readonly within: "1 hour" | "1 day";
 }
@@ -250,11 +288,11 @@ export interface HandoffAlertProps {
 export type HandoffAlert = Resource<"Factory.SentryHandoffAlert", HandoffAlertProps, { workflowId: string; projectId: string }>;
 export const HandoffAlert = Resource<HandoffAlert>("Factory.SentryHandoffAlert");
 
-const workflowBody = (props: HandoffAlertProps, detectorIds: readonly string[]) => ({
+const workflowBody = (props: HandoffAlertProps) => ({
   name: props.name,
   enabled: true,
   environment: null,
-  detectorIds,
+  detectorIds: props.detectorIds,
   config: { frequency: 0 },
   triggers: {
     logicType: "any-short",
@@ -294,21 +332,9 @@ export const HandoffAlertProvider = () =>
         : Effect.succeed(undefined),
     reconcile: ({ news, output }) =>
       Effect.gen(function* () {
-        const project = yield* call<{ id: string }>("GET", `/projects/${news.org}/${news.project}/`).pipe(
-          Effect.flatMap((found) => must(found, `project ${news.project}`)),
-        );
-        const detectors =
-          (yield* call<{ id: string; name: string }[]>("GET", `/organizations/${news.org}/detectors/?project=${project.id}`)) ?? [];
-        const detectorIds = news.monitors.map((name) => detectors.find((detector) => detector.name === name)?.id);
-        const missing = news.monitors.filter((_, index) => detectorIds[index] === undefined);
-        if (missing.length > 0) {
-          return yield* new SentryProviderError({
-            message: `project ${news.project} has no monitor named ${missing.join(", ")} (factory.config.ts takeIssuesFrom)`,
-          });
-        }
-        const body = workflowBody(news, detectorIds as string[]);
+        const body = workflowBody(news);
         // A deploy that stopped after creating the alert has no id saved, so look for it by name.
-        const workflowId = output?.workflowId ?? (yield* findWorkflow(news, project.id, detectorIds as string[]));
+        const workflowId = output?.workflowId ?? (yield* findWorkflow(news));
         const existing = workflowId
           ? yield* call<{ id: string }>("PUT", `/organizations/${news.org}/workflows/${workflowId}/`, body)
           : null;
@@ -317,21 +343,21 @@ export const HandoffAlertProvider = () =>
           (yield* call<{ id: string }>("POST", `/organizations/${news.org}/workflows/`, body).pipe(
             Effect.flatMap((created) => must(created, "new workflow")),
           ));
-        return { workflowId: workflow.id, projectId: project.id };
+        return { workflowId: workflow.id, projectId: news.projectId };
       }),
     delete: ({ olds, output }) =>
       call("DELETE", `/organizations/${olds.org}/workflows/${output.workflowId}/`).pipe(Effect.asVoid),
   });
 
-const findWorkflow = (props: HandoffAlertProps, projectId: string, detectorIds: readonly string[]) =>
+const findWorkflow = (props: HandoffAlertProps) =>
   call<{ id: string; name: string; detectorIds: string[] }[]>(
     "GET",
-    `/organizations/${props.org}/workflows/?project=${projectId}&query=${encodeURIComponent(`name:"${props.name}"`)}`,
+    `/organizations/${props.org}/workflows/?project=${props.projectId}&query=${encodeURIComponent(`name:"${props.name}"`)}`,
   ).pipe(
     Effect.map(
       (found) =>
         (found ?? []).find(
-          (workflow) => workflow.name === props.name && workflow.detectorIds.some((id) => detectorIds.includes(id)),
+          (workflow) => workflow.name === props.name && workflow.detectorIds.some((id) => props.detectorIds.includes(id)),
         )?.id,
     ),
   );

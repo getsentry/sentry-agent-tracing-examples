@@ -1,3 +1,4 @@
+import { decodeControl } from "../core/ticket-control.ts";
 import { readLimited } from "../adapters/webhook-request.ts";
 import { DEFAULT_GITHUB_API_BASE_URL, DEFAULT_SENTRY_API_BASE_URL } from "../core/factory-env.ts";
 import type { FactoryScreen, TicketRow } from "../core/factory-screen.ts";
@@ -18,8 +19,11 @@ function row(view: TicketView): TicketRow {
   const pull = view.targetRepo && view.prNumber
     ? { repo: view.targetRepo, number: view.prNumber }
     : closed && repo && Number(number) ? { repo, number: Number(number), previous: true } : undefined;
+  const remaining = (view.meta.activityCount ?? 0) - (view.meta.activity?.length ?? 0);
   return {
     key: view.ticketKey,
+    before: remaining > 0 ? remaining + 1 : undefined,
+    missing: view.meta.missing,
     project: view.meta.projectSlug,
     activity: view.meta.activity ?? [],
     issueUrl: view.meta.issueUrl,
@@ -31,6 +35,8 @@ function row(view: TicketView): TicketRow {
     budgetMicros: view.budgetMicros,
     budgetSpentMicros: view.budgetSpentMicros,
     phase: view.phase,
+    monitor: view.meta.monitor,
+    goal: view.goal,
     step: view.step,
     reason: view.stuckReason,
     pull,
@@ -159,6 +165,12 @@ async function route(req: Request, bindings: FactoryWorkerEnv): Promise<Response
       const page = Number(url.searchParams.get("page"));
       return Response.json(await screen(env, state, Number.isSafeInteger(page) && page > 0 ? page : 0));
     }
+    if (path === "/api/factory/activity" && setup === "ready") {
+      const key = url.searchParams.get("ticket");
+      const before = Number(url.searchParams.get("before"));
+      if (!key || key.length > 256 || !Number.isSafeInteger(before) || before < 2) return missing();
+      return Response.json(await env.TICKET.getByName(key).activityBefore(before));
+    }
     if (path === GITHUB_CALLBACK && setup === "needs_github_app" && canSave(env)) {
       return createApp(env, url.searchParams, state);
     }
@@ -171,14 +183,14 @@ async function route(req: Request, bindings: FactoryWorkerEnv): Promise<Response
   if (!bytes) return new Response(null, { status: 413 });
   const form = new URLSearchParams(new TextDecoder().decode(bytes));
   if (setup === "ready" && path === "/api/factory/control") {
-    const key = form.get("ticket");
-    const action = form.get("action");
-    const hint = form.get("hint")?.trim();
-    if (!key || key.length > 256 || (action !== "resume" && action !== "ignore") || (hint && hint.length > 1000)) {
-      return new Response(null, { status: 400 });
-    }
-    const applied = await env.TICKET.getByName(key).control(form.get("revision") ?? "", action, hint);
-    const back = new URLSearchParams({ ticket: key });
+    const control = decodeControl({
+      ticket: form.get("ticket"), revision: form.get("revision"),
+      action: form.get("action"), hint: form.get("hint")?.trim() || undefined,
+    });
+    if (control._tag === "None") return new Response(null, { status: 400 });
+    const command = control.value;
+    const applied = await env.TICKET.getByName(command.ticket).control(command);
+    const back = new URLSearchParams({ ticket: command.ticket });
     const page = form.get("page");
     if (page && /^[1-9]\d*$/.test(page)) back.set("page", page);
     if (!applied) back.set("notice", "changed");

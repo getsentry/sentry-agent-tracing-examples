@@ -1,15 +1,13 @@
-// Part of the Sentry ticket source (sentry-source.ts). One inbox per Sentry issue id, for the webhooks that name an issue only by its numeric id:
-// the hand-off alert (`event_alert`) and issue comments. The inbox saves the webhook before
-// the Worker answers Sentry, then its alarm reads the issue's short ID (the ticket key) and
-// hands the webhook to that ticket. Reading the issue inside the request would put a Sentry
-// API call between the delivery and the answer Sentry waits for.
+// One inbox per incident identifier or numeric issue id. Its alarm finds the short
+// ID and forwards the delivery. The Worker can acknowledge a signed webhook after
+// a durable write, even when the Sentry API is temporarily unavailable.
 import { DurableObject } from "cloudflare:workers";
 import { SentryApiError } from "../adapters/sentry-api.ts";
-import { HANDOFF_ALERT_PREFIX, type IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
+import { HANDOFF_ALERT_PREFIX, inboxId, type IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
 import { asTicketKey } from "../core/factory-types.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
-import { configuredStage, sentryApiOf, watchedProjectsOf } from "./stage.ts";
+import { configuredStage, factoryConfig, loopOfProject, sentryApiOf, watchedProjectsOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PENDING_KEY = "pending";
@@ -24,7 +22,15 @@ interface PendingDelivery {
   readonly reportedNeedsYou?: boolean;
 }
 
+// sentry-manual: transition-logs
+function reference(webhook: IssueIdWebhook): Record<string, string> {
+  return webhook.kind === "metric_alert"
+    ? { "factory.incident_identifier": webhook.incidentIdentifier }
+    : { "factory.issue_id": webhook.issueId };
+}
+
 interface IssueRef {
+  readonly projectSlug: string;
   readonly shortId: string;
   readonly title: string;
   readonly url: string;
@@ -47,7 +53,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
       accepted = true;
     });
     if (!accepted) {
-      recordDrop(`sentry ${webhook.kind}`, "duplicate_delivery", { "factory.issue_id": webhook.issueId });
+      recordDrop(`sentry ${webhook.kind}`, "duplicate_delivery", reference(webhook));
     }
     return { accepted };
   }
@@ -59,25 +65,27 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
       const { webhook } = delivery;
       // The project may have left the stage's config while this waited.
       if (!watchedProjectsOf(this.env).slugs.has(webhook.projectSlug)) {
-        recordDrop(`sentry ${webhook.kind}`, "unconfigured_project", { "factory.issue_id": webhook.issueId });
+        recordDrop(`sentry ${webhook.kind}`, "unconfigured_project", reference(webhook));
         continue;
       }
       try {
         // An alert may have waited here while the issue was resolved, so read its status fresh.
-        const issue = await this.#issue(webhook.issueId, { fresh: webhook.kind === "event_alert" });
-        if (webhook.kind === "event_alert" && issue.status !== "unresolved") {
-          recordDrop(`sentry ${webhook.kind}`, `issue_${issue.status}`, { "factory.issue_id": webhook.issueId });
+        const issue = await this.#issue(webhook);
+        if (issue.projectSlug !== webhook.projectSlug) {
+          recordDrop(`sentry ${webhook.kind}`, "project_mismatch", reference(webhook));
+          continue;
+        }
+        if (webhook.kind !== "issue_comment" && issue.status !== "unresolved") {
+          recordDrop(`sentry ${webhook.kind}`, `issue_${issue.status}`, reference(webhook));
           continue;
         }
         await this.env.TICKET.getByName(issue.shortId).receive(toTicketWebhook(webhook, issue));
       } catch (error) {
         const reason = error instanceof SentryApiError ? error.reason : error instanceof Error ? error.message : String(error);
-        recordDrop(`sentry ${webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, {
-          "factory.issue_id": webhook.issueId,
-        });
+        recordDrop(`sentry ${webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, reference(webhook));
         const needsYou = error instanceof SentryApiError && error.retry === "needs_you";
         if (needsYou && !delivery.reportedNeedsYou) {
-          reportNeedsYou(`issue ${webhook.issueId}`, reason);
+          reportNeedsYou(`inbox ${inboxId(webhook)}`, reason);
         }
         failed.push({ ...delivery, tries: delivery.tries + 1, reportedNeedsYou: delivery.reportedNeedsYou || needsYou });
       }
@@ -98,13 +106,15 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     });
   }
 
-  async #issue(issueId: string, options: { readonly fresh: boolean }): Promise<IssueRef> {
+  async #issue(webhook: IssueIdWebhook): Promise<IssueRef> {
     const cached = await this.ctx.storage.get<IssueRef>(ISSUE_KEY);
-    if (cached && !options.fresh) {
-      return cached;
-    }
-    const issue = await sentryApiOf(await configuredStage(this.env)).getIssue(issueId);
-    const ref = { shortId: issue.shortId, title: issue.title, url: issue.url, status: issue.status };
+    if (cached?.projectSlug && webhook.kind === "issue_comment") return cached;
+    const api = sentryApiOf(await configuredStage(this.env));
+    const id = webhook.kind === "metric_alert"
+      ? await api.issueIdForIncident(webhook.incidentIdentifier)
+      : webhook.issueId;
+    const { shortId, title, url, status, projectSlug } = await api.getIssue(id);
+    const ref = { shortId, title, url, status, projectSlug };
     await this.ctx.storage.put(ISSUE_KEY, ref);
     return ref;
   }
@@ -119,12 +129,16 @@ function toTicketWebhook(webhook: IssueIdWebhook, issue: IssueRef): SourceWebhoo
   if (webhook.kind === "issue_comment") {
     return { kind: "issue_comment", ...common, commentBody: webhook.commentBody, isBotAuthor: webhook.isBotAuthor };
   }
+  const loop = loopOfProject(webhook.projectSlug);
+  const configured = webhook.kind === "metric_alert"
+    ? loop && factoryConfig.loops[loop]?.source.takeIssuesFrom.includes(webhook.ruleName)
+    : webhook.ruleName.startsWith(HANDOFF_ALERT_PREFIX);
   return {
     kind: "handed_off",
     ...common,
     handedOffBy: webhook.ruleName,
     // An alert someone else pointed at the factory by hand (PRD 7.2): accepted, and logged as such.
-    routedOutsideConfig: !webhook.ruleName.startsWith(HANDOFF_ALERT_PREFIX),
+    routedOutsideConfig: !configured,
     issueUrl: issue.url,
     title: issue.title,
   };

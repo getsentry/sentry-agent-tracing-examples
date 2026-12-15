@@ -11,6 +11,7 @@ import {
   type TicketKey,
 } from "../core/factory-types.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
+import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
 import type { CommandExecutionResult, TicketCommand, TicketEvent } from "../machines/ticket-machine.ts";
 import { ForgeCallError, type CodeForge, type TicketBranch } from "../seams/code-forge.ts";
 import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
@@ -40,6 +41,7 @@ export interface CommandContext {
   /** The repositories the ticket's loop may change, and the one the triager chose. */
   readonly repos: readonly string[];
   readonly targetRepo?: string;
+  readonly goal?: FixLoopGoal;
   /** The ticket's branch has been pushed. */
   readonly hasBranch: boolean;
   /** The fixer's last submitted commit, which a new round must move past. */
@@ -183,7 +185,9 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       }
       return settle<"triager">(state, async (result) => {
         await context.notes.saveTriage(
-          result.verdict === "fix" ? `${result.summary}\nRoot cause to confirm: ${result.rootCauseHypothesis}` : result.summary,
+          result.verdict === "fix" ? `${result.summary}\nRoot cause to confirm: ${result.rootCauseHypothesis}`
+            : result.verdict === "instrument" ? `Missing ${result.missingSignals.join(", ")}. ${result.summary}`
+            : result.summary,
         );
         return {
           kind: "triaged",
@@ -213,8 +217,9 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       const state = await context.agents.fixer.start({
         commandId: command.commandId, deliveryId: command.deliveryId, round: command.round, startCommit,
         prompt: fixerPrompt({
+          goal: command.goal,
           evidence: await evidenceOf(context),
-          triage: (await context.notes.triage()) ?? "fix",
+          triage: (await context.notes.triage()) ?? command.goal,
           round: command.round,
           ...(command.review ? { review: command.review } : {}),
           ...(command.ciOrPrFeedback ? { ciOrPrFeedback: command.ciOrPrFeedback } : {}),
@@ -252,6 +257,7 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
       const state = await context.agents.reviewer.start({
         commandId: command.commandId, deliveryId: command.deliveryId, round: command.round, startCommit: command.commitSha,
         prompt: reviewerPrompt({
+          instrumentation: context.goal === "instrument" ? (await context.notes.triage()) || "Add telemetry only" : undefined,
           evidence: await evidenceOf(context),
           commitSha: command.commitSha,
           round: command.round,
@@ -289,13 +295,18 @@ function ticketBranch(context: CommandContext, repo: string): TicketBranch {
  * "rehearsal"). So a rehearsal's text, the agent's included, never names the key as Sentry reads it.
  */
 function pullRequestText(context: CommandContext, title: string, summary: string, evidence: EvidenceBundle) {
-  const issue = `Issue: [${evidence.issueTitle.replace(/[[\]]/g, "")}](${evidence.issueUrl})`;
-  if (context.writesToSource) {
+  const issueTitle = evidence.issueTitle.replace(/[[\]]/g, "");
+  const issue = `Issue: [${issueTitle}](${evidence.issueUrl})`;
+  if (context.writesToSource && context.goal !== "instrument") {
     return { title, body: `${summary}\n\n${issue}\n\nFixes ${context.ticketKey}` };
   }
   const unlinked = (text: string) => text.replaceAll(context.ticketKey, context.ticketKey.replaceAll("-", "\u2011"));
-  const rehearsal = `A rehearsal by the factory's preview stage \`${context.stage}\`; merging it leaves the issue open.`;
-  return { title: unlinked(title), body: `${unlinked(summary)}\n\n${issue}\n\n${rehearsal}` };
+  const preview = context.writesToSource ? "" : `A rehearsal by the factory's preview stage \`${context.stage}\`. `;
+  const note = context.goal === "instrument" ? "Instrumentation only. " : "";
+  return {
+    title: unlinked(title),
+    body: `${unlinked(summary)}\n\nIssue: [${unlinked(issueTitle)}](${evidence.issueUrl})\n\n${preview}${note}Merging this change leaves the issue open.`,
+  };
 }
 
 /** A settled run becomes its event, with what it cost; a run that ended without a result needs a person. */

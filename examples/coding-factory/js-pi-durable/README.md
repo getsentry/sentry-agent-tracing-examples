@@ -43,6 +43,22 @@ pnpm exec vite build
 
 The [Worker test](src/runtime/factory-ui.test.ts) exercises sign-in, setup and a signed issue delivery through to Resume and Ignore in workerd. External provider responses are local fixtures. No account or live agent is needed.
 
+### Hand off a span, log or metric monitor
+
+In [the factory settings](factory.config.ts), put the exact names of existing Sentry monitors in the project’s `takeIssuesFrom` list. Alchemy looks them up during planning and fails if a name is missing or ambiguous. Only the hand-off alert changes. The default still watches Issue Stream and requires three events in an hour.
+
+For a monitor that produces one event when it crosses its threshold, use `only: { seenAtLeast: 1, within: "1 hour" }`. This applies to **every** monitor in that loop. To keep a different threshold for errors, leave the loop’s filter alone and point a separate Sentry alert on that project at the same integration.
+
+The [inbox](src/runtime/issue-inbox-object.ts) maps a signed `metric_alert` to its issue through Sentry’s [incident lookup](https://github.com/getsentry/sentry/blob/master/src/sentry/workflow_engine/endpoints/organization_incident_groupopenperiod_index.py). It checks the issue is still unresolved and belongs to the named project. A normal issue assignment or `event_alert` can also bring in a monitor issue. A monitor recovery alert alone leaves the ticket running. Resolving the Sentry issue stops work and closes an unmerged draft, including an instrumentation draft.
+
+The [evidence reader](src/adapters/sentry-evidence.ts) uses the monitor snapshot on the latest event. It asks [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-timeseries-format/) for the six complete intervals before detection, scoped to that project, filter and environment. Transient errors retry. If the integration lacks access, the trend is recorded as missing. A measured zero stays zero. The board shows the trigger, reading and missing signals. Open **Issue** to inspect the evidence in Sentry. [See a sample monitor ticket](docs/monitor-ticket.png).
+
+- **Report** posts findings to the issue in production without starting a sandbox.
+- **Instrument** asks the fixer and reviewer to add and test the missing trace or log while leaving application behavior alone. The draft omits the automatic resolution instruction so the issue stays open after merge.
+- **Fix** still requires evidence of a code cause. **Decline** remains available when there is no defect to address.
+
+[Offline monitor tests](src/runtime/monitors.test.ts) use signed sample alerts, [redacted Sentry API responses](src/adapters/fixtures/monitor.json), workerd storage, the real triage tool and scripted model replies. They also load a [saved waiting ticket](src/runtime/fixtures/step-3-waiting.json) from the previous version.
+
 ### Choose the model accounts
 
 The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.
@@ -83,7 +99,11 @@ On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the 
 
 Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. Shared GitHub Apps and integration tokens are managed separately.
 
-The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. The board keeps the latest 20 events and up to 20 runs, with any spend outside that list shown separately. Prompts, input hashes and hints stay off the board.
+The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. The board loads the latest 20 entries. **Earlier activity** reads the next 20 without losing a draft hint. The board omits prompts, input hashes, raw logs and hints.
+
+The [Ticket object](src/runtime/ticket-object.ts) still wakes from its saved state. Each write appends an accepted delivery, dispatch or result to a [private journal](src/runtime/ticket-journal.ts) in the same transaction. Its first entry saves the previous record, including pending commands and reservations. The [replay function](src/machines/ticket-history.ts) reconstructs that record at the end of the journal without calling an agent, Sentry, GitHub or Capacity. Replay starts at the upgrade for existing tickets. It cannot recover activity already discarded by an older version. The journal can contain comments, hints and agent results and stays in the ticket’s storage.
+
+[Resume and Ignore](src/core/ticket-control.ts) share an Effect schema across the form and Worker. The signed-in operator must send the ticket key and its current revision. The ticket checks both before granting a new budget or abandoning work.
 
 ## Gaps
 

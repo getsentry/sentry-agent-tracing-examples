@@ -12,7 +12,7 @@ import config from "./factory.config.ts";
 import { DEFAULT_MODEL_BASE_URL } from "./src/core/factory-env.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
-import { checkPreviewCleanup, HandoffAlert, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
+import { checkPreviewCleanup, HandoffAlert, resolveMonitors, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
@@ -87,12 +87,15 @@ export const Factory = Effect.gen(function* () {
   const projectIds: { readonly slug: string; readonly id: Output.Output<string> }[] = [];
   for (const [loopName, loop] of Object.entries(config.loops)) {
     for (const project of loop.source.projects) {
+      // sentry-manual: monitor-evidence
+      const monitors = yield* resolveMonitors(config.sentryOrg, project, loop.source.takeIssuesFrom).pipe(Effect.orDie);
+      // sentry-manual-end
       const alert = yield* HandoffAlert(`Handoff-${loopName}-${project}`, {
         org: config.sentryOrg,
         name: `${HANDOFF_ALERT_PREFIX} ${stage}`,
         project,
         sentryAppId: integration.sentryAppId,
-        monitors: loop.source.takeIssuesFrom,
+        ...monitors,
         seenAtLeast: loop.source.only.seenAtLeast,
         within: loop.source.only.within,
       });

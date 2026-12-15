@@ -1,0 +1,44 @@
+{
+  "state": {
+    "kind": "waiting",
+    "ticketKey": "BOOKS-4",
+    "attempt": 1,
+    "commandSeq": 1,
+    "hasSlot": false,
+    "hasOpenPr": false,
+    "prOpenPending": false,
+    "openPrDispatchedUnconfirmed": false,
+    "hasBranch": false,
+    "sandboxActive": false,
+    "pendingStopSandboxAfterPush": false,
+    "budgetLimitMicros": 4200000,
+    "budgetSpentMicros": 0,
+    "triggerDeliveryId": "legacy",
+    "lastFixRound": 0,
+    "branchMayExist": false,
+    "pendingCapacityRequestId": "BOOKS-4:a1:capacity_triage:1",
+    "waitingFor": "triage"
+  },
+  "seenDeliveryIds": {
+    "legacy": true
+  },
+  "pendingCommands": [
+    {
+      "command": {
+        "kind": "request_capacity",
+        "commandId": "BOOKS-4:a1:capacity_triage:1",
+        "request": {
+          "requestId": "BOOKS-4:a1:capacity_triage:1",
+          "ticketKey": "BOOKS-4",
+          "needsSlot": false,
+          "estimatedMicros": 100000
+        }
+      },
+      "attempt": 1,
+      "dispatched": false,
+      "everDispatched": false,
+      "retries": 0
+    }
+  ],
+  "totalSpendMicros": 0
+}

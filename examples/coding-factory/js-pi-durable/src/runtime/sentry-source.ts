@@ -1,9 +1,9 @@
 // Sentry as a ticket source: its internal integration's webhooks, and the issue reads and
 // writes a ticket asks for. Sentry's short ID is the ticket key.
 import { SentryApiError } from "../adapters/sentry-api.ts";
-import { decodeSentryWebhook } from "../adapters/sentry-webhooks.ts";
+import { decodeSentryWebhook, inboxId } from "../adapters/sentry-webhooks.ts";
 import { readLimited, validWebhookSignature } from "../adapters/webhook-request.ts";
-import { evidenceBundle, traceIdOf } from "../adapters/sentry-evidence.ts";
+import { evidenceBundle, monitorOf, traceIdOf } from "../adapters/sentry-evidence.ts";
 import type { CommandId, EvidenceBundle, TicketKey } from "../core/factory-types.ts";
 import { SourceCallError, type SourceIssue, type TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
@@ -64,8 +64,8 @@ export class SentryTicketSource implements TicketSource {
         recordDrop(`sentry ${resource}`, decoded.reason);
         break;
       case "inbox":
-        // Named by numeric issue id only; the inbox finds the ticket key, then hands it on.
-        await env.INBOX.getByName(decoded.webhook.issueId).receive(decoded.webhook);
+        // An incident and a numeric issue may share a number. Only the inbox looks up the ticket key.
+        await env.INBOX.getByName(inboxId(decoded.webhook)).receive(decoded.webhook);
         break;
       case "ticket":
         await env.TICKET.getByName(decoded.webhook.ticketKey).receive(decoded.webhook);
@@ -93,15 +93,23 @@ export class SentryTicketSource implements TicketSource {
     const issue = await this.readIssue(ticketKey);
     const event = await this.#call(() => api.getLatestEvent(ticketKey));
     const traceId = traceIdOf(event);
-    // Logs add context: a read Sentry refuses (`needs_you`) is a missing signal, so the issue is still
-    // triaged; a read that may pass later fails the command, and the ticket retries it.
-    const logs = traceId
-      ? await this.#call(() => api.getTraceLogs(traceId)).catch((error: unknown) => {
-          if (error instanceof SourceCallError && error.retry === "needs_you") return null;
-          throw error;
-        })
-      : null;
-    return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, traceId, logs });
+    // sentry-manual: monitor-evidence
+    const monitor = monitorOf(event);
+    const trend = monitor ? await this.#optional(() => api.getMonitorTrend(issue.projectSlug, monitor)) : null;
+    // sentry-manual-end
+
+    const logs = traceId ? await this.#optional(() => api.getTraceLogs(traceId)) : null;
+    return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, monitor, trend, traceId, logs });
+  }
+
+  // Missing access to optional evidence needn't block triage. Transient errors still retry.
+  async #optional<T>(run: () => Promise<T>): Promise<T | null> {
+    try {
+      return await this.#call(run);
+    } catch (error) {
+      if (error instanceof SourceCallError && error.retry === "needs_you") return null;
+      throw error;
+    }
   }
 
   async #call<T>(run: () => Promise<T>): Promise<T> {

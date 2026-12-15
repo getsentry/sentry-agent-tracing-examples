@@ -16,6 +16,7 @@ import {
   createCapacityState,
   type CapacityState,
 } from "./capacity-machine.ts";
+import { replay, type JournalEntry } from "./ticket-history.ts";
 import { ticketKeyToBranchName } from "./command-id.ts";
 import { fixLoopMachine, type FixLoopState } from "./fix-loop-machine.ts";
 import { intakeWebhook, type IntakeInput } from "./intake.ts";
@@ -172,7 +173,14 @@ function executeScenario(
         ? asUsdMicros(550_000)
         : DEFAULT_TICKET_BUDGET_MICROS;
 
-  let record = createTicketRecord(ticketKey, { budgetLimitMicros });
+  const initial = createTicketRecord(ticketKey, { budgetLimitMicros });
+  let record = initial;
+  const journal: JournalEntry[] = [];
+  function settle(commandId: CommandId, attempt: number, result: CommandExecutionResult) {
+    const step = applyCommandResult(record, commandId, attempt, result);
+    if (step.applied) journal.push({ version: 1, input: { kind: "result", commandId, attempt, result } });
+    return step;
+  }
   let capacity = createCapacityState(
     { reviewSlots: 3, dailySpendMicros: asUsdMicros(50_000_000) },
     "2026-12-06",
@@ -185,6 +193,7 @@ function executeScenario(
   const sendWebhook = (event: TicketEvent) => {
     const id = nextDelivery();
     const first = receiveTicketEvent(record, event, id);
+    journal.push({ version: 1, input: { kind: "delivery", event, deliveryId: id } });
     record = first.record;
     if (chaos?.duplicateWebhooks) {
       const dup = receiveTicketEvent(record, event, id);
@@ -401,6 +410,7 @@ function executeScenario(
         : 0;
     const entry = record.pendingCommands[cmdIndex]!;
     const cmd = entry.command;
+    if (!entry.dispatched) journal.push({ version: 1, input: { kind: "dispatch", commandId: cmd.commandId } });
     record = markCommandsDispatched(record, [cmd.commandId]);
 
     if (
@@ -409,7 +419,7 @@ function executeScenario(
       ticks % 5 === 0
     ) {
       const stale = retiredOrOldCommandSamples[0]!;
-      const dropped = applyCommandResult(record, stale.commandId, stale.attempt, {
+      const dropped = settle(stale.commandId, stale.attempt, {
         kind: "ack",
       });
       expect(dropped.applied).toBe(false);
@@ -423,7 +433,7 @@ function executeScenario(
       (cmd.kind === "settle_capacity" || cmd.kind === "release_slot")
     ) {
       moneyRetriesUsed++;
-      const moneyRetry = applyCommandResult(record, cmd.commandId, entry.attempt, {
+      const moneyRetry = settle(cmd.commandId, entry.attempt, {
         kind: "retryable_error",
         reason: "Capacity timeout",
       });
@@ -467,7 +477,7 @@ function executeScenario(
       (cmd.kind === "gather_evidence" || cmd.kind === "push_branch")
     ) {
       retriesUsed++;
-      const retried = applyCommandResult(record, cmd.commandId, entry.attempt, {
+      const retried = settle(cmd.commandId, entry.attempt, {
         kind: "retryable_error",
         reason: "503 temporary upstream error",
       });
@@ -487,7 +497,10 @@ function executeScenario(
         if (grantCmd) {
           if (chaos?.grantViaAsyncPushNotification) {
             // Deliver grant via receiveTicketEvent BEFORE request_capacity ack arrives (Blocker 1 test).
-            const asyncStep = receiveTicketEvent(record, capacityGrantToTicketEvent(grantCmd));
+            const event = capacityGrantToTicketEvent(grantCmd);
+            const deliveryId = asDeliveryId(`grant:${grantCmd.grant.requestId}`);
+            const asyncStep = receiveTicketEvent(record, event, deliveryId);
+            journal.push({ version: 1, input: { kind: "delivery", event, deliveryId } });
             expect(
               asyncStep.emittedCommands.some((c) => c.kind === "cancel_capacity_request"),
             ).toBe(false);
@@ -496,7 +509,7 @@ function executeScenario(
             ).toBe(false);
             record = asyncStep.record;
             // Subsequent stale request_capacity ack must be dropped harmlessly.
-            const lateAck = applyCommandResult(record, cmd.commandId, entry.attempt, {
+            const lateAck = settle(cmd.commandId, entry.attempt, {
               kind: "ack",
             });
             expect(lateAck.applied).toBe(false);
@@ -725,7 +738,7 @@ function executeScenario(
     }
 
     if (result) {
-      const applied = applyCommandResult(record, cmd.commandId, entry.attempt, result);
+      const applied = settle(cmd.commandId, entry.attempt, result);
       expect(applied.applied).toBe(true);
       record = applied.record;
       if (record.state.kind === "stuck" && record.state.stuckReason?.startsWith("Budget spent")) {
@@ -735,6 +748,9 @@ function executeScenario(
     }
   }
 
+  // Persisting and replaying only accepted inputs preserves the entire record,
+  // including spend, pending command IDs and duplicate protection.
+  expect(structuredClone(journal).reduce(replay, initial)).toEqual(record);
   return { record, capacity, world, pausedInStuckForBudget };
 }
 
