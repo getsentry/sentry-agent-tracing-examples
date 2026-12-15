@@ -43,15 +43,15 @@ async function run() {
     };
     const agent = new ToolLoopAgent({
       id: "order-tracker",
-      instructions: "Always finish with a sentence. If getOrder reports an error, tell the customer the order was not found.",
+      instructions: "Call getOrder first. If it succeeds, call trackPackage and report the location. Otherwise say the order was not found.",
       model: openrouter(process.env.OPENROUTER_MODEL ?? "anthropic/claude-haiku-5.5"),
       maxRetries: 0,
       tools,
       stopWhen: stepCountIs(3),
       prepareStep: ({ stepNumber, steps }) => {
-        if (stepNumber === 0) return { toolChoice: { type: "tool", toolName: "getOrder" } };
+        if (stepNumber === 0) return { activeTools: ["getOrder"], toolChoice: { type: "tool", toolName: "getOrder" } };
         if (stepNumber === 1 && !isToolError(steps[0].toolResults[0]?.output)) {
-          return { toolChoice: { type: "tool", toolName: "trackPackage" } };
+          return { activeTools: ["trackPackage"], toolChoice: { type: "tool", toolName: "trackPackage" } };
         }
         return { toolChoice: "none" };
       },
