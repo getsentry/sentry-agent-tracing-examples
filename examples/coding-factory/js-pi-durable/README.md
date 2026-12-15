@@ -86,6 +86,7 @@ The optional [Sentry setup stack](sentry.run.ts) manages only declared monitors.
 Declare one static high-priority threshold with `gt` or `lt` on a span, log or metric query. To list existing monitors and IDs, run `sentry api '/organizations/sentry-developer-experience/detectors/?project=4512575495143424'`.
 
 - **Existing monitors stay in Sentry.** Reference them by name in the [hand-off](#hand-off-a-span-log-or-metric-monitor). A name collision stops the plan, even with `--adopt`.
+- **If Alchemy loses its record**, restore the saved state or keep the monitor in Sentry and remove its declaration. To recreate an unused monitor, first confirm its ID and that no alerts depend on it, then delete it in Sentry and plan again.
 - **Check the reported ID** if someone changed a monitor in Sentry. A missing, replaced or edited monitor blocks updates and deletion. Restore the last deployed settings before applying a reviewed change.
 - **Removing a declaration deletes the monitor** this stack created. Remove its hand-off references first.
 
