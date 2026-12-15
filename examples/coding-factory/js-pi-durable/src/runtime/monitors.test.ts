@@ -1,15 +1,20 @@
 import { createHmac, generateKeyPairSync } from "node:crypto";
 
+import * as Schema from "effect/Schema";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { beforeAll, expect, test, vi } from "vitest";
+import { z } from "zod";
 
+// Recorded fixture stack and tags with a missing source line and tag value added.
+import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 // Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
 // and reading below. The signed alert envelope follows Sentry's workflow serializer.
 import monitor from "../adapters/fixtures/monitor.json" with { type: "json" };
 import pages from "../adapters/fixtures/pages.json" with { type: "json" };
-import type { RunInput } from "../agents/run.ts";
-import type { TicketView } from "./ticket-object.ts";
+import { VerificationSchema } from "../core/production.ts";
+import { readTicket } from "../testing/read-ticket.ts";
+import { required } from "../testing/required.ts";
 
 const repo = "getsentry/coding-factory-fixture";
 const project = "coding-factory-fixture-prod";
@@ -31,11 +36,11 @@ beforeAll(async () => {
     conditions: ["workerd", "worker", "browser"],
     external: ["cloudflare:*", "node:*"],
   });
-  script = buildResult.outputFiles[0]!.text;
+  script = required(buildResult.outputFiles[0]).text;
 });
 
 // A scripted model reply, still decoded and submitted by the real triager tool.
-function triage(args: object) {
+const triage = (args: object) => {
   const call = {
     index: 0,
     id: "call1",
@@ -53,13 +58,10 @@ function triage(args: object) {
     ],
     usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 },
   };
-  return new Response(
-    "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n",
-    {
-      headers: { "content-type": "text/event-stream" },
-    }
-  );
-}
+  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+    headers: { "content-type": "text/event-stream" },
+  });
+};
 
 test.each([
   { eventType: "trace_item_span", signal: "spans", verdict: "fix", value: 121 },
@@ -77,7 +79,7 @@ test.each([
     value: null,
   },
 ])(
-  "$signal monitor without a stack reaches $verdict and replays without side effects",
+  "$signal monitor reaches $verdict and replays without side effects",
   async ({ eventType, signal, verdict, value }) => {
     const instrument = verdict === "instrument";
     const fixing = verdict === "fix";
@@ -91,7 +93,8 @@ test.each([
     const identifiers: string[] = [];
     const trends: URLSearchParams[] = [];
     const reading = structuredClone(monitor.occurrence);
-    const query = reading.evidenceData.dataSources[0]!.queryObj.snubaQuery;
+    const query = required(reading.evidenceData.dataSources[0]).queryObj
+      .snubaQuery;
     query.eventTypes = [eventType];
     const privateFilter = query.query;
     const latest = {
@@ -102,7 +105,7 @@ test.each([
           value: upgrade ? { value } : value,
         },
       },
-      entries: [],
+      ...(fixing ? bookException : { entries: [] }),
     };
     const instance = new Miniflare(
       convertV4MiniflareOptions({
@@ -121,6 +124,7 @@ test.each([
           SANDBOX: "Checkout",
         },
         bindings: {
+          CHECKOUT_URL: "https://checkout.test/run",
           FACTORY_STAGE: "prod",
           FACTORY_TEAM_SLUG: "factory",
           FACTORY_PROJECTS: JSON.stringify({ "123": project }),
@@ -135,20 +139,7 @@ test.each([
         },
         async outboundService(request) {
           const { hostname, pathname, searchParams } = new URL(request.url);
-          if (pathname.endsWith("/incident-groupopenperiod/")) {
-            identifiers.push(searchParams.get("incident_identifier")!);
-            return Response.json(monitor.period);
-          }
-          if (pathname.endsWith("/issues/987/")) {
-            return Response.json(issue);
-          }
-          if (pathname.includes("/shortids/")) {
-            return Response.json({ group: issue });
-          }
-          if (pathname.endsWith("/events/latest/")) {
-            return Response.json(latest);
-          }
-          if (pathname.endsWith("/events/")) {
+          const pageCounts = (): Response => {
             if (
               searchParams.get("start") !== mergedAt ||
               searchParams.get("project") !== project ||
@@ -161,30 +152,66 @@ test.each([
             return observations
               ? Response.json({ data: observations })
               : new Response(null, { status: 503 });
-          }
-          if (pathname.endsWith("/events-timeseries/")) {
-            trends.push(searchParams);
-            return value === null
-              ? new Response(null, { status: 403 })
-              : Response.json(monitor.trend);
-          }
-          if (pathname.endsWith("/factory/")) {
-            return Response.json({ id: "2", slug: "factory" });
-          }
-          if (request.method === "PUT") {
-            return Response.json(issue);
-          }
-          if (pathname.endsWith("/comments/")) {
-            if (request.method === "POST") {
-              notes.push(((await request.json()) as { text: string }).text);
+          };
+          const sentryRequest = async (): Promise<Response | null> => {
+            if (pathname.endsWith("/incident-groupopenperiod/")) {
+              identifiers.push(
+                required(searchParams.get("incident_identifier"))
+              );
+              return Response.json(monitor.period);
             }
-            return Response.json([]);
+            if (pathname.endsWith("/issues/987/")) {
+              return Response.json(issue);
+            }
+            if (pathname.includes("/shortids/")) {
+              return Response.json({ group: issue });
+            }
+            if (pathname.endsWith("/events/latest/")) {
+              return Response.json(latest);
+            }
+
+            if (pathname.endsWith("/events/")) {
+              return pageCounts();
+            }
+            if (pathname.endsWith("/events-timeseries/")) {
+              trends.push(searchParams);
+              return value === null
+                ? new Response(null, { status: 403 })
+                : Response.json(monitor.trend);
+            }
+            if (pathname.endsWith("/factory/")) {
+              return Response.json({ id: "2", slug: "factory" });
+            }
+            if (request.method === "PUT") {
+              return Response.json(issue);
+            }
+            if (pathname.endsWith("/comments/")) {
+              if (request.method === "POST") {
+                notes.push(
+                  z.object({ text: z.string() }).parse(await request.json())
+                    .text
+                );
+              }
+              return Response.json([]);
+            }
+            return null;
+          };
+
+          const sentryResponse = await sentryRequest();
+          if (sentryResponse) {
+            return sentryResponse;
           }
-          if (pathname.endsWith("/chat/completions")) {
+          const triageReply = async () => {
             prompts.push(await request.text());
             if (fixing) {
               // Regression from the deployed ticket. An unconstrained answer ended the run without a submission.
-              const choice = JSON.parse(prompts[0]!).tool_choice;
+              const choice = z
+                .object({
+                  tool_choice: z
+                    .object({ function: z.object({ name: z.string() }) })
+                    .optional(),
+                })
+                .parse(JSON.parse(required(prompts[0]))).tool_choice;
               if (choice?.function?.name !== "submit_triage") {
                 const chunk = {
                   id: "response",
@@ -200,7 +227,7 @@ test.each([
                   ],
                 };
                 return new Response(
-                  "data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n",
+                  `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`,
                   { headers: { "content-type": "text/event-stream" } }
                 );
               }
@@ -225,9 +252,15 @@ test.each([
                     findings: "Check traffic at the origin.",
                   }
             );
+          };
+
+          if (pathname.endsWith("/chat/completions")) {
+            return await triageReply();
           }
           if (hostname === "checkout.test") {
-            const input = (await request.json()) as RunInput;
+            const input = z
+              .object({ commandId: z.string(), prompt: z.string() })
+              .parse(await request.json());
             prompts.push(input.prompt);
             const result = input.commandId.includes(":fixer:")
               ? { outcome: "change_submitted", commitSha: "sha1" }
@@ -248,12 +281,14 @@ test.each([
             if (request.method === "GET") {
               return Response.json([]);
             }
-            const draft = (await request.json()) as {
-              head: string;
-              title: string;
-              body: string;
-              draft: boolean;
-            };
+            const draft = z
+              .object({
+                head: z.string(),
+                title: z.string(),
+                body: z.string(),
+                draft: z.boolean(),
+              })
+              .parse(await request.json());
             drafts.push(draft);
             return Response.json({
               number: 7,
@@ -265,15 +300,15 @@ test.each([
           if (pathname.endsWith(repo)) {
             return Response.json({ default_branch: "main" });
           }
-          return new Response("Unexpected request " + pathname, {
+          return new Response(`Unexpected request ${pathname}`, {
             status: 400,
           });
         },
       })
     );
     const fetch = (path: string) =>
-      instance.dispatchFetch("https://factory.test" + path);
-    async function alert(action: "critical" | "resolved") {
+      instance.dispatchFetch(`https://factory.test${path}`);
+    const alert = async (action: "critical" | "resolved") => {
       const body = JSON.stringify({
         action,
         data: {
@@ -297,17 +332,19 @@ test.each([
         { method: "POST", body, headers }
       );
       expect(response.status).toBe(204);
-    }
+    };
     try {
       if (upgrade) {
         await fetch("/upgrade");
       } else {
         await alert("critical");
-        await alert("critical"); // Repeat delivery.
+        // Repeat delivery.
+        await alert("critical");
       }
       const ticket = await vi.waitUntil(
         async () => {
-          const view = (await (await fetch("/view")).json()) as TicketView;
+          const response = await fetch("/view");
+          const view = readTicket(await response.json());
           if (view.state === "stuck") {
             throw new Error(view.stuckReason);
           }
@@ -342,19 +379,28 @@ test.each([
         },
       ]);
       expect(prompts[0]).toContain(privateFilter);
+      if (fixing) {
+        expect(prompts[0]).toContain("listBooks");
+        expect(prompts[0]).toMatch(/21:\s+return \{ id: book\.id/u);
+        expect(prompts[1]).toMatch(/"environment"\s*:\s*"fixture"/u);
+      }
       if (value === null) {
         expect(ticket.meta.missing).toContain("trend");
       } else {
-        expect(prompts[0]).toContain("1797282000000"); // First of six full intervals.
-        expect(prompts[0]).not.toContain("1797303600000"); // Sentry also returns a point past the end.
+        // First of six full intervals.
+        expect(prompts[0]).toContain("1797282000000");
+        // Sentry also returns a point past the end.
+        expect(prompts[0]).not.toContain("1797303600000");
       }
       if (upgrade) {
         expect(ticket.budgetMicros).toBe(4_200_000);
-        expect(await (await fetch("/oldest")).json()).toMatchObject({
+        const oldest = await fetch("/oldest");
+        expect(await oldest.json()).toMatchObject({
           entries: [{ at: 83 }, { at: 82 }, { at: 81 }],
         });
       }
-      expect(await (await fetch("/replay")).json()).toBe(true);
+      const replay = await fetch("/replay");
+      expect(await replay.json()).toBe(true);
       expect(prompts).toHaveLength(instrument || fixing ? 3 : 1);
       if (fixing) {
         const repository = { full_name: repo };
@@ -377,16 +423,17 @@ test.each([
             headers: {
               "x-github-event": "pull_request",
               "x-github-delivery": "merged",
-              "x-hub-signature-256":
-                "sha256=" +
-                createHmac("sha256", "offline").update(body).digest("hex"),
+              "x-hub-signature-256": `sha256=${createHmac("sha256", "offline")
+                .update(body)
+                .digest("hex")}`,
             },
           }
         );
         expect(response.status).toBe(204);
         await vi.waitUntil(
           async () => {
-            const view = (await (await fetch("/view")).json()) as TicketView;
+            const mergedView = await fetch("/view");
+            const view = readTicket(await mergedView.json());
             return (
               view.state === "merged" &&
               !view.pendingCommands.length &&
@@ -395,15 +442,20 @@ test.each([
           },
           { interval: 100, timeout: 10_000 }
         );
-        const observe = async () => (await fetch("/observe")).json();
+        const observe = async () => {
+          const observation = await fetch("/observe");
+          return Schema.decodeUnknownSync(VerificationSchema)(
+            await observation.json()
+          );
+        };
         expect(await observe()).toMatchObject({ status: "waiting" });
         observations = pages.fix;
-        const verified = (await observe()) as { checkedAt: number };
+        const verified = await observe();
+        expect(verified.checkedAt).toBeTypeOf("number");
         expect(verified).toMatchObject({
           status: "verified",
           first: 1,
           last: 1,
-          checkedAt: expect.any(Number),
         });
         observations = undefined;
         expect(await observe()).toMatchObject({
@@ -415,26 +467,34 @@ test.each([
           status: "regressed",
           failures: 1,
         });
-        expect(await (await fetch("/acknowledge")).json()).toBe(true);
-        expect(await (await fetch("/view")).json()).toMatchObject({
+        const ack = await fetch("/acknowledge");
+        expect(await ack.json()).toBe(true);
+        const snapshot = await fetch("/view");
+        const acknowledged = readTicket(await snapshot.json());
+        expect(acknowledged.meta.verification?.acknowledgedAt).toBeTypeOf(
+          "number"
+        );
+        expect(acknowledged).toMatchObject({
           state: "merged",
           pendingCommands: [],
           spendMicros: ticket.spendMicros,
           meta: {
             verification: {
               status: "regressed",
-              acknowledgedAt: expect.any(Number),
             },
           },
         });
-        expect(await (await fetch("/week")).json()).toMatchObject({
+        const week = await fetch("/week");
+        expect(await week.json()).toMatchObject({
           roles: [{ role: "triager", runs: 1, failed: 0 }],
         });
-        expect(await (await fetch("/replay")).json()).toBe(true);
+        const afterReplay = await fetch("/replay");
+        expect(await afterReplay.json()).toBe(true);
       } else if (instrument) {
         expect(ticket.goal).toBe("instrument");
         await alert("resolved");
-        expect(await (await fetch("/view")).json()).toMatchObject({
+        const afterRecovery = await fetch("/view");
+        expect(await afterRecovery.json()).toMatchObject({
           state: "pr_open",
           pendingCommands: [],
         });
@@ -444,10 +504,10 @@ test.each([
         expect(drafts).toMatchObject([
           {
             draft: true,
-            body: expect.stringContaining("leaves the issue open"),
           },
         ]);
-        expect(drafts[0]!.body).not.toContain("Fixes BOOKS-4");
+        expect(required(drafts[0]).body).not.toContain("Fixes BOOKS-4");
+        expect(required(drafts[0]).body).toContain("leaves the issue open");
         expect(notes).toHaveLength(0);
       } else {
         expect(notes).toEqual([

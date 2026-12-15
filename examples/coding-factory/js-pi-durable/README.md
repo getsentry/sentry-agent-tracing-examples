@@ -49,7 +49,9 @@ Run `pnpm format` to apply [RatStack’s Oxfmt preset](https://github.com/joelho
 
 `pnpm lint` checks formatting and runs [type-aware Oxlint](oxlint.config.ts) with [RatStack’s Ultracite core and native rule settings](https://github.com/joelhooks/rat-stack/blob/main/oxlint.config.ts). Eight [rules adapted from Dillon Mulroy’s anti-slop](https://github.com/nkzw-tech/oxlint-config/blob/main/quality/index.js) also catch chained casts, reflective access, lost type information and repeated array or object copies. The factory keeps its Sentry ledger comments.
 
-CI rejects new findings. Each [existing finding](oxlint-baseline.txt) matches once by file, rule and a hash of the message and trimmed source line. Moving a line within a file preserves the match. Changing the line means fixing the finding. Use `pnpm lint:strict` to see the whole backlog, then `pnpm lint:prune` to remove fixed entries. [The check](scripts/lint.ts) can only shrink the list.
+Nine [RatStack Effect rules](tools/oxlint/anti-slop/UPSTREAM.md) check tagged data and errors, matching, error causes, service imports and operation spans. Use schema constructors and guards for tagged data. When an Effect operation turns a failure into a domain error, keep its original cause. The service import rule checks relative paths.
+
+CI runs the same `pnpm lint` command. Every warning or error fails the check. Use `pnpm lint:strict` to run Oxlint alone.
 
 ### Hand off a span, log or metric monitor
 

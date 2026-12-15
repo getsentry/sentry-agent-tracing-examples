@@ -1,12 +1,12 @@
 // Only bundled by monitors.test.ts. Exercise the actual inbox, ticket, capacity,
 // triager and HTTP adapters. Replace the two container agents and their checkout.
-import { DurableObject } from "cloudflare:workers";
 
-import type { RunInput } from "../../agents/run.ts";
 import worker from "../../worker.ts";
 import { TicketObject } from "../ticket-object.ts";
 import type { FactoryWorkerEnv } from "../worker-env.ts";
 import waiting from "./step-3-waiting.json" with { type: "json" };
+
+export { Checkout } from "./checkout.ts";
 
 export {
   CapacityObject,
@@ -17,8 +17,8 @@ export {
 export class InspectableTicket extends TicketObject {
   // Advance the observation alarm without holding a test open for a whole rollout.
   async checkNow() {
-    const meta = (await this.view()).meta;
-    if (!meta.verification?.nextCheck) {
+    const { meta } = await this.view();
+    if (meta.verification?.nextCheck === undefined) {
       throw new Error("No release check scheduled");
     }
     await this.ctx.storage.put("meta", {
@@ -26,7 +26,8 @@ export class InspectableTicket extends TicketObject {
       verification: { ...meta.verification, nextCheck: Date.now() },
     });
     await this.alarm();
-    return (await this.view()).meta.verification;
+    const updated = await this.view();
+    return updated.meta.verification;
   }
   async loadOldTicket() {
     await this.ctx.storage.put("record", waiting);
@@ -44,30 +45,10 @@ export class InspectableTicket extends TicketObject {
   }
 }
 
-export class Checkout extends DurableObject {
-  async start(input: RunInput) {
-    const response = await fetch("https://checkout.test/run", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
-    return response.json();
-  }
-  async prepare() {
-    return "base";
-  }
-  async prepareReview() {}
-  async push() {
-    return true;
-  }
-  async stop() {}
-}
-
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    const ticket = env.TICKET.getByName(
-      waiting.state.ticketKey
-    ) as DurableObjectStub<InspectableTicket>;
+    const ticket = env.TICKET.getByName(waiting.state.ticketKey);
     if (pathname === "/upgrade") {
       await ticket.loadOldTicket();
       return new Response();
@@ -99,6 +80,10 @@ export default {
     if (pathname === "/oldest") {
       return Response.json(await ticket.activityBefore(4));
     }
-    return worker.fetch(request, env, ctx);
+    return await worker.fetch(request, env, ctx);
   },
-} satisfies ExportedHandler<FactoryWorkerEnv>;
+} satisfies ExportedHandler<
+  Omit<FactoryWorkerEnv, "TICKET"> & {
+    TICKET: DurableObjectNamespace<InspectableTicket>;
+  }
+>;

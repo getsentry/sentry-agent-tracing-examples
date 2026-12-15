@@ -4,7 +4,8 @@ import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
-import type { TicketView } from "./ticket-object.ts";
+import { readTicket } from "../testing/read-ticket.ts";
+import { required } from "../testing/required.ts";
 
 test("Linear → blocked commit → Resume → draft → merge while a notification retries", async () => {
   const bundle = await build({
@@ -20,7 +21,7 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
   const drafts: string[] = [];
   const instance = new Miniflare(
     convertV4MiniflareOptions({
-      script: bundle.outputFiles[0]!.text,
+      script: required(bundle.outputFiles[0]).text,
       modules: true,
       cf: false,
       compatibilityDate: "2026-11-15",
@@ -71,7 +72,7 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
             return new Response(null, { status: 503 });
           }
         } else {
-          throw new Error("Unexpected outbound request to " + url.hostname);
+          throw new Error(`Unexpected outbound request to ${url.hostname}`);
         }
         return new Response();
       },
@@ -81,9 +82,8 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
   const settled = (state: string) =>
     vi.waitUntil(
       async () => {
-        const ticket = (await (
-          await instance.dispatchFetch(base + "/view")
-        ).json()) as TicketView;
+        const response = await instance.dispatchFetch(`${base}/view`);
+        const ticket = readTicket(await response.json());
         if (
           ticket.state === "stuck" &&
           state !== "stuck" &&
@@ -106,7 +106,7 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
       webhookTimestamp: Date.now(),
     });
     const send = (signature: string) =>
-      instance.dispatchFetch(base + "/api/webhooks/linear", {
+      instance.dispatchFetch(`${base}/api/webhooks/linear`, {
         method: "POST",
         body,
         headers: {
@@ -114,33 +114,36 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
           "Linear-Signature": signature,
         },
       });
-    expect((await send("0".repeat(64))).status).toBe(401);
+    const invalid = await send("0".repeat(64));
+    expect(invalid.status).toBe(401);
     const signature = createHmac("sha256", "secret").update(body).digest("hex");
     const accepted = await send(signature);
     expect(accepted.status, await accepted.text()).toBe(200);
-    expect((await send(signature)).status).toBe(200);
+    const valid = await send(signature);
+    expect(valid.status).toBe(200);
     const stopped = await settled("stuck");
     expect(stopped.stuckReason).toContain("private-key-scan");
     expect(stopped.spendMicros).toBe(10_000);
     expect(pushes).toEqual([]);
-    expect(await (await instance.dispatchFetch(base + "/resume")).json()).toBe(
-      true
-    );
+    const resumed = await instance.dispatchFetch(`${base}/resume`);
+    expect(await resumed.json()).toBe(true);
     const draft = await settled("pr_open");
-    const operations = await (
-      await instance.dispatchFetch(base + "/operations")
-    ).json();
+    const log = await instance.dispatchFetch(`${base}/operations`);
+    const operations = await log.json();
     expect(operations).toHaveLength(2);
     expect(draft.spendMicros).toBe(20_000);
     expect(pushes).toEqual(["c".repeat(40)]);
     expect(drafts).toEqual(["factory/linear/ENG-12"]);
     await vi.waitUntil(() => notifications.length === 1);
-    expect(JSON.parse(notifications[0]!).prNumber).toBe(7);
-    await instance.dispatchFetch(base + "/api/webhooks/test-forge", {
+    expect(JSON.parse(required(notifications[0]))).toMatchObject({
+      prNumber: 7,
+    });
+    await instance.dispatchFetch(`${base}/api/webhooks/test-forge`, {
       method: "POST",
       body: drafts[0],
     });
-    expect((await settled("merged")).ticketKey).toBe("linear:ENG-12");
+    const merged = await settled("merged");
+    expect(merged.ticketKey).toBe("linear:ENG-12");
     await vi.waitUntil(() => notifications.length === 2, { timeout: 15_000 });
     expect(notifications[1]).toBe(notifications[0]);
   } finally {

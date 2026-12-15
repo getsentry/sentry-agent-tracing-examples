@@ -35,19 +35,18 @@ export interface JournalEntry {
   readonly input: TicketInput;
 }
 
-export function decide(
+export const decide = (
   record: TicketRecord,
   input: Decision
-): TicketControllerStepResult {
-  return input.kind === "delivery"
+): TicketControllerStepResult =>
+  input.kind === "delivery"
     ? receiveTicketEvent(record, input.event, input.deliveryId)
     : applyCommandResult(record, input.commandId, input.attempt, input.result);
-}
 
-export function replay(
+export const replay = (
   record: TicketRecord,
   entry: JournalEntry
-): TicketRecord {
+): TicketRecord => {
   if (entry.version !== 1) {
     throw new Error("Unknown ticket history version");
   }
@@ -60,4 +59,4 @@ export function replay(
     throw new Error("Ticket history no longer reproduces an accepted decision");
   }
   return step.record;
-}
+};

@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import { hasText } from "../core/text.ts";
 import { ForgeCallError } from "../seams/code-forge.ts";
 
 export interface GitHubApiOptions {
@@ -104,7 +105,12 @@ export class GitHubApi {
       direction: "desc",
     });
     return run(
-      this.#json(repo, "GET", `/pulls?${query}`, Schema.Array(PullBody))
+      this.#json(
+        repo,
+        "GET",
+        `/pulls?${query.toString()}`,
+        Schema.Array(PullBody)
+      )
     );
   }
 
@@ -224,9 +230,10 @@ export class GitHubApi {
           alsoOk
         )
       ),
-      Effect.tapError((error) =>
+      Effect.tapError((failureDetail) =>
         Effect.sync(
-          () => error.status === 401 && tokens.delete(this.#tokenKey(repo))
+          () =>
+            failureDetail.status === 401 && tokens.delete(this.#tokenKey(repo))
         )
       )
     );
@@ -242,8 +249,8 @@ export class GitHubApi {
       return Effect.succeed(saved.token);
     }
     const { baseUrl, appId, privateKey } = this.#options;
-    return Effect.gen({ self: this }, function* () {
-      if (!appId || !privateKey) {
+    return Effect.gen({ self: this }, function* createToken() {
+      if (!hasText(appId) || !hasText(privateKey)) {
         return yield* Effect.fail(
           new ForgeCallError(
             "needs_you",
@@ -299,21 +306,25 @@ export class GitHubApi {
 }
 
 /** The short-lived token that says "this is the App" (GitHub allows ten minutes). */
-function appJwt(appId: string, privateKey: string): string {
+const encode = (value: unknown) =>
+  new TextEncoder()
+    .encode(JSON.stringify(value))
+    .toBase64({ alphabet: "base64url", omitPadding: true });
+
+const appJwt = (appId: string, privateKey: string): string => {
   const now = Math.floor(Date.now() / 1000);
-  const encode = (value: unknown) =>
-    Buffer.from(JSON.stringify(value)).toString("base64url");
+
   const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iat: now - 60, exp: now + 540, iss: appId })}`;
   return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
-}
+};
 
-function call(
+const call = (
   url: string,
   method: string,
   token: string,
   body?: unknown,
   alsoOk: readonly number[] = []
-) {
+) => {
   const what = `${method} ${new URL(url).pathname}`;
   return Effect.tryPromise({
     try: (signal) =>
@@ -343,10 +354,16 @@ function call(
         : failure(response, what)
     )
   );
-}
+};
 
-function failure(response: Response, what: string) {
-  return Effect.promise(() => response.text().catch(() => "")).pipe(
+const failure = (response: Response, what: string) =>
+  Effect.promise(async () => {
+    try {
+      return await response.text();
+    } catch {
+      return "";
+    }
+  }).pipe(
     Effect.flatMap((text) => {
       const { status, headers } = response;
       // GitHub answers 403 both for "not allowed" and "too many requests".
@@ -366,33 +383,31 @@ function failure(response: Response, what: string) {
       );
     })
   );
-}
 
-function decode<A>(
+const decode = <A>(
   response: Response,
   schema: Schema.Codec<A, unknown>,
   what: string
-) {
-  return Effect.tryPromise({
-    try: () => response.json() as Promise<unknown>,
+) =>
+  Effect.tryPromise({
+    try: () => response.json<unknown>(),
     catch: () => new ForgeCallError("retryable", `${what}: body is not JSON`),
   }).pipe(
     Effect.flatMap((json) =>
       Schema.decodeUnknownEffect(schema)(json).pipe(
         Effect.mapError(
-          (error) =>
+          (problem) =>
             new ForgeCallError(
               "needs_you",
-              `${what}: unexpected body: ${error.message}`
+              `${what}: unexpected body: ${problem.message}`
             )
         )
       )
     )
   );
-}
 
-function run<A>(effect: Effect.Effect<A, ForgeCallError>): Promise<A> {
-  return Effect.runPromise(
+const run = <A>(effect: Effect.Effect<A, ForgeCallError>): Promise<A> =>
+  Effect.runPromise(
     effect.pipe(
       Effect.retry({
         while: (error) => error.retry === "retryable",
@@ -401,4 +416,3 @@ function run<A>(effect: Effect.Effect<A, ForgeCallError>): Promise<A> {
       })
     )
   );
-}

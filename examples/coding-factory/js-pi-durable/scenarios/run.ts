@@ -3,18 +3,23 @@ import { execFileSync } from "node:child_process";
 import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import paths from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import * as Schema from "effect/Schema";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { build } from "vite";
+import { z } from "zod";
 
-import type { ActivityPage } from "../src/core/factory-screen.ts";
-import type { CapacityView } from "../src/runtime/capacity-object.ts";
-import type { TicketView } from "../src/runtime/ticket-object.ts";
+import { ActivityPageSchema } from "../src/core/factory-screen.ts";
+import { hasText } from "../src/core/text.ts";
+import { readTicket } from "../src/testing/read-ticket.ts";
 import { Docker, repo } from "./docker.ts";
 
-const scenario = process.argv[2];
+const [scenario] = process.argv.slice(2);
+assert.ok(hasText(scenario), "Expected a scenario name");
+const apiKey = process.env.OPENROUTER_API_KEY;
+assert.ok(hasText(apiKey), "Expected the checker to supply OPENROUTER_API_KEY");
 const origin = "https://factory.example";
 const project = "coding-factory-fixture-prod";
 const ticket = "CODING-FACTORY-FIXTURE-PROD-1";
@@ -28,14 +33,14 @@ const issue = {
       ? "AbortError: caller closed the connection during a normal cancellation"
       : "TypeError reading id past the last book (GET /books?offset=3&limit=5)",
 };
-function local(name: string) {
+const local = (name: string) => {
   const url = process.env[name];
-  assert(
-    url && new URL(url).hostname === "127.0.0.1",
+  assert.ok(
+    hasText(url) && new URL(url).hostname === "127.0.0.1",
     `Run with the checker to supply ${name}`
   );
   return url;
-}
+};
 const sentry = local("SENTRY_API_BASE_URL");
 const github = local("GITHUB_API_BASE_URL");
 const models = local("MODEL_BASE_URL");
@@ -93,26 +98,28 @@ const bundle = await build({
     ssr: "scenarios/worker.ts",
     write: false,
     target: "esnext",
-    rollupOptions: {
-      external: [/^cloudflare:/, /^node:/],
+    rolldownOptions: {
+      external: [/^cloudflare:/u, /^node:/u],
       output: { codeSplitting: false },
     },
   },
 });
-assert("output" in bundle);
-const chunk = bundle.output[0];
-assert(chunk.type === "chunk");
+assert.ok("output" in bundle);
+const [chunk] = bundle.output;
+assert.ok(chunk.type === "chunk");
 const sandbox = new Docker(github);
-const storage = mkdtempSync(join(tmpdir(), "factory-"));
-const interrupted = Promise.withResolvers<void>();
-const release = Promise.withResolvers<void>();
-const restarted = Promise.withResolvers<void>();
+const storage = mkdtempSync(paths.join(tmpdir(), "factory-"));
+const interrupted = Promise.withResolvers<true>();
+const release = Promise.withResolvers<true>();
+const restarted = Promise.withResolvers<true>();
 let blocked = false;
 let flagRead = false;
-function start() {
-  return new Miniflare(
+const start = () =>
+  new Miniflare(
     convertV4MiniflareOptions({
-      unsafeHandleRuntimeRestart: () => restarted.resolve(),
+      unsafeHandleRuntimeRestart: () => {
+        restarted.resolve(true);
+      },
       modules: true,
       script: chunk.code,
       compatibilityDate: "2026-11-15",
@@ -120,7 +127,7 @@ function start() {
       cf: false,
       resourcePersistencePath: storage,
       bindings: {
-        SCENARIO: scenario!,
+        SCENARIO: scenario,
         FACTORY_ORIGIN: origin,
         FACTORY_STAGE: "prod",
         FACTORY_TEAM_SLUG: "factory",
@@ -136,7 +143,7 @@ function start() {
         GITHUB_WEBHOOK_SECRET: "github",
         SENTRY_WEBHOOK_SECRET: "sentry",
         MODEL_BASE_URL: models,
-        OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY!,
+        OPENROUTER_API_KEY: apiKey,
       },
       durableObjects: {
         SETUP: "SetupObject",
@@ -151,7 +158,7 @@ function start() {
       serviceBindings: { DOCKER: (request) => sandbox.handle(request) },
       async outboundService(request) {
         const url = new URL(request.url);
-        assert(
+        assert.ok(
           [sentry, github, models, dsn].some(
             (api) => new URL(api).origin === url.origin
           ),
@@ -168,30 +175,31 @@ function start() {
         }
         if (
           scenario === "ticket-restart" &&
-          !flagRead &&
-          url.origin === models
+          url.origin === models &&
+          (!flagRead || (!blocked && sandbox.pushes.length === 1))
         ) {
-          const { messages } = (await request.clone().json()) as {
-            messages: { role: string; content: string }[];
-          };
-          flagRead = messages.some(
+          const { messages, model } = z
+            .object({
+              model: z.string(),
+              messages: z.array(
+                z.object({ role: z.string(), content: z.unknown() })
+              ),
+            })
+            .parse(await request.clone().json());
+          flagRead ||= messages.some(
             (message) =>
               message.role === "tool" && message.content === "enabled"
           );
-        }
-        if (
-          scenario === "ticket-restart" &&
-          !blocked &&
-          url.origin === models &&
-          sandbox.pushes.length === 1 &&
-          ((await request.clone().json()) as { model: string }).model.includes(
-            "sonnet"
-          )
-        ) {
-          blocked = true;
-          interrupted.resolve();
-          await release.promise;
-          return new Response(null, { status: 503 });
+          if (
+            !blocked &&
+            sandbox.pushes.length === 1 &&
+            model.includes("sonnet")
+          ) {
+            blocked = true;
+            interrupted.resolve(true);
+            await release.promise;
+            return new Response(null, { status: 503 });
+          }
         }
         const outbound = new Headers(Object.fromEntries(request.headers));
         for (const header of [
@@ -207,7 +215,7 @@ function start() {
           headers: outbound,
           body: request.body && (await request.arrayBuffer()),
           redirect: "manual",
-        }).catch((error) => {
+        }).catch((error: unknown) => {
           console.error(error);
           throw error;
         });
@@ -224,17 +232,16 @@ function start() {
       },
     })
   );
-}
 const mf = start();
 
-async function send(resource: string, payload: unknown) {
+const send = async (resource: string, payload: unknown) => {
   const body = JSON.stringify(payload);
   const service =
     resource === "pull_request" || resource === "check_suite"
       ? "github"
       : "sentry";
   const signature = createHmac("sha256", service).update(body).digest("hex");
-  const response = await mf.dispatchFetch(origin + "/api/webhooks/" + service, {
+  const response = await mf.dispatchFetch(`${origin}/api/webhooks/${service}`, {
     method: "POST",
     body,
     headers:
@@ -242,7 +249,7 @@ async function send(resource: string, payload: unknown) {
         ? {
             "x-github-delivery": randomUUID(),
             "x-github-event": resource,
-            "x-hub-signature-256": "sha256=" + signature,
+            "x-hub-signature-256": `sha256=${signature}`,
           }
         : {
             "request-id": randomUUID(),
@@ -251,43 +258,44 @@ async function send(resource: string, payload: unknown) {
           },
   });
   assert.equal(response.status, 204, await response.text());
-}
+};
 
-async function view() {
-  return (
-    await mf.dispatchFetch(origin + "/ticket/" + ticket)
-  ).json() as Promise<TicketView>;
-}
-async function waitFor(state: string) {
+const view = async () => {
+  const response = await mf.dispatchFetch(`${origin}/ticket/${ticket}`);
+  return readTicket(await response.json());
+};
+const waitFor = async (state: string) => {
   const until = Date.now() + 300_000;
-  let previous = "";
-  for (;;) {
+  const check = async (
+    previous: string
+  ): Promise<ReturnType<typeof readTicket>> => {
     const current = await view();
     const where = [
       current.state,
-      ...current.pendingCommands.map((e) => e.kind + "/" + e.retries),
+      ...current.pendingCommands.map((e) => `${e.kind}/${e.retries}`),
     ].join(" ");
     if (where !== previous) {
       console.log(where, current.spendMicros, current.stuckReason ?? "");
     }
-    previous = where;
+
     if (!current.pendingCommands.length && current.state === state) {
       return current;
     }
     const ended = ["stuck", "declined", "reported", "abandoned"].includes(
       current.state
     );
-    assert(
+    assert.ok(
       Date.now() < until && (!ended || current.pendingCommands.length > 0),
       `Expected ${state}, got ${where}: ${current.stuckReason ?? ""}`
     );
     await delay(300);
-  }
-}
+    return await check(where);
+  };
+  return await check("");
+};
 
-const issueUrl =
-  sentry + "/organizations/sentry-developer-experience/issues/" + ticket + "/";
-async function issueEvent(action: string, extra = {}) {
+const issueUrl = `${sentry}/organizations/sentry-developer-experience/issues/${ticket}/`;
+const issueEvent = async (action: string, extra = {}) => {
   const updated = {
     ...issue,
     status: action === "assigned" ? "unresolved" : action,
@@ -297,51 +305,52 @@ async function issueEvent(action: string, extra = {}) {
     method: "PUT",
     body: JSON.stringify(updated),
   });
-  assert(response.ok);
+  assert.ok(response.ok);
   await send("issue", { action, data: { issue: updated } });
-}
-async function oneNote(marker: string) {
-  const notes = (await (await fetch(issueUrl + "comments/")).json()) as {
-    data: { text: string };
-  }[];
+};
+const oneNote = async (marker: string) => {
+  const response = await fetch(`${issueUrl}comments/`);
+  const notes = z
+    .array(z.object({ data: z.object({ text: z.string() }) }))
+    .parse(await response.json());
   assert.equal(notes.length, 1);
-  assert(notes[0]!.data.text.includes(marker));
-}
+  assert.ok(notes[0]?.data.text.includes(marker) === true);
+};
 
-async function crash() {
+const crash = async () => {
   await Promise.race([
     interrupted.promise,
     delay(90_000, null, { ref: false }),
   ]);
-  const pending = (await view()).pendingCommands.find(
+  const beforeCrash = await view();
+  const pending = beforeCrash.pendingCommands.find(
     (c) => c.kind === "run_fixer"
   );
-  assert(blocked && pending && sandbox.running);
+  assert.ok(blocked && pending && sandbox.running);
   // Only this scenario's direct workerd child. Miniflare restarts it against the same storage.
   const pid = execFileSync(
     "pgrep",
     ["-P", String(process.pid), "-x", "workerd"],
     { encoding: "utf-8" }
   ).trim();
-  assert(/^\d+$/.test(pid));
+  assert.ok(/^\d+$/u.test(pid));
   process.kill(Number(pid), "SIGKILL");
   sandbox.stop();
-  release.resolve();
+  release.resolve(true);
   await Promise.race([restarted.promise, delay(20_000, null, { ref: false })]);
-  assert(
-    (await view()).pendingCommands.some(
-      (c) => c.commandId === pending.commandId
-    )
+  const afterCrash = await view();
+  assert.ok(
+    afterCrash.pendingCommands.some((c) => c.commandId === pending.commandId)
   );
   return pending.commandId;
-}
+};
 
-async function scenarioRun() {
+const scenarioRun = async () => {
   const seed = await fetch(new URL("/_issue", sentry), {
     method: "PUT",
     body: JSON.stringify({ issue, event }),
   });
-  assert(seed.ok, await seed.text());
+  assert.ok(seed.ok, await seed.text());
   await send("event_alert", {
     action: "triggered",
     data: {
@@ -356,7 +365,7 @@ async function scenarioRun() {
   }
   if (scenario === "stuck") {
     const stuck = await waitFor("stuck");
-    assert(stuck.budgetSpentMicros >= stuck.budgetMicros);
+    assert.ok(stuck.budgetSpentMicros >= stuck.budgetMicros);
     assert.equal(sandbox.pushes.length, 1);
     await oneNote(":note_stuck:");
     await issueEvent("assigned", {
@@ -366,26 +375,29 @@ async function scenarioRun() {
   const interruptedId =
     scenario === "ticket-restart" ? await crash() : undefined;
   const draft = await waitFor("pr_open");
-  assert(draft.prNumber);
-  assert.equal(
-    await (await mf.dispatchFetch(origin + "/replay/" + ticket)).json(),
-    true
-  );
+  assert.ok(Boolean(draft.prNumber));
+  const replay = await mf.dispatchFetch(`${origin}/replay/${ticket}`);
+  assert.equal(await replay.json(), true);
   const history = [...(draft.meta.activity ?? [])];
-  let remaining = (draft.meta.activityCount ?? 0) - history.length;
-  while (remaining > 0) {
+  const earlier = async (remaining: number): Promise<void> => {
+    if (remaining <= 0) {
+      return;
+    }
     const response = await mf.dispatchFetch(
-      origin + "/activity/" + ticket + "?before=" + (remaining + 1)
+      `${origin}/activity/${ticket}?before=${remaining + 1}`
     );
-    const page = (await response.json()) as ActivityPage;
-    assert(page.entries.length > 0);
+    const page = Schema.decodeUnknownSync(ActivityPageSchema)(
+      await response.json()
+    );
+    assert.ok(page.entries.length > 0);
     history.push(...page.entries);
-    remaining -= page.entries.length;
-  }
+    await earlier(remaining - page.entries.length);
+  };
+  await earlier((draft.meta.activityCount ?? 0) - history.length);
   const runs = history
     .flatMap((entry) => (entry.run ? [entry.run] : []))
-    .reverse();
-  assert(sandbox.pushes.length > 0);
+    .toReversed();
+  assert.ok(sandbox.pushes.length > 0);
   assert.deepEqual(
     runs.map((run) => run.role),
     ["triager", ...sandbox.pushes.flatMap(() => ["fixer", "reviewer"])]
@@ -400,14 +412,25 @@ async function scenarioRun() {
     fixes.map((run) => run.commit),
     sandbox.pushes
   );
-  if (interruptedId) {
-    assert(flagRead, "the fixer did not read the pagination flag through pi");
+  if (hasText(interruptedId)) {
+    assert.ok(
+      flagRead,
+      "the fixer did not read the pagination flag through pi"
+    );
     assert.equal(sandbox.pushes.length, 2);
-    assert.equal(fixes[1]!.id, interruptedId);
-    assert.equal(fixes[1]!.startCommit, fixes[0]!.commit);
+    const [first, second] = fixes;
+    assert.ok(first && second);
+    assert.equal(second.id, interruptedId);
+    assert.equal(second.startCommit, first.commit);
   }
-  const path = "/pulls/" + draft.prNumber;
-  const pr = await sandbox.api(path);
+  const path = `/pulls/${draft.prNumber}`;
+  const pr = z
+    .looseObject({
+      state: z.string(),
+      draft: z.boolean(),
+      head: z.looseObject({ ref: z.string(), sha: z.string() }),
+    })
+    .parse(await sandbox.api(path));
   assert.equal(pr.state, "open");
   assert.equal(pr.draft, true);
   sandbox.checkFix();
@@ -437,8 +460,10 @@ async function scenarioRun() {
     },
   });
   await sandbox.api(path, "PATCH", { draft: false });
-  const merge = await sandbox.api(path + "/merge", "PUT", { sha: pr.head.sha });
-  assert(merge.merged);
+  const merge = z
+    .object({ merged: z.boolean(), sha: z.string() })
+    .parse(await sandbox.api(`${path}/merge`, "PUT", { sha: pr.head.sha }));
+  assert.ok(merge.merged);
   await send("pull_request", {
     action: "closed",
     repository,
@@ -465,15 +490,21 @@ async function scenarioRun() {
     method: "PUT",
     body: JSON.stringify({ issue, event: oldRelease }),
   });
-  assert(update.ok);
+  assert.ok(update.ok);
   await issueEvent("unresolved", { substatus: "regressed" });
   const regressed = await waitFor("reported");
   assert.equal(regressed.attempt, draft.attempt + 1);
   await issueEvent("ignored");
   await waitFor("abandoned");
-  const limits = (await (
-    await mf.dispatchFetch(origin + "/capacity")
-  ).json()) as CapacityView;
+  const capacity = await mf.dispatchFetch(`${origin}/capacity`);
+  const limits = z
+    .object({
+      waiting: z.number(),
+      undeliveredGrants: z.number(),
+      slotsHeld: z.number(),
+      reservedMicros: z.number(),
+    })
+    .parse(await capacity.json());
   assert.equal(
     limits.waiting +
       limits.undeliveredGrants +
@@ -482,12 +513,12 @@ async function scenarioRun() {
     0
   );
   assert.deepEqual(await sandbox.api("/pulls?state=open"), []);
-}
+};
 
 try {
   await scenarioRun();
 } finally {
-  release.resolve();
+  release.resolve(true);
   await mf.dispose();
   sandbox.close();
   rmSync(storage, { recursive: true, force: true });

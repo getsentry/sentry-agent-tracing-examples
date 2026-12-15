@@ -20,12 +20,12 @@ export interface RunInput {
 
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
-export function describeRun(
+export const describeRun = (
   role: AgentRole,
   model: { provider: string; id: string },
   tools: readonly string[],
   input: RunInput
-) {
+) => {
   const definition = {
     role,
     provider: model.provider,
@@ -45,22 +45,28 @@ export function describeRun(
     round: input.round,
     startCommit: input.startCommit,
   };
-}
+};
 
 export type Run = ReturnType<typeof describeRun>;
 
-export function finishRun(
+export const finishRun = (
   run: Run,
   costMicros: number,
   result?: AgentResultByRole[AgentRole]
-) {
-  const outcome = !result
-    ? "failed"
-    : "verdict" in result
-      ? result.verdict
-      : "decision" in result
-        ? result.decision
-        : result.outcome;
+) => {
+  const submittedOutcome = () => {
+    if (result) {
+      if ("verdict" in result) {
+        return result.verdict;
+      }
+      if ("decision" in result) {
+        return result.decision;
+      }
+      return result.outcome;
+    }
+    return "failed";
+  };
+  const outcome = submittedOutcome();
   return {
     ...run,
     finishedAt: Date.now(),
@@ -68,5 +74,5 @@ export function finishRun(
     outcome,
     commit: result && "commitSha" in result ? result.commitSha : undefined,
   };
-}
+};
 export type FinishedRun = ReturnType<typeof finishRun>;

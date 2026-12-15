@@ -52,7 +52,17 @@ export const SandboxImage = Cloudflare.Container("SandboxImage", {
   context: `${import.meta.dirname}/container`,
 });
 
-export const Factory = Effect.gen(function* () {
+const modelKey = (name: string) =>
+  Config.Redacted(name).pipe(
+    Effect.map((key) => {
+      if (!Redacted.value(key).trim()) {
+        throw new Error(`${name} is empty`);
+      }
+      return key;
+    })
+  );
+
+export const Factory = Effect.gen(function* deployFactory() {
   const stage = yield* Alchemy.Stage;
   const directStage = yield* Config.String("FACTORY_DIRECT_STAGE").pipe(
     Config.withDefault("")
@@ -65,16 +75,8 @@ export const Factory = Effect.gen(function* () {
     );
   }
   const route = directStage ? "direct" : config.provider.kind;
-  const modelKey = (name: string) =>
-    Config.Redacted(name).pipe(
-      Effect.map((key) => {
-        if (!Redacted.value(key).trim()) {
-          throw new Error(`${name} is empty`);
-        }
-        return key;
-      })
-    );
-  const modelBindings: Record<string, string | Redacted.Redacted<string>> =
+
+  const modelBindings: Record<string, string | Redacted.Redacted> =
     route === "direct"
       ? {
           ANTHROPIC_API_KEY: yield* modelKey("ANTHROPIC_API_KEY"),
@@ -132,7 +134,9 @@ export const Factory = Effect.gen(function* () {
     org: config.sentryOrg,
     name: `coding-factory ${stage}`,
     webhookUrl,
-    readOnly: stage !== "prod", // sentry-manual: factory-sign-in
+    // sentry-manual: factory-sign-in
+    readOnly: stage !== "prod",
+    // sentry-manual-end
   });
 
   const gitHubWebhooks = yield* GitHubWebhooks("GitHubWebhooks", {
@@ -169,7 +173,7 @@ export const Factory = Effect.gen(function* () {
     }
   }
 
-  const extensionBindings: Record<string, Redacted.Redacted<string>> = {};
+  const extensionBindings: Record<string, Redacted.Redacted> = {};
   for (const name of config.extensionSecrets ?? []) {
     const binding = `FACTORY_EXT_${name}`;
     extensionBindings[binding] = yield* Config.Redacted(binding);

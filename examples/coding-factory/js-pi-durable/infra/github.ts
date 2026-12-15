@@ -10,19 +10,28 @@ import * as Config from "effect/Config";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+import { z } from "zod";
 
 import { GITHUB_WEBHOOK_EVENTS } from "../src/adapters/github-webhooks.ts";
 
 export class GitHubProviderError extends Data.TaggedError(
   "GitHubProviderError"
-)<{ readonly message: string }> {}
+)<{ readonly cause?: unknown; readonly message: string }> {}
 
-const call = <T = unknown>(method: string, path: string, body?: unknown) =>
-  Effect.gen(function* () {
+const call = <T>(
+  schema: z.ZodType<T>,
+  method: string,
+  path: string,
+  body?: unknown
+) =>
+  Effect.gen(function* githubRequest() {
     const token = yield* Config.Redacted("GITHUB_DEPLOY_TOKEN").pipe(
       Effect.mapError(
-        () =>
-          new GitHubProviderError({ message: "GITHUB_DEPLOY_TOKEN is not set" })
+        (cause) =>
+          new GitHubProviderError({
+            cause,
+            message: "GITHUB_DEPLOY_TOKEN is not set",
+          })
       )
     );
     const response = yield* Effect.tryPromise({
@@ -38,6 +47,7 @@ const call = <T = unknown>(method: string, path: string, body?: unknown) =>
         }),
       catch: (cause) =>
         new GitHubProviderError({
+          cause,
           message: `${method} ${path}: ${String(cause)}`,
         }),
     });
@@ -50,7 +60,14 @@ const call = <T = unknown>(method: string, path: string, body?: unknown) =>
         message: `${method} ${path}: HTTP ${response.status} ${text.slice(0, 500)}`,
       });
     }
-    return (text ? JSON.parse(text) : undefined) as T;
+    return yield* Effect.try({
+      try: () => schema.parse(text ? JSON.parse(text) : undefined),
+      catch: (cause) =>
+        new GitHubProviderError({
+          cause,
+          message: `${method} ${path}: unexpected response`,
+        }),
+    });
   });
 
 export interface GitHubWebhooksProps {
@@ -58,28 +75,28 @@ export interface GitHubWebhooksProps {
   readonly url: string;
 }
 
-export type GitHubWebhooks = Resource<
+export type GitHubWebhooksResource = Resource<
   "Factory.GitHubWebhooks",
   GitHubWebhooksProps,
   {
-    secret: Redacted.Redacted<string>;
-    /** Webhook id by repository. */ hookIds: Record<string, number>;
+    secret: Redacted.Redacted;
+    /** Webhook id by repository. */
+    hookIds: Record<string, number>;
   }
 >;
-export const GitHubWebhooks = Resource<GitHubWebhooks>(
+export const GitHubWebhooks = Resource<GitHubWebhooksResource>(
   "Factory.GitHubWebhooks"
 );
 
-interface Hook {
-  readonly id: number;
-  readonly config: { readonly url?: string };
-}
-
+const Hook = z.object({
+  id: z.number(),
+  config: z.object({ url: z.string().optional() }),
+});
 export const GitHubWebhooksProvider = () =>
   Provider.succeed(GitHubWebhooks, {
     read: ({ output }) => Effect.succeed(output),
     reconcile: ({ news, output }) =>
-      Effect.gen(function* () {
+      Effect.gen(function* reconcileWebhooks() {
         const secret =
           output?.secret ?? Redacted.make(randomBytes(32).toString("hex"));
         const body = {
@@ -94,7 +111,8 @@ export const GitHubWebhooksProvider = () =>
         };
         const hookIds: Record<string, number> = {};
         for (const repo of news.repos) {
-          const hooks = yield* call<Hook[]>(
+          const hooks = yield* call(
+            z.array(Hook),
             "GET",
             `/repos/${repo}/hooks?per_page=100`
           );
@@ -105,8 +123,8 @@ export const GitHubWebhooksProvider = () =>
           }
           const existing = hooks.find((hook) => hook.config.url === news.url);
           const hook = yield* existing
-            ? call<Hook>("PATCH", `/repos/${repo}/hooks/${existing.id}`, body)
-            : call<Hook>("POST", `/repos/${repo}/hooks`, {
+            ? call(Hook, "PATCH", `/repos/${repo}/hooks/${existing.id}`, body)
+            : call(Hook, "POST", `/repos/${repo}/hooks`, {
                 name: "web",
                 ...body,
               });
@@ -119,17 +137,16 @@ export const GitHubWebhooksProvider = () =>
         }
         for (const [repo, id] of Object.entries(output?.hookIds ?? {})) {
           if (hookIds[repo] !== id) {
-            yield* call("DELETE", `/repos/${repo}/hooks/${id}`);
+            yield* call(z.unknown(), "DELETE", `/repos/${repo}/hooks/${id}`);
           }
         }
         return { secret, hookIds };
       }),
     delete: ({ output }) =>
-      Effect.forEach(
-        Object.entries(output.hookIds),
-        ([repo, id]) => call("DELETE", `/repos/${repo}/hooks/${id}`),
-        {
-          discard: true,
-        }
+      Effect.all(
+        Object.entries(output.hookIds).map(([repo, id]) =>
+          call(z.unknown(), "DELETE", `/repos/${repo}/hooks/${id}`)
+        ),
+        { discard: true, concurrency: 1 }
       ),
   });

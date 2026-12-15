@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 
 import type { Request } from "miniflare";
 import { Response, WebSocket, WebSocketPair } from "miniflare";
+import { z } from "zod";
+
+import { nonEmpty, hasText } from "../src/core/text.ts";
 
 export const repo = "getsentry/coding-factory-fixture";
 const docker = (...args: string[]) =>
@@ -12,7 +15,7 @@ const docker = (...args: string[]) =>
 // A volume holds only the bare remote. The checkout dies with the container.
 // No host filesystem, network, provider credentials or Docker socket inside it.
 export class Docker {
-  readonly name = "factory-" + randomUUID();
+  readonly name = `factory-${randomUUID()}`;
   readonly github: string;
   running = false;
   initialized = false;
@@ -20,7 +23,7 @@ export class Docker {
   pushes: string[] = [];
 
   constructor(github: string) {
-    this.github = github + "/repos/" + repo;
+    this.github = `${github}/repos/${repo}`;
   }
 
   start() {
@@ -28,7 +31,7 @@ export class Docker {
       return;
     }
     const image =
-      process.env.FACTORY_SANDBOX_IMAGE ||
+      nonEmpty(process.env.FACTORY_SANDBOX_IMAGE) ??
       docker("build", "--platform", "linux/amd64", "--quiet", "container");
     docker(
       "run",
@@ -41,7 +44,7 @@ export class Docker {
       "--network",
       "none",
       "-v",
-      this.name + ":/remote",
+      `${this.name}:/remote`,
       "-e",
       "GIT_CONFIG_COUNT=1",
       "-e",
@@ -53,7 +56,7 @@ export class Docker {
     this.running = true;
     this.volume = true;
     if (!this.initialized) {
-      docker("cp", "scenarios/fixture", this.name + ":/seed");
+      docker("cp", "scenarios/fixture", `${this.name}:/seed`);
       docker(
         "exec",
         this.name,
@@ -93,18 +96,19 @@ export class Docker {
       },
     });
     const text = await response.text();
-    assert(
+    assert.ok(
       response.ok,
       `${method} ${path}: ${response.status} ${text.slice(0, 150)}`
     );
-    return text ? JSON.parse(text) : null;
+    const data: unknown = text ? JSON.parse(text) : null;
+    return data;
   }
 
   // Run the proposed tests against both versions, independently of the model's verdict.
   checkFix() {
     this.start();
     const head = this.pushes.at(-1);
-    assert(head);
+    assert.ok(hasText(head));
     docker(
       "exec",
       this.name,
@@ -127,7 +131,7 @@ export class Docker {
       this.name,
       "git",
       "-C",
-      "/remote/" + repo + ".git",
+      `/remote/${repo}.git`,
       ...args
     );
   }
@@ -136,29 +140,41 @@ export class Docker {
   // accepted on the bare remote, then move the emulator's corresponding ref.
   async publish(refspec: string) {
     const [sha, ref] = refspec.split(":");
-    assert(sha && ref && this.git("rev-parse", ref) === sha);
-    const parent = await this.api(
-      "/git/ref/" + (this.pushes.length ? ref.slice(5) : "heads/main")
+    assert.ok(
+      hasText(sha) && hasText(ref) && this.git("rev-parse", ref) === sha
     );
+    const shaBody = z.object({ sha: z.string() });
+    const parent = z
+      .object({ object: shaBody })
+      .parse(
+        await this.api(
+          `/git/ref/${this.pushes.length ? ref.slice(5) : "heads/main"}`
+        )
+      );
     const tree = this.git("ls-tree", "-r", "--name-only", sha)
       .split("\n")
       .map((path) => ({
         path,
         mode: "100644",
         type: "blob",
-        content: this.git("show", sha + ":" + path) + "\n",
+        content: `${this.git("show", `${sha}:${path}`)}\n`,
       }));
-    const snapshot = await this.api("/git/trees", "POST", { tree });
-    const commit = await this.api("/git/commits", "POST", {
-      tree: snapshot.sha,
-      message: this.git("show", "-s", "--format=%s", sha),
-      parents: [parent.object.sha],
-    });
-    if (this.pushes.length) {
-      await this.api("/git/refs/" + ref.slice(5), "PATCH", { sha: commit.sha });
-    } else {
-      await this.api("/git/refs", "POST", { sha: commit.sha, ref });
-    }
+    const snapshot = shaBody.parse(
+      await this.api("/git/trees", "POST", { tree })
+    );
+    const commit = shaBody.parse(
+      await this.api("/git/commits", "POST", {
+        tree: snapshot.sha,
+        message: this.git("show", "-s", "--format=%s", sha),
+        parents: [parent.object.sha],
+      })
+    );
+    const update = this.pushes.length > 0;
+    await this.api(
+      update ? `/git/refs/${ref.slice(5)}` : "/git/refs",
+      update ? "PATCH" : "POST",
+      update ? { sha: commit.sha } : { sha: commit.sha, ref }
+    );
     this.pushes.push(sha);
   }
 
@@ -170,18 +186,20 @@ export class Docker {
     }
     this.start();
     if (url.pathname === "/exec") {
-      const argv = (await request.json()) as string[];
+      const argv = z.array(z.string()).parse(await request.json());
       const result = spawnSync("docker", ["exec", this.name, ...argv], {
         encoding: "utf-8",
       });
       const output = result.stdout + result.stderr;
       if (result.status === 0 && argv[0] === "git" && argv[3] === "push") {
-        await this.publish(argv.at(-1)!);
+        const refspec = argv.at(-1);
+        assert.ok(hasText(refspec));
+        await this.publish(refspec);
       }
       return Response.json({ exitCode: result.status, output });
     }
     const token = url.searchParams.get("daemonToken");
-    assert(token && /^[0-9a-f]+$/.test(token));
+    assert.ok(hasText(token) && /^[0-9a-f]+$/u.test(token));
     const daemon = spawn("docker", [
       "exec",
       "-i",
@@ -203,18 +221,22 @@ export class Docker {
     });
     socket.addEventListener("message", ({ data }) => {
       if (daemon.stdin.writable) {
-        daemon.stdin.write(Buffer.from(data));
+        daemon.stdin.write(
+          typeof data === "string" ? data : new Uint8Array(data)
+        );
       }
     });
-    socket.addEventListener("close", () => daemon.stdin.end());
-    daemon.stdout.on("data", (chunk) => {
+    socket.addEventListener("close", () => {
+      daemon.stdin.end();
+    });
+    daemon.stdout.on("data", (chunk: Uint8Array) => {
       if (open()) {
-        socket.send(chunk);
+        socket.send(new Uint8Array(chunk));
       }
     });
-    daemon.stderr.on("data", (chunk) => {
+    daemon.stderr.on("data", (chunk: Uint8Array) => {
       if (open()) {
-        socket.send(chunk.toString());
+        socket.send(new TextDecoder().decode(chunk));
       }
     });
     daemon.on("close", () => {

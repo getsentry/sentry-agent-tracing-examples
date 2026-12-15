@@ -24,11 +24,11 @@ export type AgentRunState<R extends AgentRole> = {
 
 /** Start or poll by command id. Keep the settled answer and cost available after a restart. */
 export interface AgentSession<R extends AgentRole> {
-  start(input: RunInput): Promise<AgentRunState<R>>;
-  stop(commandId: CommandId): Promise<void>;
-  collect(
+  start: (input: RunInput) => Promise<AgentRunState<R>>;
+  stop: (commandId: CommandId) => Promise<void>;
+  collect: (
     commandId: CommandId
-  ): Promise<{ readonly finished: boolean; readonly costMicros: UsdMicros }>;
+  ) => Promise<{ readonly finished: boolean; readonly costMicros: UsdMicros }>;
 }
 
 export type AgentRuntime = { readonly [R in AgentRole]: AgentSession<R> };

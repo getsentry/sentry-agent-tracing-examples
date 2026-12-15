@@ -1,28 +1,27 @@
+import { timingSafeEqual } from "node:crypto";
 // Reading and checking a webhook request, the same for every service that signs its deliveries
 // with HMAC-SHA256 (Sentry and GitHub).
 
 /** The body's bytes, or undefined once it passes `maxBytes`. */
-export async function readLimited(
+export const readLimited = async (
   request: Request,
   maxBytes: number
-): Promise<Uint8Array | undefined> {
+): Promise<Uint8Array | undefined> => {
   if (!request.body) {
     return new Uint8Array();
   }
-  const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
+  const body: ReadableStream<unknown> = request.body;
+  for await (const chunk of body) {
+    if (!(chunk instanceof Uint8Array)) {
+      throw new TypeError("Expected bytes in the webhook body");
     }
-    size += value.byteLength;
+    size += chunk.byteLength;
     if (size > maxBytes) {
-      await reader.cancel();
       return undefined;
     }
-    chunks.push(value);
+    chunks.push(chunk);
   }
   const bytes = new Uint8Array(size);
   let offset = 0;
@@ -31,15 +30,15 @@ export async function readLimited(
     offset += chunk.byteLength;
   }
   return bytes;
-}
+};
 
 /** Whether `signature` (hex) is the HMAC-SHA256 of exactly these bytes. */
-export async function validWebhookSignature(
+export const validWebhookSignature = async (
   body: Uint8Array,
   signature: string,
   secret: string
-): Promise<boolean> {
-  if (!/^[0-9a-f]{64}$/.test(signature) || secret.length === 0) {
+): Promise<boolean> => {
+  if (!/^[0-9a-f]{64}$/u.test(signature) || secret.length === 0) {
     return false;
   }
   const key = await crypto.subtle.importKey(
@@ -57,19 +56,4 @@ export async function validWebhookSignature(
   return (
     expected.byteLength === given.byteLength && timingSafeEqual(expected, given)
   );
-}
-
-function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  // workerd has crypto.subtle.timingSafeEqual; Node (the tests) does not.
-  const subtle = crypto.subtle as SubtleCrypto & {
-    timingSafeEqual?: (a: Uint8Array, b: Uint8Array) => boolean;
-  };
-  if (subtle.timingSafeEqual) {
-    return subtle.timingSafeEqual(a, b);
-  }
-  let diff = 0;
-  for (let i = 0; i < a.byteLength; i++) {
-    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  }
-  return diff === 0;
-}
+};

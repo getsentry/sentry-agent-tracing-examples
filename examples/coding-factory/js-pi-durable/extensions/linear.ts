@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { hasText } from "../src/core/text.ts";
 import {
   asDeliveryId,
   asTicketKey,
@@ -21,7 +22,7 @@ const delivery = z.object({
 const issue = z.object({
   identifier: z.string(),
   title: z.string(),
-  url: z.url({ protocol: /^https$/ }),
+  url: z.url({ protocol: /^https$/u }),
   description: z.string().nullable(),
   team: z.object({ key: z.string() }),
   state: z.object({ type: z.string() }),
@@ -29,7 +30,7 @@ const issue = z.object({
 });
 
 // Linear accepts either the issue UUID from the delivery or an identifier such as ENG-12.
-async function read(context: ExtensionContext, id: string) {
+const read = async (context: ExtensionContext, id: string) => {
   const response = await fetch("https://api.linear.app/graphql", {
     method: "POST",
     headers: {
@@ -59,24 +60,28 @@ async function read(context: ExtensionContext, id: string) {
     throw new SourceCallError("retryable", "Could not read the Linear issue.");
   }
   const item = result.data.data.issue;
+  const issueStatus = () => {
+    if (item.state.type === "completed") {
+      return "resolved";
+    }
+    if (item.state.type === "canceled") {
+      return "ignored";
+    }
+    return "unresolved";
+  };
   const snapshot: SourceIssue = {
     ticketKey: asTicketKey(`linear:${item.identifier}`),
     projectSlug: item.team.key,
     title: item.title,
     issueUrl: item.url,
-    status:
-      item.state.type === "completed"
-        ? "resolved"
-        : item.state.type === "canceled"
-          ? "ignored"
-          : "unresolved",
+    status: issueStatus(),
   };
   return { snapshot, item };
-}
+};
 
 /** Read-only. Assign an issue to the selected Linear user to request a fix. */
-export function linear(team: string, assigneeId: string) {
-  return defineSource({
+export const linear = (team: string, assigneeId: string) =>
+  defineSource({
     name: "linear",
     projects: [team],
     connect(context) {
@@ -117,7 +122,10 @@ export function linear(team: string, assigneeId: string) {
           }
           const event = parsed.data;
           const id = request.headers.get("Linear-Delivery");
-          if (!id || Math.abs(Date.now() - event.webhookTimestamp) > 60_000) {
+          if (
+            !hasText(id) ||
+            Math.abs(Date.now() - event.webhookTimestamp) > 60_000
+          ) {
             return new Response(null, { status: 400 });
           }
           const changed = event.updatedFrom ?? {};
@@ -158,7 +166,8 @@ export function linear(team: string, assigneeId: string) {
           };
         },
         async readIssue(key) {
-          return (await current(key)).snapshot;
+          const { snapshot } = await current(key);
+          return snapshot;
         },
         async gatherEvidence(key) {
           const { snapshot, item } = await current(key);
@@ -176,9 +185,8 @@ export function linear(team: string, assigneeId: string) {
           };
         },
         // Assignment is the hand-off. This example leaves status, ownership and comments to people.
-        async claimIssue() {},
-        async postNote() {},
+        claimIssue: () => Promise.resolve(),
+        postNote: () => Promise.resolve(),
       };
     },
   });
-}

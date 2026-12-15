@@ -6,6 +6,8 @@ import { DurableObject } from "cloudflare:workers";
 import { evaluate } from "../core/evaluation.ts";
 import type { Evaluation } from "../core/evaluation.ts";
 import type { CapacityRequestId, UsdMicros } from "../core/factory-types.ts";
+import { inOrder } from "../core/sequence.ts";
+import { hasText } from "../core/text.ts";
 import {
   capacityMachine,
   createCapacityState,
@@ -42,18 +44,17 @@ export interface CapacityView {
   readonly undeliveredGrants: number;
 }
 
-function utcDay(now: number): string {
-  return new Date(now).toISOString().slice(0, 10);
-}
+const utcDay = (now: number): string =>
+  new Date(now).toISOString().slice(0, 10);
 
-function nextUtcMidnight(now: number): number {
+const nextUtcMidnight = (now: number): number => {
   const date = new Date(now);
   return Date.UTC(
     date.getUTCFullYear(),
     date.getUTCMonth(),
     date.getUTCDate() + 1
   );
-}
+};
 
 export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
   async request(request: CapacityRequest): Promise<void> {
@@ -89,12 +90,13 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     for (const request of state.waitingQueue.toReversed()) {
       keys.add(request.ticketKey);
     }
-    for (const grant of Object.values(state.activeGrants).reverse()) {
+    for (const grant of Object.values(state.activeGrants).toReversed()) {
       keys.add(grant.ticketKey);
     }
     for (const id of Object.keys(state.cancelledRequestIds)) {
-      const key = /^(.+):a\d+:capacity_\w+:\d+$/.exec(id)?.[1];
-      if (key) {
+      const key = /^(?<ticket>.+):a\d+:capacity_\w+:\d+$/u.exec(id)?.groups
+        ?.ticket;
+      if (hasText(key)) {
         keys.add(key);
       }
     }
@@ -119,12 +121,19 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     const at = Date.now();
     const { ticketKeys, total } = await this.view(0, 30);
     const tickets = [];
-    for (const key of ticketKeys) {
-      const runs = await this.env.TICKET.getByName(key)
-        .runsSince(at - 7 * 86_400_000)
-        .catch(() => undefined);
-      if (runs) {
-        tickets.push({ key, runs });
+    const readRuns = async (key: string) => {
+      try {
+        const runs = await this.env.TICKET.getByName(key).runsSince(
+          at - 7 * 86_400_000
+        );
+        return { key, runs };
+      } catch {
+        return null;
+      }
+    };
+    for await (const ticket of inOrder(ticketKeys, readRuns)) {
+      if (ticket) {
+        tickets.push(ticket);
       }
     }
     const report = evaluate(at, total, tickets);
@@ -139,7 +148,8 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     const checkedIn = await this.ctx.storage.get<string>(CHECKED_IN_KEY);
     if (checkedIn === undefined || today > checkedIn) {
       await withRolloverMonitor(async () => {
-        if (today > (await this.#load()).dayKey) {
+        const loaded = await this.#load();
+        if (today > loaded.dayKey) {
           await this.#apply(
             { kind: "day_rollover", dayKey: today },
             { schedule: false }
@@ -153,11 +163,17 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     const outbox =
       (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
     const undelivered: CapacityGrant[] = [];
-    for (const grant of outbox) {
+    const deliver = async (grant: CapacityGrant) => {
       try {
         await this.env.TICKET.getByName(grant.ticketKey).capacityGranted(grant);
+        return null;
       } catch {
-        undelivered.push(grant);
+        return grant;
+      }
+    };
+    for await (const failed of inOrder(outbox, deliver)) {
+      if (failed) {
+        undelivered.push(failed);
       }
     }
     await this.ctx.storage.transaction(async (txn) => {
@@ -175,13 +191,16 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       // Delivery may have run past midnight; then the new day and its check-in start now.
       const dayChanged =
         (await txn.get<string>(CHECKED_IN_KEY)) !== utcDay(Date.now());
-      await txn.setAlarm(
-        remaining.length > 0
-          ? Date.now() + RETRY_GRANT_AFTER_MS
-          : dayChanged
-            ? Date.now()
-            : nextUtcMidnight(Date.now())
-      );
+      const nextAlarm = () => {
+        if (remaining.length > 0) {
+          return Date.now() + RETRY_GRANT_AFTER_MS;
+        }
+        if (dayChanged) {
+          return Date.now();
+        }
+        return nextUtcMidnight(Date.now());
+      };
+      await txn.setAlarm(nextAlarm());
     });
   }
 

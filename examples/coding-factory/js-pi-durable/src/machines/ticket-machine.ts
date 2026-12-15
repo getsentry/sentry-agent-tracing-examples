@@ -1,5 +1,9 @@
 import { formatMicrosToUsd } from "../core/factory-config.ts";
-import { addUsdMicros, ZERO_USD_MICROS } from "../core/factory-types.ts";
+import {
+  addUsdMicros,
+  asUsdMicros,
+  ZERO_USD_MICROS,
+} from "../core/factory-types.ts";
 import type {
   CapacityRequestId,
   CommandId,
@@ -8,6 +12,7 @@ import type {
   TicketKey,
   UsdMicros,
 } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import type { CapacityCommand, CapacityRequest } from "./capacity-machine.ts";
 import {
   formatCapacityRequestId,
@@ -98,7 +103,7 @@ export type ResumableCommandSpec =
   | { readonly kind: "delete_branch"; readonly commandId?: CommandId };
 
 /** Default per-attempt spend budget ($5 in microdollars) matching PRD section 8. */
-export const DEFAULT_TICKET_BUDGET_MICROS = 5_000_000 as UsdMicros;
+export const DEFAULT_TICKET_BUDGET_MICROS = asUsdMicros(5_000_000);
 
 /** Persistent JSON-serializable state for one Ticket Durable Object. */
 export interface TicketState {
@@ -247,10 +252,10 @@ export type AgentCostEstimates = Readonly<
 
 /** Default starting spend estimates (microdollars) before span averages exist. */
 export const DEFAULT_AGENT_COST_ESTIMATES: AgentCostEstimates = {
-  triager: 100_000 as UsdMicros,
-  fixer: 1_500_000 as UsdMicros,
-  reviewer: 400_000 as UsdMicros,
-  sandbox: 50_000 as UsdMicros,
+  triager: asUsdMicros(100_000),
+  fixer: asUsdMicros(1_500_000),
+  reviewer: asUsdMicros(400_000),
+  sandbox: asUsdMicros(50_000),
 };
 
 /** Idempotent side-effect commands emitted by the Ticket state machine (PRD sections 6.1, 6.6, 6.7). */
@@ -394,38 +399,50 @@ export type TicketCommand =
     };
 
 /** Creates the initial unstarted state for a ticket key. */
-export function createInitialTicketState(
+export const createInitialTicketState = (
   ticketKey: TicketKey,
   options?: { readonly budgetLimitMicros?: UsdMicros }
-): TicketState {
-  return {
-    kind: "none",
-    ticketKey,
-    attempt: 0,
-    commandSeq: 0,
-    hasSlot: false,
-    hasOpenPr: false,
-    hasBranch: false,
-    sandboxActive: false,
-    pendingStopSandboxAfterPush: false,
-    budgetLimitMicros:
-      options?.budgetLimitMicros ?? DEFAULT_TICKET_BUDGET_MICROS,
-    budgetSpentMicros: ZERO_USD_MICROS,
-    lastFixRound: 0,
-  };
-}
+): TicketState => ({
+  kind: "none",
+  ticketKey,
+  attempt: 0,
+  commandSeq: 0,
+  hasSlot: false,
+  hasOpenPr: false,
+  hasBranch: false,
+  sandboxActive: false,
+  pendingStopSandboxAfterPush: false,
+  budgetLimitMicros: options?.budgetLimitMicros ?? DEFAULT_TICKET_BUDGET_MICROS,
+  budgetSpentMicros: ZERO_USD_MICROS,
+  lastFixRound: 0,
+});
 
-function isMoneyCommandKind(kind: TicketCommand["kind"]): boolean {
-  return (
-    kind === "settle_capacity" ||
-    kind === "release_capacity" ||
-    kind === "release_slot" ||
-    kind === "cancel_capacity_request" ||
-    kind === "collect_capacity"
-  );
-}
+const isMoneyCommandKind = (kind: TicketCommand["kind"]): boolean =>
+  kind === "settle_capacity" ||
+  kind === "release_capacity" ||
+  kind === "release_slot" ||
+  kind === "cancel_capacity_request" ||
+  kind === "collect_capacity";
 
-function isPaidCommand(command: TicketCommand): command is Extract<
+export type CapacityOperation = Extract<
+  TicketCommand,
+  {
+    kind:
+      | "request_capacity"
+      | "settle_capacity"
+      | "release_capacity"
+      | "release_slot"
+      | "cancel_capacity_request"
+      | "collect_capacity";
+  }
+>;
+export const isCapacityOperation = (
+  command: TicketCommand
+): command is CapacityOperation =>
+  command.kind === "request_capacity" || isMoneyCommandKind(command.kind);
+const isPaidCommand = (
+  command: TicketCommand
+): command is Extract<
   TicketCommand,
   { readonly reservationId: CapacityRequestId }
 > &
@@ -438,20 +455,15 @@ function isPaidCommand(command: TicketCommand): command is Extract<
         | "run_reviewer"
         | "start_sandbox";
     }
-  > {
-  return (
-    command.kind === "run_triager" ||
-    command.kind === "run_fixer" ||
-    command.kind === "run_reviewer" ||
-    command.kind === "start_sandbox"
-  );
-}
+  > =>
+  command.kind === "run_triager" ||
+  command.kind === "run_fixer" ||
+  command.kind === "run_reviewer" ||
+  command.kind === "start_sandbox";
 
-function nextSeq(state: TicketState): number {
-  return state.commandSeq + 1;
-}
+const nextSeq = (state: TicketState): number => state.commandSeq + 1;
 
-function buildCapacityWaitTransition(
+const buildCapacityWaitTransition = (
   baseState: TicketState,
   options: {
     readonly waitingFor: "triage" | "slot_and_spend" | "mid_step";
@@ -464,7 +476,7 @@ function buildCapacityWaitTransition(
     readonly needsSlotOnGrant?: boolean;
     readonly extraCommands?: readonly TicketCommand[];
   }
-): MachineTransition<TicketState, TicketCommand> {
+): MachineTransition<TicketState, TicketCommand> => {
   const seq = nextSeq(baseState);
   const requestId = formatCapacityRequestId(
     baseState.ticketKey,
@@ -506,34 +518,31 @@ function buildCapacityWaitTransition(
     },
     commands: [...(options.extraCommands ?? []), requestCommand],
   };
-}
+};
 
-function matchesActiveRepo(
+const matchesActiveRepo = (
   state: TicketState,
   repo: string | undefined
-): boolean {
-  return !state.targetRepo || !repo || state.targetRepo === repo;
-}
+): boolean =>
+  !hasText(state.targetRepo) || !hasText(repo) || state.targetRepo === repo;
 
-function formatPrIdentityKey(
+const formatPrIdentityKey = (
   repo: string | undefined,
   prNumber: number
-): string {
-  return `${repo ?? ""}:${prNumber}`;
-}
+): string => `${repo ?? ""}:${prNumber}`;
 
-function matchesActiveCommit(
+const matchesActiveCommit = (
   state: TicketState,
   headSha: string | undefined
-): boolean {
-  if (!state.lastCommitSha) {
+): boolean => {
+  if (!hasText(state.lastCommitSha)) {
     return true;
   }
   return headSha !== undefined && headSha === state.lastCommitSha;
-}
+};
 
-function hasUnfulfilledCapacityRequest(state: TicketState): boolean {
-  return Boolean(
+const hasUnfulfilledCapacityRequest = (state: TicketState): boolean =>
+  Boolean(
     state.pendingCapacityRequestId &&
     !(
       state.queuedAfterCleanup?.event.kind === "capacity_granted" &&
@@ -541,47 +550,53 @@ function hasUnfulfilledCapacityRequest(state: TicketState): boolean {
         state.pendingCapacityRequestId
     )
   );
-}
 
-function needsReconcileForUnconfirmedPr(state: TicketState): boolean {
-  return (
-    !state.hasOpenPr &&
-    state.prNumber === undefined &&
-    Boolean(state.unconfirmedPriorPr) &&
-    (state.kind === "pr_open" || Boolean(state.prOpenPending))
-  );
-}
+const needsReconcileForUnconfirmedPr = (state: TicketState): boolean =>
+  !state.hasOpenPr &&
+  state.prNumber === undefined &&
+  Boolean(state.unconfirmedPriorPr) &&
+  (state.kind === "pr_open" || Boolean(state.prOpenPending));
 
-function matchesActivePr(
+const isRetiredPr = (
   state: TicketState,
-  event: { readonly prNumber?: number; readonly repo?: string },
-  options?: { readonly allowPendingOpenPr?: boolean }
-): boolean {
-  if (!matchesActiveRepo(state, event.repo)) {
-    return false;
-  }
+  event: { readonly prNumber?: number; readonly repo?: string }
+): boolean => {
   if (event.prNumber !== undefined) {
     const effectiveRepo = event.repo ?? state.targetRepo;
     const exactKey = formatPrIdentityKey(effectiveRepo, event.prNumber);
     const bareKey = formatPrIdentityKey(undefined, event.prNumber);
     if (
-      state.retiredPrKeys?.includes(exactKey) ||
-      (!effectiveRepo &&
+      state.retiredPrKeys?.includes(exactKey) === true ||
+      (!hasText(effectiveRepo) &&
         state.retiredPrKeys?.some((key) =>
           key.endsWith(`:${event.prNumber}`)
-        )) ||
-      (effectiveRepo &&
-        !state.targetRepo &&
-        state.retiredPrKeys?.includes(bareKey))
+        ) === true) ||
+      (hasText(effectiveRepo) &&
+        !hasText(state.targetRepo) &&
+        state.retiredPrKeys?.includes(bareKey) === true)
     ) {
-      return false;
+      return true;
     }
+  }
+  return false;
+};
+
+const matchesActivePr = (
+  state: TicketState,
+  event: { readonly prNumber?: number; readonly repo?: string },
+  options?: { readonly allowPendingOpenPr?: boolean }
+): boolean => {
+  if (!matchesActiveRepo(state, event.repo)) {
+    return false;
+  }
+  if (isRetiredPr(state, event)) {
+    return false;
   }
   const hasPr =
     state.hasOpenPr ||
     (Boolean(options?.allowPendingOpenPr) &&
       (state.kind === "pr_open" || Boolean(state.prOpenPending)) &&
-      !state.unconfirmedPriorPr);
+      state.unconfirmedPriorPr !== true);
   if (!hasPr) {
     return false;
   }
@@ -592,26 +607,26 @@ function matchesActivePr(
     return false;
   }
   return true;
-}
+};
 
-function appendRetiredPrKey(
+const appendRetiredPrKey = (
   existing: readonly string[] | undefined,
   repo: string | undefined,
   prNumber: number | undefined
-): readonly string[] | undefined {
+): readonly string[] | undefined => {
   if (prNumber === undefined) {
     return existing;
   }
   const key = formatPrIdentityKey(repo, prNumber);
-  if (existing?.includes(key)) {
+  if (existing?.includes(key) === true) {
     return existing;
   }
   return existing ? [...existing, key] : [key];
-}
+};
 
-function collectPendingCleanupSpecs(
+const collectPendingCleanupSpecs = (
   state: TicketState
-): readonly ResumableCommandSpec[] {
+): readonly ResumableCommandSpec[] => {
   const specs: ResumableCommandSpec[] = [];
   if (state.stoppedAt) {
     specs.push(state.stoppedAt);
@@ -620,15 +635,45 @@ function collectPendingCleanupSpecs(
     specs.push(...state.deferredResumeCommands);
   }
   return specs;
-}
+};
 
-function isCleanupCommandKind(kind: TicketCommand["kind"]): boolean {
-  return (
-    kind === "stop_sandbox" || kind === "close_pr" || kind === "delete_branch"
-  );
-}
+const isCleanupCommandKind = (kind: string): boolean =>
+  kind === "stop_sandbox" || kind === "close_pr" || kind === "delete_branch";
 
-function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
+const stoppedFixCommand = (state: TicketState): ResumableCommandSpec => {
+  const { fixLoop } = state;
+  if (fixLoop?.kind === "reviewing") {
+    return {
+      kind: "run_reviewer",
+      commitSha: fixLoop.commitSha,
+      round: fixLoop.round,
+    };
+  }
+  if (fixLoop?.kind === "pushing") {
+    return {
+      kind: "push_branch",
+      commitSha: fixLoop.commitSha,
+      round: fixLoop.round,
+      ...(state.afterPush
+        ? {
+            afterPush: state.afterPush.next,
+            afterPushFixLoop: state.afterPush.fixLoop,
+          }
+        : {}),
+    };
+  }
+  return {
+    kind: "run_fixer",
+    goal:
+      fixLoop?.kind === "writing"
+        ? fixLoop.goal
+        : (state.triageVerdict ?? "fix"),
+    round: fixLoop?.round ?? Math.max(1, state.lastFixRound),
+    review: fixLoop?.kind === "writing" ? fixLoop.feedback : undefined,
+  };
+};
+
+const buildStoppedAtFromState = (state: TicketState): ResumableCommandSpec => {
   if (state.kind === "fixing" && state.afterSandbox) {
     return state.afterSandbox;
   }
@@ -639,9 +684,6 @@ function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
   }
   switch (state.kind) {
     case "waiting": {
-      if (state.waitingFor === "triage") {
-        return { kind: "triage_gather_and_run" };
-      }
       if (state.waitingFor === "slot_and_spend") {
         return {
           kind: "claim_and_fix",
@@ -655,36 +697,7 @@ function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
       return { kind: "run_triager" };
     }
     case "fixing": {
-      const fixLoop = state.fixLoop;
-      if (fixLoop?.kind === "reviewing") {
-        return {
-          kind: "run_reviewer",
-          commitSha: fixLoop.commitSha,
-          round: fixLoop.round,
-        };
-      }
-      if (fixLoop?.kind === "pushing") {
-        return {
-          kind: "push_branch",
-          commitSha: fixLoop.commitSha,
-          round: fixLoop.round,
-          ...(state.afterPush
-            ? {
-                afterPush: state.afterPush.next,
-                afterPushFixLoop: state.afterPush.fixLoop,
-              }
-            : {}),
-        };
-      }
-      return {
-        kind: "run_fixer",
-        goal:
-          fixLoop?.kind === "writing"
-            ? fixLoop.goal
-            : (state.triageVerdict ?? "fix"),
-        round: fixLoop?.round ?? Math.max(1, state.lastFixRound),
-        review: fixLoop?.kind === "writing" ? fixLoop.feedback : undefined,
-      };
+      return stoppedFixCommand(state);
     }
     case "pr_open": {
       return {
@@ -702,13 +715,19 @@ function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
     case "abandoned": {
       return { kind: "close_pr" };
     }
-    default: {
+    case "merged":
+    case "none":
+    case "resolved":
+    case "stuck": {
       return { kind: "triage_gather_and_run" };
     }
+    default: {
+      throw new Error("Unexpected command or state");
+    }
   }
-}
+};
 
-function computeResumeTarget(state: TicketState): TicketResumeStateKind {
+const computeResumeTarget = (state: TicketState): TicketResumeStateKind => {
   if (state.kind === "waiting") {
     if (state.waitingFor === "triage") {
       return "waiting_triage";
@@ -718,14 +737,20 @@ function computeResumeTarget(state: TicketState): TicketResumeStateKind {
     }
     return state.resumeState ?? "fixing";
   }
-  return state.kind as TicketResumeStateKind;
-}
+  if (state.kind === "stuck") {
+    return state.resumeState ?? "fixing";
+  }
+  if (state.kind === "none") {
+    return "waiting_triage";
+  }
+  return state.kind;
+};
 
-function withHint(
+const withHint = (
   spec: ResumableCommandSpec,
   hint: string | undefined
-): ResumableCommandSpec {
-  if (!hint) {
+): ResumableCommandSpec => {
+  if (!hasText(hint)) {
     return spec;
   }
   if (spec.kind === "push_branch" && spec.afterPush) {
@@ -740,21 +765,9 @@ function withHint(
     return { ...spec, hint };
   }
   return spec;
-}
+};
 
-function transitionToStuck(
-  state: TicketState,
-  reason: string,
-  noteBody: string,
-  options: {
-    readonly failedCommand?: ResumableCommandSpec;
-    readonly pushBranchIfPresent?: boolean;
-    readonly overrideResumeState?: TicketResumeStateKind;
-    readonly overrideStoppedAt?: ResumableCommandSpec;
-    readonly overrideStoppedFixLoop?: FixLoopState;
-  }
-): MachineTransition<TicketState, TicketCommand> {
-  let seq = nextSeq(state);
+const releasePendingCapacity = (state: TicketState): TicketCommand[] => {
   const commands: TicketCommand[] = [];
 
   if (hasUnfulfilledCapacityRequest(state) && state.pendingCapacityRequestId) {
@@ -775,19 +788,39 @@ function transitionToStuck(
       reservationId: state.pendingTriager.reservationId,
     });
   }
+  return commands;
+};
+const transitionToStuck = (
+  state: TicketState,
+  reason: string,
+  noteBody: string,
+  options: {
+    readonly failedCommand?: ResumableCommandSpec;
+    readonly pushBranchIfPresent?: boolean;
+    readonly overrideResumeState?: TicketResumeStateKind;
+    readonly overrideStoppedAt?: ResumableCommandSpec;
+    readonly overrideStoppedFixLoop?: FixLoopState;
+  }
+): MachineTransition<TicketState, TicketCommand> => {
+  let seq = nextSeq(state);
+  const allocSeq = () => {
+    const current = seq;
+    seq += 1;
+    return current;
+  };
+  const commands = releasePendingCapacity(state);
 
   const commitToPush =
     state.fixLoop?.kind === "pushing" || state.fixLoop?.kind === "reviewing"
       ? state.fixLoop.commitSha
       : state.lastCommitSha;
   const shouldPushBeforeStop = Boolean(
-    options.pushBranchIfPresent &&
+    options.pushBranchIfPresent === true &&
     state.sandboxActive &&
     (state.hasBranch || commitToPush)
   );
-  const keepSandboxForFailedPush = Boolean(
-    state.sandboxActive && options.failedCommand?.kind === "push_branch"
-  );
+  const keepSandboxForFailedPush =
+    state.sandboxActive && options.failedCommand?.kind === "push_branch";
   if (shouldPushBeforeStop) {
     // Wait for push acknowledgement before stopping the sandbox container (disk is lost on stop).
     commands.push({
@@ -796,7 +829,7 @@ function transitionToStuck(
         state.ticketKey,
         state.attempt,
         "push_stuck",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
       commitSha: commitToPush,
@@ -810,7 +843,7 @@ function transitionToStuck(
         state.ticketKey,
         state.attempt,
         "stop_sandbox",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
     });
@@ -840,30 +873,39 @@ function transitionToStuck(
     body: noteBody,
   });
 
-  const stoppedFixLoop =
-    options.overrideStoppedFixLoop ??
-    (state.kind === "fixing"
-      ? state.fixLoop
-      : state.kind === "waiting"
-        ? state.stoppedFixLoop
-        : undefined);
-  const preserveWaitingWorkAcrossStopFailure = Boolean(
-    options.failedCommand?.kind === "stop_sandbox" &&
-    state.kind === "waiting" &&
-    state.stoppedAt
-  );
-  const nextStoppedAt = preserveWaitingWorkAcrossStopFailure
-    ? state.stoppedAt!
-    : (options.overrideStoppedAt ??
-      options.failedCommand ??
-      buildStoppedAtFromState(state));
-  const nextDeferred = preserveWaitingWorkAcrossStopFailure
-    ? appendDeferredSpec(
-        state.deferredResumeCommands,
-        options.failedCommand,
-        nextStoppedAt
-      )
-    : state.deferredResumeCommands;
+  const continuation = () => {
+    const stoppedLoop = () => {
+      if (state.kind === "fixing") {
+        return state.fixLoop;
+      }
+      return state.kind === "waiting" ? state.stoppedFixLoop : undefined;
+    };
+    const stoppedFixLoop = options.overrideStoppedFixLoop ?? stoppedLoop();
+    const preserveWaitingWorkAcrossStopFailure = Boolean(
+      options.failedCommand?.kind === "stop_sandbox" &&
+      state.kind === "waiting" &&
+      state.stoppedAt
+    );
+    const nextStoppedAt =
+      preserveWaitingWorkAcrossStopFailure && state.stoppedAt
+        ? state.stoppedAt
+        : (options.overrideStoppedAt ??
+          options.failedCommand ??
+          buildStoppedAtFromState(state));
+    const nextDeferred = preserveWaitingWorkAcrossStopFailure
+      ? appendDeferredSpec(
+          state.deferredResumeCommands,
+          options.failedCommand,
+          nextStoppedAt
+        )
+      : state.deferredResumeCommands;
+    return { nextStoppedAt, nextDeferred, stoppedFixLoop };
+  };
+  const {
+    nextStoppedAt: resumeAt,
+    nextDeferred: deferred,
+    stoppedFixLoop: savedLoop,
+  } = continuation();
 
   return {
     next: {
@@ -873,8 +915,7 @@ function transitionToStuck(
       hasSlot: nextHasSlot,
       slotGrantId: nextSlotGrantId,
       hasBranch: state.hasBranch,
-      sandboxActive:
-        shouldPushBeforeStop || keepSandboxForFailedPush ? true : false,
+      sandboxActive: shouldPushBeforeStop || keepSandboxForFailedPush,
       pendingStopSandboxAfterPush: shouldPushBeforeStop,
       pendingCapacityRequestId: undefined,
       pendingTriager: undefined,
@@ -885,44 +926,32 @@ function transitionToStuck(
       needsSlotOnGrant: undefined,
       afterSandbox: undefined,
       queuedAfterCleanup: undefined,
-      deferredResumeCommands: nextDeferred,
+      deferredResumeCommands: deferred,
       resumeState: options.overrideResumeState ?? computeResumeTarget(state),
-      stoppedAt: nextStoppedAt,
-      stoppedFixLoop,
+      stoppedAt: resumeAt,
+      stoppedFixLoop: savedLoop,
       stuckReason: reason,
     },
     commands,
   };
-}
+};
 
-function transitionToAbandoned(
+const hasPrToClose = (state: TicketState) =>
+  state.hasOpenPr || state.kind === "pr_open" || state.prOpenPending === true;
+const transitionToAbandoned = (
   state: TicketState,
   noteBody?: string,
   eventPrNumber?: number,
   eventRepo?: string
-): MachineTransition<TicketState, TicketCommand> {
+): MachineTransition<TicketState, TicketCommand> => {
   let seq = nextSeq(state);
-  const allocSeq = () => seq++;
-  const commands: TicketCommand[] = [];
+  const allocSeq = () => {
+    const current = seq;
+    seq += 1;
+    return current;
+  };
 
-  if (hasUnfulfilledCapacityRequest(state) && state.pendingCapacityRequestId) {
-    commands.push({
-      kind: "cancel_capacity_request",
-      commandId: formatMoneyCommandId(state.pendingCapacityRequestId, "cancel"),
-      requestId: state.pendingCapacityRequestId,
-    });
-  }
-
-  if (state.pendingTriager) {
-    commands.push({
-      kind: "release_capacity",
-      commandId: formatMoneyCommandId(
-        state.pendingTriager.reservationId,
-        "release"
-      ),
-      reservationId: state.pendingTriager.reservationId,
-    });
-  }
+  const commands = releasePendingCapacity(state);
 
   if (state.sandboxActive) {
     commands.push({
@@ -931,20 +960,20 @@ function transitionToAbandoned(
         state.ticketKey,
         state.attempt,
         "stop_sandbox",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
     });
   }
 
-  if (state.hasOpenPr || state.kind === "pr_open" || state.prOpenPending) {
+  if (hasPrToClose(state)) {
     commands.push({
       kind: "close_pr",
       commandId: formatTicketCommandId(
         state.ticketKey,
         state.attempt,
         "close_pr",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
     });
@@ -958,14 +987,14 @@ function transitionToAbandoned(
     });
   }
 
-  if (state.hasBranch || state.branchMayExist) {
+  if (state.hasBranch || state.branchMayExist === true) {
     commands.push({
       kind: "delete_branch",
       commandId: formatTicketCommandId(
         state.ticketKey,
         state.attempt,
         "delete_branch",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
     });
@@ -974,9 +1003,7 @@ function transitionToAbandoned(
   // Re-emit unacknowledged cleanup captured across stuck/waiting transitions.
   for (const spec of collectPendingCleanupSpecs(state)) {
     if (
-      (spec.kind === "stop_sandbox" ||
-        spec.kind === "close_pr" ||
-        spec.kind === "delete_branch") &&
+      isCleanupCommandKind(spec.kind) &&
       !commands.some((cmd) => cmd.kind === spec.kind)
     ) {
       const cmd = specToDirectCommand(state, spec, "note_abandoned", allocSeq);
@@ -986,14 +1013,14 @@ function transitionToAbandoned(
     }
   }
 
-  if (noteBody) {
+  if (hasText(noteBody)) {
     commands.push({
       kind: "note_issue",
       commandId: formatTicketCommandId(
         state.ticketKey,
         state.attempt,
         "note_abandoned",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
       body: noteBody,
@@ -1016,7 +1043,9 @@ function transitionToAbandoned(
       prOpenPending: false,
       openPrDispatchedUnconfirmed: false,
       unconfirmedPriorPr:
-        state.unconfirmedPriorPr || abandonedUnconfirmedPr || undefined,
+        state.unconfirmedPriorPr === true ||
+        abandonedUnconfirmedPr ||
+        undefined,
       prNumber: undefined,
       retiredPrKeys: appendRetiredPrKey(
         state.retiredPrKeys,
@@ -1045,15 +1074,20 @@ function transitionToAbandoned(
     },
     commands,
   };
-}
+};
 
-function transitionToMerged(
+const transitionToMerged = (
   state: TicketState,
   eventPrNumber?: number,
   eventRepo?: string
-): MachineTransition<TicketState, TicketCommand> {
+): MachineTransition<TicketState, TicketCommand> => {
   let seq = nextSeq(state);
-  const allocSeq = () => seq++;
+  const allocSeq = () => {
+    const current = seq;
+    seq += 1;
+    return current;
+  };
+
   const commands: TicketCommand[] = [];
 
   if (state.sandboxActive) {
@@ -1063,7 +1097,7 @@ function transitionToMerged(
         state.ticketKey,
         state.attempt,
         "stop_sandbox",
-        seq++
+        allocSeq()
       ),
       ticketKey: state.ticketKey,
     });
@@ -1149,13 +1183,13 @@ function transitionToMerged(
     },
     commands,
   };
-}
+};
 
-function startNewAttemptTriage(
+const startNewAttemptTriage = (
   state: TicketState,
   estimates: AgentCostEstimates,
   previousFixContext?: string
-): MachineTransition<TicketState, TicketCommand> {
+): MachineTransition<TicketState, TicketCommand> => {
   const freshBase: TicketState = {
     kind: "waiting",
     ticketKey: state.ticketKey,
@@ -1195,12 +1229,12 @@ function startNewAttemptTriage(
     needsSlot: false,
     estimatedMicros: estimates.triager,
   });
-}
+};
 
-function isSameResumableSpec(
+const isSameResumableSpec = (
   a: ResumableCommandSpec,
   b: ResumableCommandSpec
-): boolean {
+): boolean => {
   if (a.kind !== b.kind) {
     return false;
   }
@@ -1208,13 +1242,13 @@ function isSameResumableSpec(
     return a.commandId === b.commandId;
   }
   return true;
-}
+};
 
-function appendDeferredSpec(
+const appendDeferredSpec = (
   existing: readonly ResumableCommandSpec[] | undefined,
   candidate: ResumableCommandSpec | undefined,
   primary: ResumableCommandSpec | undefined
-): readonly ResumableCommandSpec[] | undefined {
+): readonly ResumableCommandSpec[] | undefined => {
   if (!candidate) {
     return existing;
   }
@@ -1230,37 +1264,33 @@ function appendDeferredSpec(
   }
   if (
     "commandId" in candidate &&
-    candidate.commandId?.includes(":note_stuck:")
+    candidate.commandId?.includes(":note_stuck:") === true
   ) {
     return existing;
   }
   if (primary && isSameResumableSpec(candidate, primary)) {
     return existing;
   }
-  if (existing?.some((item) => isSameResumableSpec(item, candidate))) {
+  if (existing?.some((item) => isSameResumableSpec(item, candidate)) === true) {
     return existing;
   }
   return existing ? [...existing, candidate] : [candidate];
-}
+};
 
-function specToDirectCommand(
+const specToDirectCommand = (
   state: TicketState,
   spec: ResumableCommandSpec,
   fallbackNoteTag: string,
   allocateSeq: () => number
-): TicketCommand | undefined {
+): TicketCommand | undefined => {
+  const directId = (existing: CommandId | undefined, tag: string) =>
+    existing ??
+    formatTicketCommandId(state.ticketKey, state.attempt, tag, allocateSeq());
   switch (spec.kind) {
     case "open_pr": {
       return {
         kind: "open_pr",
-        commandId:
-          spec.commandId ??
-          formatTicketCommandId(
-            state.ticketKey,
-            state.attempt,
-            "open_pr",
-            allocateSeq()
-          ),
+        commandId: directId(spec.commandId, "open_pr"),
         ticketKey: state.ticketKey,
         prTitle: spec.prTitle || (state.prTitle ?? `Fixes ${state.ticketKey}`),
         prSummary: spec.prSummary || (state.prSummary ?? "Automated fix"),
@@ -1269,14 +1299,7 @@ function specToDirectCommand(
     case "note_issue": {
       return {
         kind: "note_issue",
-        commandId:
-          spec.commandId ??
-          formatTicketCommandId(
-            state.ticketKey,
-            state.attempt,
-            fallbackNoteTag,
-            allocateSeq()
-          ),
+        commandId: directId(spec.commandId, fallbackNoteTag),
         ticketKey: state.ticketKey,
         body: spec.body,
       };
@@ -1284,71 +1307,52 @@ function specToDirectCommand(
     case "claim_issue": {
       return {
         kind: "claim_issue",
-        commandId:
-          spec.commandId ??
-          formatTicketCommandId(
-            state.ticketKey,
-            state.attempt,
-            "claim",
-            allocateSeq()
-          ),
+        commandId: directId(spec.commandId, "claim"),
         ticketKey: state.ticketKey,
       };
     }
     case "close_pr": {
       return {
         kind: "close_pr",
-        commandId:
-          spec.commandId ??
-          formatTicketCommandId(
-            state.ticketKey,
-            state.attempt,
-            "close_pr",
-            allocateSeq()
-          ),
+        commandId: directId(spec.commandId, "close_pr"),
         ticketKey: state.ticketKey,
       };
     }
     case "delete_branch": {
       return {
         kind: "delete_branch",
-        commandId:
-          spec.commandId ??
-          formatTicketCommandId(
-            state.ticketKey,
-            state.attempt,
-            "delete_branch",
-            allocateSeq()
-          ),
+        commandId: directId(spec.commandId, "delete_branch"),
         ticketKey: state.ticketKey,
       };
     }
     case "stop_sandbox": {
       return {
         kind: "stop_sandbox",
-        commandId:
-          spec.commandId ??
-          formatTicketCommandId(
-            state.ticketKey,
-            state.attempt,
-            "stop_sandbox",
-            allocateSeq()
-          ),
+        commandId: directId(spec.commandId, "stop_sandbox"),
         ticketKey: state.ticketKey,
       };
     }
-    default: {
+    case "claim_and_fix":
+    case "push_branch":
+    case "run_fixer":
+    case "run_reviewer":
+    case "run_triager":
+    case "start_sandbox":
+    case "triage_gather_and_run": {
       return undefined;
     }
+    default: {
+      throw new Error("Unexpected command or state");
+    }
   }
-}
+};
 
-function appendDeferredDirectCommands(
+const appendDeferredDirectCommands = (
   state: TicketState,
   commands: TicketCommand[],
   fallbackNoteTag: string,
   allocateSeq: () => number
-): void {
+): void => {
   const seenIds = new Set(commands.map((cmd) => cmd.commandId));
   for (const spec of state.deferredResumeCommands ?? []) {
     if (spec.kind === "open_pr" && state.hasOpenPr) {
@@ -1360,21 +1364,25 @@ function appendDeferredDirectCommands(
       commands.push(cmd);
     }
   }
-}
+};
 
-function executeResumedCommand(
+const executeResumedCommand = (
   state: TicketState,
   resumeState: TicketResumeStateKind,
   stoppedAt: ResumableCommandSpec,
   reservationId: CapacityRequestId | undefined,
   slotGrantId: CapacityRequestId | undefined
-): MachineTransition<TicketState, TicketCommand> {
+): MachineTransition<TicketState, TicketCommand> => {
   let seq = nextSeq(state);
+  const allocSeq = () => {
+    const current = seq;
+    seq += 1;
+    return current;
+  };
   const commands: TicketCommand[] = [];
-  const nextHasSlot = state.needsSlotOnGrant ? true : state.hasSlot;
-  const nextSlotGrantId = state.needsSlotOnGrant
-    ? slotGrantId
-    : state.slotGrantId;
+  const nextHasSlot = state.needsSlotOnGrant === true ? true : state.hasSlot;
+  const nextSlotGrantId =
+    state.needsSlotOnGrant === true ? slotGrantId : state.slotGrantId;
 
   if (resumeState === "triaging") {
     if (!reservationId) {
@@ -1438,7 +1446,7 @@ function executeResumedCommand(
     };
   }
 
-  if (resumeState === "fixing") {
+  const resumeFix = (): MachineTransition<TicketState, TicketCommand> => {
     const goal = state.triageVerdict ?? "fix";
     const fallbackLoop = createFixLoopState(
       goal,
@@ -1446,30 +1454,32 @@ function executeResumedCommand(
     );
     const resumedLoop = state.stoppedFixLoop ?? fallbackLoop;
 
-    if (stoppedAt.kind === "start_sandbox") {
+    const restartSandbox = (
+      spec: Extract<ResumableCommandSpec, { kind: "start_sandbox" }>
+    ): MachineTransition<TicketState, TicketCommand> => {
       if (!reservationId) {
         throw new Error(
           `Missing reservationId when starting sandbox for ticket ${state.ticketKey}`
         );
       }
       const afterSandboxSpec: ResumableCommandSpec =
-        stoppedAt.next.kind === "claim_and_fix"
+        spec.next.kind === "claim_and_fix"
           ? {
               kind: "run_fixer",
-              goal: stoppedAt.next.goal,
-              round: stoppedAt.next.round,
-              hint: stoppedAt.next.hint,
+              goal: spec.next.goal,
+              round: spec.next.round,
+              hint: spec.next.hint,
             }
-          : stoppedAt.next;
+          : spec.next;
 
-      if (stoppedAt.next.kind === "claim_and_fix") {
+      if (spec.next.kind === "claim_and_fix") {
         commands.push({
           kind: "claim_issue",
           commandId: formatTicketCommandId(
             state.ticketKey,
             state.attempt,
             "claim",
-            seq++
+            allocSeq()
           ),
           ticketKey: state.ticketKey,
         });
@@ -1513,87 +1523,97 @@ function executeResumedCommand(
         },
         commands,
       };
+    };
+
+    if (stoppedAt.kind === "start_sandbox") {
+      return restartSandbox(stoppedAt);
     }
 
-    if (stoppedAt.kind === "push_branch") {
-      commands.push({
-        kind: "push_branch",
-        commandId: stoppedAt.afterPush
-          ? formatTicketCommandId(
-              state.ticketKey,
-              state.attempt,
-              "push_resume",
-              seq
-            )
-          : formatTicketCommandId(
-              state.ticketKey,
-              state.attempt,
-              "push",
-              stoppedAt.round
-            ),
-        ticketKey: state.ticketKey,
-        commitSha: stoppedAt.commitSha,
-        round: stoppedAt.round,
-        purpose: "round",
-      });
-    } else if (stoppedAt.kind === "run_reviewer") {
-      if (!reservationId) {
-        throw new Error(
-          `Missing reservationId when resuming reviewer for ticket ${state.ticketKey}`
-        );
-      }
-      commands.push({
-        kind: "run_reviewer",
-        commandId: formatTicketCommandId(
-          state.ticketKey,
-          state.attempt,
-          "reviewer",
-          stoppedAt.round
-        ),
-        reservationId,
-        ticketKey: state.ticketKey,
-        attempt: state.attempt,
-        deliveryId: state.triggerDeliveryId,
-        commitSha: stoppedAt.commitSha,
-        round: stoppedAt.round,
-        hint: stoppedAt.hint,
-      });
-    } else {
-      if (!reservationId) {
-        throw new Error(
-          `Missing reservationId when resuming fixer for ticket ${state.ticketKey}`
-        );
-      }
-      const round =
-        stoppedAt.kind === "run_fixer" || stoppedAt.kind === "claim_and_fix"
-          ? stoppedAt.round
-          : resumedLoop.round;
-      commands.push({
-        kind: "run_fixer",
-        commandId: formatTicketCommandId(
-          state.ticketKey,
-          state.attempt,
-          "fixer",
-          round
-        ),
-        reservationId,
-        ticketKey: state.ticketKey,
-        attempt: state.attempt,
-        deliveryId: state.triggerDeliveryId,
-        goal:
+    const resumeFixStep = (): void => {
+      if (stoppedAt.kind === "push_branch") {
+        commands.push({
+          kind: "push_branch",
+          commandId: stoppedAt.afterPush
+            ? formatTicketCommandId(
+                state.ticketKey,
+                state.attempt,
+                "push_resume",
+                seq
+              )
+            : formatTicketCommandId(
+                state.ticketKey,
+                state.attempt,
+                "push",
+                stoppedAt.round
+              ),
+          ticketKey: state.ticketKey,
+          commitSha: stoppedAt.commitSha,
+          round: stoppedAt.round,
+          purpose: "round",
+        });
+      } else if (stoppedAt.kind === "run_reviewer") {
+        if (!reservationId) {
+          throw new Error(
+            `Missing reservationId when resuming reviewer for ticket ${state.ticketKey}`
+          );
+        }
+        commands.push({
+          kind: "run_reviewer",
+          commandId: formatTicketCommandId(
+            state.ticketKey,
+            state.attempt,
+            "reviewer",
+            stoppedAt.round
+          ),
+          reservationId,
+          ticketKey: state.ticketKey,
+          attempt: state.attempt,
+          deliveryId: state.triggerDeliveryId,
+          commitSha: stoppedAt.commitSha,
+          round: stoppedAt.round,
+          hint: stoppedAt.hint,
+        });
+      } else {
+        if (!reservationId) {
+          throw new Error(
+            `Missing reservationId when resuming fixer for ticket ${state.ticketKey}`
+          );
+        }
+        const round =
           stoppedAt.kind === "run_fixer" || stoppedAt.kind === "claim_and_fix"
-            ? stoppedAt.goal
-            : goal,
-        round,
-        review: stoppedAt.kind === "run_fixer" ? stoppedAt.review : undefined,
-        ciOrPrFeedback:
-          stoppedAt.kind === "run_fixer" ? stoppedAt.ciOrPrFeedback : undefined,
-        hint:
-          stoppedAt.kind === "run_fixer" || stoppedAt.kind === "claim_and_fix"
-            ? stoppedAt.hint
-            : undefined,
-      });
-    }
+            ? stoppedAt.round
+            : resumedLoop.round;
+        commands.push({
+          kind: "run_fixer",
+          commandId: formatTicketCommandId(
+            state.ticketKey,
+            state.attempt,
+            "fixer",
+            round
+          ),
+          reservationId,
+          ticketKey: state.ticketKey,
+          attempt: state.attempt,
+          deliveryId: state.triggerDeliveryId,
+          goal:
+            stoppedAt.kind === "run_fixer" || stoppedAt.kind === "claim_and_fix"
+              ? stoppedAt.goal
+              : goal,
+          round,
+          review: stoppedAt.kind === "run_fixer" ? stoppedAt.review : undefined,
+          ciOrPrFeedback:
+            stoppedAt.kind === "run_fixer"
+              ? stoppedAt.ciOrPrFeedback
+              : undefined,
+          hint:
+            stoppedAt.kind === "run_fixer" || stoppedAt.kind === "claim_and_fix"
+              ? stoppedAt.hint
+              : undefined,
+        });
+      }
+    };
+
+    resumeFixStep();
 
     return {
       next: {
@@ -1624,11 +1644,18 @@ function executeResumedCommand(
       },
       commands,
     };
+  };
+
+  if (resumeState === "fixing") {
+    return resumeFix();
   }
 
-  if (resumeState === "pr_open") {
+  const resumePr = (): MachineTransition<TicketState, TicketCommand> => {
     let directSeq = state.commandSeq;
-    const allocDirectSeq = () => ++directSeq;
+    const allocDirectSeq = () => {
+      directSeq += 1;
+      return directSeq;
+    };
     if (
       stoppedAt.kind === "open_pr" ||
       stoppedAt.kind === "stop_sandbox" ||
@@ -1687,16 +1714,20 @@ function executeResumedCommand(
       },
       commands,
     };
+  };
+
+  if (resumeState === "pr_open") {
+    return resumePr();
   }
 
-  if (
-    resumeState === "reported" ||
-    resumeState === "declined" ||
-    resumeState === "resolved" ||
-    resumeState === "merged"
-  ) {
+  const resumeReport = (
+    kind: "reported" | "declined" | "resolved" | "merged"
+  ): MachineTransition<TicketState, TicketCommand> => {
     let directSeq = state.commandSeq;
-    const allocDirectSeq = () => ++directSeq;
+    const allocDirectSeq = () => {
+      directSeq += 1;
+      return directSeq;
+    };
     if (stoppedAt.kind === "note_issue" || stoppedAt.kind === "stop_sandbox") {
       const primary = specToDirectCommand(
         state,
@@ -1733,7 +1764,7 @@ function executeResumedCommand(
     return {
       next: {
         ...state,
-        kind: resumeState,
+        kind,
         commandSeq: directSeq,
         pendingCapacityRequestId: undefined,
         bundledReservation: undefined,
@@ -1747,11 +1778,23 @@ function executeResumedCommand(
       },
       commands,
     };
+  };
+
+  if (
+    resumeState === "reported" ||
+    resumeState === "declined" ||
+    resumeState === "resolved" ||
+    resumeState === "merged"
+  ) {
+    return resumeReport(resumeState);
   }
 
-  if (resumeState === "abandoned") {
+  const resumeCleanup = (): MachineTransition<TicketState, TicketCommand> => {
     let directSeq = state.commandSeq;
-    const allocDirectSeq = () => ++directSeq;
+    const allocDirectSeq = () => {
+      directSeq += 1;
+      return directSeq;
+    };
     const primary = specToDirectCommand(
       state,
       stoppedAt,
@@ -1784,6 +1827,10 @@ function executeResumedCommand(
       },
       commands,
     };
+  };
+
+  if (resumeState === "abandoned") {
+    return resumeCleanup();
   }
 
   return {
@@ -1806,11 +1853,11 @@ function executeResumedCommand(
     },
     commands: [],
   };
-}
+};
 
-function createTicketMachine(
+const createTicketMachine = (
   estimates: AgentCostEstimates = DEFAULT_AGENT_COST_ESTIMATES
-) {
+) => {
   const handleAbandon = (state: TicketState) => transitionToAbandoned(state);
   const handleNeedsYou = (
     state: TicketState,
@@ -1921,7 +1968,7 @@ function createTicketMachine(
                   kind: "run_fixer",
                   goal,
                   round: 1,
-                  ...(fixerHint ? { hint: fixerHint } : {}),
+                  ...(hasText(fixerHint) ? { hint: fixerHint } : {}),
                 },
                 pendingCapacityRequestId: undefined,
                 pendingResumeHint: undefined,
@@ -2016,7 +2063,7 @@ function createTicketMachine(
           if (state.pendingTriager) {
             return { next: state, commands: [] };
           }
-          const withRepo: TicketState = event.targetRepo
+          const withRepo: TicketState = hasText(event.targetRepo)
             ? { ...state, targetRepo: event.targetRepo }
             : state;
           if (event.verdict === "fix" || event.verdict === "instrument") {
@@ -2171,21 +2218,25 @@ function createTicketMachine(
             });
           }
 
-          const fixerSpec: ResumableCommandSpec =
-            nextAction.kind === "run_fixer"
-              ? nextAction
-              : nextAction.kind === "claim_and_fix"
-                ? {
-                    kind: "run_fixer",
-                    goal: nextAction.goal,
-                    round: nextAction.round,
-                    hint: nextAction.hint,
-                  }
-                : {
-                    kind: "run_fixer",
-                    goal,
-                    round: Math.max(1, state.lastFixRound),
-                  };
+          const nextStep = (): ResumableCommandSpec => {
+            if (nextAction.kind === "run_fixer") {
+              return nextAction;
+            }
+            if (nextAction.kind === "claim_and_fix") {
+              return {
+                kind: "run_fixer",
+                goal: nextAction.goal,
+                round: nextAction.round,
+                hint: nextAction.hint,
+              };
+            }
+            return {
+              kind: "run_fixer",
+              goal,
+              round: Math.max(1, state.lastFixRound),
+            };
+          };
+          const fixerSpec: ResumableCommandSpec = nextStep();
 
           if (state.bundledReservation && fixerSpec.kind === "run_fixer") {
             return {
@@ -2242,7 +2293,7 @@ function createTicketMachine(
           if (loopResult.next.kind !== "pushing") {
             return null;
           }
-          const pushCmd = loopResult.commands[0];
+          const [pushCmd] = loopResult.commands;
           if (!pushCmd || pushCmd.kind !== "push_branch") {
             return null;
           }
@@ -2353,7 +2404,7 @@ function createTicketMachine(
           if (loopResult.next.kind !== "reviewing") {
             return null;
           }
-          const reviewCmd = loopResult.commands[0];
+          const [reviewCmd] = loopResult.commands;
           if (!reviewCmd || reviewCmd.kind !== "run_reviewer") {
             return null;
           }
@@ -2794,13 +2845,13 @@ function createTicketMachine(
       };
     },
   });
-}
+};
 
-function resumeFromStuck(
+const resumeFromStuck = (
   state: TicketState,
   hint: string | undefined,
   estimates: AgentCostEstimates
-): MachineTransition<TicketState, TicketCommand> {
+): MachineTransition<TicketState, TicketCommand> => {
   const resumeState = state.resumeState ?? "triaging";
   const rawStoppedAt = buildStoppedAtFromState(state);
   const initialStoppedAt =
@@ -2860,7 +2911,7 @@ function resumeFromStuck(
     });
   }
 
-  if (resumeState === "fixing") {
+  const resumeFix = (): MachineTransition<TicketState, TicketCommand> => {
     let resumedStoppedAt = stoppedAt;
     let resumedFixLoop =
       state.pendingStopSandboxAfterPush &&
@@ -2874,89 +2925,106 @@ function resumeFromStuck(
           } satisfies FixLoopState)
         : state.stoppedFixLoop;
     let nextLastFixRound = state.lastFixRound;
-    if (
-      stoppedAt.kind === "run_fixer" ||
-      stoppedAt.kind === "claim_and_fix" ||
-      stoppedAt.kind === "run_reviewer" ||
-      stoppedAt.kind === "push_branch"
-    ) {
-      const nextRound = Math.max(state.lastFixRound, stoppedAt.round) + 1;
-      if (stoppedAt.kind === "push_branch") {
-        let alignedAfterPush = stoppedAt.afterPush;
-        let alignedAfterPushFixLoop = stoppedAt.afterPushFixLoop;
-        let alignedNextFixRound = nextRound;
-        if (
-          alignedAfterPush &&
-          (alignedAfterPush.kind === "run_fixer" ||
-            alignedAfterPush.kind === "claim_and_fix" ||
-            alignedAfterPush.kind === "run_reviewer")
-        ) {
-          const alignedRound =
-            alignedAfterPush.kind === "run_reviewer"
-              ? Math.max(alignedAfterPush.round, nextRound)
-              : Math.max(alignedAfterPush.round, nextRound + 1);
-          alignedAfterPush = { ...alignedAfterPush, round: alignedRound };
+    const advanceRound = (): void => {
+      if (
+        stoppedAt.kind === "run_fixer" ||
+        stoppedAt.kind === "claim_and_fix" ||
+        stoppedAt.kind === "run_reviewer" ||
+        stoppedAt.kind === "push_branch"
+      ) {
+        const nextRound = Math.max(state.lastFixRound, stoppedAt.round) + 1;
+        const advancePushRound = (
+          push: Extract<ResumableCommandSpec, { kind: "push_branch" }>
+        ): void => {
+          let alignedAfterPush = push.afterPush;
+          let alignedAfterPushFixLoop = push.afterPushFixLoop;
+          let alignedNextFixRound = nextRound;
           if (
-            alignedAfterPushFixLoop &&
-            alignedAfterPushFixLoop.kind !== "done"
+            alignedAfterPush &&
+            (alignedAfterPush.kind === "run_fixer" ||
+              alignedAfterPush.kind === "claim_and_fix" ||
+              alignedAfterPush.kind === "run_reviewer")
           ) {
-            alignedAfterPushFixLoop = {
-              ...alignedAfterPushFixLoop,
-              round: alignedRound,
-            };
+            const alignedRound =
+              alignedAfterPush.kind === "run_reviewer"
+                ? Math.max(alignedAfterPush.round, nextRound)
+                : Math.max(alignedAfterPush.round, nextRound + 1);
+            alignedAfterPush = { ...alignedAfterPush, round: alignedRound };
+            if (
+              alignedAfterPushFixLoop &&
+              alignedAfterPushFixLoop.kind !== "done"
+            ) {
+              alignedAfterPushFixLoop = {
+                ...alignedAfterPushFixLoop,
+                round: alignedRound,
+              };
+            }
+            alignedNextFixRound = Math.max(nextRound, alignedRound);
           }
-          alignedNextFixRound = Math.max(nextRound, alignedRound);
-        }
-        resumedStoppedAt = {
-          ...stoppedAt,
-          round: nextRound,
-          ...(alignedAfterPush ? { afterPush: alignedAfterPush } : {}),
-          ...(alignedAfterPushFixLoop
-            ? { afterPushFixLoop: alignedAfterPushFixLoop }
-            : {}),
+          resumedStoppedAt = {
+            ...push,
+            round: nextRound,
+            ...(alignedAfterPush ? { afterPush: alignedAfterPush } : {}),
+            ...(alignedAfterPushFixLoop
+              ? { afterPushFixLoop: alignedAfterPushFixLoop }
+              : {}),
+          };
+          resumedFixLoop = resumedFixLoop
+            ? { ...resumedFixLoop, round: nextRound }
+            : undefined;
+          nextLastFixRound = alignedNextFixRound;
         };
-        resumedFixLoop = resumedFixLoop
-          ? { ...resumedFixLoop, round: nextRound }
-          : undefined;
-        nextLastFixRound = alignedNextFixRound;
-      } else {
-        resumedStoppedAt = { ...stoppedAt, round: nextRound };
-        resumedFixLoop = resumedFixLoop
-          ? { ...resumedFixLoop, round: nextRound }
-          : undefined;
-        nextLastFixRound = nextRound;
+
+        if (stoppedAt.kind === "push_branch") {
+          advancePushRound(stoppedAt);
+        } else {
+          resumedStoppedAt = { ...stoppedAt, round: nextRound };
+          resumedFixLoop = resumedFixLoop
+            ? { ...resumedFixLoop, round: nextRound }
+            : undefined;
+          nextLastFixRound = nextRound;
+        }
       }
-    }
+    };
+
+    advanceRound();
 
     let extraStopSeq = renewedState.commandSeq;
-    const allocExtraStopSeq = () => ++extraStopSeq;
+    const allocExtraStopSeq = () => {
+      extraStopSeq += 1;
+      return extraStopSeq;
+    };
     const extraStopCommands: TicketCommand[] = [];
     const remainingDeferredAfterStops: ResumableCommandSpec[] = [];
-    for (const deferred of renewedState.deferredResumeCommands ?? []) {
-      if (
-        deferred.kind === "claim_issue" &&
-        resumedStoppedAt.kind === "claim_and_fix"
-      ) {
-        continue;
-      }
-      if (
-        deferred.kind === "stop_sandbox" ||
-        deferred.kind === "claim_issue" ||
-        (deferred.kind === "open_pr" && !state.hasOpenPr)
-      ) {
-        const stopCmd = specToDirectCommand(
-          renewedState,
-          deferred,
-          "note_stuck",
-          allocExtraStopSeq
-        );
-        if (stopCmd) {
-          extraStopCommands.push(stopCmd);
+    const scheduleDeferredStops = (): void => {
+      for (const deferred of renewedState.deferredResumeCommands ?? []) {
+        if (
+          deferred.kind === "claim_issue" &&
+          resumedStoppedAt.kind === "claim_and_fix"
+        ) {
+          continue;
         }
-      } else {
-        remainingDeferredAfterStops.push(deferred);
+        if (
+          deferred.kind === "stop_sandbox" ||
+          deferred.kind === "claim_issue" ||
+          (deferred.kind === "open_pr" && !state.hasOpenPr)
+        ) {
+          const stopCmd = specToDirectCommand(
+            renewedState,
+            deferred,
+            "note_stuck",
+            allocExtraStopSeq
+          );
+          if (stopCmd) {
+            extraStopCommands.push(stopCmd);
+          }
+        } else {
+          remainingDeferredAfterStops.push(deferred);
+        }
       }
-    }
+    };
+
+    scheduleDeferredStops();
 
     const baseForResume: TicketState = {
       ...renewedState,
@@ -2970,12 +3038,16 @@ function resumeFromStuck(
     const needsSlot = !state.hasSlot && !state.hasOpenPr;
 
     if (!state.sandboxActive) {
-      const bundledEstimate =
-        resumedStoppedAt.kind === "push_branch"
-          ? estimates.sandbox
-          : resumedStoppedAt.kind === "run_reviewer"
-            ? addUsdMicros(estimates.sandbox, estimates.reviewer)
-            : addUsdMicros(estimates.sandbox, estimates.fixer);
+      const resumedWork = () => {
+        if (resumedStoppedAt.kind === "push_branch") {
+          return estimates.sandbox;
+        }
+        if (resumedStoppedAt.kind === "run_reviewer") {
+          return addUsdMicros(estimates.sandbox, estimates.reviewer);
+        }
+        return addUsdMicros(estimates.sandbox, estimates.fixer);
+      };
+      const bundledEstimate = resumedWork();
       return buildCapacityWaitTransition(baseForResume, {
         waitingFor: "mid_step",
         requestKind: needsSlot ? "slot_and_spend" : "spend",
@@ -2993,12 +3065,16 @@ function resumeFromStuck(
       resumedStoppedAt.kind === "run_fixer" ||
       resumedStoppedAt.kind === "claim_and_fix" ||
       resumedStoppedAt.kind === "run_reviewer";
-    const estimatedMicros =
-      resumedStoppedAt.kind === "run_reviewer"
-        ? estimates.reviewer
-        : isPaid
-          ? estimates.fixer
-          : ZERO_USD_MICROS;
+    const resumedAction = () => {
+      if (resumedStoppedAt.kind === "run_reviewer") {
+        return estimates.reviewer;
+      }
+      if (isPaid) {
+        return estimates.fixer;
+      }
+      return ZERO_USD_MICROS;
+    };
+    const estimatedMicros = resumedAction();
 
     if (!needsSlot && !isPaid) {
       const immediate = executeResumedCommand(
@@ -3014,10 +3090,18 @@ function resumeFromStuck(
       };
     }
 
+    const requestKind = () => {
+      if (needsSlot && isPaid) {
+        return "slot_and_spend";
+      }
+      if (needsSlot) {
+        return "slot";
+      }
+      return "spend";
+    };
     return buildCapacityWaitTransition(baseForResume, {
       waitingFor: "mid_step",
-      requestKind:
-        needsSlot && isPaid ? "slot_and_spend" : needsSlot ? "slot" : "spend",
+      requestKind: requestKind(),
       needsSlot,
       estimatedMicros,
       resumeState: "fixing",
@@ -3026,6 +3110,10 @@ function resumeFromStuck(
       needsSlotOnGrant: needsSlot,
       extraCommands: extraStopCommands,
     });
+  };
+
+  if (resumeState === "fixing") {
+    return resumeFix();
   }
 
   if (resumeState === "pr_open" && !state.hasSlot) {
@@ -3047,7 +3135,7 @@ function resumeFromStuck(
     undefined,
     state.slotGrantId
   );
-}
+};
 
 /** Default pure Ticket state machine instance using DEFAULT_AGENT_COST_ESTIMATES. */
 export const ticketMachine = createTicketMachine(DEFAULT_AGENT_COST_ESTIMATES);
@@ -3056,62 +3144,46 @@ export const ticketMachine = createTicketMachine(DEFAULT_AGENT_COST_ESTIMATES);
 export const buildTicketMachineWithEstimates = createTicketMachine;
 
 /** Derives ordered catch-up events from current Sentry issue and GitHub PR state during reconcile. */
-export function planReconcileEvents(
+const canReconcilePr = (state: TicketState, snapshot: ReconcileSnapshot) =>
+  (state.kind === "fixing" ||
+    state.kind === "pr_open" ||
+    (state.kind === "waiting" && state.waitingFor === "mid_step") ||
+    (state.kind === "stuck" &&
+      (state.hasOpenPr || Boolean(state.prOpenPending)))) &&
+  matchesActivePr(
+    state,
+    { prNumber: snapshot.prNumber, repo: snapshot.repo },
+    { allowPendingOpenPr: true }
+  );
+
+export const planReconcileEvents = (
   state: TicketState,
   snapshot: ReconcileSnapshot
-): readonly TicketEvent[] {
+): readonly TicketEvent[] => {
   if (state.kind === "none") {
     return [];
   }
 
-  if (snapshot.prStatus === "merged") {
-    const canAcceptMerged =
-      (state.kind === "fixing" ||
-        state.kind === "pr_open" ||
-        (state.kind === "waiting" && state.waitingFor === "mid_step") ||
-        (state.kind === "stuck" &&
-          (state.hasOpenPr || Boolean(state.prOpenPending)))) &&
-      matchesActivePr(
-        state,
-        { prNumber: snapshot.prNumber, repo: snapshot.repo },
-        { allowPendingOpenPr: true }
-      );
-
-    if (canAcceptMerged) {
-      if (snapshot.issueStatus === "resolved") {
-        return [
-          {
-            kind: "pr_merged",
-            prNumber: snapshot.prNumber,
-            repo: snapshot.repo,
-          },
-          { kind: "issue_resolved" },
-        ];
-      }
+  if (snapshot.prStatus === "merged" && canReconcilePr(state, snapshot)) {
+    if (snapshot.issueStatus === "resolved") {
       return [
-        { kind: "pr_merged", prNumber: snapshot.prNumber, repo: snapshot.repo },
+        {
+          kind: "pr_merged",
+          prNumber: snapshot.prNumber,
+          repo: snapshot.repo,
+        },
+        { kind: "issue_resolved" },
       ];
     }
+    return [
+      { kind: "pr_merged", prNumber: snapshot.prNumber, repo: snapshot.repo },
+    ];
   }
 
-  if (snapshot.prStatus === "closed") {
-    const canAcceptClosed =
-      (state.kind === "fixing" ||
-        state.kind === "pr_open" ||
-        (state.kind === "waiting" && state.waitingFor === "mid_step") ||
-        (state.kind === "stuck" &&
-          (state.hasOpenPr || Boolean(state.prOpenPending)))) &&
-      matchesActivePr(
-        state,
-        { prNumber: snapshot.prNumber, repo: snapshot.repo },
-        { allowPendingOpenPr: true }
-      );
-
-    if (canAcceptClosed) {
-      return [
-        { kind: "pr_closed", prNumber: snapshot.prNumber, repo: snapshot.repo },
-      ];
-    }
+  if (snapshot.prStatus === "closed" && canReconcilePr(state, snapshot)) {
+    return [
+      { kind: "pr_closed", prNumber: snapshot.prNumber, repo: snapshot.repo },
+    ];
   }
 
   if (
@@ -3137,7 +3209,7 @@ export function planReconcileEvents(
   }
 
   return [];
-}
+};
 
 /** Persistent pending command record stored inside the Ticket Durable Object transaction. */
 export interface PendingTicketCommand {
@@ -3210,22 +3282,24 @@ export type CommandExecutionResult =
 export const MAX_COMMAND_RETRIES = 5;
 
 /** Creates an empty persisted TicketRecord for a newly addressed ticket key. */
-export function createTicketRecord(
+export const createTicketRecord = (
   ticketKey: TicketKey,
   options?: { readonly budgetLimitMicros?: UsdMicros }
-): TicketRecord {
-  return {
-    state: createInitialTicketState(ticketKey, options),
-    seenDeliveryIds: {},
-    pendingCommands: [],
-    totalSpendMicros: ZERO_USD_MICROS,
-  };
-}
+): TicketRecord => ({
+  state: createInitialTicketState(ticketKey, options),
+  seenDeliveryIds: {},
+  pendingCommands: [],
+  totalSpendMicros: ZERO_USD_MICROS,
+});
 
-function commandToResumableSpec(
+const resumeGoal = (state: TicketState) => state.triageVerdict ?? "fix";
+const commandToResumableSpec = (
   command: TicketCommand,
   state: TicketState
-): ResumableCommandSpec | undefined {
+): ResumableCommandSpec | undefined => {
+  if (isCapacityOperation(command)) {
+    return undefined;
+  }
   switch (command.kind) {
     case "gather_evidence": {
       return { kind: "triage_gather_and_run" };
@@ -3236,7 +3310,7 @@ function commandToResumableSpec(
     case "claim_issue": {
       return {
         kind: "claim_and_fix",
-        goal: state.triageVerdict ?? "fix",
+        goal: resumeGoal(state),
         round: Math.max(1, state.lastFixRound),
       };
     }
@@ -3298,28 +3372,31 @@ function commandToResumableSpec(
     case "delete_branch": {
       return { kind: "delete_branch", commandId: command.commandId };
     }
-    default: {
+
+    case "reconcile":
+    case "report_factory_error":
+    case "stop_agent": {
       return undefined;
     }
+    default: {
+      throw new Error("Unexpected command or state");
+    }
   }
-}
+};
 
-function isPhaseCommandRetiredOnStateChange(
+const isPhaseCommandRetiredOnStateChange = (
   kind: TicketCommand["kind"]
-): boolean {
-  return (
-    kind === "request_capacity" ||
-    kind === "gather_evidence" ||
-    kind === "run_triager" ||
-    kind === "start_sandbox" ||
-    kind === "run_fixer" ||
-    kind === "run_reviewer" ||
-    kind === "push_branch" ||
-    kind === "reconcile"
-  );
-}
+): boolean =>
+  kind === "request_capacity" ||
+  kind === "gather_evidence" ||
+  kind === "run_triager" ||
+  kind === "start_sandbox" ||
+  kind === "run_fixer" ||
+  kind === "run_reviewer" ||
+  kind === "push_branch" ||
+  kind === "reconcile";
 
-function applyTransitionAndRetirements(
+const applyTransitionAndRetirements = (
   record: TicketRecord,
   event: TicketEvent,
   extraPrecedingCommands: readonly TicketCommand[] = [],
@@ -3331,7 +3408,7 @@ function applyTransitionAndRetirements(
   readonly emittedCommands: readonly TicketCommand[];
   readonly from: TicketStateKind;
   readonly to: TicketStateKind;
-} {
+} => {
   const prevState = record.state;
   const candidateState: TicketState =
     triggerDeliveryId && event.kind !== "capacity_granted"
@@ -3428,76 +3505,84 @@ function applyTransitionAndRetirements(
   let capturedDeferred: readonly ResumableCommandSpec[] | undefined =
     next.kind === "stuck" ? next.deferredResumeCommands : undefined;
 
-  if (
-    prevState.queuedAfterCleanup?.event.kind === "capacity_granted" &&
-    next.queuedAfterCleanup === undefined
-  ) {
-    const queuedGrant = prevState.queuedAfterCleanup.event;
-    if (queuedGrant.reservationId) {
-      retirementFollowUps.push({
-        kind: "release_capacity",
-        commandId: formatMoneyCommandId(queuedGrant.reservationId, "release"),
-        reservationId: queuedGrant.reservationId,
-      });
-    }
+  const releaseQueuedGrant = (): void => {
     if (
-      queuedGrant.slotGrantId &&
-      queuedGrant.slotGrantId !== prevState.slotGrantId
+      prevState.queuedAfterCleanup?.event.kind === "capacity_granted" &&
+      next.queuedAfterCleanup === undefined
     ) {
-      retirementFollowUps.push({
-        kind: "release_slot",
-        commandId: formatMoneyCommandId(
-          queuedGrant.slotGrantId,
-          "release_slot"
-        ),
-        slotGrantId: queuedGrant.slotGrantId,
-      });
+      const queuedGrant = prevState.queuedAfterCleanup.event;
+      if (queuedGrant.reservationId) {
+        retirementFollowUps.push({
+          kind: "release_capacity",
+          commandId: formatMoneyCommandId(queuedGrant.reservationId, "release"),
+          reservationId: queuedGrant.reservationId,
+        });
+      }
+      if (
+        queuedGrant.slotGrantId &&
+        queuedGrant.slotGrantId !== prevState.slotGrantId
+      ) {
+        retirementFollowUps.push({
+          kind: "release_slot",
+          commandId: formatMoneyCommandId(
+            queuedGrant.slotGrantId,
+            "release_slot"
+          ),
+          slotGrantId: queuedGrant.slotGrantId,
+        });
+      }
     }
-  }
+  };
 
-  for (const entry of record.pendingCommands) {
-    if (
-      isMoneyCommandKind(entry.command.kind) ||
-      entry.command.kind === "stop_agent"
-    ) {
-      keptPending.push(entry);
-      continue;
-    }
+  releaseQueuedGrant();
 
-    // A matching grant notification fulfills its request_capacity command; do not retire or cancel it.
-    if (
-      event.kind === "capacity_granted" &&
+  const retireDirectCommand = (entry: PendingTicketCommand): void => {
+    if (entry.command.kind === "open_pr") {
+      if (
+        entry.everDispatched &&
+        !prevState.hasOpenPr &&
+        prevState.prNumber === undefined
+      ) {
+        if (next.kind === "abandoned") {
+          retiredDispatchedOpenPrAbandoned = true;
+        } else if (next.kind === "stuck") {
+          retiredDispatchedOpenPrStuck = true;
+        }
+      }
+      if (next.kind === "stuck" && changedPhase && !prevState.hasOpenPr) {
+        capturedDeferred = appendDeferredSpec(
+          capturedDeferred,
+          commandToResumableSpec(entry.command, prevState),
+          next.stoppedAt
+        );
+      }
+    } else if (
+      next.kind === "stuck" &&
       changedPhase &&
-      entry.command.kind === "request_capacity" &&
-      entry.command.request.requestId === event.requestId
+      entry.command.kind === "claim_issue"
     ) {
-      continue;
-    }
-
-    // Keep pending stop_sandbox until acknowledged across merged/abandoned/stuck so containers never leak.
-    if (
-      entry.command.kind === "stop_sandbox" &&
-      !attemptChanged &&
-      next.kind !== "fixing"
+      capturedDeferred = appendDeferredSpec(
+        capturedDeferred,
+        { kind: "claim_issue", commandId: entry.command.commandId },
+        next.stoppedAt
+      );
+    } else if (
+      next.kind === "stuck" &&
+      changedPhase &&
+      (entry.command.kind === "close_pr" ||
+        entry.command.kind === "delete_branch" ||
+        (entry.command.kind === "note_issue" &&
+          !entry.command.commandId.includes(":note_stuck:")))
     ) {
-      keptPending.push(entry);
-      continue;
+      capturedDeferred = appendDeferredSpec(
+        capturedDeferred,
+        commandToResumableSpec(entry.command, prevState),
+        next.stoppedAt
+      );
     }
+  };
 
-    const replacedByNewOpenPr =
-      entry.command.kind === "open_pr" &&
-      commands.some((cmd) => cmd.kind === "open_pr");
-    const shouldRetire =
-      attemptChanged ||
-      enteredHardTerminalOrStuck ||
-      replacedByNewOpenPr ||
-      (changedPhase && isPhaseCommandRetiredOnStateChange(entry.command.kind));
-
-    if (!shouldRetire) {
-      keptPending.push(entry);
-      continue;
-    }
-
+  const retire = (entry: PendingTicketCommand) => {
     retiredCommands.push(entry.command);
     if (entry.command.kind === "request_capacity") {
       retirementFollowUps.push({
@@ -3516,13 +3601,14 @@ function applyTransitionAndRetirements(
           : ZERO_USD_MICROS;
       if (entry.everDispatched) {
         if (entry.command.kind === "start_sandbox") {
+          nextCommandSeq += 1;
           retirementFollowUps.push({
             kind: "stop_sandbox",
             commandId: formatTicketCommandId(
               next.ticketKey,
               next.attempt,
               "stop_sandbox",
-              ++nextCommandSeq
+              nextCommandSeq
             ),
             ticketKey: next.ticketKey,
           });
@@ -3573,13 +3659,14 @@ function applyTransitionAndRetirements(
           keptPending.some((item) => item.command.kind === "delete_branch") ||
           postTransitionFollowUps.some((c) => c.kind === "delete_branch");
         if (!alreadyHasDeleteBranch) {
+          nextCommandSeq += 1;
           postTransitionFollowUps.push({
             kind: "delete_branch",
             commandId: formatTicketCommandId(
               next.ticketKey,
               next.attempt,
               "delete_branch",
-              ++nextCommandSeq
+              nextCommandSeq
             ),
             ticketKey: next.ticketKey,
           });
@@ -3587,111 +3674,132 @@ function applyTransitionAndRetirements(
       } else {
         retiredDispatchedPush = true;
       }
-    } else if (entry.command.kind === "open_pr") {
+    } else {
+      retireDirectCommand(entry);
+    }
+  };
+
+  const retirePending = (): void => {
+    for (const entry of record.pendingCommands) {
       if (
-        entry.everDispatched &&
-        !prevState.hasOpenPr &&
-        prevState.prNumber === undefined
+        isMoneyCommandKind(entry.command.kind) ||
+        entry.command.kind === "stop_agent"
       ) {
-        if (next.kind === "abandoned") {
-          retiredDispatchedOpenPrAbandoned = true;
-        } else if (next.kind === "stuck") {
-          retiredDispatchedOpenPrStuck = true;
-        }
+        keptPending.push(entry);
+        continue;
       }
-      if (next.kind === "stuck" && changedPhase && !prevState.hasOpenPr) {
-        capturedDeferred = appendDeferredSpec(
-          capturedDeferred,
-          commandToResumableSpec(entry.command, prevState),
-          next.stoppedAt
-        );
+
+      // A matching grant notification fulfills its request_capacity command; do not retire or cancel it.
+      if (
+        event.kind === "capacity_granted" &&
+        changedPhase &&
+        entry.command.kind === "request_capacity" &&
+        entry.command.request.requestId === event.requestId
+      ) {
+        continue;
       }
-    } else if (
+
+      // Keep pending stop_sandbox until acknowledged across merged/abandoned/stuck so containers never leak.
+      if (
+        entry.command.kind === "stop_sandbox" &&
+        !attemptChanged &&
+        next.kind !== "fixing"
+      ) {
+        keptPending.push(entry);
+        continue;
+      }
+
+      const replacedByNewOpenPr =
+        entry.command.kind === "open_pr" &&
+        commands.some((cmd) => cmd.kind === "open_pr");
+      const shouldRetire =
+        attemptChanged ||
+        enteredHardTerminalOrStuck ||
+        replacedByNewOpenPr ||
+        (changedPhase &&
+          isPhaseCommandRetiredOnStateChange(entry.command.kind));
+
+      if (!shouldRetire) {
+        keptPending.push(entry);
+        continue;
+      }
+
+      retire(entry);
+    }
+  };
+
+  retirePending();
+
+  const mergePending = () => {
+    const allNewCommands = [
+      ...extraPrecedingCommands,
+      ...retirementFollowUps,
+      ...commands,
+      ...postTransitionFollowUps,
+    ];
+    const mergedPending = [...keptPending];
+    const existingCommandIds = new Set(
+      mergedPending.map((item) => item.command.commandId)
+    );
+    const newlyAddedCommands: TicketCommand[] = [];
+
+    for (const cmd of allNewCommands) {
+      if (existingCommandIds.has(cmd.commandId)) {
+        continue;
+      }
+      // Avoid stacking duplicate undispatched reconcile commands when out-of-order webhooks arrive back-to-back.
+      if (
+        cmd.kind === "reconcile" &&
+        mergedPending.some(
+          (item) => item.command.kind === "reconcile" && !item.dispatched
+        )
+      ) {
+        continue;
+      }
+      existingCommandIds.add(cmd.commandId);
+      mergedPending.push({
+        command: cmd,
+        attempt: next.attempt,
+        dispatched: false,
+        everDispatched: false,
+        retries: 0,
+      });
+      newlyAddedCommands.push(cmd);
+    }
+    return { pending: mergedPending, added: newlyAddedCommands };
+  };
+
+  const { pending: mergedPending, added: newlyAddedCommands } = mergePending();
+
+  const stateAfterRetirement = (): TicketState => {
+    const baseFinalState =
+      nextCommandSeq === next.commandSeq
+        ? next
+        : { ...next, commandSeq: nextCommandSeq };
+    const withDeferredState =
       next.kind === "stuck" &&
-      changedPhase &&
-      entry.command.kind === "claim_issue"
-    ) {
-      capturedDeferred = appendDeferredSpec(
-        capturedDeferred,
-        { kind: "claim_issue", commandId: entry.command.commandId },
-        next.stoppedAt
-      );
-    } else if (
-      next.kind === "stuck" &&
-      changedPhase &&
-      (entry.command.kind === "close_pr" ||
-        entry.command.kind === "delete_branch" ||
-        (entry.command.kind === "note_issue" &&
-          !entry.command.commandId.includes(":note_stuck:")))
-    ) {
-      capturedDeferred = appendDeferredSpec(
-        capturedDeferred,
-        commandToResumableSpec(entry.command, prevState),
-        next.stoppedAt
-      );
-    }
-  }
-
-  const allNewCommands = [
-    ...extraPrecedingCommands,
-    ...retirementFollowUps,
-    ...commands,
-    ...postTransitionFollowUps,
-  ];
-  const mergedPending = [...keptPending];
-  const existingCommandIds = new Set(
-    mergedPending.map((item) => item.command.commandId)
-  );
-  const newlyAddedCommands: TicketCommand[] = [];
-
-  for (const cmd of allNewCommands) {
-    if (existingCommandIds.has(cmd.commandId)) {
-      continue;
-    }
-    // Avoid stacking duplicate undispatched reconcile commands when out-of-order webhooks arrive back-to-back.
-    if (
-      cmd.kind === "reconcile" &&
-      mergedPending.some(
-        (item) => item.command.kind === "reconcile" && !item.dispatched
-      )
-    ) {
-      continue;
-    }
-    existingCommandIds.add(cmd.commandId);
-    mergedPending.push({
-      command: cmd,
-      attempt: next.attempt,
-      dispatched: false,
-      everDispatched: false,
-      retries: 0,
-    });
-    newlyAddedCommands.push(cmd);
-  }
-
-  const baseFinalState =
-    nextCommandSeq === next.commandSeq
-      ? next
-      : { ...next, commandSeq: nextCommandSeq };
-  const withDeferredState =
-    next.kind === "stuck" &&
-    capturedDeferred !== baseFinalState.deferredResumeCommands
-      ? { ...baseFinalState, deferredResumeCommands: capturedDeferred }
-      : baseFinalState;
-  const withBranchMayExist =
-    retiredDispatchedPush &&
-    !withDeferredState.hasBranch &&
-    withDeferredState.kind !== "abandoned" &&
-    withDeferredState.kind !== "merged"
-      ? { ...withDeferredState, branchMayExist: true }
-      : withDeferredState;
-  const withUnconfirmedAbandoned =
-    retiredDispatchedOpenPrAbandoned && withBranchMayExist.kind === "abandoned"
-      ? { ...withBranchMayExist, unconfirmedPriorPr: true }
-      : withBranchMayExist;
-  const finalState =
-    retiredDispatchedOpenPrStuck && withUnconfirmedAbandoned.kind === "stuck"
+      capturedDeferred !== baseFinalState.deferredResumeCommands
+        ? { ...baseFinalState, deferredResumeCommands: capturedDeferred }
+        : baseFinalState;
+    const withBranchMayExist =
+      retiredDispatchedPush &&
+      !withDeferredState.hasBranch &&
+      withDeferredState.kind !== "abandoned" &&
+      withDeferredState.kind !== "merged"
+        ? { ...withDeferredState, branchMayExist: true }
+        : withDeferredState;
+    const withUnconfirmedAbandoned =
+      retiredDispatchedOpenPrAbandoned &&
+      withBranchMayExist.kind === "abandoned"
+        ? { ...withBranchMayExist, unconfirmedPriorPr: true }
+        : withBranchMayExist;
+    return retiredDispatchedOpenPrStuck &&
+      withUnconfirmedAbandoned.kind === "stuck"
       ? { ...withUnconfirmedAbandoned, openPrDispatchedUnconfirmed: true }
       : withUnconfirmedAbandoned;
+  };
+
+  const finalState = stateAfterRetirement();
 
   return {
     nextRecord: {
@@ -3705,14 +3813,14 @@ function applyTransitionAndRetirements(
     from: prevState.kind,
     to: next.kind,
   };
-}
+};
 
 /** Receives an external webhook event, enforcing delivery idempotency, atomic retirement, and alarm flagging. */
-export function receiveTicketEvent(
+export const receiveTicketEvent = (
   record: TicketRecord,
   event: TicketEvent,
   deliveryId?: DeliveryId
-): TicketControllerStepResult {
+): TicketControllerStepResult => {
   if (deliveryId && record.seenDeliveryIds[deliveryId]) {
     return {
       record,
@@ -3745,13 +3853,13 @@ export function receiveTicketEvent(
     retiredCommands: outcome.retiredCommands,
     emittedCommands: outcome.emittedCommands,
   };
-}
+};
 
 /** Marks the specified pending command ids as dispatched after sending them to adapters/Capacity. */
-export function markCommandsDispatched(
+export const markCommandsDispatched = (
   record: TicketRecord,
   commandIds: readonly CommandId[]
-): TicketRecord {
+): TicketRecord => {
   const idSet = new Set<string>(commandIds);
   return {
     ...record,
@@ -3761,15 +3869,15 @@ export function markCommandsDispatched(
         : entry
     ),
   };
-}
+};
 
 /** Processes one command completion or failure result according to PRD sections 6.6, 6.7, and 9.2. */
-export function applyCommandResult(
+export const applyCommandResult = (
   record: TicketRecord,
   commandId: CommandId,
   attempt: number,
   result: CommandExecutionResult
-): TicketControllerStepResult {
+): TicketControllerStepResult => {
   const pendingIndex = record.pendingCommands.findIndex(
     (entry) => entry.command.commandId === commandId
   );
@@ -3799,8 +3907,10 @@ export function applyCommandResult(
   }
 
   // Money commands finish regardless of attempt changes and stay pending until acknowledged (PRD sections 6.6 and 9.2).
-  if (isMoneyCommandKind(entry.command.kind)) {
-    if (entry.command.kind === "collect_capacity") {
+  const applyMoneyResult = (): TicketControllerStepResult => {
+    const collectCapacity = (
+      collect: Extract<TicketCommand, { kind: "collect_capacity" }>
+    ): TicketControllerStepResult => {
       if (result.kind !== "collect_result" || !result.finished) {
         const nextPending =
           result.kind === "retryable_error" || result.kind === "needs_you_error"
@@ -3822,11 +3932,11 @@ export function applyCommandResult(
       const remaining = record.pendingCommands.filter(
         (_, idx) => idx !== pendingIndex
       );
-      const priorCost = entry.command.priorCostMicros ?? ZERO_USD_MICROS;
+      const priorCost = collect.priorCostMicros ?? ZERO_USD_MICROS;
       const settleCmd: TicketCommand = {
         kind: "settle_capacity",
-        commandId: formatMoneyCommandId(entry.command.reservationId, "settle"),
-        reservationId: entry.command.reservationId,
+        commandId: formatMoneyCommandId(collect.reservationId, "settle"),
+        reservationId: collect.reservationId,
         actualMicros: addUsdMicros(priorCost, result.costMicros),
       };
       const alreadyHasSettle = remaining.some(
@@ -3859,6 +3969,10 @@ export function applyCommandResult(
         retiredCommands: [],
         emittedCommands: alreadyHasSettle ? [] : [settleCmd],
       };
+    };
+
+    if (entry.command.kind === "collect_capacity") {
+      return collectCapacity(entry.command);
     }
 
     if (result.kind !== "ack") {
@@ -3899,10 +4013,14 @@ export function applyCommandResult(
       retiredCommands: [],
       emittedCommands: [],
     };
+  };
+
+  if (isMoneyCommandKind(entry.command.kind)) {
+    return applyMoneyResult();
   }
 
   // Targeted agent cancellation finishes regardless of attempt changes so an active run cannot outlive its stop signal.
-  if (entry.command.kind === "stop_agent") {
+  const applyStopResult = (): TicketControllerStepResult => {
     if (result.kind !== "ack") {
       const nextPending = record.pendingCommands.map((item, idx) =>
         idx === pendingIndex
@@ -3941,6 +4059,10 @@ export function applyCommandResult(
       retiredCommands: [],
       emittedCommands: [],
     };
+  };
+
+  if (entry.command.kind === "stop_agent") {
+    return applyStopResult();
   }
 
   if (attempt !== record.state.attempt) {
@@ -3982,142 +4104,194 @@ export function applyCommandResult(
       ? (result.costMicros ?? ZERO_USD_MICROS)
       : ZERO_USD_MICROS;
   const isPaid = isPaidCommand(entry.command);
-  const stopAndCollectOnExhaustedRetry =
-    isPaid && result.kind === "retryable_error" && entry.everDispatched;
-  const releaseUndispatchedOnExhaustedRetry =
-    isPaid && result.kind === "retryable_error" && !entry.everDispatched;
-  const unknownFinalCost =
-    stopAndCollectOnExhaustedRetry || releaseUndispatchedOnExhaustedRetry;
-  const effectiveCostDelta = unknownFinalCost ? ZERO_USD_MICROS : costMicros;
-  const nextBudgetSpent =
-    isPaid && !unknownFinalCost
-      ? addUsdMicros(record.state.budgetSpentMicros, costMicros)
-      : record.state.budgetSpentMicros;
-  const priorBundledCost =
-    isPaid &&
-    record.state.bundledReservation?.reservationId ===
-      entry.command.reservationId
-      ? record.state.bundledReservation.accruedCostMicros
-      : ZERO_USD_MICROS;
-  const keepBundledForNext =
-    entry.command.kind === "start_sandbox" &&
-    entry.command.bundledWithNext === true &&
-    result.kind === "event" &&
-    result.event.kind === "sandbox_ready" &&
-    nextBudgetSpent < record.state.budgetLimitMicros;
+  const calculateCharges = () => {
+    const stopAndCollectOnExhaustedRetry =
+      isPaid && result.kind === "retryable_error" && entry.everDispatched;
+    const releaseUndispatchedOnExhaustedRetry =
+      isPaid && result.kind === "retryable_error" && !entry.everDispatched;
+    const unknownFinalCost =
+      stopAndCollectOnExhaustedRetry || releaseUndispatchedOnExhaustedRetry;
+    const effectiveCostDelta = unknownFinalCost ? ZERO_USD_MICROS : costMicros;
+    const nextBudgetSpent =
+      isPaid && !unknownFinalCost
+        ? addUsdMicros(record.state.budgetSpentMicros, costMicros)
+        : record.state.budgetSpentMicros;
+    const priorBundledCost =
+      isPaid &&
+      record.state.bundledReservation?.reservationId ===
+        entry.command.reservationId
+        ? record.state.bundledReservation.accruedCostMicros
+        : ZERO_USD_MICROS;
+    const keepBundledForNext =
+      entry.command.kind === "start_sandbox" &&
+      entry.command.bundledWithNext === true &&
+      result.kind === "event" &&
+      result.event.kind === "sandbox_ready" &&
+      nextBudgetSpent < record.state.budgetLimitMicros;
 
-  const nextBundledReservation = keepBundledForNext
-    ? {
-        reservationId: entry.command.reservationId,
-        accruedCostMicros: costMicros,
+    const remainingReservation = () => {
+      if (keepBundledForNext) {
+        return {
+          reservationId: entry.command.reservationId,
+          accruedCostMicros: costMicros,
+        };
       }
-    : isPaid
-      ? undefined
-      : record.state.bundledReservation;
-
-  const pushMayHaveLanded =
-    entry.command.kind === "push_branch" &&
-    entry.everDispatched &&
-    !record.state.hasBranch &&
-    (result.kind === "retryable_error" || result.kind === "needs_you_error");
-  const openPrMayHaveLanded =
-    entry.command.kind === "open_pr" &&
-    entry.everDispatched &&
-    !record.state.hasOpenPr &&
-    record.state.prNumber === undefined &&
-    (result.kind === "retryable_error" || result.kind === "needs_you_error");
-
-  const baseWithoutCmd: TicketRecord = {
-    ...record,
-    state: {
-      ...record.state,
-      branchMayExist: pushMayHaveLanded ? true : record.state.branchMayExist,
-      openPrDispatchedUnconfirmed: openPrMayHaveLanded
-        ? true
-        : record.state.openPrDispatchedUnconfirmed,
-      budgetSpentMicros: nextBudgetSpent,
-      bundledReservation: nextBundledReservation,
-    },
-    pendingCommands: remainingWithoutCmd,
+      return isPaid ? undefined : record.state.bundledReservation;
+    };
+    const nextBundledReservation = remainingReservation();
+    return {
+      nextBundledReservation,
+      keepBundledForNext,
+      priorBundledCost,
+      nextBudgetSpent,
+      stopAndCollectOnExhaustedRetry,
+      releaseUndispatchedOnExhaustedRetry,
+      unknownFinalCost,
+      effectiveCostDelta,
+    };
   };
 
-  const settleCommands: TicketCommand[] = [];
-  if (isPaid && !keepBundledForNext && !unknownFinalCost) {
-    settleCommands.push({
-      kind: "settle_capacity",
-      commandId: formatMoneyCommandId(entry.command.reservationId, "settle"),
-      reservationId: entry.command.reservationId,
-      actualMicros: addUsdMicros(priorBundledCost, costMicros),
-    });
-  } else if (releaseUndispatchedOnExhaustedRetry && isPaid) {
-    if (priorBundledCost > 0) {
+  const {
+    nextBundledReservation,
+    keepBundledForNext,
+    priorBundledCost,
+    nextBudgetSpent,
+    stopAndCollectOnExhaustedRetry,
+    releaseUndispatchedOnExhaustedRetry,
+    unknownFinalCost,
+    effectiveCostDelta,
+  } = calculateCharges();
+
+  const recordCompletion = (): TicketRecord => {
+    const pushMayHaveLanded =
+      entry.command.kind === "push_branch" &&
+      entry.everDispatched &&
+      !record.state.hasBranch &&
+      (result.kind === "retryable_error" || result.kind === "needs_you_error");
+    const openPrMayHaveLanded =
+      entry.command.kind === "open_pr" &&
+      entry.everDispatched &&
+      !record.state.hasOpenPr &&
+      record.state.prNumber === undefined &&
+      (result.kind === "retryable_error" || result.kind === "needs_you_error");
+
+    const baseWithoutCmd: TicketRecord = {
+      ...record,
+      state: {
+        ...record.state,
+        branchMayExist: pushMayHaveLanded ? true : record.state.branchMayExist,
+        openPrDispatchedUnconfirmed: openPrMayHaveLanded
+          ? true
+          : record.state.openPrDispatchedUnconfirmed,
+        budgetSpentMicros: nextBudgetSpent,
+        bundledReservation: nextBundledReservation,
+      },
+      pendingCommands: remainingWithoutCmd,
+    };
+    return baseWithoutCmd;
+  };
+
+  const baseWithoutCmd = recordCompletion();
+
+  const settleReservation = (): TicketCommand[] => {
+    const settleCommands: TicketCommand[] = [];
+    if (isPaid && !keepBundledForNext && !unknownFinalCost) {
       settleCommands.push({
         kind: "settle_capacity",
         commandId: formatMoneyCommandId(entry.command.reservationId, "settle"),
         reservationId: entry.command.reservationId,
-        actualMicros: priorBundledCost,
+        actualMicros: addUsdMicros(priorBundledCost, costMicros),
       });
-    } else {
-      settleCommands.push({
-        kind: "release_capacity",
-        commandId: formatMoneyCommandId(entry.command.reservationId, "release"),
-        reservationId: entry.command.reservationId,
-      });
+    } else if (releaseUndispatchedOnExhaustedRetry && isPaid) {
+      if (priorBundledCost > 0) {
+        settleCommands.push({
+          kind: "settle_capacity",
+          commandId: formatMoneyCommandId(
+            entry.command.reservationId,
+            "settle"
+          ),
+          reservationId: entry.command.reservationId,
+          actualMicros: priorBundledCost,
+        });
+      } else {
+        settleCommands.push({
+          kind: "release_capacity",
+          commandId: formatMoneyCommandId(
+            entry.command.reservationId,
+            "release"
+          ),
+          reservationId: entry.command.reservationId,
+        });
+      }
     }
-  }
+    return settleCommands;
+  };
 
-  if (result.kind === "needs_you_error" || result.kind === "retryable_error") {
+  const settleCommands = settleReservation();
+
+  const applyFailure = (
+    failure: Extract<
+      CommandExecutionResult,
+      { kind: "needs_you_error" | "retryable_error" }
+    >
+  ): TicketControllerStepResult => {
     let failedSpec = commandToResumableSpec(
       entry.command,
       baseWithoutCmd.state
     );
     const reason =
       result.kind === "retryable_error"
-        ? `Exhausted ${MAX_COMMAND_RETRIES} retries: ${result.reason}`
-        : result.reason;
+        ? `Exhausted ${MAX_COMMAND_RETRIES} retries: ${failure.reason}`
+        : failure.reason;
     let recordForNeedsYou = baseWithoutCmd;
     const extraCommands: TicketCommand[] = [...settleCommands];
 
-    if (stopAndCollectOnExhaustedRetry && isPaid) {
-      if (entry.command.kind === "start_sandbox") {
-        const stopSeq = nextSeq(recordForNeedsYou.state);
+    const stopAndCollect = (): void => {
+      if (stopAndCollectOnExhaustedRetry && isPaid) {
+        if (entry.command.kind === "start_sandbox") {
+          const stopSeq = nextSeq(recordForNeedsYou.state);
+          extraCommands.push({
+            kind: "stop_sandbox",
+            commandId: formatTicketCommandId(
+              recordForNeedsYou.state.ticketKey,
+              recordForNeedsYou.state.attempt,
+              "stop_sandbox",
+              stopSeq
+            ),
+            ticketKey: recordForNeedsYou.state.ticketKey,
+          });
+          recordForNeedsYou = {
+            ...recordForNeedsYou,
+            state: {
+              ...recordForNeedsYou.state,
+              commandSeq: stopSeq,
+            },
+          };
+        } else {
+          extraCommands.push({
+            kind: "stop_agent",
+            commandId: formatTicketCommandId(
+              recordForNeedsYou.state.ticketKey,
+              recordForNeedsYou.state.attempt,
+              `stop_${entry.command.commandId}`,
+              recordForNeedsYou.state.commandSeq
+            ),
+            targetCommandId: entry.command.commandId,
+          });
+        }
         extraCommands.push({
-          kind: "stop_sandbox",
-          commandId: formatTicketCommandId(
-            recordForNeedsYou.state.ticketKey,
-            recordForNeedsYou.state.attempt,
-            "stop_sandbox",
-            stopSeq
-          ),
-          ticketKey: recordForNeedsYou.state.ticketKey,
-        });
-        recordForNeedsYou = {
-          ...recordForNeedsYou,
-          state: {
-            ...recordForNeedsYou.state,
-            commandSeq: stopSeq,
-          },
-        };
-      } else {
-        extraCommands.push({
-          kind: "stop_agent",
-          commandId: formatTicketCommandId(
-            recordForNeedsYou.state.ticketKey,
-            recordForNeedsYou.state.attempt,
-            `stop_${entry.command.commandId}`,
-            recordForNeedsYou.state.commandSeq
-          ),
+          kind: "collect_capacity",
+          commandId: formatMoneyCommandId(entry.command.commandId, "collect"),
           targetCommandId: entry.command.commandId,
+          reservationId: entry.command.reservationId,
+          ...(priorBundledCost > 0
+            ? { priorCostMicros: priorBundledCost }
+            : {}),
         });
       }
-      extraCommands.push({
-        kind: "collect_capacity",
-        commandId: formatMoneyCommandId(entry.command.commandId, "collect"),
-        targetCommandId: entry.command.commandId,
-        reservationId: entry.command.reservationId,
-        ...(priorBundledCost > 0 ? { priorCostMicros: priorBundledCost } : {}),
-      });
-    }
+    };
+
+    stopAndCollect();
 
     if (
       entry.command.kind === "push_branch" &&
@@ -4183,12 +4357,18 @@ export function applyCommandResult(
       retiredCommands: outcome.retiredCommands,
       emittedCommands: outcome.emittedCommands,
     };
+  };
+
+  if (result.kind === "needs_you_error" || result.kind === "retryable_error") {
+    return applyFailure(result);
   }
 
-  if (result.kind === "ack") {
+  const applyAck = (
+    ack: Extract<CommandExecutionResult, { kind: "ack" }>
+  ): TicketControllerStepResult => {
     const extraAckCommands: TicketCommand[] = [...settleCommands];
     const openPrAcked =
-      entry.command.kind === "open_pr" || Boolean(result.prOpened);
+      entry.command.kind === "open_pr" || Boolean(ack.prOpened);
     let updatedState: TicketState = {
       ...baseWithoutCmd.state,
       hasOpenPr: openPrAcked ? true : baseWithoutCmd.state.hasOpenPr,
@@ -4196,9 +4376,10 @@ export function applyCommandResult(
       openPrDispatchedUnconfirmed: openPrAcked
         ? false
         : baseWithoutCmd.state.openPrDispatchedUnconfirmed,
-      prNumber: result.prNumber ?? baseWithoutCmd.state.prNumber,
-      targetRepo: result.repo ?? baseWithoutCmd.state.targetRepo,
-      hasBranch: result.branchPushed ? true : baseWithoutCmd.state.hasBranch,
+      prNumber: ack.prNumber ?? baseWithoutCmd.state.prNumber,
+      targetRepo: ack.repo ?? baseWithoutCmd.state.targetRepo,
+      hasBranch:
+        ack.branchPushed === true ? true : baseWithoutCmd.state.hasBranch,
     };
 
     if (
@@ -4313,10 +4494,16 @@ export function applyCommandResult(
       retiredCommands: [],
       emittedCommands: extraAckCommands,
     };
+  };
+
+  if (result.kind === "ack") {
+    return applyAck(result);
   }
 
-  if (result.kind === "reconcile_snapshot") {
-    const events = planReconcileEvents(baseWithoutCmd.state, result.snapshot);
+  const applyReconcile = (
+    snapshot: ReconcileSnapshot
+  ): TicketControllerStepResult => {
+    const events = planReconcileEvents(baseWithoutCmd.state, snapshot);
     if (events.length === 0) {
       return {
         record: baseWithoutCmd,
@@ -4347,6 +4534,10 @@ export function applyCommandResult(
       retiredCommands: allRetired,
       emittedCommands: allEmitted,
     };
+  };
+
+  if (result.kind === "reconcile_snapshot") {
+    return applyReconcile(result.snapshot);
   }
 
   if (result.kind !== "event") {
@@ -4362,10 +4553,7 @@ export function applyCommandResult(
   }
 
   // Enforce the per-attempt ticket budget before dispatching any subsequent paid command.
-  if (
-    isPaidCommand(entry.command) &&
-    nextBudgetSpent >= baseWithoutCmd.state.budgetLimitMicros
-  ) {
+  const checkBudget = (): TicketControllerStepResult | undefined => {
     const finishesWithoutMoreSpend =
       (entry.command.kind === "run_triager" &&
         result.event.kind === "triaged" &&
@@ -4375,108 +4563,120 @@ export function applyCommandResult(
         result.event.kind === "reviewer_passed") ||
       result.event.kind === "budget_spent";
 
-    if (!finishesWithoutMoreSpend) {
-      const budgetSummary = `Reached attempt budget (${formatMicrosToUsd(nextBudgetSpent)} / ${formatMicrosToUsd(baseWithoutCmd.state.budgetLimitMicros)})`;
-      let budgetState = baseWithoutCmd.state;
-      let budgetEvent: TicketEvent = {
+    return finishesWithoutMoreSpend ? undefined : stopAtBudget();
+  };
+
+  const stopAtBudget = (): TicketControllerStepResult => {
+    const budgetSummary = `Reached attempt budget (${formatMicrosToUsd(nextBudgetSpent)} / ${formatMicrosToUsd(baseWithoutCmd.state.budgetLimitMicros)})`;
+    let budgetState = baseWithoutCmd.state;
+    let budgetEvent: TicketEvent = {
+      kind: "budget_spent",
+      summary: budgetSummary,
+    };
+
+    if (
+      entry.command.kind === "run_triager" &&
+      result.event.kind === "triaged"
+    ) {
+      budgetState = {
+        ...budgetState,
+        triageVerdict:
+          result.event.verdict === "instrument" ? "instrument" : "fix",
+        targetRepo: result.event.targetRepo ?? budgetState.targetRepo,
+      };
+      budgetEvent = {
         kind: "budget_spent",
         summary: budgetSummary,
+        resumeState: "waiting_slot_and_spend",
       };
-
-      if (
-        entry.command.kind === "run_triager" &&
-        result.event.kind === "triaged"
-      ) {
-        budgetState = {
-          ...budgetState,
-          triageVerdict:
-            result.event.verdict === "instrument" ? "instrument" : "fix",
-          targetRepo: result.event.targetRepo ?? budgetState.targetRepo,
-        };
-        budgetEvent = {
-          kind: "budget_spent",
-          summary: budgetSummary,
-          resumeState: "waiting_slot_and_spend",
-        };
-      } else if (
-        entry.command.kind === "start_sandbox" &&
-        result.event.kind === "sandbox_ready"
-      ) {
-        budgetState = {
-          ...budgetState,
-          sandboxActive: true,
-        };
-        budgetEvent = {
-          kind: "budget_spent",
-          summary: budgetSummary,
-          stoppedAt: budgetState.afterSandbox,
-        };
-      } else if (
-        entry.command.kind === "run_fixer" &&
-        result.event.kind === "change_submitted"
-      ) {
-        budgetState = {
-          ...budgetState,
-          lastCommitSha: result.event.commitSha,
-        };
-        budgetEvent = {
-          kind: "budget_spent",
-          summary: budgetSummary,
-          stoppedFixLoop: {
-            kind: "reviewing",
-            round: entry.command.round,
-            goal: entry.command.goal,
-            commitSha: result.event.commitSha,
-          },
-          stoppedAt: {
-            kind: "run_reviewer",
-            commitSha: result.event.commitSha,
-            round: entry.command.round,
-          },
-        };
-      } else if (
-        entry.command.kind === "run_reviewer" &&
-        result.event.kind === "reviewer_sent_back"
-      ) {
-        const nextRound = entry.command.round + 1;
-        const goal = budgetState.triageVerdict ?? "fix";
-        budgetState = {
-          ...budgetState,
-          lastFixRound: nextRound,
-        };
-        budgetEvent = {
-          kind: "budget_spent",
-          summary: budgetSummary,
-          stoppedFixLoop: {
-            kind: "writing",
-            round: nextRound,
-            goal,
-            feedback: result.event.review,
-          },
-          stoppedAt: {
-            kind: "run_fixer",
-            goal,
-            round: nextRound,
-            review: result.event.review,
-          },
-        };
-      }
-
-      const outcome = applyTransitionAndRetirements(
-        { ...baseWithoutCmd, state: budgetState },
-        budgetEvent,
-        settleCommands,
-        costMicros
-      );
-      return {
-        record: outcome.nextRecord,
-        applied: true,
-        duplicateDelivery: false,
-        rearmAlarm: outcome.nextRecord.pendingCommands.length > 0,
-        transition: { from: outcome.from, to: outcome.to },
-        retiredCommands: outcome.retiredCommands,
-        emittedCommands: outcome.emittedCommands,
+    } else if (
+      entry.command.kind === "start_sandbox" &&
+      result.event.kind === "sandbox_ready"
+    ) {
+      budgetState = {
+        ...budgetState,
+        sandboxActive: true,
       };
+      budgetEvent = {
+        kind: "budget_spent",
+        summary: budgetSummary,
+        stoppedAt: budgetState.afterSandbox,
+      };
+    } else if (
+      entry.command.kind === "run_fixer" &&
+      result.event.kind === "change_submitted"
+    ) {
+      budgetState = {
+        ...budgetState,
+        lastCommitSha: result.event.commitSha,
+      };
+      budgetEvent = {
+        kind: "budget_spent",
+        summary: budgetSummary,
+        stoppedFixLoop: {
+          kind: "reviewing",
+          round: entry.command.round,
+          goal: entry.command.goal,
+          commitSha: result.event.commitSha,
+        },
+        stoppedAt: {
+          kind: "run_reviewer",
+          commitSha: result.event.commitSha,
+          round: entry.command.round,
+        },
+      };
+    } else if (
+      entry.command.kind === "run_reviewer" &&
+      result.event.kind === "reviewer_sent_back"
+    ) {
+      const nextRound = entry.command.round + 1;
+      const goal = budgetState.triageVerdict ?? "fix";
+      budgetState = {
+        ...budgetState,
+        lastFixRound: nextRound,
+      };
+      budgetEvent = {
+        kind: "budget_spent",
+        summary: budgetSummary,
+        stoppedFixLoop: {
+          kind: "writing",
+          round: nextRound,
+          goal,
+          feedback: result.event.review,
+        },
+        stoppedAt: {
+          kind: "run_fixer",
+          goal,
+          round: nextRound,
+          review: result.event.review,
+        },
+      };
+    }
+
+    const outcome = applyTransitionAndRetirements(
+      { ...baseWithoutCmd, state: budgetState },
+      budgetEvent,
+      settleCommands,
+      costMicros
+    );
+    return {
+      record: outcome.nextRecord,
+      applied: true,
+      duplicateDelivery: false,
+      rearmAlarm: outcome.nextRecord.pendingCommands.length > 0,
+      transition: { from: outcome.from, to: outcome.to },
+      retiredCommands: outcome.retiredCommands,
+      emittedCommands: outcome.emittedCommands,
+    };
+  };
+
+  if (
+    isPaidCommand(entry.command) &&
+    nextBudgetSpent >= baseWithoutCmd.state.budgetLimitMicros
+  ) {
+    const stopped = checkBudget();
+    if (stopped) {
+      return stopped;
     }
   }
 
@@ -4495,23 +4695,22 @@ export function applyCommandResult(
     retiredCommands: outcome.retiredCommands,
     emittedCommands: outcome.emittedCommands,
   };
-}
+};
 
 /** Converts a Ticket request_capacity command payload directly into a CapacityEvent. */
-export function toCapacityRequestEvent(
+export const toCapacityRequestEvent = (
   command: Extract<TicketCommand, { readonly kind: "request_capacity" }>
-): { readonly kind: "request"; readonly request: CapacityRequest } {
-  return { kind: "request", request: command.request };
-}
+): { readonly kind: "request"; readonly request: CapacityRequest } => ({
+  kind: "request",
+  request: command.request,
+});
 
 /** Helper type linking Capacity grant notifications back to Ticket capacity_granted events. */
-export function capacityGrantToTicketEvent(
+export const capacityGrantToTicketEvent = (
   command: CapacityCommand
-): TicketEvent {
-  return {
-    kind: "capacity_granted",
-    requestId: command.grant.requestId,
-    slotGrantId: command.grant.slotGrantId,
-    reservationId: command.grant.reservationId,
-  };
-}
+): TicketEvent => ({
+  kind: "capacity_granted",
+  requestId: command.grant.requestId,
+  slotGrantId: command.grant.slotGrantId,
+  reservationId: command.grant.reservationId,
+});

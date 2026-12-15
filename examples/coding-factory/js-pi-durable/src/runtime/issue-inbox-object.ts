@@ -7,6 +7,8 @@ import { SentryApiError } from "../adapters/sentry-api.ts";
 import { HANDOFF_ALERT_PREFIX, inboxId } from "../adapters/sentry-webhooks.ts";
 import type { IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
 import { asTicketKey } from "../core/factory-types.ts";
+import { inOrder } from "../core/sequence.ts";
+import { hasText } from "../core/text.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import {
@@ -31,11 +33,10 @@ interface PendingDelivery {
 }
 
 // sentry-manual: transition-logs
-function reference(webhook: IssueIdWebhook): Record<string, string> {
-  return webhook.kind === "metric_alert"
+const reference = (webhook: IssueIdWebhook): Record<string, string> =>
+  webhook.kind === "metric_alert"
     ? { "factory.incident_identifier": webhook.incidentIdentifier }
     : { "factory.issue_id": webhook.issueId };
-}
 
 interface IssueRef {
   readonly projectSlug: string;
@@ -76,7 +77,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     const pending =
       (await this.ctx.storage.get<PendingDelivery[]>(PENDING_KEY)) ?? [];
     const failed: PendingDelivery[] = [];
-    for (const delivery of pending) {
+    const forward = async (delivery: PendingDelivery) => {
       const { webhook } = delivery;
       // The project may have left the stage's config while this waited.
       if (!watchedProjectsOf(this.env).slugs.has(webhook.projectSlug)) {
@@ -85,7 +86,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
           "unconfigured_project",
           reference(webhook)
         );
-        continue;
+        return null;
       }
       try {
         // An alert may have waited here while the issue was resolved, so read its status fresh.
@@ -96,7 +97,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
             "project_mismatch",
             reference(webhook)
           );
-          continue;
+          return null;
         }
         if (webhook.kind !== "issue_comment" && issue.status !== "unresolved") {
           recordDrop(
@@ -104,18 +105,22 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
             `issue_${issue.status}`,
             reference(webhook)
           );
-          continue;
+          return null;
         }
         await this.env.TICKET.getByName(issue.shortId).receive(
           toTicketWebhook(webhook, issue)
         );
       } catch (error) {
-        const reason =
-          error instanceof SentryApiError
-            ? error.reason
-            : error instanceof Error
-              ? error.message
-              : String(error);
+        const failureReason = () => {
+          if (error instanceof SentryApiError) {
+            return error.reason;
+          }
+          if (error instanceof Error) {
+            return error.message;
+          }
+          return String(error);
+        };
+        const reason = failureReason();
         recordDrop(
           `sentry ${webhook.kind} (try ${delivery.tries + 1})`,
           `forward failed: ${reason}`,
@@ -123,14 +128,21 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
         );
         const needsYou =
           error instanceof SentryApiError && error.retry === "needs_you";
-        if (needsYou && !delivery.reportedNeedsYou) {
+        if (needsYou && delivery.reportedNeedsYou !== true) {
           reportNeedsYou(`inbox ${inboxId(webhook)}`, reason);
         }
-        failed.push({
+        return {
           ...delivery,
           tries: delivery.tries + 1,
-          reportedNeedsYou: delivery.reportedNeedsYou || needsYou,
-        });
+          reportedNeedsYou: delivery.reportedNeedsYou === true || needsYou,
+        };
+      }
+
+      return null;
+    };
+    for await (const retry of inOrder(pending, forward)) {
+      if (retry) {
+        failed.push(retry);
       }
     }
     await this.ctx.storage.transaction(async (txn) => {
@@ -160,7 +172,7 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
 
   async #issue(webhook: IssueIdWebhook): Promise<IssueRef> {
     const cached = await this.ctx.storage.get<IssueRef>(ISSUE_KEY);
-    if (cached?.projectSlug && webhook.kind === "issue_comment") {
+    if (hasText(cached?.projectSlug) && webhook.kind === "issue_comment") {
       return cached;
     }
     const api = sentryApiOf(await configuredStage(this.env));
@@ -175,10 +187,10 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
   }
 }
 
-function toTicketWebhook(
+const toTicketWebhook = (
   webhook: IssueIdWebhook,
   issue: IssueRef
-): SourceWebhook {
+): SourceWebhook => {
   const common = {
     deliveryId: webhook.deliveryId,
     ticketKey: asTicketKey(issue.shortId),
@@ -193,7 +205,7 @@ function toTicketWebhook(
     };
   }
   const loop = loopOfProject(webhook.projectSlug);
-  const source = loop ? factoryConfig.loops[loop]?.source : undefined;
+  const source = hasText(loop) ? factoryConfig.loops[loop]?.source : undefined;
   const configured =
     webhook.kind === "metric_alert"
       ? source?.kind === "sentry" &&
@@ -208,4 +220,4 @@ function toTicketWebhook(
     issueUrl: issue.url,
     title: issue.title,
   };
-}
+};

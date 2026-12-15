@@ -8,7 +8,9 @@ import {
 } from "node:crypto";
 
 import { DurableObject } from "cloudflare:workers";
+import { z } from "zod";
 
+import { hasText } from "../core/text.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 export interface AppKey {
@@ -24,16 +26,32 @@ interface Credentials {
 }
 
 const KEY = "setup";
+const credentialsSchema = z.object({
+  github: z
+    .object({ id: z.string(), slug: z.string(), pem: z.string() })
+    .optional(),
+  installed: z.boolean().optional(),
+  token: z.string().optional(),
+});
+const concatenate = (...parts: Uint8Array[]) => {
+  const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return bytes;
+};
 
 export class SetupObject extends DurableObject<FactoryWorkerEnv> {
   #key() {
     const secret = this.env.FACTORY_ENCRYPTION_KEY;
-    if (!secret || secret.length < 32) {
+    if (!hasText(secret) || secret.length < 32) {
       throw new Error("Missing factory encryption key");
     }
     return createHash("sha256")
       .update(secret)
-      .update(":" + this.env.FACTORY_STAGE)
+      .update(`:${this.env.FACTORY_STAGE}`)
       .digest();
   }
 
@@ -48,25 +66,23 @@ export class SetupObject extends DurableObject<FactoryWorkerEnv> {
       sealed.subarray(0, 12)
     );
     decipher.setAuthTag(sealed.subarray(12, 28));
-    return JSON.parse(
-      Buffer.concat([
-        decipher.update(Buffer.from(sealed.subarray(28))),
-        decipher.final(),
-      ]).toString()
+    const decoded = concatenate(
+      decipher.update(sealed.subarray(28)),
+      decipher.final()
+    );
+    return credentialsSchema.parse(
+      JSON.parse(new TextDecoder().decode(decoded))
     );
   }
 
   async #save(value: Credentials) {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.#key(), iv);
-    const body = Buffer.concat([
-      cipher.update(Buffer.from(JSON.stringify(value))),
-      cipher.final(),
-    ]);
-    await this.ctx.storage.put(
-      KEY,
-      Buffer.concat([iv, cipher.getAuthTag(), body])
+    const body = concatenate(
+      cipher.update(JSON.stringify(value), "utf-8"),
+      cipher.final()
     );
+    await this.ctx.storage.put(KEY, concatenate(iv, cipher.getAuthTag(), body));
   }
 
   // A second browser window can't replace an already connected App or token.
@@ -86,7 +102,7 @@ export class SetupObject extends DurableObject<FactoryWorkerEnv> {
 
   async connected(token: string) {
     const current = await this.credentials();
-    if (!current.token) {
+    if (!hasText(current.token)) {
       await this.#save({ ...current, token });
     }
   }

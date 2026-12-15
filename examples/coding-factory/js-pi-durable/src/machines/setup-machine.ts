@@ -54,6 +54,5 @@ export const setupMachine = createStateMachine<
 });
 
 /** Returns true only when factory setup is complete and incoming webhooks may be accepted. */
-export function isFactoryReadyForWebhooks(state: SetupState): boolean {
-  return state.kind === "ready";
-}
+export const isFactoryReadyForWebhooks = (state: SetupState): boolean =>
+  state.kind === "ready";

@@ -1,13 +1,17 @@
+import * as Option from "effect/Option";
+
 import { readLimited } from "../adapters/webhook-request.ts";
 import {
   DEFAULT_GITHUB_API_BASE_URL,
   DEFAULT_SENTRY_API_BASE_URL,
 } from "../core/factory-env.ts";
+import { FactoryScreenSchema } from "../core/factory-screen.ts";
 import type { FactoryScreen, TicketRow } from "../core/factory-screen.ts";
 import { githubManifest } from "../core/github-manifest.ts";
+import { hasText, nonEmpty } from "../core/text.ts";
 import { decodeControl } from "../core/ticket-control.ts";
 import {
-  callback,
+  callback as finishSignIn,
   githubState,
   redirect,
   signIn,
@@ -31,17 +35,22 @@ const PAGE_SIZE = 20;
 const canSave = (env: FactoryWorkerEnv) =>
   (env.FACTORY_ENCRYPTION_KEY?.length ?? 0) >= 32;
 
-function row(view: TicketView): TicketRow {
+const row = (view: TicketView): TicketRow => {
   // When a PR closes the machine keeps its identity for late GitHub deliveries.
   const [repo, number] = view.lastPull?.split(":") ?? [];
   const closed = ["merged", "resolved", "abandoned"].includes(view.state);
-  const pull =
-    view.targetRepo && view.prNumber
-      ? { repo: view.targetRepo, number: view.prNumber }
-      : closed && repo && Number(number)
-        ? { repo, number: Number(number), previous: true }
-        : undefined;
-  const loop = view.meta.loop ? factoryConfig.loops[view.meta.loop] : undefined;
+  const visiblePull = () => {
+    if (hasText(view.targetRepo) && view.prNumber !== undefined) {
+      return { repo: view.targetRepo, number: view.prNumber };
+    }
+    return closed && hasText(repo) && Number(number)
+      ? { repo, number: Number(number), previous: true }
+      : undefined;
+  };
+  const pull = visiblePull();
+  const loop = hasText(view.meta.loop)
+    ? factoryConfig.loops[view.meta.loop]
+    : undefined;
   const forge = loop?.forge;
   const project = view.meta.projectSlug;
   const remaining =
@@ -52,7 +61,7 @@ function row(view: TicketView): TicketRow {
     verification: view.meta.verification,
     missing: view.meta.missing,
     project:
-      project && loop?.source.kind === "custom"
+      hasText(project) && loop?.source.kind === "custom"
         ? `${loop.source.name}/${project}`
         : project,
     activity: view.meta.activity ?? [],
@@ -74,13 +83,13 @@ function row(view: TicketView): TicketRow {
         ? { ...pull, url: forge.pullUrl(pull.repo, pull.number) }
         : pull,
   };
-}
+};
 
-async function screen(
+const screen = async (
   env: FactoryWorkerEnv,
   state: string,
   page: number
-): Promise<FactoryScreen> {
+): Promise<FactoryScreen> => {
   const stage = {
     stage: stageOf(env),
     org: factoryConfig.sentryOrg,
@@ -91,28 +100,34 @@ async function screen(
   const setup = setupStateOf(env).kind;
   if (setup !== "ready") {
     const base = {
-      _tag: "Setup" as const,
       ...stage,
       integration: env.SENTRY_INTEGRATION_SLUG,
     };
     if (!canSave(env)) {
-      return { ...base, step: "missing_key" };
+      return FactoryScreenSchema.cases.Setup.make({
+        ...base,
+        step: "missing_key",
+      });
     }
     if (setup === "needs_sentry") {
-      return { ...base, step: "sentry" };
+      return FactoryScreenSchema.cases.Setup.make({ ...base, step: "sentry" });
     }
     const { github } = await env.SETUP.getByName("setup").credentials();
     if (github) {
-      return { ...base, step: "install", app: github.slug };
+      return FactoryScreenSchema.cases.Setup.make({
+        ...base,
+        step: "install",
+        app: github.slug,
+      });
     }
-    return {
+    return FactoryScreenSchema.cases.Setup.make({
       ...base,
       step: "github",
       state,
       manifest: JSON.stringify(
         githubManifest(env.FACTORY_ORIGIN, GITHUB_CALLBACK)
       ),
-    };
+    });
   }
 
   const otherProjects = Object.values(factoryConfig.loops).flatMap(
@@ -126,8 +141,7 @@ async function screen(
   const tickets = await Promise.all(
     ticketKeys.map(async (key) => row(await env.TICKET.getByName(key).view()))
   );
-  return {
-    _tag: "Floor",
+  return FactoryScreenSchema.cases.Floor.make({
     ...stage,
     modelRoute: env.FACTORY_MODEL_ROUTE ?? "openrouter",
     capacity: limits,
@@ -136,23 +150,25 @@ async function screen(
     total,
     page,
     pages: Math.ceil(total / PAGE_SIZE),
-  };
-}
+  });
+};
 
-async function createApp(
+const createApp = async (
   env: FactoryWorkerEnv,
   params: URLSearchParams,
   state: string
-) {
+) => {
   const code = params.get("code");
-  if (!code || params.get("state") !== state) {
+  if (!hasText(code) || params.get("state") !== state) {
     return redirect("/?notice=github");
   }
   const setup = env.SETUP.getByName("setup");
-  if ((await setup.credentials()).github) {
+  const existing = await setup.credentials();
+  if (existing.github) {
     return redirect("/");
   }
-  const baseUrl = env.GITHUB_API_BASE_URL || DEFAULT_GITHUB_API_BASE_URL;
+  const baseUrl =
+    nonEmpty(env.GITHUB_API_BASE_URL) ?? DEFAULT_GITHUB_API_BASE_URL;
   const response = await fetch(
     `${baseUrl}/app-manifests/${encodeURIComponent(code)}/conversions`,
     {
@@ -178,9 +194,9 @@ async function createApp(
   }
   await setup.created({ id: String(id), slug, pem });
   return redirect("/");
-}
+};
 
-async function checkInstallation(env: FactoryWorkerEnv) {
+const checkInstallation = async (env: FactoryWorkerEnv) => {
   const setup = env.SETUP.getByName("setup");
   const { github } = await setup.credentials();
   if (!github) {
@@ -192,24 +208,26 @@ async function checkInstallation(env: FactoryWorkerEnv) {
     GITHUB_APP_PRIVATE_KEY: github.pem,
   });
   try {
-    for (const repo of factoryRepos()) {
-      await api.defaultBranch(repo);
-    }
+    await Promise.all(
+      [...factoryRepos()].map((repo) => api.defaultBranch(repo))
+    );
   } catch {
     return redirect("/?notice=installation");
   }
   await setup.installed(github.id);
   return redirect("/");
-}
+};
 
 // Check the scopes and project access without writing to an issue or returning the token.
 // sentry-manual: factory-sign-in
-async function connectSentry(env: FactoryWorkerEnv, token: string) {
-  const invalid = () => redirect("/?notice=token");
-  if (!token || /\s/.test(token)) {
+const invalid = () => redirect("/?notice=token");
+
+const connectSentry = async (env: FactoryWorkerEnv, token: string) => {
+  if (!token || /\s/u.test(token)) {
     return invalid();
   }
-  const baseUrl = env.SENTRY_API_BASE_URL || DEFAULT_SENTRY_API_BASE_URL;
+  const baseUrl =
+    nonEmpty(env.SENTRY_API_BASE_URL) ?? DEFAULT_SENTRY_API_BASE_URL;
   const get = (path: string) =>
     fetch(`${baseUrl}/${path}`, {
       headers: { authorization: `Bearer ${token}` },
@@ -226,7 +244,7 @@ async function connectSentry(env: FactoryWorkerEnv, token: string) {
     user?: { email?: string };
     auth?: { scopes?: string[] };
   }>();
-  if (!identity.user?.email?.endsWith("@proxy-user.sentry.io")) {
+  if (identity.user?.email?.endsWith("@proxy-user.sentry.io") !== true) {
     return invalid();
   }
   const scopes = identity.auth?.scopes ?? [];
@@ -242,26 +260,122 @@ async function connectSentry(env: FactoryWorkerEnv, token: string) {
   if (scopes.some((scope) => !allowed.has(scope))) {
     return invalid();
   }
-  for (const slug of watchedProjectsOf(env).slugs) {
-    const project = await get(`projects/${factoryConfig.sentryOrg}/${slug}/`);
-    if (!project.ok) {
-      return invalid();
-    }
-    await project.body?.cancel();
+  const projects = await Promise.all(
+    [...watchedProjectsOf(env).slugs].map(async (slug) => {
+      const project = await get(`projects/${factoryConfig.sentryOrg}/${slug}/`);
+      await project.body?.cancel();
+      return project.ok;
+    })
+  );
+  if (projects.includes(false)) {
+    return invalid();
   }
   await env.SETUP.getByName("setup").connected(token);
   return redirect("/");
-}
+};
 
 // sentry-manual-end
 
-async function route(
+const missing = () => new Response(null, { status: 404 });
+const readPage = async (env: FactoryWorkerEnv, url: URL, state: string) => {
+  const path = url.pathname;
+  const setup = setupStateOf(env).kind;
+
+  if (path === "/api/factory") {
+    const page = Number(url.searchParams.get("page"));
+    return Response.json(
+      await screen(
+        env,
+        state,
+        Number.isSafeInteger(page) && page > 0 ? page : 0
+      )
+    );
+  }
+  if (path === "/api/factory/activity" && setup === "ready") {
+    const key = url.searchParams.get("ticket");
+    const before = Number(url.searchParams.get("before"));
+    if (
+      !hasText(key) ||
+      key.length > 256 ||
+      !Number.isSafeInteger(before) ||
+      before < 2
+    ) {
+      return missing();
+    }
+    return Response.json(
+      await env.TICKET.getByName(key).activityBefore(before)
+    );
+  }
+  if (
+    path === GITHUB_CALLBACK &&
+    setup === "needs_github_app" &&
+    canSave(env)
+  ) {
+    return await createApp(env, url.searchParams, state);
+  }
+  return missing();
+};
+const submitForm = async (
+  req: Request,
+  env: FactoryWorkerEnv,
+  path: string
+) => {
+  const setup = setupStateOf(env).kind;
+  if (
+    req.method !== "POST" ||
+    req.headers
+      .get("content-type")
+      ?.startsWith("application/x-www-form-urlencoded") !== true
+  ) {
+    return missing();
+  }
+  const bytes = await readLimited(req, 16_384);
+  if (!bytes) {
+    return new Response(null, { status: 413 });
+  }
+  const form = new URLSearchParams(new TextDecoder().decode(bytes));
+  if (setup === "ready" && path === "/api/factory/control") {
+    const control = decodeControl({
+      ticket: form.get("ticket"),
+      revision: form.get("revision"),
+      action: form.get("action"),
+      hint: nonEmpty(form.get("hint")?.trim()),
+    });
+    if (Option.isNone(control)) {
+      return new Response(null, { status: 400 });
+    }
+    const command = control.value;
+    const applied = await env.TICKET.getByName(command.ticket).control(command);
+    const back = new URLSearchParams({ ticket: command.ticket });
+    const page = form.get("page");
+    if (hasText(page) && /^[1-9]\d*$/u.test(page)) {
+      back.set("page", page);
+    }
+    if (!applied) {
+      back.set("notice", "changed");
+    }
+    return redirect(`/?${back.toString()}`);
+  }
+  if (setup === "needs_github_app" && path === "/api/factory/installed") {
+    return await checkInstallation(env);
+  }
+  if (
+    setup === "needs_sentry" &&
+    path === "/api/factory/connect" &&
+    canSave(env)
+  ) {
+    return await connectSentry(env, form.get("token")?.trim() ?? "");
+  }
+  return missing();
+};
+
+const route = async (
   req: Request,
   bindings: FactoryWorkerEnv
-): Promise<Response> {
+): Promise<Response> => {
   const url = new URL(req.url);
   const path = url.pathname;
-  const missing = () => new Response(null, { status: 404 });
+
   if (url.origin !== bindings.FACTORY_ORIGIN) {
     return missing();
   }
@@ -272,13 +386,15 @@ async function route(
       return signIn(bindings);
     }
     if (path === "/api/factory/callback" && configured) {
-      return callback(req, bindings);
+      return await finishSignIn(req, bindings);
     }
-    if (path === "/api/factory" && !state) {
-      return Response.json({ _tag: "SignedOut", configured });
+    if (path === "/api/factory" && !hasText(state)) {
+      return Response.json(
+        FactoryScreenSchema.cases.SignedOut.make({ configured })
+      );
     }
   }
-  if (!state) {
+  if (!hasText(state)) {
     return req.headers.get("sec-fetch-mode") === "navigate"
       ? redirect("/?notice=expired")
       : new Response(null, { status: 401 });
@@ -293,91 +409,12 @@ async function route(
   }
 
   const env = await configuredStage(bindings);
-  const setup = setupStateOf(env).kind;
   if (req.method === "GET") {
-    if (path === "/api/factory") {
-      const page = Number(url.searchParams.get("page"));
-      return Response.json(
-        await screen(
-          env,
-          state,
-          Number.isSafeInteger(page) && page > 0 ? page : 0
-        )
-      );
-    }
-    if (path === "/api/factory/activity" && setup === "ready") {
-      const key = url.searchParams.get("ticket");
-      const before = Number(url.searchParams.get("before"));
-      if (
-        !key ||
-        key.length > 256 ||
-        !Number.isSafeInteger(before) ||
-        before < 2
-      ) {
-        return missing();
-      }
-      return Response.json(
-        await env.TICKET.getByName(key).activityBefore(before)
-      );
-    }
-    if (
-      path === GITHUB_CALLBACK &&
-      setup === "needs_github_app" &&
-      canSave(env)
-    ) {
-      return createApp(env, url.searchParams, state);
-    }
-    return missing();
+    return await readPage(env, url, state);
   }
-  if (
-    req.method !== "POST" ||
-    !req.headers
-      .get("content-type")
-      ?.startsWith("application/x-www-form-urlencoded")
-  ) {
-    return missing();
-  }
-  const bytes = await readLimited(req, 16_384);
-  if (!bytes) {
-    return new Response(null, { status: 413 });
-  }
-  const form = new URLSearchParams(new TextDecoder().decode(bytes));
-  if (setup === "ready" && path === "/api/factory/control") {
-    const control = decodeControl({
-      ticket: form.get("ticket"),
-      revision: form.get("revision"),
-      action: form.get("action"),
-      hint: form.get("hint")?.trim() || undefined,
-    });
-    if (control._tag === "None") {
-      return new Response(null, { status: 400 });
-    }
-    const command = control.value;
-    const applied = await env.TICKET.getByName(command.ticket).control(command);
-    const back = new URLSearchParams({ ticket: command.ticket });
-    const page = form.get("page");
-    if (page && /^[1-9]\d*$/.test(page)) {
-      back.set("page", page);
-    }
-    if (!applied) {
-      back.set("notice", "changed");
-    }
-    return redirect("/?" + back);
-  }
-  if (setup === "needs_github_app" && path === "/api/factory/installed") {
-    return checkInstallation(env);
-  }
-  if (
-    setup === "needs_sentry" &&
-    path === "/api/factory/connect" &&
-    canSave(env)
-  ) {
-    return connectSentry(env, form.get("token")?.trim() ?? "");
-  }
-  return missing();
-}
-
-export async function factoryUi(req: Request, env: FactoryWorkerEnv) {
+  return await submitForm(req, env, path);
+};
+export const factoryUi = async (req: Request, env: FactoryWorkerEnv) => {
   // Never reflect a provider response or credential in a failure page.
   const result = await route(req, env).catch(() =>
     new URL(req.url).pathname === "/api/factory"
@@ -388,4 +425,4 @@ export async function factoryUi(req: Request, env: FactoryWorkerEnv) {
   result.headers.set("referrer-policy", "no-referrer");
   result.headers.set("x-frame-options", "DENY");
   return result;
-}
+};

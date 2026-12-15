@@ -1,3 +1,7 @@
+// The three agents (PRD 7): what each is told, what it may use, and the `submit_*` tool that
+// ends its run with a typed result. A run ends when the agent calls its submit tool, and the
+// tool hands its result to the agent object, never the model's free text.
+
 import type { Context } from "@earendil-works/chord/context";
 import {
   defineExtension,
@@ -19,9 +23,7 @@ import type {
   ReviewerResult,
   TriagerResult,
 } from "../core/factory-types.ts";
-// The three agents (PRD 7): what each is told, what it may use, and the `submit_*` tool that
-// ends its run with a typed result. A run ends when the agent calls its submit tool, and the
-// tool hands its result to the agent object, never the model's free text.
+import { hasText } from "../core/text.ts";
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
 
 /** The fixer's checkout inside the ticket's sandbox. */
@@ -77,7 +79,7 @@ export const roleInstructions = {
   reviewer: REVIEWER_INSTRUCTIONS,
 };
 
-function toTriagerResult(args: {
+const toTriagerResult = (args: {
   readonly verdict: TriagerResult["verdict"];
   readonly summary: string;
   readonly targetRepo?: string;
@@ -85,7 +87,7 @@ function toTriagerResult(args: {
   readonly missingSignal?: "trace" | "logs";
   readonly findings?: string;
   readonly reason?: string;
-}): TriagerResult {
+}): TriagerResult => {
   switch (args.verdict) {
     case "fix":
     case "instrument": {
@@ -124,14 +126,17 @@ function toTriagerResult(args: {
         reason: args.reason ?? args.summary,
       };
     }
+    default: {
+      throw new Error("Unexpected triage verdict");
+    }
   }
-}
+};
 
-async function shell(
+const shell = async (
   env: ExecutionEnv,
   command: string,
   context: Context
-): Promise<string> {
+): Promise<string> => {
   let output = "";
   const result = getOrThrow(
     await env.exec(
@@ -148,7 +153,7 @@ async function shell(
     throw new Error(`\`${command}\` exited with ${result.exitCode}: ${output}`);
   }
   return output;
-}
+};
 
 type SubmissionTools = {
   [Role in AgentRole]: (
@@ -246,9 +251,12 @@ const submissionTools: SubmissionTools = {
             `Uncommitted changes remain; commit them first:\n${dirty}`
           );
         }
-        const commitSha = (
-          await shell(env, `git -C ${REPO_DIR} rev-parse HEAD`, context)
-        ).trim();
+        const head = await shell(
+          env,
+          `git -C ${REPO_DIR} rev-parse HEAD`,
+          context
+        );
+        const commitSha = head.trim();
         // A commit already on the default branch means nothing was committed.
         // `--is-ancestor` exits 0 when HEAD is already on the default branch (nothing committed),
         // 1 when it isn't, and anything else when git can't tell.
@@ -257,7 +265,7 @@ const submissionTools: SubmissionTools = {
           `git -C ${REPO_DIR} merge-base --is-ancestor ${commitSha} origin/HEAD; echo "status=$?"`,
           context
         );
-        const status = /status=(\d+)\s*$/.exec(check)?.[1];
+        const status = /status=(?<exit>\d+)\s*$/u.exec(check)?.groups?.exit;
         if (status === "0") {
           throw new Error(
             "HEAD is the default branch's commit; commit your change first"
@@ -330,11 +338,11 @@ const submissionTools: SubmissionTools = {
  * The role's own extension: its instructions and its submit tool. `onSubmit` gets each
  * accepted submission, so the agent object can hand the run's result to the ticket.
  */
-export function roleExtension<R extends AgentRole>(
+export const roleExtension = <R extends AgentRole>(
   role: R,
   onSubmit: (result: AgentResultByRole[R]) => Promise<void>
-): Extension {
-  return defineExtension({
+): Extension =>
+  defineExtension({
     name: role,
     // A text-only triage reply has no typed decision. Enforce the single submission
     // at the provider, within the original operation and reservation.
@@ -344,11 +352,11 @@ export function roleExtension<R extends AgentRole>(
             hook(GenerationTask, {
               beforeProviderRequest({ model, payload }) {
                 if (
-                  !payload ||
+                  payload === null ||
                   typeof payload !== "object" ||
                   !("tools" in payload)
                 ) {
-                  return;
+                  return { payload };
                 }
                 const name = SUBMIT_TOOL.triager;
                 const choice =
@@ -363,30 +371,28 @@ export function roleExtension<R extends AgentRole>(
     sections: [section("role", () => roleInstructions[role], { tag: false })],
     tools: [submissionTools[role](onSubmit)],
   });
-}
 
 const asJson = (value: unknown) => JSON.stringify(value, null, 2);
 
-export function triagerPrompt(input: {
+export const triagerPrompt = (input: {
   readonly evidence: EvidenceBundle;
   readonly repos: readonly string[];
   readonly previousFixContext?: string;
   readonly hint?: string;
-}): string {
-  return [
+}): string =>
+  [
     `Issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle}`,
     `Repositories the factory may change: ${input.repos.join(", ")}`,
-    input.hint ? `A person added: ${input.hint}` : "",
-    input.previousFixContext
+    hasText(input.hint) ? `A person added: ${input.hint}` : "",
+    hasText(input.previousFixContext)
       ? `An earlier attempt: ${input.previousFixContext}`
       : "",
     `Evidence:\n${asJson(input.evidence)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
-}
 
-export function fixerPrompt(input: {
+export const fixerPrompt = (input: {
   readonly goal: FixLoopGoal;
   readonly evidence: EvidenceBundle;
   readonly triage: string;
@@ -394,33 +400,32 @@ export function fixerPrompt(input: {
   readonly review?: string;
   readonly ciOrPrFeedback?: string;
   readonly hint?: string;
-}): string {
-  return [
+}): string =>
+  [
     `${input.goal === "instrument" ? "Instrumentation only for" : "Fix"} issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
     `Triage: ${input.triage}`,
-    input.review
+    hasText(input.review)
       ? `The reviewer sent your last commit back:\n${input.review}`
       : "",
-    input.ciOrPrFeedback
+    hasText(input.ciOrPrFeedback)
       ? `Feedback from CI or the pull request:\n${input.ciOrPrFeedback}`
       : "",
-    input.hint ? `A person added: ${input.hint}` : "",
+    hasText(input.hint) ? `A person added: ${input.hint}` : "",
     input.round === 1 ? `Evidence:\n${asJson(input.evidence)}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
-}
 
-export function reviewerPrompt(input: {
+export const reviewerPrompt = (input: {
   readonly instrumentation?: string;
   readonly evidence: EvidenceBundle;
   readonly commitSha: string;
   readonly round: number;
   readonly hint?: string;
-}): string {
-  return [
-    input.hint ? `A person added: ${input.hint}` : "",
-    input.instrumentation
+}): string =>
+  [
+    hasText(input.hint) ? `A person added: ${input.hint}` : "",
+    hasText(input.instrumentation)
       ? `Instrumentation only. Verify the requested signal: ${input.instrumentation}`
       : "",
     `Review commit ${input.commitSha} for issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
@@ -428,4 +433,3 @@ export function reviewerPrompt(input: {
   ]
     .filter(Boolean)
     .join("\n\n");
-}

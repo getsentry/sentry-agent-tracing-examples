@@ -5,7 +5,7 @@ export const securityScan = defineStep({
   name: "private-key-scan",
   async run({ patch }) {
     const diff = await patch();
-    if (/^\+.*-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/m.test(diff)) {
+    if (/^\+.*-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/mu.test(diff)) {
       return {
         pass: false,
         reason: "Remove the private key from the change and rotate it.",

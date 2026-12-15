@@ -1,9 +1,12 @@
 // Decodes Sentry internal-integration webhooks into what intake needs (PRD section 6.3).
 // Shapes checked against real deliveries recorded on 2026-12-10 (fixtures/).
+
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { asDeliveryId, asTicketKey } from "../core/factory-types.ts";
 import type { DeliveryId } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 
 /** The name every hand-off alert the factory creates starts with (alchemy.run.ts). */
@@ -100,11 +103,10 @@ const MetricAlertWebhook = Schema.Struct({
   }),
 });
 
-export function inboxId(webhook: IssueIdWebhook): string {
-  return webhook.kind === "metric_alert"
+export const inboxId = (webhook: IssueIdWebhook): string =>
+  webhook.kind === "metric_alert"
     ? `incident:${webhook.incidentIdentifier}`
     : webhook.issueId;
-}
 // sentry-manual-end
 
 const CommentWebhook = Schema.Struct({
@@ -127,32 +129,32 @@ export interface WatchedProjects {
  * Turns one verified delivery into a ticket webhook. Internal integrations receive issues from
  * every project in the org, so anything outside `watched` is dropped here.
  */
-export function decodeSentryWebhook(
+export const decodeSentryWebhook = (
   resource: string,
   requestId: string,
   body: unknown,
   watched: WatchedProjects
-): DecodedSentryWebhook {
+): DecodedSentryWebhook => {
   const deliveryId = asDeliveryId(requestId);
 
   // sentry-manual: monitor-evidence
-  if (resource === "metric_alert") {
+  const monitorAlert = (): DecodedSentryWebhook => {
     // Resolution comes through issue.resolved, just as for an error issue.
     const alert = Schema.decodeUnknownOption(MetricAlertWebhook)(body);
-    if (alert._tag === "None") {
+    if (Option.isNone(alert)) {
       return { route: "drop", reason: "not_an_open_metric_alert" };
     }
     const metric = alert.value.data.metric_alert;
-    const projectSlug = metric.projects[0];
+    const [projectSlug] = metric.projects;
     if (
       metric.projects.length !== 1 ||
-      !projectSlug ||
+      !hasText(projectSlug) ||
       !watched.slugs.has(projectSlug)
     ) {
       return { route: "drop", reason: "unconfigured_project" };
     }
     const incidentIdentifier = String(metric.identifier);
-    if (!/^\d+$/.test(incidentIdentifier)) {
+    if (!/^\d+$/u.test(incidentIdentifier)) {
       return { route: "drop", reason: "invalid_incident" };
     }
     return {
@@ -165,17 +167,21 @@ export function decodeSentryWebhook(
         ruleName: metric.alert_rule?.name ?? metric.title ?? "Metric alert",
       },
     };
+  };
+
+  if (resource === "metric_alert") {
+    return monitorAlert();
   }
   // sentry-manual-end
 
-  if (resource === "event_alert") {
+  const issueAlert = (): DecodedSentryWebhook => {
     const alert = Schema.decodeUnknownOption(EventAlertWebhook)(body);
-    if (alert._tag === "None" || alert.value.action !== "triggered") {
+    if (Option.isNone(alert) || alert.value.action !== "triggered") {
       return { route: "drop", reason: "unrecognized_event_alert" };
     }
     const projectSlug =
       watched.slugById[String(alert.value.data.event.project)];
-    if (!projectSlug) {
+    if (!hasText(projectSlug)) {
       return { route: "drop", reason: "unconfigured_project" };
     }
     return {
@@ -188,11 +194,15 @@ export function decodeSentryWebhook(
         ruleName: alert.value.data.triggered_rule,
       },
     };
+  };
+
+  if (resource === "event_alert") {
+    return issueAlert();
   }
 
-  if (resource === "comment") {
+  const issueComment = (): DecodedSentryWebhook => {
     const comment = Schema.decodeUnknownOption(CommentWebhook)(body);
-    if (comment._tag === "None" || comment.value.action !== "created") {
+    if (Option.isNone(comment) || comment.value.action !== "created") {
       return { route: "drop", reason: "not_a_new_comment" };
     }
     if (!watched.slugs.has(comment.value.data.project_slug)) {
@@ -210,9 +220,15 @@ export function decodeSentryWebhook(
         // grant another budget, even if Sentry delivered it as a user comment.
         isBotAuthor:
           comment.value.actor?.type === "application" ||
-          /\[[^\]\n]+:a\d+:note_\w+:\d+\]\s*$/.test(comment.value.data.comment),
+          /\[[^\]\n]+:a\d+:note_\w+:\d+\]\s*$/u.test(
+            comment.value.data.comment
+          ),
       },
     };
+  };
+
+  if (resource === "comment") {
+    return issueComment();
   }
 
   if (resource !== "issue") {
@@ -220,11 +236,11 @@ export function decodeSentryWebhook(
   }
 
   const decoded = Schema.decodeUnknownOption(IssueWebhook)(body);
-  if (decoded._tag === "None") {
+  if (Option.isNone(decoded)) {
     return { route: "drop", reason: "unrecognized_issue_webhook" };
   }
   const { action, data } = decoded.value;
-  const issue = data.issue;
+  const { issue } = data;
   if (!watched.slugs.has(issue.project.slug)) {
     return { route: "drop", reason: "unconfigured_project" };
   }
@@ -244,14 +260,18 @@ export function decodeSentryWebhook(
           ...common,
           issueUrl,
           title: issue.title,
-          ...(issue.assignedTo?.type === "team" && issue.assignedTo.name
+          ...(issue.assignedTo?.type === "team" &&
+          hasText(issue.assignedTo.name)
             ? { assigneeTeam: issue.assignedTo.name }
             : {}),
         },
       };
     }
     case "assigned": {
-      if (issue.assignedTo?.type !== "team" || !issue.assignedTo.name) {
+      if (
+        issue.assignedTo?.type !== "team" ||
+        !hasText(issue.assignedTo.name)
+      ) {
         return { route: "drop", reason: "assigned_to_other" };
       }
       return {
@@ -288,4 +308,4 @@ export function decodeSentryWebhook(
       return { route: "drop", reason: `unhandled_issue_action:${action}` };
     }
   }
-}
+};

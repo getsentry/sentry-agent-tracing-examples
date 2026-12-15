@@ -1,8 +1,10 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import {
   addUsdMicros,
+  asCapacityRequestId,
+  asCommandId,
   asDeliveryId,
   asTicketKey,
   asUsdMicros,
@@ -14,6 +16,8 @@ import type {
   TicketKey,
   UsdMicros,
 } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
+import { required } from "../testing/required.ts";
 import { capacityMachine, createCapacityState } from "./capacity-machine.ts";
 import type { CapacityState } from "./capacity-machine.ts";
 import { parseFactoryBranchName, ticketKeyToBranchName } from "./command-id.ts";
@@ -28,6 +32,7 @@ import type { SetupState } from "./setup-machine.ts";
 import { replay } from "./ticket-history.ts";
 import type { JournalEntry } from "./ticket-history.ts";
 import {
+  isCapacityOperation,
   applyCommandResult,
   capacityGrantToTicketEvent,
   createInitialTicketState,
@@ -142,38 +147,36 @@ const chaosFaultsArbitrary: fc.Arbitrary<ChaosFaults> = fc.record({
   reassignBeforeCleanupDrains: fc.boolean(),
 });
 
-function createWorld(): SimulatedWorld {
-  return {
-    issueStatus: "unresolved",
-    prStatus: "none",
-    hasBranch: false,
-    sandboxRunning: false,
-    seenSideEffectIds: new Set<string>(),
-    claims: [],
-    agentRuns: [],
-    notes: [],
-    pushes: [],
-    prsOpened: 0,
-    prsClosed: 0,
-    branchesDeleted: 0,
-    nextPrNumber: 7,
-    activePrNumber: undefined,
-  };
-}
+const createWorld = (): SimulatedWorld => ({
+  issueStatus: "unresolved",
+  prStatus: "none",
+  hasBranch: false,
+  sandboxRunning: false,
+  seenSideEffectIds: new Set<string>(),
+  claims: [],
+  agentRuns: [],
+  notes: [],
+  pushes: [],
+  prsOpened: 0,
+  prsClosed: 0,
+  branchesDeleted: 0,
+  nextPrNumber: 7,
+  activePrNumber: undefined,
+});
 
-function recordOnce(
+const recordOnce = (
   world: SimulatedWorld,
   commandId: string,
   effect: () => void
-): void {
+): void => {
   if (world.seenSideEffectIds.has(commandId)) {
     return;
   }
   world.seenSideEffectIds.add(commandId);
   effect();
-}
+};
 
-function executeScenario(
+const executeScenario = (
   spec: ScenarioSpec,
   chaos: ChaosFaults | null
 ): {
@@ -181,24 +184,28 @@ function executeScenario(
   readonly capacity: CapacityState;
   readonly world: SimulatedWorld;
   readonly pausedInStuckForBudget: boolean;
-} {
+} => {
   const ticketKey = asTicketKey("SKILL-STUDIO-API-2");
   // Set tight per-attempt budget for budget_spent scenarios so real paid costMicros triggers enforcement.
-  const budgetLimitMicros: UsdMicros =
-    spec.faultKind === "budget_spent_triage"
-      ? asUsdMicros(80_000)
-      : spec.faultKind === "budget_spent_fix"
-        ? asUsdMicros(550_000)
-        : DEFAULT_TICKET_BUDGET_MICROS;
+  const scenarioBudget = () => {
+    if (spec.faultKind === "budget_spent_triage") {
+      return asUsdMicros(80_000);
+    }
+    if (spec.faultKind === "budget_spent_fix") {
+      return asUsdMicros(550_000);
+    }
+    return DEFAULT_TICKET_BUDGET_MICROS;
+  };
+  const budgetLimitMicros: UsdMicros = scenarioBudget();
 
   const initial = createTicketRecord(ticketKey, { budgetLimitMicros });
   let record = initial;
   const journal: JournalEntry[] = [];
-  function settle(
+  const settle = (
     commandId: CommandId,
     attempt: number,
     result: CommandExecutionResult
-  ) {
+  ) => {
     const step = applyCommandResult(record, commandId, attempt, result);
     if (step.applied) {
       journal.push({
@@ -207,7 +214,7 @@ function executeScenario(
       });
     }
     return step;
-  }
+  };
   let capacity = createCapacityState(
     { reviewSlots: 3, dailySpendMicros: asUsdMicros(50_000_000) },
     "2026-12-06"
@@ -215,7 +222,10 @@ function executeScenario(
   const world = createWorld();
 
   let seqDelivery = 0;
-  const nextDelivery = (): DeliveryId => asDeliveryId(`del-${++seqDelivery}`);
+  const nextDelivery = (): DeliveryId => {
+    seqDelivery += 1;
+    return asDeliveryId(`del-${seqDelivery}`);
+  };
 
   const sendWebhook = (event: TicketEvent) => {
     const id = nextDelivery();
@@ -224,12 +234,12 @@ function executeScenario(
       version: 1,
       input: { kind: "delivery", event, deliveryId: id },
     });
-    record = first.record;
-    if (chaos?.duplicateWebhooks) {
+    ({ record } = first);
+    if (chaos?.duplicateWebhooks === true) {
       const dup = receiveTicketEvent(record, event, id);
       expect(dup.duplicateDelivery).toBe(true);
       expect(dup.applied).toBe(false);
-      record = dup.record;
+      ({ record } = dup);
     }
   };
 
@@ -263,10 +273,613 @@ function executeScenario(
     attempt: number;
   }[] = [];
 
-  for (let ticks = 0; ticks < 400; ticks++) {
+  const resumeStuck = (): boolean => {
+    if (record.state.kind === "stuck" && record.pendingCommands.length === 0) {
+      sendWebhook(
+        spec.resumeVia === "assigned"
+          ? { kind: "assigned", comment: "Token refreshed" }
+          : {
+              kind: "issue_commented",
+              comment: "Please retry with new limit",
+            }
+      );
+      return true;
+    }
+    return false;
+  };
+
+  const deliverResolution = (): boolean => {
+    if (
+      record.state.kind === "reported" &&
+      !reportedResolvedSent &&
+      record.pendingCommands.length === 0
+    ) {
+      reportedResolvedSent = true;
+      world.issueStatus = "resolved";
+      sendWebhook({ kind: "issue_resolved" });
+      return true;
+    }
+
+    if (
+      (record.state.kind === "merged" || record.state.kind === "resolved") &&
+      delayedMergePending &&
+      record.pendingCommands.length === 0
+    ) {
+      delayedMergePending = false;
+      const mergedPr = world.activePrNumber ?? 7;
+      world.activePrNumber = undefined;
+      sendWebhook({
+        kind: "pr_merged",
+        prNumber: mergedPr,
+        repo: "sergical/skill-studio",
+      });
+      return true;
+    }
+
+    if (
+      (record.state.kind === "merged" || record.state.kind === "resolved") &&
+      spec.resolution === "merge" &&
+      spec.regressAfterMerge &&
+      !inRegressionAttempt &&
+      (chaos?.reassignBeforeCleanupDrains === true
+        ? !delayedMergePending &&
+          record.pendingCommands.every(
+            (c) =>
+              c.command.kind === "stop_sandbox" ||
+              c.command.kind === "settle_capacity"
+          )
+        : record.pendingCommands.length === 0)
+    ) {
+      inRegressionAttempt = true;
+      world.issueStatus = "unresolved";
+      world.prStatus = "none";
+      sendWebhook({ kind: "issue_regressed" });
+      return true;
+    }
+    return false;
+  };
+
+  const advancePr = (): boolean => {
+    if (
+      record.state.kind === "pr_open" &&
+      record.state.hasOpenPr &&
+      !resolvedAttempts.has(record.state.attempt)
+    ) {
+      if (!inRegressionAttempt && remainingCiFails > 0) {
+        remainingCiFails -= 1;
+        sendWebhook({
+          kind: "ci_failed",
+          logExcerpt: "vitest failed",
+          checkSuiteId: 101,
+          repo: "sergical/skill-studio",
+          headSha: record.state.lastCommitSha ?? "sha-1",
+        });
+        return true;
+      }
+      if (!inRegressionAttempt && remainingPrReviews > 0) {
+        remainingPrReviews -= 1;
+        sendWebhook({
+          kind: "changes_requested",
+          comment: "Add assertion",
+          prNumber: world.activePrNumber ?? 7,
+          repo: "sergical/skill-studio",
+        });
+        return true;
+      }
+
+      if (spec.resolution === "merge") {
+        resolvedAttempts.add(record.state.attempt);
+        world.prStatus = "merged";
+        world.issueStatus = "resolved";
+        if (chaos?.outOfOrderResolveBeforeMerge === true) {
+          delayedMergePending = true;
+        } else {
+          const mergedPr = world.activePrNumber ?? 7;
+          world.activePrNumber = undefined;
+          sendWebhook({
+            kind: "pr_merged",
+            prNumber: mergedPr,
+            repo: "sergical/skill-studio",
+          });
+        }
+        sendWebhook({ kind: "issue_resolved" });
+        return true;
+      }
+
+      if (spec.resolution === "close_pr") {
+        resolvedAttempts.add(record.state.attempt);
+        world.prStatus = "closed";
+        const closedPr = world.activePrNumber ?? 7;
+        world.activePrNumber = undefined;
+        sendWebhook({
+          kind: "pr_closed",
+          prNumber: closedPr,
+          repo: "sergical/skill-studio",
+        });
+        return true;
+      }
+
+      if (spec.resolution === "ignore") {
+        resolvedAttempts.add(record.state.attempt);
+        world.issueStatus = "ignored";
+        sendWebhook({ kind: "issue_ignored" });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const dispatchNext = (ticks: number): void => {
+    const cmdIndex =
+      chaos?.reorderPendingCommands === true &&
+      record.pendingCommands.length > 1
+        ? ticks % record.pendingCommands.length
+        : 0;
+    const entry = required(record.pendingCommands[cmdIndex]);
+    const cmd = entry.command;
+    if (!entry.dispatched) {
+      journal.push({
+        version: 1,
+        input: { kind: "dispatch", commandId: cmd.commandId },
+      });
+    }
+    record = markCommandsDispatched(record, [cmd.commandId]);
+    const injectStaleOrDroppedResult = (): boolean => {
+      if (
+        chaos?.injectStaleAttemptResult === true &&
+        retiredOrOldCommandSamples.length > 0 &&
+        ticks % 5 === 0
+      ) {
+        const stale = required(retiredOrOldCommandSamples[0]);
+        const dropped = settle(stale.commandId, stale.attempt, {
+          kind: "ack",
+        });
+        expect(dropped.applied).toBe(false);
+        ({ record } = dropped);
+      }
+
+      // Transient error on a money command: must stay pending and keep rearmAlarm true.
+      if (
+        chaos &&
+        moneyRetriesUsed < chaos.moneyCommandTransientRetries &&
+        (cmd.kind === "settle_capacity" || cmd.kind === "release_slot")
+      ) {
+        moneyRetriesUsed += 1;
+        const moneyRetry = settle(cmd.commandId, entry.attempt, {
+          kind: "retryable_error",
+          reason: "Capacity timeout",
+        });
+        expect(moneyRetry.rearmAlarm).toBe(true);
+        expect(
+          moneyRetry.record.pendingCommands.some(
+            (c) => c.command.commandId === cmd.commandId
+          )
+        ).toBe(true);
+        ({ record } = moneyRetry);
+        return true;
+      }
+      return false;
+    };
+
+    const injectFailure = (): boolean => {
+      // Simulate lost command result before Ticket records completion: alarm re-dispatches identical commandId.
+      if (
+        droppedResultBudget > 0 &&
+        (cmd.kind === "note_issue" ||
+          cmd.kind === "push_branch" ||
+          cmd.kind === "open_pr")
+      ) {
+        droppedResultBudget -= 1;
+        if (cmd.kind === "note_issue") {
+          recordOnce(world, cmd.commandId, () => {
+            world.notes.push(cmd.body);
+          });
+        } else if (cmd.kind === "push_branch") {
+          expect(world.sandboxRunning).toBe(true);
+          world.hasBranch = true;
+          recordOnce(world, cmd.commandId, () => {
+            world.pushes.push(`${cmd.round}:${cmd.commitSha ?? "sha"}`);
+          });
+        } else if (cmd.kind === "open_pr") {
+          world.prStatus = "open";
+          recordOnce(world, cmd.commandId, () => {
+            if (world.activePrNumber === undefined) {
+              world.activePrNumber = world.nextPrNumber;
+              world.nextPrNumber += 1;
+            }
+            world.prsOpened += 1;
+          });
+        }
+        return true;
+      }
+
+      if (
+        chaos &&
+        retriesUsed < chaos.transientRetriesBeforeSuccess &&
+        (cmd.kind === "gather_evidence" || cmd.kind === "push_branch")
+      ) {
+        retriesUsed += 1;
+        const retried = settle(cmd.commandId, entry.attempt, {
+          kind: "retryable_error",
+          reason: "503 temporary upstream error",
+        });
+        expect(retried.applied).toBe(true);
+        ({ record } = retried);
+        return true;
+      }
+      return false;
+    };
+
+    if (injectStaleOrDroppedResult()) {
+      return;
+    }
+
+    if (injectFailure()) {
+      return;
+    }
+
+    const finishCommand = (result: CommandExecutionResult | null): void => {
+      if (result) {
+        const applied = settle(cmd.commandId, entry.attempt, result);
+        expect(applied.applied).toBe(true);
+        ({ record } = applied);
+        if (
+          record.state.kind === "stuck" &&
+          record.state.stuckReason?.startsWith("Budget spent") === true
+        ) {
+          pausedInStuckForBudget = true;
+        }
+        retiredOrOldCommandSamples.push({
+          commandId: cmd.commandId,
+          attempt: entry.attempt,
+        });
+      }
+    };
+
+    let result: CommandExecutionResult | null = null;
+    if (isCapacityOperation(cmd)) {
+      const runCapacity = () => {
+        switch (cmd.kind) {
+          case "request_capacity": {
+            const requestCapacity = (): void => {
+              const capRes = capacityMachine.transition(
+                capacity,
+                toCapacityRequestEvent(cmd)
+              );
+              capacity = capRes.next;
+              const grantCmd = capRes.commands.find(
+                (c) => c.grant.requestId === cmd.request.requestId
+              );
+              if (grantCmd) {
+                if (chaos?.grantViaAsyncPushNotification === true) {
+                  // Deliver grant via receiveTicketEvent BEFORE request_capacity ack arrives (Blocker 1 test).
+                  const event = capacityGrantToTicketEvent(grantCmd);
+                  const deliveryId = asDeliveryId(
+                    `grant:${grantCmd.grant.requestId}`
+                  );
+                  const asyncStep = receiveTicketEvent(
+                    record,
+                    event,
+                    deliveryId
+                  );
+                  journal.push({
+                    version: 1,
+                    input: { kind: "delivery", event, deliveryId },
+                  });
+                  expect(
+                    asyncStep.emittedCommands.some(
+                      (c) => c.kind === "cancel_capacity_request"
+                    )
+                  ).toBe(false);
+                  expect(
+                    asyncStep.retiredCommands.some(
+                      (c) => c.commandId === cmd.commandId
+                    )
+                  ).toBe(false);
+                  ({ record } = asyncStep);
+                  // Subsequent stale request_capacity ack must be dropped harmlessly.
+                  const lateAck = settle(cmd.commandId, entry.attempt, {
+                    kind: "ack",
+                  });
+                  expect(lateAck.applied).toBe(false);
+                  ({ record } = lateAck);
+                  result = null;
+                } else {
+                  result = {
+                    kind: "event",
+                    event: capacityGrantToTicketEvent(grantCmd),
+                  };
+                }
+              }
+            };
+
+            requestCapacity();
+            break;
+          }
+          case "settle_capacity": {
+            capacity = capacityMachine.transition(capacity, {
+              kind: "settle",
+              requestId: cmd.reservationId,
+              actualMicros: cmd.actualMicros,
+            }).next;
+            result = { kind: "ack" };
+            break;
+          }
+          case "release_capacity": {
+            capacity = capacityMachine.transition(capacity, {
+              kind: "release_reservation",
+              requestId: cmd.reservationId,
+            }).next;
+            result = { kind: "ack" };
+            break;
+          }
+          case "release_slot": {
+            capacity = capacityMachine.transition(capacity, {
+              kind: "release_slot",
+              slotGrantId: cmd.slotGrantId,
+            }).next;
+            result = { kind: "ack" };
+            break;
+          }
+          case "cancel_capacity_request": {
+            capacity = capacityMachine.transition(capacity, {
+              kind: "cancel",
+              requestId: cmd.requestId,
+            }).next;
+            result = { kind: "ack" };
+            break;
+          }
+          case "collect_capacity": {
+            result = {
+              kind: "collect_result",
+              finished: true,
+              costMicros: asUsdMicros(10_000),
+            };
+            break;
+          }
+          default: {
+            throw new Error("Unexpected capacity command");
+          }
+        }
+      };
+      runCapacity();
+    } else {
+      const simulateWork = (): void => {
+        switch (cmd.kind) {
+          case "gather_evidence": {
+            result = { kind: "ack" };
+            break;
+          }
+          case "claim_issue": {
+            recordOnce(world, cmd.commandId, () => {
+              world.claims.push(entry.attempt);
+            });
+            result = { kind: "ack" };
+            break;
+          }
+          case "start_sandbox": {
+            world.sandboxRunning = true;
+            result = {
+              kind: "event",
+              event: { kind: "sandbox_ready" },
+              costMicros: asUsdMicros(40_000),
+            };
+            break;
+          }
+          case "stop_sandbox": {
+            world.sandboxRunning = false;
+            result = { kind: "ack" };
+            break;
+          }
+          case "stop_agent":
+          case "report_factory_error": {
+            result = { kind: "ack" };
+            break;
+          }
+          case "run_triager": {
+            const triageIssue = (): void => {
+              expect(cmd.deliveryId).toBeDefined();
+              recordOnce(world, cmd.commandId, () => {
+                world.agentRuns.push({
+                  role: `triager:a${cmd.attempt}`,
+                  deliveryId: cmd.deliveryId,
+                });
+              });
+              const triagerCost = asUsdMicros(80_000);
+              if (
+                !needsYouInjected &&
+                !inRegressionAttempt &&
+                spec.faultKind === "needs_you_triage"
+              ) {
+                needsYouInjected = true;
+                result = {
+                  kind: "needs_you_error",
+                  reason: "401 Sentry token expired",
+                  costMicros: triagerCost,
+                };
+                return;
+              }
+              const effectiveVerdict = inRegressionAttempt
+                ? "fix"
+                : spec.verdict;
+              result = {
+                kind: "event",
+                event: {
+                  kind: "triaged",
+                  verdict: effectiveVerdict,
+                  summary: `verdict=${effectiveVerdict}`,
+                  targetRepo: "sergical/skill-studio",
+                  findings:
+                    effectiveVerdict === "report"
+                      ? "Trace findings"
+                      : undefined,
+                  reason: effectiveVerdict === "decline" ? "Noise" : undefined,
+                },
+                costMicros: triagerCost,
+              };
+            };
+
+            triageIssue();
+            break;
+          }
+          case "run_fixer": {
+            const writeFix = (): void => {
+              expect(cmd.deliveryId).toBeDefined();
+              recordOnce(world, cmd.commandId, () => {
+                world.agentRuns.push({
+                  role: `fixer:a${cmd.attempt}:r${cmd.round}`,
+                  deliveryId: cmd.deliveryId,
+                });
+              });
+              const sha =
+                fixerCommits.get(cmd.commandId) ??
+                (() => {
+                  const allocated = `sha-${fixerCommits.size + 1}`;
+                  fixerCommits.set(cmd.commandId, allocated);
+                  return allocated;
+                })();
+              result = {
+                kind: "event",
+                event: { kind: "change_submitted", commitSha: sha },
+                costMicros: asUsdMicros(500_000),
+              };
+            };
+
+            writeFix();
+            break;
+          }
+          case "push_branch": {
+            // Container disk must still be running when pushing code (Blocker 5 check).
+            expect(world.sandboxRunning).toBe(true);
+            world.hasBranch = true;
+            recordOnce(world, cmd.commandId, () => {
+              world.pushes.push(`${cmd.round}:${cmd.commitSha ?? "sha"}`);
+            });
+            result =
+              cmd.purpose === "save_stuck"
+                ? { kind: "ack", branchPushed: true }
+                : { kind: "event", event: { kind: "pushed" } };
+            break;
+          }
+          case "run_reviewer": {
+            const reviewFix = (): void => {
+              expect(cmd.deliveryId).toBeDefined();
+              recordOnce(world, cmd.commandId, () => {
+                world.agentRuns.push({
+                  role: `reviewer:a${cmd.attempt}:r${cmd.round}`,
+                  deliveryId: cmd.deliveryId,
+                });
+              });
+              const reviewerCost = asUsdMicros(200_000);
+              if (!inRegressionAttempt && remainingSendBacks > 0) {
+                remainingSendBacks -= 1;
+                result = {
+                  kind: "event",
+                  event: {
+                    kind: "reviewer_sent_back",
+                    review: "Cover edge case",
+                  },
+                  costMicros: reviewerCost,
+                };
+                return;
+              }
+              result = {
+                kind: "event",
+                event: {
+                  kind: "reviewer_passed",
+                  prTitle: "Fixes SKILL-STUDIO-API-2",
+                  prSummary: "Validated fix",
+                },
+                costMicros: reviewerCost,
+              };
+            };
+
+            reviewFix();
+            break;
+          }
+          case "open_pr": {
+            const openPr = (): void => {
+              if (
+                !needsYouInjected &&
+                !inRegressionAttempt &&
+                spec.faultKind === "needs_you_open_pr"
+              ) {
+                needsYouInjected = true;
+                result = {
+                  kind: "needs_you_error",
+                  reason: "403 GitHub App token missing",
+                };
+                return;
+              }
+              world.prStatus = "open";
+              recordOnce(world, cmd.commandId, () => {
+                if (world.activePrNumber === undefined) {
+                  world.activePrNumber = world.nextPrNumber;
+                  world.nextPrNumber += 1;
+                }
+                world.prsOpened += 1;
+              });
+              result = {
+                kind: "ack",
+                prOpened: true,
+                prNumber: world.activePrNumber,
+                repo: "sergical/skill-studio",
+              };
+            };
+
+            openPr();
+            break;
+          }
+          case "close_pr": {
+            world.prStatus = "closed";
+            world.activePrNumber = undefined;
+            recordOnce(world, cmd.commandId, () => {
+              world.prsClosed += 1;
+            });
+            result = { kind: "ack" };
+            break;
+          }
+          case "delete_branch": {
+            world.hasBranch = false;
+            recordOnce(world, cmd.commandId, () => {
+              world.branchesDeleted += 1;
+            });
+            result = { kind: "ack" };
+            break;
+          }
+          case "note_issue": {
+            recordOnce(world, cmd.commandId, () => {
+              world.notes.push(cmd.body);
+            });
+            result = { kind: "ack" };
+            break;
+          }
+          case "reconcile": {
+            const snapshot: ReconcileSnapshot = {
+              issueStatus: world.issueStatus,
+              prStatus: world.prStatus,
+              prNumber: world.activePrNumber,
+              repo: "sergical/skill-studio",
+            };
+            result = { kind: "reconcile_snapshot", snapshot };
+            break;
+          }
+          default: {
+            throw new Error("Unexpected ticket command");
+          }
+        }
+      };
+
+      simulateWork();
+    }
+
+    finishCommand(result);
+  };
+
+  const deliverEvents = (): boolean => {
     // Allow early issue_resolved while note_issue is still pending in reported (Blocker 6 test).
     if (
-      chaos?.resolveReportedBeforeNote &&
+      chaos?.resolveReportedBeforeNote === true &&
       record.state.kind === "reported" &&
       !reportedResolvedSent &&
       record.pendingCommands.some((c) => c.command.kind === "note_issue")
@@ -277,7 +890,7 @@ function executeScenario(
       expect(
         record.pendingCommands.some((c) => c.command.kind === "note_issue")
       ).toBe(true);
-      continue;
+      return true;
     }
 
     const hasPendingPhaseWork = record.pendingCommands.some(
@@ -290,140 +903,20 @@ function executeScenario(
     );
 
     if (record.pendingCommands.length === 0 || !hasPendingPhaseWork) {
-      if (
-        record.state.kind === "pr_open" &&
-        record.state.hasOpenPr &&
-        !resolvedAttempts.has(record.state.attempt)
-      ) {
-        if (!inRegressionAttempt && remainingCiFails > 0) {
-          remainingCiFails--;
-          sendWebhook({
-            kind: "ci_failed",
-            logExcerpt: "vitest failed",
-            checkSuiteId: 101,
-            repo: "sergical/skill-studio",
-            headSha: record.state.lastCommitSha ?? "sha-1",
-          });
-          continue;
-        }
-        if (!inRegressionAttempt && remainingPrReviews > 0) {
-          remainingPrReviews--;
-          sendWebhook({
-            kind: "changes_requested",
-            comment: "Add assertion",
-            prNumber: world.activePrNumber ?? 7,
-            repo: "sergical/skill-studio",
-          });
-          continue;
-        }
-
-        if (spec.resolution === "merge") {
-          resolvedAttempts.add(record.state.attempt);
-          world.prStatus = "merged";
-          world.issueStatus = "resolved";
-          if (chaos?.outOfOrderResolveBeforeMerge) {
-            delayedMergePending = true;
-            sendWebhook({ kind: "issue_resolved" });
-          } else {
-            const mergedPr = world.activePrNumber ?? 7;
-            world.activePrNumber = undefined;
-            sendWebhook({
-              kind: "pr_merged",
-              prNumber: mergedPr,
-              repo: "sergical/skill-studio",
-            });
-            sendWebhook({ kind: "issue_resolved" });
-          }
-          continue;
-        }
-
-        if (spec.resolution === "close_pr") {
-          resolvedAttempts.add(record.state.attempt);
-          world.prStatus = "closed";
-          const closedPr = world.activePrNumber ?? 7;
-          world.activePrNumber = undefined;
-          sendWebhook({
-            kind: "pr_closed",
-            prNumber: closedPr,
-            repo: "sergical/skill-studio",
-          });
-          continue;
-        }
-
-        if (spec.resolution === "ignore") {
-          resolvedAttempts.add(record.state.attempt);
-          world.issueStatus = "ignored";
-          sendWebhook({ kind: "issue_ignored" });
-          continue;
-        }
+      if (advancePr()) {
+        return true;
       }
 
-      if (
-        record.state.kind === "reported" &&
-        !reportedResolvedSent &&
-        record.pendingCommands.length === 0
-      ) {
-        reportedResolvedSent = true;
-        world.issueStatus = "resolved";
-        sendWebhook({ kind: "issue_resolved" });
-        continue;
+      if (deliverResolution()) {
+        return true;
       }
-
-      if (
-        (record.state.kind === "merged" || record.state.kind === "resolved") &&
-        delayedMergePending &&
-        record.pendingCommands.length === 0
-      ) {
-        delayedMergePending = false;
-        const mergedPr = world.activePrNumber ?? 7;
-        world.activePrNumber = undefined;
-        sendWebhook({
-          kind: "pr_merged",
-          prNumber: mergedPr,
-          repo: "sergical/skill-studio",
-        });
-        continue;
-      }
-
-      if (
-        (record.state.kind === "merged" || record.state.kind === "resolved") &&
-        spec.resolution === "merge" &&
-        spec.regressAfterMerge &&
-        !inRegressionAttempt &&
-        (chaos?.reassignBeforeCleanupDrains
-          ? !delayedMergePending &&
-            record.pendingCommands.every(
-              (c) =>
-                c.command.kind === "stop_sandbox" ||
-                c.command.kind === "settle_capacity"
-            )
-          : record.pendingCommands.length === 0)
-      ) {
-        inRegressionAttempt = true;
-        world.issueStatus = "unresolved";
-        world.prStatus = "none";
-        sendWebhook({ kind: "issue_regressed" });
-        continue;
-      }
-
-      if (
-        record.state.kind === "stuck" &&
-        record.pendingCommands.length === 0
-      ) {
-        sendWebhook(
-          spec.resumeVia === "assigned"
-            ? { kind: "assigned", comment: "Token refreshed" }
-            : {
-                kind: "issue_commented",
-                comment: "Please retry with new limit",
-              }
-        );
-        continue;
+      if (resumeStuck()) {
+        return true;
       }
     }
 
     if (
-      chaos?.resumeStuckBeforePendingDrains &&
+      chaos?.resumeStuckBeforePendingDrains === true &&
       record.state.kind === "stuck"
     ) {
       sendWebhook(
@@ -431,11 +924,18 @@ function executeScenario(
           ? { kind: "assigned", comment: "Token refreshed" }
           : { kind: "issue_commented", comment: "Please retry with new limit" }
       );
+      return true;
+    }
+    return false;
+  };
+
+  for (let ticks = 0; ticks < 400; ticks += 1) {
+    if (deliverEvents()) {
       continue;
     }
 
     if (
-      chaos?.sendExtraAlertWhileActive &&
+      chaos?.sendExtraAlertWhileActive === true &&
       !extraAlertSent &&
       record.state.kind === "triaging"
     ) {
@@ -454,415 +954,316 @@ function executeScenario(
       break;
     }
 
-    const cmdIndex =
-      chaos?.reorderPendingCommands && record.pendingCommands.length > 1
-        ? ticks % record.pendingCommands.length
-        : 0;
-    const entry = record.pendingCommands[cmdIndex]!;
-    const cmd = entry.command;
-    if (!entry.dispatched) {
-      journal.push({
-        version: 1,
-        input: { kind: "dispatch", commandId: cmd.commandId },
-      });
-    }
-    record = markCommandsDispatched(record, [cmd.commandId]);
-
-    if (
-      chaos?.injectStaleAttemptResult &&
-      retiredOrOldCommandSamples.length > 0 &&
-      ticks % 5 === 0
-    ) {
-      const stale = retiredOrOldCommandSamples[0]!;
-      const dropped = settle(stale.commandId, stale.attempt, {
-        kind: "ack",
-      });
-      expect(dropped.applied).toBe(false);
-      record = dropped.record;
-    }
-
-    // Transient error on a money command: must stay pending and keep rearmAlarm true.
-    if (
-      chaos &&
-      moneyRetriesUsed < chaos.moneyCommandTransientRetries &&
-      (cmd.kind === "settle_capacity" || cmd.kind === "release_slot")
-    ) {
-      moneyRetriesUsed++;
-      const moneyRetry = settle(cmd.commandId, entry.attempt, {
-        kind: "retryable_error",
-        reason: "Capacity timeout",
-      });
-      expect(moneyRetry.rearmAlarm).toBe(true);
-      expect(
-        moneyRetry.record.pendingCommands.some(
-          (c) => c.command.commandId === cmd.commandId
-        )
-      ).toBe(true);
-      record = moneyRetry.record;
-      continue;
-    }
-
-    // Simulate lost command result before Ticket records completion: alarm re-dispatches identical commandId.
-    if (
-      droppedResultBudget > 0 &&
-      (cmd.kind === "note_issue" ||
-        cmd.kind === "push_branch" ||
-        cmd.kind === "open_pr")
-    ) {
-      droppedResultBudget--;
-      if (cmd.kind === "note_issue") {
-        recordOnce(world, cmd.commandId, () => {
-          world.notes.push(cmd.body);
-        });
-      } else if (cmd.kind === "push_branch") {
-        expect(world.sandboxRunning).toBe(true);
-        world.hasBranch = true;
-        recordOnce(world, cmd.commandId, () => {
-          world.pushes.push(`${cmd.round}:${cmd.commitSha ?? "sha"}`);
-        });
-      } else if (cmd.kind === "open_pr") {
-        world.prStatus = "open";
-        recordOnce(world, cmd.commandId, () => {
-          world.activePrNumber ??= world.nextPrNumber++;
-          world.prsOpened++;
-        });
-      }
-      continue;
-    }
-
-    if (
-      chaos &&
-      retriesUsed < chaos.transientRetriesBeforeSuccess &&
-      (cmd.kind === "gather_evidence" || cmd.kind === "push_branch")
-    ) {
-      retriesUsed++;
-      const retried = settle(cmd.commandId, entry.attempt, {
-        kind: "retryable_error",
-        reason: "503 temporary upstream error",
-      });
-      expect(retried.applied).toBe(true);
-      record = retried.record;
-      continue;
-    }
-
-    let result: CommandExecutionResult | null = null;
-    switch (cmd.kind) {
-      case "request_capacity": {
-        const capRes = capacityMachine.transition(
-          capacity,
-          toCapacityRequestEvent(cmd)
-        );
-        capacity = capRes.next;
-        const grantCmd = capRes.commands.find(
-          (c) => c.grant.requestId === cmd.request.requestId
-        );
-        if (grantCmd) {
-          if (chaos?.grantViaAsyncPushNotification) {
-            // Deliver grant via receiveTicketEvent BEFORE request_capacity ack arrives (Blocker 1 test).
-            const event = capacityGrantToTicketEvent(grantCmd);
-            const deliveryId = asDeliveryId(
-              `grant:${grantCmd.grant.requestId}`
-            );
-            const asyncStep = receiveTicketEvent(record, event, deliveryId);
-            journal.push({
-              version: 1,
-              input: { kind: "delivery", event, deliveryId },
-            });
-            expect(
-              asyncStep.emittedCommands.some(
-                (c) => c.kind === "cancel_capacity_request"
-              )
-            ).toBe(false);
-            expect(
-              asyncStep.retiredCommands.some(
-                (c) => c.commandId === cmd.commandId
-              )
-            ).toBe(false);
-            record = asyncStep.record;
-            // Subsequent stale request_capacity ack must be dropped harmlessly.
-            const lateAck = settle(cmd.commandId, entry.attempt, {
-              kind: "ack",
-            });
-            expect(lateAck.applied).toBe(false);
-            record = lateAck.record;
-            result = null;
-          } else {
-            result = {
-              kind: "event",
-              event: capacityGrantToTicketEvent(grantCmd),
-            };
-          }
-        }
-        break;
-      }
-      case "settle_capacity": {
-        capacity = capacityMachine.transition(capacity, {
-          kind: "settle",
-          requestId: cmd.reservationId,
-          actualMicros: cmd.actualMicros,
-        }).next;
-        result = { kind: "ack" };
-        break;
-      }
-      case "release_capacity": {
-        capacity = capacityMachine.transition(capacity, {
-          kind: "release_reservation",
-          requestId: cmd.reservationId,
-        }).next;
-        result = { kind: "ack" };
-        break;
-      }
-      case "release_slot": {
-        capacity = capacityMachine.transition(capacity, {
-          kind: "release_slot",
-          slotGrantId: cmd.slotGrantId,
-        }).next;
-        result = { kind: "ack" };
-        break;
-      }
-      case "cancel_capacity_request": {
-        capacity = capacityMachine.transition(capacity, {
-          kind: "cancel",
-          requestId: cmd.requestId,
-        }).next;
-        result = { kind: "ack" };
-        break;
-      }
-      case "collect_capacity": {
-        result = {
-          kind: "collect_result",
-          finished: true,
-          costMicros: asUsdMicros(10_000),
-        };
-        break;
-      }
-      case "gather_evidence": {
-        result = { kind: "ack" };
-        break;
-      }
-      case "claim_issue": {
-        recordOnce(world, cmd.commandId, () => {
-          world.claims.push(entry.attempt);
-        });
-        result = { kind: "ack" };
-        break;
-      }
-      case "start_sandbox": {
-        world.sandboxRunning = true;
-        result = {
-          kind: "event",
-          event: { kind: "sandbox_ready" },
-          costMicros: asUsdMicros(40_000),
-        };
-        break;
-      }
-      case "stop_sandbox": {
-        world.sandboxRunning = false;
-        result = { kind: "ack" };
-        break;
-      }
-      case "stop_agent":
-      case "report_factory_error": {
-        result = { kind: "ack" };
-        break;
-      }
-      case "run_triager": {
-        expect(cmd.deliveryId).toBeDefined();
-        recordOnce(world, cmd.commandId, () => {
-          world.agentRuns.push({
-            role: `triager:a${cmd.attempt}`,
-            deliveryId: cmd.deliveryId,
-          });
-        });
-        const triagerCost = asUsdMicros(80_000);
-        if (
-          !needsYouInjected &&
-          !inRegressionAttempt &&
-          spec.faultKind === "needs_you_triage"
-        ) {
-          needsYouInjected = true;
-          result = {
-            kind: "needs_you_error",
-            reason: "401 Sentry token expired",
-            costMicros: triagerCost,
-          };
-          break;
-        }
-        const effectiveVerdict = inRegressionAttempt ? "fix" : spec.verdict;
-        result = {
-          kind: "event",
-          event: {
-            kind: "triaged",
-            verdict: effectiveVerdict,
-            summary: `verdict=${effectiveVerdict}`,
-            targetRepo: "sergical/skill-studio",
-            findings:
-              effectiveVerdict === "report" ? "Trace findings" : undefined,
-            reason: effectiveVerdict === "decline" ? "Noise" : undefined,
-          },
-          costMicros: triagerCost,
-        };
-        break;
-      }
-      case "run_fixer": {
-        expect(cmd.deliveryId).toBeDefined();
-        recordOnce(world, cmd.commandId, () => {
-          world.agentRuns.push({
-            role: `fixer:a${cmd.attempt}:r${cmd.round}`,
-            deliveryId: cmd.deliveryId,
-          });
-        });
-        const sha =
-          fixerCommits.get(cmd.commandId) ??
-          (() => {
-            const allocated = `sha-${fixerCommits.size + 1}`;
-            fixerCommits.set(cmd.commandId, allocated);
-            return allocated;
-          })();
-        result = {
-          kind: "event",
-          event: { kind: "change_submitted", commitSha: sha },
-          costMicros: asUsdMicros(500_000),
-        };
-        break;
-      }
-      case "push_branch": {
-        // Container disk must still be running when pushing code (Blocker 5 check).
-        expect(world.sandboxRunning).toBe(true);
-        world.hasBranch = true;
-        recordOnce(world, cmd.commandId, () => {
-          world.pushes.push(`${cmd.round}:${cmd.commitSha ?? "sha"}`);
-        });
-        if (cmd.purpose === "save_stuck") {
-          result = { kind: "ack", branchPushed: true };
-        } else {
-          result = { kind: "event", event: { kind: "pushed" } };
-        }
-        break;
-      }
-      case "run_reviewer": {
-        expect(cmd.deliveryId).toBeDefined();
-        recordOnce(world, cmd.commandId, () => {
-          world.agentRuns.push({
-            role: `reviewer:a${cmd.attempt}:r${cmd.round}`,
-            deliveryId: cmd.deliveryId,
-          });
-        });
-        const reviewerCost = asUsdMicros(200_000);
-        if (!inRegressionAttempt && remainingSendBacks > 0) {
-          remainingSendBacks--;
-          result = {
-            kind: "event",
-            event: { kind: "reviewer_sent_back", review: "Cover edge case" },
-            costMicros: reviewerCost,
-          };
-          break;
-        }
-        result = {
-          kind: "event",
-          event: {
-            kind: "reviewer_passed",
-            prTitle: "Fixes SKILL-STUDIO-API-2",
-            prSummary: "Validated fix",
-          },
-          costMicros: reviewerCost,
-        };
-        break;
-      }
-      case "open_pr": {
-        if (
-          !needsYouInjected &&
-          !inRegressionAttempt &&
-          spec.faultKind === "needs_you_open_pr"
-        ) {
-          needsYouInjected = true;
-          result = {
-            kind: "needs_you_error",
-            reason: "403 GitHub App token missing",
-          };
-          break;
-        }
-        world.prStatus = "open";
-        recordOnce(world, cmd.commandId, () => {
-          world.activePrNumber ??= world.nextPrNumber++;
-          world.prsOpened++;
-        });
-        result = {
-          kind: "ack",
-          prOpened: true,
-          prNumber: world.activePrNumber,
-          repo: "sergical/skill-studio",
-        };
-        break;
-      }
-      case "close_pr": {
-        world.prStatus = "closed";
-        world.activePrNumber = undefined;
-        recordOnce(world, cmd.commandId, () => {
-          world.prsClosed++;
-        });
-        result = { kind: "ack" };
-        break;
-      }
-      case "delete_branch": {
-        world.hasBranch = false;
-        recordOnce(world, cmd.commandId, () => {
-          world.branchesDeleted++;
-        });
-        result = { kind: "ack" };
-        break;
-      }
-      case "note_issue": {
-        recordOnce(world, cmd.commandId, () => {
-          world.notes.push(cmd.body);
-        });
-        result = { kind: "ack" };
-        break;
-      }
-      case "reconcile": {
-        const snapshot: ReconcileSnapshot = {
-          issueStatus: world.issueStatus,
-          prStatus: world.prStatus,
-          prNumber: world.activePrNumber,
-          repo: "sergical/skill-studio",
-        };
-        result = { kind: "reconcile_snapshot", snapshot };
-        break;
-      }
-    }
-
-    if (result) {
-      const applied = settle(cmd.commandId, entry.attempt, result);
-      expect(applied.applied).toBe(true);
-      record = applied.record;
-      if (
-        record.state.kind === "stuck" &&
-        record.state.stuckReason?.startsWith("Budget spent")
-      ) {
-        pausedInStuckForBudget = true;
-      }
-      retiredOrOldCommandSamples.push({
-        commandId: cmd.commandId,
-        attempt: entry.attempt,
-      });
-    }
+    dispatchNext(ticks);
   }
 
   // Persisting and replaying only accepted inputs preserves the entire record,
   // including spend, pending command IDs and duplicate protection.
-  expect(structuredClone(journal).reduce(replay, initial)).toEqual(record);
+  let restored = initial;
+  for (const change of structuredClone(journal)) {
+    restored = replay(restored, change);
+  }
+  expect(restored).toEqual(record);
   return { record, capacity, world, pausedInStuckForBudget };
-}
+};
+
+const grantStep = (state: TicketState): TicketState => {
+  const req = state.pendingCapacityRequestId;
+  if (!req) {
+    return state;
+  }
+  return ticketMachine.transition(state, {
+    kind: "capacity_granted",
+    requestId: req,
+    slotGrantId: req,
+    reservationId: req,
+  }).next;
+};
+
+const driveToDispatchedOpenPr = (startRecord: TicketRecord, tag: string) => {
+  let rec = startRecord;
+  const triReq = required(
+    rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+  ).command;
+  if (triReq.kind !== "request_capacity") {
+    throw new Error("Expected triage request");
+  }
+  let cap = createCapacityState(
+    { reviewSlots: 2, dailySpendMicros: asUsdMicros(10_000_000) },
+    "2026-12-06"
+  );
+  const tGrant = capacityMachine.transition(
+    cap,
+    toCapacityRequestEvent(triReq)
+  );
+  cap = tGrant.next;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [triReq.commandId]),
+    triReq.commandId,
+    rec.state.attempt,
+    {
+      kind: "event",
+      event: capacityGrantToTicketEvent(required(tGrant.commands[0])),
+    }
+  ).record;
+  const gatherCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+  ).command;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [gatherCmd.commandId]),
+    gatherCmd.commandId,
+    rec.state.attempt,
+    { kind: "ack" }
+  ).record;
+  const triCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "run_triager")
+  ).command;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [triCmd.commandId]),
+    triCmd.commandId,
+    rec.state.attempt,
+    {
+      kind: "event",
+      event: {
+        kind: "triaged",
+        verdict: "fix",
+        summary: "Fix",
+        targetRepo: "sergical/skill-studio",
+      },
+    }
+  ).record;
+  const fixCapReq = required(
+    rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+  ).command;
+  if (fixCapReq.kind !== "request_capacity") {
+    throw new Error("Expected fixer cap request");
+  }
+  const fGrant = capacityMachine.transition(
+    cap,
+    toCapacityRequestEvent(fixCapReq)
+  );
+  cap = fGrant.next;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [fixCapReq.commandId]),
+    fixCapReq.commandId,
+    rec.state.attempt,
+    {
+      kind: "event",
+      event: capacityGrantToTicketEvent(required(fGrant.commands[0])),
+    }
+  ).record;
+  const sbCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+  ).command;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [sbCmd.commandId]),
+    sbCmd.commandId,
+    rec.state.attempt,
+    { kind: "event", event: { kind: "sandbox_ready" } }
+  ).record;
+  const fixCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "run_fixer")
+  ).command;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [fixCmd.commandId]),
+    fixCmd.commandId,
+    rec.state.attempt,
+    {
+      kind: "event",
+      event: { kind: "change_submitted", commitSha: `sha-${tag}` },
+    }
+  ).record;
+  const pushCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "push_branch")
+  ).command;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [pushCmd.commandId]),
+    pushCmd.commandId,
+    rec.state.attempt,
+    { kind: "event", event: { kind: "pushed" } }
+  ).record;
+  const revReq = required(
+    rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+  ).command;
+  if (revReq.kind !== "request_capacity") {
+    throw new Error("Expected reviewer cap request");
+  }
+  const rGrant = capacityMachine.transition(
+    cap,
+    toCapacityRequestEvent(revReq)
+  );
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [revReq.commandId]),
+    revReq.commandId,
+    rec.state.attempt,
+    {
+      kind: "event",
+      event: capacityGrantToTicketEvent(required(rGrant.commands[0])),
+    }
+  ).record;
+  const revCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "run_reviewer")
+  ).command;
+  rec = applyCommandResult(
+    markCommandsDispatched(rec, [revCmd.commandId]),
+    revCmd.commandId,
+    rec.state.attempt,
+    {
+      kind: "event",
+      event: { kind: "reviewer_passed", prTitle: "Fix", prSummary: "Done" },
+    }
+  ).record;
+  const openCmd = required(
+    rec.pendingCommands.find((c) => c.command.kind === "open_pr")
+  ).command;
+  rec = markCommandsDispatched(rec, [openCmd.commandId]);
+  return { record: rec, openCmd };
+};
+
+const stepCapacityReq = (rec: TicketRecord, cap: CapacityState) => {
+  const reqEntry = rec.pendingCommands.find(
+    (c) => c.command.kind === "request_capacity"
+  );
+  if (!reqEntry || reqEntry.command.kind !== "request_capacity") {
+    throw new Error("Expected request_capacity command");
+  }
+  const dispatched = markCommandsDispatched(rec, [reqEntry.command.commandId]);
+  const capRes = capacityMachine.transition(
+    cap,
+    toCapacityRequestEvent(reqEntry.command)
+  );
+  const [grant] = capRes.commands;
+  if (!grant) {
+    return {
+      record: dispatched,
+      capacity: capRes.next,
+      granted: false,
+      reqCmd: reqEntry.command,
+    };
+  }
+  const nextRec = applyCommandResult(
+    dispatched,
+    reqEntry.command.commandId,
+    reqEntry.attempt,
+    { kind: "event", event: capacityGrantToTicketEvent(grant) }
+  ).record;
+  return {
+    record: nextRec,
+    capacity: capRes.next,
+    granted: true,
+    reqCmd: reqEntry.command,
+  };
+};
+
+const driveToFixingWithStartSandbox = (options?: {
+  readonly ticketKey?: string;
+  readonly dailySpendMicros?: UsdMicros;
+  readonly budgetLimitMicros?: UsdMicros;
+}): {
+  record: TicketRecord;
+  capacity: CapacityState;
+  slotAndSpendRequestedMicros: UsdMicros;
+} => {
+  const ticketKey = asTicketKey(options?.ticketKey ?? "EDGE-CASE-1");
+  let record = createTicketRecord(ticketKey, {
+    budgetLimitMicros:
+      options?.budgetLimitMicros ?? DEFAULT_TICKET_BUDGET_MICROS,
+  });
+  let capacity = createCapacityState(
+    {
+      reviewSlots: 2,
+      dailySpendMicros: options?.dailySpendMicros ?? asUsdMicros(20_000_000),
+    },
+    "2026-12-06"
+  );
+
+  ({ record } = receiveTicketEvent(
+    record,
+    { kind: "assigned" },
+    asDeliveryId("d-assign")
+  ));
+  const triageGrant = stepCapacityReq(record, capacity);
+  expect(triageGrant.granted).toBe(true);
+  ({ record } = triageGrant);
+  ({ capacity } = triageGrant);
+
+  const gather = required(
+    record.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+  );
+  expect(
+    record.pendingCommands.some((c) => c.command.kind === "run_triager")
+  ).toBe(false);
+  ({ record } = applyCommandResult(
+    markCommandsDispatched(record, [gather.command.commandId]),
+    gather.command.commandId,
+    gather.attempt,
+    { kind: "ack" }
+  ));
+  const triager = required(
+    record.pendingCommands.find((c) => c.command.kind === "run_triager")
+  );
+  ({ record } = applyCommandResult(
+    markCommandsDispatched(record, [triager.command.commandId]),
+    triager.command.commandId,
+    triager.attempt,
+    {
+      kind: "event",
+      event: { kind: "triaged", verdict: "fix", summary: "Fix bug" },
+      costMicros: asUsdMicros(50_000),
+    }
+  ));
+
+  const settleTriage = required(
+    record.pendingCommands.find((c) => c.command.kind === "settle_capacity")
+  );
+  record = markCommandsDispatched(record, [settleTriage.command.commandId]);
+  if (settleTriage.command.kind === "settle_capacity") {
+    capacity = capacityMachine.transition(capacity, {
+      kind: "settle",
+      requestId: settleTriage.command.reservationId,
+      actualMicros: settleTriage.command.actualMicros,
+    }).next;
+  }
+  ({ record } = applyCommandResult(
+    record,
+    settleTriage.command.commandId,
+    settleTriage.attempt,
+    {
+      kind: "ack",
+    }
+  ));
+
+  const slotGrant = stepCapacityReq(record, capacity);
+  if (!slotGrant.granted) {
+    return {
+      record: slotGrant.record,
+      capacity: slotGrant.capacity,
+      slotAndSpendRequestedMicros: slotGrant.reqCmd.request.estimatedMicros,
+    };
+  }
+
+  return {
+    record: slotGrant.record,
+    capacity: slotGrant.capacity,
+    slotAndSpendRequestedMicros: slotGrant.reqCmd.request.estimatedMicros,
+  };
+};
+
+const commitShas = (pushes: readonly string[]) =>
+  pushes.map((p) => p.split(":").slice(1).join(":"));
+
+const stripStuckNotes = (notes: readonly string[]) =>
+  notes.filter((n) => !n.startsWith("Paused") && !n.startsWith("Stopped:"));
 
 describe("Test 4: State machine properties (PRD section 16)", () => {
   it("routes each source's branch back to the same ticket and stage", () => {
     fc.assert(
       fc.property(
         fc.constantFrom("prod", "pr-17"),
-        fc.option(fc.stringMatching(/^[a-z][a-z0-9-]{0,15}$/)),
-        fc.stringMatching(/^[A-Z0-9_-]{1,48}$/),
+        fc.option(fc.stringMatching(/^[a-z][a-z0-9-]{0,15}$/u)),
+        fc.stringMatching(/^[A-Z0-9_-]{1,48}$/u),
         (stage, source, item) => {
-          const key = asTicketKey(source ? `${source}:${item}` : item);
+          const key = asTicketKey(hasText(source) ? `${source}:${item}` : item);
           expect(
             parseFactoryBranchName(ticketKeyToBranchName(stage, key))
           ).toEqual({ stage, branchKey: key });
@@ -890,15 +1291,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
           expect(noisy.world.claims).toEqual(clean.world.claims);
           const normalizeRole = (role: string) =>
             chaos.resumeStuckBeforePendingDrains
-              ? role.replace(/:r\d+$/, "")
+              ? role.replace(/:r\d+$/u, "")
               : role;
           expect(
             noisy.world.agentRuns.map((r) => normalizeRole(r.role))
           ).toEqual(clean.world.agentRuns.map((r) => normalizeRole(r.role)));
-          const stripStuckNotes = (notes: readonly string[]) =>
-            notes.filter(
-              (n) => !n.startsWith("Paused") && !n.startsWith("Stopped:")
-            );
+
           if (chaos.resumeStuckBeforePendingDrains) {
             expect(stripStuckNotes(noisy.world.notes)).toEqual(
               stripStuckNotes(clean.world.notes)
@@ -912,8 +1310,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               clean.record.totalSpendMicros
             );
           }
-          const commitShas = (pushes: readonly string[]) =>
-            pushes.map((p) => p.split(":").slice(1).join(":"));
+
           expect(commitShas(noisy.world.pushes)).toEqual(
             commitShas(clean.world.pushes)
           );
@@ -946,162 +1343,31 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
   });
 
-  function driveToFixingWithStartSandbox(options?: {
-    readonly ticketKey?: string;
-    readonly dailySpendMicros?: UsdMicros;
-    readonly budgetLimitMicros?: UsdMicros;
-  }): {
-    record: TicketRecord;
-    capacity: CapacityState;
-    slotAndSpendRequestedMicros: UsdMicros;
-  } {
-    const ticketKey = asTicketKey(options?.ticketKey ?? "EDGE-CASE-1");
-    let record = createTicketRecord(ticketKey, {
-      budgetLimitMicros:
-        options?.budgetLimitMicros ?? DEFAULT_TICKET_BUDGET_MICROS,
-    });
-    let capacity = createCapacityState(
-      {
-        reviewSlots: 2,
-        dailySpendMicros: options?.dailySpendMicros ?? asUsdMicros(20_000_000),
-      },
-      "2026-12-06"
-    );
-
-    const stepCapacityReq = (rec: TicketRecord, cap: CapacityState) => {
-      const reqEntry = rec.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      );
-      if (!reqEntry || reqEntry.command.kind !== "request_capacity") {
-        throw new Error("Expected request_capacity command");
-      }
-      const dispatched = markCommandsDispatched(rec, [
-        reqEntry.command.commandId,
-      ]);
-      const capRes = capacityMachine.transition(
-        cap,
-        toCapacityRequestEvent(reqEntry.command)
-      );
-      const grant = capRes.commands[0];
-      if (!grant) {
-        return {
-          record: dispatched,
-          capacity: capRes.next,
-          granted: false,
-          reqCmd: reqEntry.command,
-        };
-      }
-      const nextRec = applyCommandResult(
-        dispatched,
-        reqEntry.command.commandId,
-        reqEntry.attempt,
-        { kind: "event", event: capacityGrantToTicketEvent(grant) }
-      ).record;
-      return {
-        record: nextRec,
-        capacity: capRes.next,
-        granted: true,
-        reqCmd: reqEntry.command,
-      };
-    };
-
-    record = receiveTicketEvent(
-      record,
-      { kind: "assigned" },
-      asDeliveryId("d-assign")
-    ).record;
-    const triageGrant = stepCapacityReq(record, capacity);
-    expect(triageGrant.granted).toBe(true);
-    record = triageGrant.record;
-    capacity = triageGrant.capacity;
-
-    const gather = record.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
-    expect(
-      record.pendingCommands.some((c) => c.command.kind === "run_triager")
-    ).toBe(false);
-    record = applyCommandResult(
-      markCommandsDispatched(record, [gather.command.commandId]),
-      gather.command.commandId,
-      gather.attempt,
-      { kind: "ack" }
-    ).record;
-    const triager = record.pendingCommands.find(
-      (c) => c.command.kind === "run_triager"
-    )!;
-    record = applyCommandResult(
-      markCommandsDispatched(record, [triager.command.commandId]),
-      triager.command.commandId,
-      triager.attempt,
-      {
-        kind: "event",
-        event: { kind: "triaged", verdict: "fix", summary: "Fix bug" },
-        costMicros: asUsdMicros(50_000),
-      }
-    ).record;
-
-    const settleTriage = record.pendingCommands.find(
-      (c) => c.command.kind === "settle_capacity"
-    )!;
-    record = markCommandsDispatched(record, [settleTriage.command.commandId]);
-    if (settleTriage.command.kind === "settle_capacity") {
-      capacity = capacityMachine.transition(capacity, {
-        kind: "settle",
-        requestId: settleTriage.command.reservationId,
-        actualMicros: settleTriage.command.actualMicros,
-      }).next;
-    }
-    record = applyCommandResult(
-      record,
-      settleTriage.command.commandId,
-      settleTriage.attempt,
-      {
-        kind: "ack",
-      }
-    ).record;
-
-    const slotGrant = stepCapacityReq(record, capacity);
-    if (!slotGrant.granted) {
-      return {
-        record: slotGrant.record,
-        capacity: slotGrant.capacity,
-        slotAndSpendRequestedMicros: slotGrant.reqCmd.request.estimatedMicros,
-      };
-    }
-
-    return {
-      record: slotGrant.record,
-      capacity: slotGrant.capacity,
-      slotAndSpendRequestedMicros: slotGrant.reqCmd.request.estimatedMicros,
-    };
-  }
-
   it("keeps sandbox alive and hasBranch false when push_branch(save_stuck) fails, then retries push on resume", () => {
     const setup = driveToFixingWithStartSandbox({
       ticketKey: "PUSH-STUCK-1",
       budgetLimitMicros: asUsdMicros(500_000),
     });
-    let record = setup.record;
-    const claim = record.pendingCommands.find(
-      (c) => c.command.kind === "claim_issue"
-    )!;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    let { record } = setup;
+    const claim = required(
+      record.pendingCommands.find((c) => c.command.kind === "claim_issue")
+    );
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     record = markCommandsDispatched(record, [
       claim.command.commandId,
       sandbox.command.commandId,
     ]);
-    record = applyCommandResult(
+    ({ record } = applyCommandResult(
       record,
       claim.command.commandId,
       claim.attempt,
       {
         kind: "ack",
       }
-    ).record;
-    record = applyCommandResult(
+    ));
+    ({ record } = applyCommandResult(
       record,
       sandbox.command.commandId,
       sandbox.attempt,
@@ -1110,11 +1376,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "sandbox_ready" },
         costMicros: asUsdMicros(40_000),
       }
-    ).record;
+    ));
 
-    const fixer = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const fixer = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     const fixerDone = applyCommandResult(
       markCommandsDispatched(record, [fixer.command.commandId]),
       fixer.command.commandId,
@@ -1125,14 +1391,14 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(500_000),
       }
     );
-    record = fixerDone.record;
+    ({ record } = fixerDone);
     expect(record.state.kind).toBe("stuck");
     expect(record.state.hasBranch).toBe(false);
     expect(record.state.sandboxActive).toBe(true);
 
-    const savePush = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const savePush = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     expect(savePush).toBeDefined();
     const pushFailed = applyCommandResult(
       markCommandsDispatched(record, [savePush.command.commandId]),
@@ -1140,7 +1406,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       savePush.attempt,
       { kind: "needs_you_error", reason: "401 push rejected" }
     );
-    record = pushFailed.record;
+    ({ record } = pushFailed);
     expect(
       pushFailed.emittedCommands.some((c) => c.kind === "stop_sandbox")
     ).toBe(false);
@@ -1186,13 +1452,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       cap,
       toCapacityRequestEvent(slotReq)
     );
-    const slotGrant = capRes.commands[0];
+    const [slotGrant] = capRes.commands;
     expect(slotGrant).toBeDefined();
     const afterGrant = applyCommandResult(
       markCommandsDispatched(resumed.record, [slotReq.commandId]),
       slotReq.commandId,
       resumed.record.state.attempt,
-      { kind: "event", event: capacityGrantToTicketEvent(slotGrant!) }
+      { kind: "event", event: capacityGrantToTicketEvent(required(slotGrant)) }
     );
     expect(afterGrant.record.state.kind).toBe("fixing");
     expect(
@@ -1205,12 +1471,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("uses everDispatched so retryable failures retired before re-dispatch still emit stop_agent and collect_capacity", () => {
     const setup = driveToFixingWithStartSandbox({ ticketKey: "EVER-DISP-1" });
-    let record = setup.record;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    let { record } = setup;
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     record = markCommandsDispatched(record, [sandbox.command.commandId]);
-    record = applyCommandResult(
+    ({ record } = applyCommandResult(
       record,
       sandbox.command.commandId,
       sandbox.attempt,
@@ -1219,13 +1485,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "sandbox_ready" },
         costMicros: asUsdMicros(40_000),
       }
-    ).record;
+    ));
 
-    const fixer = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const fixer = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     record = markCommandsDispatched(record, [fixer.command.commandId]);
-    record = applyCommandResult(
+    ({ record } = applyCommandResult(
       record,
       fixer.command.commandId,
       fixer.attempt,
@@ -1233,11 +1499,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         kind: "retryable_error",
         reason: "timeout",
       }
-    ).record;
+    ));
 
-    const pendingFixer = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const pendingFixer = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     expect(pendingFixer.dispatched).toBe(false);
     expect(pendingFixer.everDispatched).toBe(true);
 
@@ -1269,10 +1535,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     const setup = driveToFixingWithStartSandbox({
       ticketKey: "ABORT-SANDBOX-1",
     });
-    let record = setup.record;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    let { record } = setup;
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     record = markCommandsDispatched(record, [sandbox.command.commandId]);
 
     const ignored = receiveTicketEvent(
@@ -1309,10 +1575,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     const openCap = driveToFixingWithStartSandbox({
       ticketKey: "CAP-BUNDLED-1",
     });
-    let record = openCap.record;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    let { record } = openCap;
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     const afterSandbox = applyCommandResult(
       markCommandsDispatched(record, [sandbox.command.commandId]),
       sandbox.command.commandId,
@@ -1323,7 +1589,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(40_000),
       }
     );
-    record = afterSandbox.record;
+    ({ record } = afterSandbox);
     expect(
       afterSandbox.emittedCommands.some((c) => c.kind === "settle_capacity")
     ).toBe(false);
@@ -1339,9 +1605,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     }
 
     const afterFixer = applyCommandResult(
-      markCommandsDispatched(record, [fixer!.command.commandId]),
-      fixer!.command.commandId,
-      fixer!.attempt,
+      markCommandsDispatched(record, [required(fixer).command.commandId]),
+      required(fixer).command.commandId,
+      required(fixer).attempt,
       {
         kind: "event",
         event: { kind: "change_submitted", commitSha: "sha-bundle" },
@@ -1359,12 +1625,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("keeps pending delete_branch when pr_closed arrives in abandoned and replays note_issue after reported -> resolved", () => {
     const setup = driveToFixingWithStartSandbox({ ticketKey: "ABN-KEEP-1" });
-    let record = setup.record;
-    record = receiveTicketEvent(
+    let { record } = setup;
+    ({ record } = receiveTicketEvent(
       record,
       { kind: "issue_ignored" },
       asDeliveryId("d-abn-first")
-    ).record;
+    ));
     // Also verify when state has branch in abandoned and receives late pr_closed webhook.
     const abandonedWithBranch: TicketRecord = {
       ...record,
@@ -1372,7 +1638,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         {
           command: {
             kind: "delete_branch",
-            commandId: "ABN-KEEP-1:1:delete_branch:99" as CommandId,
+            commandId: asCommandId("ABN-KEEP-1:1:delete_branch:99"),
             ticketKey: asTicketKey("ABN-KEEP-1"),
           },
           attempt: 1,
@@ -1401,9 +1667,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "assigned" },
       asDeliveryId("n-1")
     ).record;
-    const req = noteRec.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    const req = required(
+      noteRec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (req.command.kind !== "request_capacity") {
       throw new Error("Expected request_capacity");
     }
@@ -1418,20 +1684,23 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       markCommandsDispatched(noteRec, [req.command.commandId]),
       req.command.commandId,
       req.attempt,
-      { kind: "event", event: capacityGrantToTicketEvent(cap.commands[0]!) }
+      {
+        kind: "event",
+        event: capacityGrantToTicketEvent(required(cap.commands[0])),
+      }
     ).record;
-    const gatherN = noteRec.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
+    const gatherN = required(
+      noteRec.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+    );
     noteRec = applyCommandResult(
       markCommandsDispatched(noteRec, [gatherN.command.commandId]),
       gatherN.command.commandId,
       gatherN.attempt,
       { kind: "ack" }
     ).record;
-    const triager = noteRec.pendingCommands.find(
-      (c) => c.command.kind === "run_triager"
-    )!;
+    const triager = required(
+      noteRec.pendingCommands.find((c) => c.command.kind === "run_triager")
+    );
     noteRec = applyCommandResult(
       markCommandsDispatched(noteRec, [triager.command.commandId]),
       triager.command.commandId,
@@ -1447,9 +1716,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(20_000),
       }
     ).record;
-    const noteCmd = noteRec.pendingCommands.find(
-      (c) => c.command.kind === "note_issue"
-    )!;
+    const noteCmd = required(
+      noteRec.pendingCommands.find((c) => c.command.kind === "note_issue")
+    );
     noteRec = receiveTicketEvent(
       noteRec,
       { kind: "issue_resolved" },
@@ -1485,12 +1754,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ticketKey: "IMMED-SAVE-1",
       budgetLimitMicros: asUsdMicros(500_000),
     });
-    let record = setup.record;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    let { record } = setup;
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     record = markCommandsDispatched(record, [sandbox.command.commandId]);
-    record = applyCommandResult(
+    ({ record } = applyCommandResult(
       record,
       sandbox.command.commandId,
       sandbox.attempt,
@@ -1499,11 +1768,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "sandbox_ready" },
         costMicros: asUsdMicros(40_000),
       }
-    ).record;
+    ));
 
-    const fixer = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const fixer = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     const budgetPause = applyCommandResult(
       markCommandsDispatched(record, [fixer.command.commandId]),
       fixer.command.commandId,
@@ -1514,7 +1783,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(500_000),
       }
     );
-    record = budgetPause.record;
+    ({ record } = budgetPause);
     expect(record.state.kind).toBe("stuck");
     expect(record.state.hasBranch).toBe(false);
     expect(
@@ -1546,10 +1815,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     if (slotReq?.kind !== "request_capacity") {
       throw new Error("Expected slot request on resume");
     }
-    const grant = capacityMachine.transition(
-      cap,
-      toCapacityRequestEvent(slotReq)
-    ).commands[0]!;
+    const grant = required(
+      capacityMachine.transition(cap, toCapacityRequestEvent(slotReq))
+        .commands[0]
+    );
     const afterSlot = applyCommandResult(
       markCommandsDispatched(resumed.record, [slotReq.commandId]),
       slotReq.commandId,
@@ -1564,9 +1833,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       afterSlot.emittedCommands.some((c) => c.kind === "run_reviewer")
     ).toBe(false);
 
-    const pushCmd = afterSlot.record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const pushCmd = required(
+      afterSlot.record.pendingCommands.find(
+        (c) => c.command.kind === "push_branch"
+      )
+    );
     const afterPush = applyCommandResult(
       markCommandsDispatched(afterSlot.record, [pushCmd.command.commandId]),
       pushCmd.command.commandId,
@@ -1575,13 +1846,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
     expect(afterPush.record.state.hasBranch).toBe(true);
     expect(afterPush.record.state.kind).toBe("waiting");
-    const reviewRequest = afterPush.emittedCommands.find(
-      (c) => c.kind === "request_capacity"
-    )!;
-    const reviewGrant = capacityMachine.transition(
-      cap,
-      toCapacityRequestEvent(reviewRequest)
-    ).commands[0]!;
+    const reviewRequest = required(
+      afterPush.emittedCommands.find((c) => c.kind === "request_capacity")
+    );
+    const reviewGrant = required(
+      capacityMachine.transition(cap, toCapacityRequestEvent(reviewRequest))
+        .commands[0]
+    );
     const reviewing = receiveTicketEvent(
       afterPush.record,
       capacityGrantToTicketEvent(reviewGrant)
@@ -1596,13 +1867,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ticketKey: "SB-FAIL-1",
       budgetLimitMicros: asUsdMicros(750_000),
     });
-    let record = setup.record;
+    let { record } = setup;
     let cap = setup.capacity;
 
     const grantWaiting = (rec: TicketRecord) => {
-      const req = rec.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      )!;
+      const req = required(
+        rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+      );
       if (req.command.kind !== "request_capacity") {
         throw new Error("Expected request_capacity");
       }
@@ -1617,7 +1888,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         req.attempt,
         {
           kind: "event",
-          event: capacityGrantToTicketEvent(capStep.commands[0]!),
+          event: capacityGrantToTicketEvent(required(capStep.commands[0])),
         }
       ).record;
     };
@@ -1642,10 +1913,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       return cur;
     };
 
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
-    record = applyCommandResult(
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [sandbox.command.commandId]),
       sandbox.command.commandId,
       sandbox.attempt,
@@ -1654,11 +1925,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "sandbox_ready" },
         costMicros: asUsdMicros(40_000),
       }
-    ).record;
+    ));
 
-    const fixer = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const fixer = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     record = settleAll(
       applyCommandResult(
         markCommandsDispatched(record, [fixer.command.commandId]),
@@ -1672,9 +1943,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ).record
     );
 
-    const push1 = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const push1 = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     record = grantWaiting(
       applyCommandResult(
         markCommandsDispatched(record, [push1.command.commandId]),
@@ -1684,9 +1955,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ).record
     );
 
-    const reviewer1 = record.pendingCommands.find(
-      (c) => c.command.kind === "run_reviewer"
-    )!;
+    const reviewer1 = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_reviewer")
+    );
     const revSentBack = applyCommandResult(
       markCommandsDispatched(record, [reviewer1.command.commandId]),
       reviewer1.command.commandId,
@@ -1710,15 +1981,15 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       }).next;
     }
 
-    const savePush = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
-    record = applyCommandResult(
+    const savePush = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [savePush.command.commandId]),
       savePush.command.commandId,
       savePush.attempt,
       { kind: "needs_you_error", reason: "401 push token expired" }
-    ).record;
+    ));
 
     const resumed = grantWaiting(
       receiveTicketEvent(
@@ -1727,9 +1998,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         asDeliveryId("sb-fail-res")
       ).record
     );
-    const pushRetry = resumed.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const pushRetry = required(
+      resumed.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     const afterPushRetry = grantWaiting(
       applyCommandResult(
         markCommandsDispatched(resumed, [pushRetry.command.commandId]),
@@ -1755,11 +2026,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("emits stop_sandbox and collect_capacity without settling $0 when dispatched start_sandbox exhausts MAX_COMMAND_RETRIES", () => {
     const setup = driveToFixingWithStartSandbox({ ticketKey: "EXH-SB-1" });
-    let record = setup.record;
+    let { record } = setup;
     let cap = setup.capacity;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     if (sandbox.command.kind !== "start_sandbox") {
       throw new Error("Expected start_sandbox");
     }
@@ -1772,7 +2043,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         kind: "ack",
       }
     );
-    for (let i = 0; i < MAX_COMMAND_RETRIES; i++) {
+    for (let i = 0; i < MAX_COMMAND_RETRIES; i += 1) {
       record = markCommandsDispatched(record, [sandbox.command.commandId]);
       finalStep = applyCommandResult(
         record,
@@ -1783,7 +2054,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
           reason: "504 sandbox timeout",
         }
       );
-      record = finalStep.record;
+      ({ record } = finalStep);
     }
 
     expect(record.state.kind).toBe("stuck");
@@ -1834,9 +2105,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ticketKey: "CLEAN-QUEUE-1",
     });
     let rec1 = setup1.record;
-    const sb1 = rec1.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    const sb1 = required(
+      rec1.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     rec1 = applyCommandResult(
       markCommandsDispatched(rec1, [sb1.command.commandId]),
       sb1.command.commandId,
@@ -1852,9 +2123,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "issue_ignored" },
       asDeliveryId("cq-ign")
     ).record;
-    const stopCmd = rec1.pendingCommands.find(
-      (c) => c.command.kind === "stop_sandbox"
-    )!;
+    const stopCmd = required(
+      rec1.pendingCommands.find((c) => c.command.kind === "stop_sandbox")
+    );
     expect(stopCmd).toBeDefined();
 
     const earlyAssign = receiveTicketEvent(
@@ -1889,9 +2160,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "assigned" },
       asDeliveryId("cs-1")
     ).record;
-    const triReq = rec2.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    const triReq = required(
+      rec2.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (triReq.command.kind !== "request_capacity") {
       throw new Error("Expected triage request");
     }
@@ -1906,20 +2177,23 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       markCommandsDispatched(rec2, [triReq.command.commandId]),
       triReq.command.commandId,
       triReq.attempt,
-      { kind: "event", event: capacityGrantToTicketEvent(cap2.commands[0]!) }
+      {
+        kind: "event",
+        event: capacityGrantToTicketEvent(required(cap2.commands[0])),
+      }
     ).record;
-    const gather2 = rec2.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
+    const gather2 = required(
+      rec2.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+    );
     rec2 = applyCommandResult(
       markCommandsDispatched(rec2, [gather2.command.commandId]),
       gather2.command.commandId,
       gather2.attempt,
       { kind: "ack" }
     ).record;
-    const tri2 = rec2.pendingCommands.find(
-      (c) => c.command.kind === "run_triager"
-    )!;
+    const tri2 = required(
+      rec2.pendingCommands.find((c) => c.command.kind === "run_triager")
+    );
     rec2 = applyCommandResult(
       markCommandsDispatched(rec2, [tri2.command.commandId]),
       tri2.command.commandId,
@@ -1930,9 +2204,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(50_000),
       }
     ).record;
-    const slotReq2 = rec2.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    const slotReq2 = required(
+      rec2.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (slotReq2.command.kind !== "request_capacity") {
       throw new Error("Expected slot request");
     }
@@ -1944,7 +2218,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       markCommandsDispatched(rec2, [slotReq2.command.commandId]),
       slotReq2.command.commandId,
       slotReq2.attempt,
-      { kind: "event", event: capacityGrantToTicketEvent(cap2b.commands[0]!) }
+      {
+        kind: "event",
+        event: capacityGrantToTicketEvent(required(cap2b.commands[0])),
+      }
     ).record;
     rec2 = {
       ...rec2,
@@ -1963,12 +2240,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "issue_ignored" },
       asDeliveryId("cs-ign")
     ).record;
-    const closeCmd = rec2.pendingCommands.find(
-      (c) => c.command.kind === "close_pr"
-    )!;
-    const delCmd = rec2.pendingCommands.find(
-      (c) => c.command.kind === "delete_branch"
-    )!;
+    const closeCmd = required(
+      rec2.pendingCommands.find((c) => c.command.kind === "close_pr")
+    );
+    const delCmd = required(
+      rec2.pendingCommands.find((c) => c.command.kind === "delete_branch")
+    );
     rec2 = applyCommandResult(
       markCommandsDispatched(rec2, [closeCmd.command.commandId]),
       closeCmd.command.commandId,
@@ -2001,11 +2278,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     const setup = driveToFixingWithStartSandbox({
       ticketKey: "ABANDON-PUSH-1",
     });
-    let record = setup.record;
-    const sandbox = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
-    record = applyCommandResult(
+    let { record } = setup;
+    const sandbox = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [sandbox.command.commandId]),
       sandbox.command.commandId,
       sandbox.attempt,
@@ -2014,11 +2291,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "sandbox_ready" },
         costMicros: asUsdMicros(40_000),
       }
-    ).record;
-    const fixer = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
-    record = applyCommandResult(
+    ));
+    const fixer = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [fixer.command.commandId]),
       fixer.command.commandId,
       fixer.attempt,
@@ -2027,10 +2304,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "change_submitted", commitSha: "sha-in-flight" },
         costMicros: asUsdMicros(200_000),
       }
-    ).record;
-    const push = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    ));
+    const push = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     record = markCommandsDispatched(record, [push.command.commandId]);
     expect(record.state.hasBranch).toBe(false);
 
@@ -2124,14 +2401,14 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("preserves the exact note_issue idempotency key across MAX_COMMAND_RETRIES timeouts and human resume", () => {
     let record = createTicketRecord(asTicketKey("NOTE-IDEM-1"));
-    record = receiveTicketEvent(
+    ({ record } = receiveTicketEvent(
       record,
       { kind: "assigned" },
       asDeliveryId("ni-1")
-    ).record;
-    const req = record.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    ));
+    const req = required(
+      record.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (req.command.kind !== "request_capacity") {
       throw new Error("Expected request_capacity");
     }
@@ -2142,25 +2419,28 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ),
       toCapacityRequestEvent(req.command)
     );
-    record = applyCommandResult(
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [req.command.commandId]),
       req.command.commandId,
       req.attempt,
-      { kind: "event", event: capacityGrantToTicketEvent(cap.commands[0]!) }
-    ).record;
-    const gatherI = record.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
-    record = applyCommandResult(
+      {
+        kind: "event",
+        event: capacityGrantToTicketEvent(required(cap.commands[0])),
+      }
+    ));
+    const gatherI = required(
+      record.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [gatherI.command.commandId]),
       gatherI.command.commandId,
       gatherI.attempt,
       { kind: "ack" }
-    ).record;
-    const tri = record.pendingCommands.find(
-      (c) => c.command.kind === "run_triager"
-    )!;
-    record = applyCommandResult(
+    ));
+    const tri = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_triager")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [tri.command.commandId]),
       tri.command.commandId,
       tri.attempt,
@@ -2174,17 +2454,22 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         },
         costMicros: asUsdMicros(20_000),
       }
-    ).record;
-    const noteCmd = record.pendingCommands.find(
-      (c) => c.command.kind === "note_issue"
-    )!;
+    ));
+    const noteCmd = required(
+      record.pendingCommands.find((c) => c.command.kind === "note_issue")
+    );
     const originalNoteId = noteCmd.command.commandId;
-    for (let i = 0; i < MAX_COMMAND_RETRIES; i++) {
+    for (let i = 0; i < MAX_COMMAND_RETRIES; i += 1) {
       record = markCommandsDispatched(record, [originalNoteId]);
-      record = applyCommandResult(record, originalNoteId, noteCmd.attempt, {
-        kind: "retryable_error",
-        reason: "502 reply lost",
-      }).record;
+      ({ record } = applyCommandResult(
+        record,
+        originalNoteId,
+        noteCmd.attempt,
+        {
+          kind: "retryable_error",
+          reason: "502 reply lost",
+        }
+      ));
     }
     expect(record.state.kind).toBe("stuck");
     const resumed = receiveTicketEvent(
@@ -2203,13 +2488,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ticketKey: "PUSH-UNIQ-1",
       budgetLimitMicros: asUsdMicros(750_000),
     });
-    let record = setup.record;
+    let { record } = setup;
     let cap = setup.capacity;
 
     const grantNext = (rec: TicketRecord) => {
-      const req = rec.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      )!;
+      const req = required(
+        rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+      );
       if (req.command.kind !== "request_capacity") {
         throw new Error("Expected request_capacity");
       }
@@ -2222,7 +2507,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         markCommandsDispatched(rec, [req.command.commandId]),
         req.command.commandId,
         req.attempt,
-        { kind: "event", event: capacityGrantToTicketEvent(step.commands[0]!) }
+        {
+          kind: "event",
+          event: capacityGrantToTicketEvent(required(step.commands[0])),
+        }
       ).record;
     };
     const settlePending = (rec: TicketRecord) => {
@@ -2245,10 +2533,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       return cur;
     };
 
-    const sb = record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
-    record = applyCommandResult(
+    const sb = required(
+      record.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [sb.command.commandId]),
       sb.command.commandId,
       sb.attempt,
@@ -2257,10 +2545,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "sandbox_ready" },
         costMicros: asUsdMicros(40_000),
       }
-    ).record;
-    const f1 = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    ));
+    const f1 = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     record = settlePending(
       applyCommandResult(
         markCommandsDispatched(record, [f1.command.commandId]),
@@ -2273,9 +2561,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         }
       ).record
     );
-    const p1 = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const p1 = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     record = grantNext(
       applyCommandResult(
         markCommandsDispatched(record, [p1.command.commandId]),
@@ -2284,9 +2572,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         { kind: "event", event: { kind: "pushed" } }
       ).record
     );
-    const rev1 = record.pendingCommands.find(
-      (c) => c.command.kind === "run_reviewer"
-    )!;
+    const rev1 = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_reviewer")
+    );
     const revHitBudget = applyCommandResult(
       markCommandsDispatched(record, [rev1.command.commandId]),
       rev1.command.commandId,
@@ -2308,15 +2596,15 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       }).next;
     }
 
-    const savePush = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
-    record = applyCommandResult(
+    const savePush = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
+    ({ record } = applyCommandResult(
       markCommandsDispatched(record, [savePush.command.commandId]),
       savePush.command.commandId,
       savePush.attempt,
       { kind: "needs_you_error", reason: "401 push auth failed" }
-    ).record;
+    ));
 
     record = grantNext(
       receiveTicketEvent(
@@ -2325,9 +2613,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         asDeliveryId("pu-1")
       ).record
     );
-    const resumedPush = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const resumedPush = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     record = grantNext(
       applyCommandResult(
         markCommandsDispatched(record, [resumedPush.command.commandId]),
@@ -2336,9 +2624,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         { kind: "event", event: { kind: "pushed" } }
       ).record
     );
-    const f2 = record.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const f2 = required(
+      record.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     record = settlePending(
       applyCommandResult(
         markCommandsDispatched(record, [f2.command.commandId]),
@@ -2351,9 +2639,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         }
       ).record
     );
-    const nextPush = record.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const nextPush = required(
+      record.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     expect(nextPush.command.commandId).not.toBe(resumedPush.command.commandId);
     expect(
       applyCommandResult(
@@ -2370,7 +2658,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("records PR identity on early changes_requested and delays start_sandbox until stop_sandbox acks", () => {
     const setup = driveToFixingWithStartSandbox({ ticketKey: "EARLY-FB-1" });
-    let record = setup.record;
+    let { record } = setup;
     let cap = setup.capacity;
     let sandboxStops = 0;
 
@@ -2388,7 +2676,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         {
           command: {
             kind: "open_pr",
-            commandId: "EARLY-FB-1:a1:open_pr:5" as CommandId,
+            commandId: asCommandId("EARLY-FB-1:a1:open_pr:5"),
             ticketKey: asTicketKey("EARLY-FB-1"),
             prTitle: "Fix",
             prSummary: "Done",
@@ -2401,7 +2689,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         {
           command: {
             kind: "stop_sandbox",
-            commandId: "EARLY-FB-1:a1:stop_sandbox:6" as CommandId,
+            commandId: asCommandId("EARLY-FB-1:a1:stop_sandbox:6"),
             ticketKey: asTicketKey("EARLY-FB-1"),
           },
           attempt: 1,
@@ -2424,12 +2712,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
     expect(fb.record.state.hasOpenPr).toBe(true);
     expect(fb.record.state.prNumber).toBe(12);
-    record = fb.record;
+    ({ record } = fb);
 
     // 2. Grant capacity while stop_sandbox is STILL pending -> delays start_sandbox!
-    const req = record.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    const req = required(
+      record.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (req.command.kind !== "request_capacity") {
       throw new Error("Expected capacity request");
     }
@@ -2442,7 +2730,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       markCommandsDispatched(record, [req.command.commandId]),
       req.command.commandId,
       req.attempt,
-      { kind: "event", event: capacityGrantToTicketEvent(granted.commands[0]!) }
+      {
+        kind: "event",
+        event: capacityGrantToTicketEvent(required(granted.commands[0])),
+      }
     );
     expect(
       heldStep.emittedCommands.some((c) => c.kind === "start_sandbox")
@@ -2465,16 +2756,18 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     ).toBe(true);
 
     // 2b. Or draining stop_sandbox releases start_sandbox in sequence!
-    const stopCmd = heldStep.record.pendingCommands.find(
-      (c) => c.command.kind === "stop_sandbox"
-    )!;
+    const stopCmd = required(
+      heldStep.record.pendingCommands.find(
+        (c) => c.command.kind === "stop_sandbox"
+      )
+    );
     const ackedStop = applyCommandResult(
       markCommandsDispatched(heldStep.record, [stopCmd.command.commandId]),
       stopCmd.command.commandId,
       stopCmd.attempt,
       { kind: "ack" }
     );
-    sandboxStops++;
+    sandboxStops += 1;
     expect(sandboxStops).toBe(1);
     expect(ackedStop.record.state.kind).toBe("fixing");
     expect(
@@ -2493,13 +2786,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         hasOpenPr: true,
         prNumber: 3,
         hasSlot: true,
-        slotGrantId: "EARLY:slot" as TicketState["slotGrantId"],
+        slotGrantId: asCapacityRequestId("EARLY:slot"),
       },
       pendingCommands: [
         {
           command: {
             kind: "stop_sandbox",
-            commandId: "STOP-SB-1:a1:stop_sandbox:4" as CommandId,
+            commandId: asCommandId("STOP-SB-1:a1:stop_sandbox:4"),
             ticketKey: asTicketKey("STOP-SB-1"),
           },
           attempt: 1,
@@ -2511,7 +2804,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     };
     const stopFail = applyCommandResult(
       stuckAfterOpen,
-      "STOP-SB-1:a1:stop_sandbox:4" as CommandId,
+      asCommandId("STOP-SB-1:a1:stop_sandbox:4"),
       1,
       {
         kind: "needs_you_error",
@@ -2540,13 +2833,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         attempt: 1,
         hasOpenPr: false,
         hasSlot: true,
-        slotGrantId: "SLOT-BOTH" as TicketState["slotGrantId"],
+        slotGrantId: asCapacityRequestId("SLOT-BOTH"),
       },
       pendingCommands: [
         {
           command: {
             kind: "open_pr",
-            commandId: "STOP-SB-1:a1:open_pr:5" as CommandId,
+            commandId: asCommandId("STOP-SB-1:a1:open_pr:5"),
             ticketKey: asTicketKey("STOP-SB-1"),
             prTitle: "Fix",
             prSummary: "Summary",
@@ -2559,7 +2852,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         {
           command: {
             kind: "stop_sandbox",
-            commandId: "STOP-SB-1:a1:stop_sandbox:6" as CommandId,
+            commandId: asCommandId("STOP-SB-1:a1:stop_sandbox:6"),
             ticketKey: asTicketKey("STOP-SB-1"),
           },
           attempt: 1,
@@ -2571,7 +2864,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     };
     const openFail = applyCommandResult(
       bothPending,
-      "STOP-SB-1:a1:open_pr:5" as CommandId,
+      asCommandId("STOP-SB-1:a1:open_pr:5"),
       1,
       {
         kind: "needs_you_error",
@@ -2580,7 +2873,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     ).record;
     const stopAlsoFail = applyCommandResult(
       openFail,
-      "STOP-SB-1:a1:stop_sandbox:6" as CommandId,
+      asCommandId("STOP-SB-1:a1:stop_sandbox:6"),
       1,
       {
         kind: "needs_you_error",
@@ -2594,19 +2887,21 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       asDeliveryId("ss-2")
     );
     expect(waitingSlot.record.state.kind).toBe("waiting");
-    const slotReq = waitingSlot.emittedCommands.find(
-      (c) => c.kind === "request_capacity"
-    )!;
+    const slotReq = required(
+      waitingSlot.emittedCommands.find((c) => c.kind === "request_capacity")
+    );
     if (slotReq.kind !== "request_capacity") {
       throw new Error("Expected slot request");
     }
-    const granted = capacityMachine.transition(
-      createCapacityState(
-        { reviewSlots: 2, dailySpendMicros: asUsdMicros(5_000_000) },
-        "2026-12-06"
-      ),
-      toCapacityRequestEvent(slotReq)
-    ).commands[0]!;
+    const granted = required(
+      capacityMachine.transition(
+        createCapacityState(
+          { reviewSlots: 2, dailySpendMicros: asUsdMicros(5_000_000) },
+          "2026-12-06"
+        ),
+        toCapacityRequestEvent(slotReq)
+      ).commands[0]
+    );
     const replayedBoth = applyCommandResult(
       markCommandsDispatched(waitingSlot.record, [slotReq.commandId]),
       slotReq.commandId,
@@ -2634,9 +2929,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       budgetLimitMicros: asUsdMicros(500_000),
     });
     let rec = setup.record;
-    const sb = rec.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    const sb = required(
+      rec.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     rec = applyCommandResult(
       markCommandsDispatched(rec, [sb.command.commandId]),
       sb.command.commandId,
@@ -2647,9 +2942,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(40_000),
       }
     ).record;
-    const fixer = rec.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!;
+    const fixer = required(
+      rec.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    );
     rec = applyCommandResult(
       markCommandsDispatched(rec, [fixer.command.commandId]),
       fixer.command.commandId,
@@ -2660,9 +2955,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(500_000),
       }
     ).record;
-    const savePush = rec.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!;
+    const savePush = required(
+      rec.pendingCommands.find((c) => c.command.kind === "push_branch")
+    );
     rec = markCommandsDispatched(rec, [savePush.command.commandId]);
     rec = receiveTicketEvent(
       rec,
@@ -2689,12 +2984,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         resumeState: "abandoned",
         stoppedAt: {
           kind: "close_pr",
-          commandId: "ABN-STUCK-2:a1:close_pr:3" as CommandId,
+          commandId: asCommandId("ABN-STUCK-2:a1:close_pr:3"),
         },
         deferredResumeCommands: [
           {
             kind: "delete_branch",
-            commandId: "ABN-STUCK-2:a1:delete_branch:4" as CommandId,
+            commandId: asCommandId("ABN-STUCK-2:a1:delete_branch:4"),
           },
         ],
       },
@@ -2724,37 +3019,39 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "assigned" },
       asDeliveryId("sa-1")
     ).record;
-    const req3 = rec3.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    const req3 = required(
+      rec3.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (req3.command.kind !== "request_capacity") {
       throw new Error("Expected request_capacity");
     }
-    const grant3 = capacityMachine.transition(
-      createCapacityState(
-        { reviewSlots: 1, dailySpendMicros: asUsdMicros(5_000_000) },
-        "2026-12-06"
-      ),
-      toCapacityRequestEvent(req3.command)
-    ).commands[0]!;
+    const grant3 = required(
+      capacityMachine.transition(
+        createCapacityState(
+          { reviewSlots: 1, dailySpendMicros: asUsdMicros(5_000_000) },
+          "2026-12-06"
+        ),
+        toCapacityRequestEvent(req3.command)
+      ).commands[0]
+    );
     rec3 = applyCommandResult(
       markCommandsDispatched(rec3, [req3.command.commandId]),
       req3.command.commandId,
       req3.attempt,
       { kind: "event", event: capacityGrantToTicketEvent(grant3) }
     ).record;
-    const g3 = rec3.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
+    const g3 = required(
+      rec3.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+    );
     rec3 = applyCommandResult(
       markCommandsDispatched(rec3, [g3.command.commandId]),
       g3.command.commandId,
       g3.attempt,
       { kind: "ack" }
     ).record;
-    const tri3 = rec3.pendingCommands.find(
-      (c) => c.command.kind === "run_triager"
-    )!;
+    const tri3 = required(
+      rec3.pendingCommands.find((c) => c.command.kind === "run_triager")
+    );
     rec3 = markCommandsDispatched(rec3, [tri3.command.commandId]);
     rec3 = applyCommandResult(rec3, tri3.command.commandId, tri3.attempt, {
       kind: "retryable_error",
@@ -2765,9 +3062,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "issue_ignored" },
       asDeliveryId("sa-ign")
     );
-    const stopAgentCmd = ign3.emittedCommands.find(
-      (c) => c.kind === "stop_agent"
-    )!;
+    const stopAgentCmd = required(
+      ign3.emittedCommands.find((c) => c.kind === "stop_agent")
+    );
     expect(stopAgentCmd).toBeDefined();
 
     const reassigned = receiveTicketEvent(
@@ -2804,9 +3101,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       "2026-12-06"
     );
     const grantReq = (r: TicketRecord) => {
-      const req = r.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      )!;
+      const req = required(
+        r.pendingCommands.find((c) => c.command.kind === "request_capacity")
+      );
       if (req.command.kind !== "request_capacity") {
         throw new Error("Expected request_capacity");
       }
@@ -2819,25 +3116,28 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         markCommandsDispatched(r, [req.command.commandId]),
         req.command.commandId,
         req.attempt,
-        { kind: "event", event: capacityGrantToTicketEvent(step.commands[0]!) }
+        {
+          kind: "event",
+          event: capacityGrantToTicketEvent(required(step.commands[0])),
+        }
       ).record;
     };
 
     rec = grantReq(
       receiveTicketEvent(rec, { kind: "assigned" }, asDeliveryId("hr-1")).record
     );
-    const g = rec.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
+    const g = required(
+      rec.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+    );
     rec = applyCommandResult(
       markCommandsDispatched(rec, [g.command.commandId]),
       g.command.commandId,
       g.attempt,
       { kind: "ack" }
     ).record;
-    const t = rec.pendingCommands.find(
-      (c) => c.command.kind === "run_triager"
-    )!;
+    const t = required(
+      rec.pendingCommands.find((c) => c.command.kind === "run_triager")
+    );
     rec = applyCommandResult(
       markCommandsDispatched(rec, [t.command.commandId]),
       t.command.commandId,
@@ -2878,9 +3178,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         asDeliveryId("hr-2")
       ).record
     );
-    const sb = rec.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!;
+    const sb = required(
+      rec.pendingCommands.find((c) => c.command.kind === "start_sandbox")
+    );
     const ready = applyCommandResult(
       markCommandsDispatched(rec, [sb.command.commandId]),
       sb.command.commandId,
@@ -3002,19 +3302,21 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "assigned" },
       asDeliveryId("gg-1")
     ).record;
-    const triReq = triRec.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!;
+    const triReq = required(
+      triRec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    );
     if (triReq.command.kind !== "request_capacity") {
       throw new Error("Expected triage request");
     }
-    const cap = capacityMachine.transition(
-      createCapacityState(
-        { reviewSlots: 1, dailySpendMicros: asUsdMicros(5_000_000) },
-        "2026-12-06"
-      ),
-      toCapacityRequestEvent(triReq.command)
-    ).commands[0]!;
+    const cap = required(
+      capacityMachine.transition(
+        createCapacityState(
+          { reviewSlots: 1, dailySpendMicros: asUsdMicros(5_000_000) },
+          "2026-12-06"
+        ),
+        toCapacityRequestEvent(triReq.command)
+      ).commands[0]
+    );
     const afterGrant = applyCommandResult(
       markCommandsDispatched(triRec, [triReq.command.commandId]),
       triReq.command.commandId,
@@ -3032,9 +3334,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     expect(prematureTriaged.record.state.kind).toBe("triaging");
     expect(prematureTriaged.emittedCommands).toHaveLength(0);
 
-    const gatherCmd = afterGrant.record.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!;
+    const gatherCmd = required(
+      afterGrant.record.pendingCommands.find(
+        (c) => c.command.kind === "gather_evidence"
+      )
+    );
     const failedGather = applyCommandResult(
       markCommandsDispatched(afterGrant.record, [gatherCmd.command.commandId]),
       gatherCmd.command.commandId,
@@ -3049,18 +3353,20 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("ignores stale delayed triage grant while holding a fixer grant behind pending stop_sandbox", () => {
     const start = driveToFixingWithStartSandbox({ ticketKey: "HOLD-GRANT-1" });
-    const sandboxCmd = start.record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!.command;
+    const sandboxCmd = required(
+      start.record.pendingCommands.find(
+        (c) => c.command.kind === "start_sandbox"
+      )
+    ).command;
     let rec = applyCommandResult(
       markCommandsDispatched(start.record, [sandboxCmd.commandId]),
       sandboxCmd.commandId,
       1,
       { kind: "event", event: { kind: "sandbox_ready" } }
     ).record;
-    const fixerCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!.command;
+    const fixerCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [fixerCmd.commandId]),
       fixerCmd.commandId,
@@ -3070,9 +3376,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "change_submitted", commitSha: "sha-hold-1" },
       }
     ).record;
-    const pushCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!.command;
+    const pushCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "push_branch")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [pushCmd.commandId]),
       pushCmd.commandId,
@@ -3082,9 +3388,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "pushed" },
       }
     ).record;
-    const revReq = rec.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!.command;
+    const revReq = required(
+      rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    ).command;
     if (revReq.kind !== "request_capacity") {
       throw new Error("Expected reviewer capacity request");
     }
@@ -3102,12 +3408,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       1,
       {
         kind: "event",
-        event: capacityGrantToTicketEvent(revCap.commands[0]!),
+        event: capacityGrantToTicketEvent(required(revCap.commands[0])),
       }
     ).record;
-    const revCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "run_reviewer"
-    )!.command;
+    const revCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "run_reviewer")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [revCmd.commandId]),
       revCmd.commandId,
@@ -3117,9 +3423,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "reviewer_passed", prTitle: "Fix", prSummary: "Ready" },
       }
     ).record;
-    const openCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "open_pr"
-    )!.command;
+    const openCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "open_pr")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [openCmd.commandId]),
       openCmd.commandId,
@@ -3143,16 +3449,16 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       },
       asDeliveryId("hg-ci")
     ).record;
-    const fixReq = rec.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!.command;
+    const fixReq = required(
+      rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    ).command;
     if (fixReq.kind !== "request_capacity") {
       throw new Error("Expected fixer capacity request");
     }
-    const fixGrant = capacityMachine.transition(
-      revCap.next,
-      toCapacityRequestEvent(fixReq)
-    ).commands[0]!;
+    const fixGrant = required(
+      capacityMachine.transition(revCap.next, toCapacityRequestEvent(fixReq))
+        .commands[0]
+    );
     const heldStep = receiveTicketEvent(
       markCommandsDispatched(rec, [fixReq.commandId]),
       capacityGrantToTicketEvent(fixGrant),
@@ -3168,12 +3474,8 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       heldStep.record,
       {
         kind: "capacity_granted",
-        requestId:
-          "HOLD-GRANT-1:a1:triage:1" as TicketState["pendingCapacityRequestId"] &
-            string,
-        reservationId:
-          "HOLD-GRANT-1:a1:triage:1" as TicketState["pendingCapacityRequestId"] &
-            string,
+        requestId: asCapacityRequestId("HOLD-GRANT-1:a1:triage:1"),
+        reservationId: asCapacityRequestId("HOLD-GRANT-1:a1:triage:1"),
       },
       asDeliveryId("hg-stale-triage")
     );
@@ -3183,9 +3485,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
 
     // Branch A: acking stop_sandbox drains the held fixer grant (not stale triage).
-    const stopCmd = staleTriageGrant.record.pendingCommands.find(
-      (c) => c.command.kind === "stop_sandbox"
-    )!.command;
+    const stopCmd = required(
+      staleTriageGrant.record.pendingCommands.find(
+        (c) => c.command.kind === "stop_sandbox"
+      )
+    ).command;
     const drained = applyCommandResult(
       markCommandsDispatched(staleTriageGrant.record, [stopCmd.commandId]),
       stopCmd.commandId,
@@ -3232,13 +3536,13 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         hasOpenPr: false,
         prOpenPending: true,
         hasSlot: true,
-        slotGrantId: "SLOT-KEEP" as TicketState["slotGrantId"],
+        slotGrantId: asCapacityRequestId("SLOT-KEEP"),
       },
       pendingCommands: [
         {
           command: {
             kind: "open_pr",
-            commandId: "KEEP-OPEN-1:a1:open_pr:5" as CommandId,
+            commandId: asCommandId("KEEP-OPEN-1:a1:open_pr:5"),
             ticketKey: asTicketKey("KEEP-OPEN-1"),
             prTitle: "Keep open_pr title",
             prSummary: "Keep open_pr summary",
@@ -3251,7 +3555,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         {
           command: {
             kind: "stop_sandbox",
-            commandId: "KEEP-OPEN-1:a1:stop_sandbox:6" as CommandId,
+            commandId: asCommandId("KEEP-OPEN-1:a1:stop_sandbox:6"),
             ticketKey: asTicketKey("KEEP-OPEN-1"),
           },
           attempt: 1,
@@ -3264,7 +3568,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
     const stopFail = applyCommandResult(
       bothPending,
-      "KEEP-OPEN-1:a1:stop_sandbox:6" as CommandId,
+      asCommandId("KEEP-OPEN-1:a1:stop_sandbox:6"),
       1,
       {
         kind: "needs_you_error",
@@ -3287,19 +3591,21 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       asDeliveryId("ko-resume")
     );
     expect(waitingSlot.record.state.kind).toBe("waiting");
-    const slotReq = waitingSlot.emittedCommands.find(
-      (c) => c.kind === "request_capacity"
-    )!;
+    const slotReq = required(
+      waitingSlot.emittedCommands.find((c) => c.kind === "request_capacity")
+    );
     if (slotReq.kind !== "request_capacity") {
       throw new Error("Expected slot request");
     }
-    const granted = capacityMachine.transition(
-      createCapacityState(
-        { reviewSlots: 2, dailySpendMicros: asUsdMicros(5_000_000) },
-        "2026-12-06"
-      ),
-      toCapacityRequestEvent(slotReq)
-    ).commands[0]!;
+    const granted = required(
+      capacityMachine.transition(
+        createCapacityState(
+          { reviewSlots: 2, dailySpendMicros: asUsdMicros(5_000_000) },
+          "2026-12-06"
+        ),
+        toCapacityRequestEvent(slotReq)
+      ).commands[0]
+    );
     const resumed = applyCommandResult(
       markCommandsDispatched(waitingSlot.record, [slotReq.commandId]),
       slotReq.commandId,
@@ -3325,18 +3631,20 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("keeps open_pr pending across early ci_failed and accepts pr_merged while waiting", () => {
     const start = driveToFixingWithStartSandbox({ ticketKey: "EARLY-CI-PR-1" });
-    const sandboxCmd = start.record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!.command;
+    const sandboxCmd = required(
+      start.record.pendingCommands.find(
+        (c) => c.command.kind === "start_sandbox"
+      )
+    ).command;
     let rec = applyCommandResult(
       markCommandsDispatched(start.record, [sandboxCmd.commandId]),
       sandboxCmd.commandId,
       1,
       { kind: "event", event: { kind: "sandbox_ready" } }
     ).record;
-    const fixerCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!.command;
+    const fixerCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [fixerCmd.commandId]),
       fixerCmd.commandId,
@@ -3346,9 +3654,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "change_submitted", commitSha: "sha-early-ci" },
       }
     ).record;
-    const pushCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "push_branch"
-    )!.command;
+    const pushCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "push_branch")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [pushCmd.commandId]),
       pushCmd.commandId,
@@ -3358,19 +3666,21 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "pushed" },
       }
     ).record;
-    const revReq = rec.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!.command;
+    const revReq = required(
+      rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    ).command;
     if (revReq.kind !== "request_capacity") {
       throw new Error("Expected reviewer capacity request");
     }
-    const cap = capacityMachine.transition(
-      createCapacityState(
-        { reviewSlots: 2, dailySpendMicros: asUsdMicros(10_000_000) },
-        "2026-12-06"
-      ),
-      toCapacityRequestEvent(revReq)
-    ).commands[0]!;
+    const cap = required(
+      capacityMachine.transition(
+        createCapacityState(
+          { reviewSlots: 2, dailySpendMicros: asUsdMicros(10_000_000) },
+          "2026-12-06"
+        ),
+        toCapacityRequestEvent(revReq)
+      ).commands[0]
+    );
     rec = applyCommandResult(
       markCommandsDispatched(rec, [revReq.commandId]),
       revReq.commandId,
@@ -3380,9 +3690,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: capacityGrantToTicketEvent(cap),
       }
     ).record;
-    const revCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "run_reviewer"
-    )!.command;
+    const revCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "run_reviewer")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [revCmd.commandId]),
       revCmd.commandId,
@@ -3392,9 +3702,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         event: { kind: "reviewer_passed", prTitle: "Fix", prSummary: "Done" },
       }
     ).record;
-    const openCmd = rec.pendingCommands.find(
-      (c) => c.command.kind === "open_pr"
-    )!.command;
+    const openCmd = required(
+      rec.pendingCommands.find((c) => c.command.kind === "open_pr")
+    ).command;
     rec = markCommandsDispatched(rec, [openCmd.commandId]);
 
     // Early ci_failed arrives before open_pr returns ack -> open_pr stays pending in waiting.
@@ -3441,149 +3751,6 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
   });
 
   it("blocks delayed pr_closed from an abandoned unconfirmed attempt until the new attempt open_pr acknowledges its PR number", () => {
-    const driveToDispatchedOpenPr = (
-      startRecord: TicketRecord,
-      tag: string
-    ) => {
-      let rec = startRecord;
-      const triReq = rec.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      )!.command;
-      if (triReq.kind !== "request_capacity") {
-        throw new Error("Expected triage request");
-      }
-      let cap = createCapacityState(
-        { reviewSlots: 2, dailySpendMicros: asUsdMicros(10_000_000) },
-        "2026-12-06"
-      );
-      const tGrant = capacityMachine.transition(
-        cap,
-        toCapacityRequestEvent(triReq)
-      );
-      cap = tGrant.next;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [triReq.commandId]),
-        triReq.commandId,
-        rec.state.attempt,
-        {
-          kind: "event",
-          event: capacityGrantToTicketEvent(tGrant.commands[0]!),
-        }
-      ).record;
-      const gatherCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "gather_evidence"
-      )!.command;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [gatherCmd.commandId]),
-        gatherCmd.commandId,
-        rec.state.attempt,
-        { kind: "ack" }
-      ).record;
-      const triCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "run_triager"
-      )!.command;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [triCmd.commandId]),
-        triCmd.commandId,
-        rec.state.attempt,
-        {
-          kind: "event",
-          event: {
-            kind: "triaged",
-            verdict: "fix",
-            summary: "Fix",
-            targetRepo: "sergical/skill-studio",
-          },
-        }
-      ).record;
-      const fixCapReq = rec.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      )!.command;
-      if (fixCapReq.kind !== "request_capacity") {
-        throw new Error("Expected fixer cap request");
-      }
-      const fGrant = capacityMachine.transition(
-        cap,
-        toCapacityRequestEvent(fixCapReq)
-      );
-      cap = fGrant.next;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [fixCapReq.commandId]),
-        fixCapReq.commandId,
-        rec.state.attempt,
-        {
-          kind: "event",
-          event: capacityGrantToTicketEvent(fGrant.commands[0]!),
-        }
-      ).record;
-      const sbCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "start_sandbox"
-      )!.command;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [sbCmd.commandId]),
-        sbCmd.commandId,
-        rec.state.attempt,
-        { kind: "event", event: { kind: "sandbox_ready" } }
-      ).record;
-      const fixCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "run_fixer"
-      )!.command;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [fixCmd.commandId]),
-        fixCmd.commandId,
-        rec.state.attempt,
-        {
-          kind: "event",
-          event: { kind: "change_submitted", commitSha: `sha-${tag}` },
-        }
-      ).record;
-      const pushCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "push_branch"
-      )!.command;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [pushCmd.commandId]),
-        pushCmd.commandId,
-        rec.state.attempt,
-        { kind: "event", event: { kind: "pushed" } }
-      ).record;
-      const revReq = rec.pendingCommands.find(
-        (c) => c.command.kind === "request_capacity"
-      )!.command;
-      if (revReq.kind !== "request_capacity") {
-        throw new Error("Expected reviewer cap request");
-      }
-      const rGrant = capacityMachine.transition(
-        cap,
-        toCapacityRequestEvent(revReq)
-      );
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [revReq.commandId]),
-        revReq.commandId,
-        rec.state.attempt,
-        {
-          kind: "event",
-          event: capacityGrantToTicketEvent(rGrant.commands[0]!),
-        }
-      ).record;
-      const revCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "run_reviewer"
-      )!.command;
-      rec = applyCommandResult(
-        markCommandsDispatched(rec, [revCmd.commandId]),
-        revCmd.commandId,
-        rec.state.attempt,
-        {
-          kind: "event",
-          event: { kind: "reviewer_passed", prTitle: "Fix", prSummary: "Done" },
-        }
-      ).record;
-      const openCmd = rec.pendingCommands.find(
-        (c) => c.command.kind === "open_pr"
-      )!.command;
-      rec = markCommandsDispatched(rec, [openCmd.commandId]);
-      return { record: rec, openCmd };
-    };
-
     // Attempt 1 dispatches open_pr and gets abandoned before ack -> unconfirmedPriorPr = true.
     let rec = createTicketRecord(asTicketKey("UNCONF-PR-1"));
     rec = receiveTicketEvent(
@@ -3663,7 +3830,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
 
   it("marks branchMayExist when dispatched round-1 push_branch exhausts retries and emits delete_branch on ignore", () => {
     const base = createTicketRecord(asTicketKey("EXH-PUSH-1"));
-    const pushCmdId = "EXH-PUSH-1:a1:push:1" as CommandId;
+    const pushCmdId = asCommandId("EXH-PUSH-1:a1:push:1");
     const pushing: TicketRecord = {
       ...base,
       state: {
@@ -3755,9 +3922,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "assigned" },
       asDeliveryId("gh-1")
     ).record;
-    const req1 = rec.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!.command;
+    const req1 = required(
+      rec.pendingCommands.find((c) => c.command.kind === "request_capacity")
+    ).command;
     if (req1.kind !== "request_capacity") {
       throw new Error("Expected initial triage request");
     }
@@ -3775,12 +3942,12 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       1,
       {
         kind: "event",
-        event: capacityGrantToTicketEvent(grant1.commands[0]!),
+        event: capacityGrantToTicketEvent(required(grant1.commands[0])),
       }
     ).record;
-    const gather1 = rec.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!.command;
+    const gather1 = required(
+      rec.pendingCommands.find((c) => c.command.kind === "gather_evidence")
+    ).command;
     rec = applyCommandResult(
       markCommandsDispatched(rec, [gather1.commandId]),
       gather1.commandId,
@@ -3794,9 +3961,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { kind: "issue_commented", comment: "Focus on auth middleware" },
       asDeliveryId("gh-comment")
     ).record;
-    const req2 = commented.pendingCommands.find(
-      (c) => c.command.kind === "request_capacity"
-    )!.command;
+    const req2 = required(
+      commented.pendingCommands.find(
+        (c) => c.command.kind === "request_capacity"
+      )
+    ).command;
     if (req2.kind !== "request_capacity") {
       throw new Error("Expected resume triage capacity request");
     }
@@ -3808,11 +3977,16 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       markCommandsDispatched(commented, [req2.commandId]),
       req2.commandId,
       1,
-      { kind: "event", event: capacityGrantToTicketEvent(grant2.commands[0]!) }
+      {
+        kind: "event",
+        event: capacityGrantToTicketEvent(required(grant2.commands[0])),
+      }
     ).record;
-    const gather2 = afterResumeGrant.pendingCommands.find(
-      (c) => c.command.kind === "gather_evidence"
-    )!.command;
+    const gather2 = required(
+      afterResumeGrant.pendingCommands.find(
+        (c) => c.command.kind === "gather_evidence"
+      )
+    ).command;
     const afterGatherAck = applyCommandResult(
       markCommandsDispatched(afterResumeGrant, [gather2.commandId]),
       gather2.commandId,
@@ -3919,12 +4093,14 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       ticketKey: "CLAIM-STUCK-1",
       budgetLimitMicros: asUsdMicros(300_000),
     });
-    const claimCmd = start.record.pendingCommands.find(
-      (c) => c.command.kind === "claim_issue"
-    )!.command;
-    const sandboxCmd = start.record.pendingCommands.find(
-      (c) => c.command.kind === "start_sandbox"
-    )!.command;
+    const claimCmd = required(
+      start.record.pendingCommands.find((c) => c.command.kind === "claim_issue")
+    ).command;
+    const sandboxCmd = required(
+      start.record.pendingCommands.find(
+        (c) => c.command.kind === "start_sandbox"
+      )
+    ).command;
 
     // Leave claim_issue un-acked while sandbox starts and run_fixer hits the attempt budget.
     const afterSandbox = applyCommandResult(
@@ -3937,9 +4113,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
         costMicros: asUsdMicros(50_000),
       }
     ).record;
-    const fixerCmd = afterSandbox.pendingCommands.find(
-      (c) => c.command.kind === "run_fixer"
-    )!.command;
+    const fixerCmd = required(
+      afterSandbox.pendingCommands.find((c) => c.command.kind === "run_fixer")
+    ).command;
     const hitBudget = applyCommandResult(
       markCommandsDispatched(afterSandbox, [fixerCmd.commandId]),
       fixerCmd.commandId,
@@ -4006,7 +4182,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               if (targetIdx === -1) {
                 continue;
               }
-              const target = records[targetIdx]!;
+              const target = required(records[targetIdx]);
               if (target.state.kind === "waiting") {
                 wokenFromWait.add(target.state.ticketKey);
               }
@@ -4018,9 +4194,9 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
             }
           };
 
-          for (let i = 0; i < records.length; i++) {
+          for (let i = 0; i < records.length; i += 1) {
             const step = receiveTicketEvent(
-              records[i]!,
+              required(records[i]),
               {
                 kind: "alert_fired",
                 issueUrl: `https://sentry.io/issues/${i + 1}`,
@@ -4029,17 +4205,17 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               asDeliveryId(`init-${i + 1}`)
             );
             records[i] = step.record;
-            if (records[i]!.state.kind === "waiting") {
-              everWaited.add(records[i]!.state.ticketKey);
+            if (required(records[i]).state.kind === "waiting") {
+              everWaited.add(required(records[i]).state.ticketKey);
             }
           }
 
           let dayNumber = 6;
-          for (let round = 0; round < 400; round++) {
+          for (let round = 0; round < 400; round += 1) {
             let progressed = false;
 
-            for (let i = 0; i < records.length; i++) {
-              const current = records[i]!;
+            for (let i = 0; i < records.length; i += 1) {
+              const current = required(records[i]);
               if (current.state.kind === "pr_open") {
                 const merged = receiveTicketEvent(current, {
                   kind: "pr_merged",
@@ -4053,7 +4229,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
                 continue;
               }
 
-              const entry = current.pendingCommands[0]!;
+              const entry = required(current.pendingCommands[0]);
               const cmd = entry.command;
               records[i] = markCommandsDispatched(current, [cmd.commandId]);
 
@@ -4078,7 +4254,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
                 });
                 capacity = capStep.next;
                 records[i] = applyCommandResult(
-                  records[i]!,
+                  required(records[i]),
                   cmd.commandId,
                   entry.attempt,
                   {
@@ -4097,7 +4273,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
                 });
                 capacity = capStep.next;
                 records[i] = applyCommandResult(
-                  records[i]!,
+                  required(records[i]),
                   cmd.commandId,
                   entry.attempt,
                   {
@@ -4109,67 +4285,72 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
                 continue;
               }
 
-              let execResult: CommandExecutionResult;
-              if (cmd.kind === "run_triager") {
-                execResult = {
-                  kind: "event",
-                  event: {
-                    kind: "triaged",
-                    verdict: "fix",
-                    summary: "Fix bug",
-                  },
-                  costMicros: asUsdMicros(100_000),
-                };
-              } else if (cmd.kind === "start_sandbox") {
-                execResult = {
-                  kind: "event",
-                  event: { kind: "sandbox_ready" },
-                  costMicros: asUsdMicros(50_000),
-                };
-              } else if (cmd.kind === "run_fixer") {
-                execResult = {
-                  kind: "event",
-                  event: { kind: "change_submitted", commitSha: "abc123" },
-                  costMicros: asUsdMicros(1_200_000),
-                };
-              } else if (cmd.kind === "push_branch") {
-                execResult = { kind: "event", event: { kind: "pushed" } };
-              } else if (cmd.kind === "run_reviewer") {
-                execResult = {
-                  kind: "event",
-                  event: {
-                    kind: "reviewer_passed",
-                    prTitle: "Fix",
-                    prSummary: "Done",
-                  },
-                  costMicros: asUsdMicros(300_000),
-                };
-              } else {
-                execResult = {
-                  kind: "ack",
-                  prOpened: cmd.kind === "open_pr",
-                  prNumber: cmd.kind === "open_pr" ? i + 1 : undefined,
-                  repo:
-                    cmd.kind === "open_pr"
-                      ? "sergical/skill-studio"
-                      : undefined,
-                };
-              }
+              const simulateCommand = (): CommandExecutionResult => {
+                let execResult: CommandExecutionResult;
+                if (cmd.kind === "run_triager") {
+                  execResult = {
+                    kind: "event",
+                    event: {
+                      kind: "triaged",
+                      verdict: "fix",
+                      summary: "Fix bug",
+                    },
+                    costMicros: asUsdMicros(100_000),
+                  };
+                } else if (cmd.kind === "start_sandbox") {
+                  execResult = {
+                    kind: "event",
+                    event: { kind: "sandbox_ready" },
+                    costMicros: asUsdMicros(50_000),
+                  };
+                } else if (cmd.kind === "run_fixer") {
+                  execResult = {
+                    kind: "event",
+                    event: { kind: "change_submitted", commitSha: "abc123" },
+                    costMicros: asUsdMicros(1_200_000),
+                  };
+                } else if (cmd.kind === "push_branch") {
+                  execResult = { kind: "event", event: { kind: "pushed" } };
+                } else if (cmd.kind === "run_reviewer") {
+                  execResult = {
+                    kind: "event",
+                    event: {
+                      kind: "reviewer_passed",
+                      prTitle: "Fix",
+                      prSummary: "Done",
+                    },
+                    costMicros: asUsdMicros(300_000),
+                  };
+                } else {
+                  execResult = {
+                    kind: "ack",
+                    prOpened: cmd.kind === "open_pr",
+                    prNumber: cmd.kind === "open_pr" ? i + 1 : undefined,
+                    repo:
+                      cmd.kind === "open_pr"
+                        ? "sergical/skill-studio"
+                        : undefined,
+                  };
+                }
+                return execResult;
+              };
+
+              const execResult = simulateCommand();
 
               records[i] = applyCommandResult(
-                records[i]!,
+                required(records[i]),
                 cmd.commandId,
                 entry.attempt,
                 execResult
               ).record;
-              if (records[i]!.state.kind === "waiting") {
-                everWaited.add(records[i]!.state.ticketKey);
+              if (required(records[i]).state.kind === "waiting") {
+                everWaited.add(required(records[i]).state.ticketKey);
               }
               progressed = true;
             }
 
             if (!progressed && capacity.waitingQueue.length > 0) {
-              dayNumber++;
+              dayNumber += 1;
               const roll = capacityMachine.transition(capacity, {
                 kind: "day_rollover",
                 dayKey: `2026-12-${String(dayNumber).padStart(2, "0")}`,
@@ -4245,7 +4426,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       choiceIndex: number
     ): WalkAction => {
       if (!pickContextual) {
-        return allWalkEvents[choiceIndex % allWalkEvents.length]!;
+        return required(allWalkEvents[choiceIndex % allWalkEvents.length]);
       }
       const contextual: WalkAction[] = (() => {
         switch (state.kind) {
@@ -4336,27 +4517,17 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               { kind: "issue_commented", comment: "resume" },
             ];
           }
+          default: {
+            throw new Error("Unexpected ticket state");
+          }
         }
       })();
-      return contextual[choiceIndex % contextual.length]!;
-    };
-
-    const grantStep = (state: TicketState): TicketState => {
-      const req = state.pendingCapacityRequestId;
-      if (!req) {
-        return state;
-      }
-      return ticketMachine.transition(state, {
-        kind: "capacity_granted",
-        requestId: req,
-        slotGrantId: req,
-        reservationId: req,
-      }).next;
+      return required(contextual[choiceIndex % contextual.length]);
     };
 
     const canReachActiveWork = (start: TicketState): boolean => {
       let current = start;
-      for (let steps = 0; steps < 8; steps++) {
+      for (let steps = 0; steps < 8; steps += 1) {
         if (current.kind === "triaging" || current.kind === "fixing") {
           return true;
         }
@@ -4502,11 +4673,10 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               step.contextual,
               step.index
             );
-            if (action === "grant_pending_capacity") {
-              ticket = grantStep(ticket);
-            } else {
-              ticket = ticketMachine.transition(ticket, action).next;
-            }
+            ticket =
+              action === "grant_pending_capacity"
+                ? grantStep(ticket)
+                : ticketMachine.transition(ticket, action).next;
             expect(canReachActiveWork(ticket)).toBe(true);
           }
         }
@@ -4648,14 +4818,14 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               deliveryId: asDeliveryId("gh-1"),
               reason: "self_comment",
             });
-          } else if (!authorHasWriteAccess) {
+          } else if (authorHasWriteAccess) {
+            expect(decision.kind).toBe("deliver");
+          } else {
             expect(decision).toEqual({
               kind: "drop",
               deliveryId: asDeliveryId("gh-1"),
               reason: "unauthorized_commenter",
             });
-          } else {
-            expect(decision.kind).toBe("deliver");
           }
         }
       ),

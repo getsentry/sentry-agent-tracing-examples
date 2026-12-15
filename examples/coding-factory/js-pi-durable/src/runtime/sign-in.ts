@@ -7,6 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
+import { hasText } from "../core/text.ts";
 import { factoryConfig } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
@@ -16,37 +17,43 @@ const SESSION = "__Host-factory-session";
 const CALLBACK = "/api/factory/callback";
 const HOUR = 3600;
 
-export function redirect(path: string, cookie?: string) {
+export const redirect = (path: string, cookie?: string) => {
   const headers = new Headers({ location: path });
-  if (cookie) {
+  if (hasText(cookie)) {
     headers.append("set-cookie", cookie);
   }
   return new Response(null, { status: 303, headers });
-}
+};
 
-function setCookie(name: string, value: string, seconds: number) {
-  return `${name}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Lax`;
-}
+const setCookie = (name: string, value: string, seconds: number) =>
+  `${name}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Lax`;
 
-function cookie(req: Request, name: string) {
-  return req.headers
+const cookie = (req: Request, name: string) =>
+  req.headers
     .get("cookie")
-    ?.split(/; */)
-    .find((pair) => pair.startsWith(name + "="))
+    ?.split(/; */u)
+    .find((pair) => pair.startsWith(`${name}=`))
     ?.slice(name.length + 1);
-}
 
-export function signInConfigured(env: FactoryWorkerEnv): boolean {
-  return Boolean(
-    env.SENTRY_OAUTH_CLIENT_ID &&
-    env.SENTRY_OAUTH_CLIENT_SECRET &&
-    env.FACTORY_OPERATOR_ID &&
+export const signInConfigured = (env: FactoryWorkerEnv): boolean =>
+  Boolean(
+    hasText(env.SENTRY_OAUTH_CLIENT_ID) &&
+    hasText(env.SENTRY_OAUTH_CLIENT_SECRET) &&
+    hasText(env.FACTORY_OPERATOR_ID) &&
     env.FACTORY_ORIGIN
   );
-}
 
-function sign(env: FactoryWorkerEnv, purpose: string, value: string) {
-  return createHmac("sha256", env.SENTRY_OAUTH_CLIENT_SECRET!)
+const credentials = (env: FactoryWorkerEnv) => {
+  const { SENTRY_OAUTH_CLIENT_ID: id, SENTRY_OAUTH_CLIENT_SECRET: secret } =
+    env;
+  if (!hasText(id) || !hasText(secret)) {
+    throw new Error("Sentry sign-in is not configured");
+  }
+  return { id, secret };
+};
+
+const sign = (env: FactoryWorkerEnv, purpose: string, value: string) =>
+  createHmac("sha256", credentials(env).secret)
     .update(
       JSON.stringify([
         purpose,
@@ -57,20 +64,20 @@ function sign(env: FactoryWorkerEnv, purpose: string, value: string) {
       ])
     )
     .digest("base64url");
-}
 
-function matches(value: string | null, expected: string) {
-  const given = Buffer.from(value ?? "");
+const matches = (value: string | null, expected: string) => {
+  const encoder = new TextEncoder();
+  const given = encoder.encode(value ?? "");
   return (
     given.length === expected.length &&
-    timingSafeEqual(given, Buffer.from(expected))
+    timingSafeEqual(given, encoder.encode(expected))
   );
-}
+};
 
-export function signIn(env: FactoryWorkerEnv) {
+export const signIn = (env: FactoryWorkerEnv) => {
   const verifier = randomBytes(32).toString("base64url");
   const params = new URLSearchParams({
-    client_id: env.SENTRY_OAUTH_CLIENT_ID!,
+    client_id: credentials(env).id,
     response_type: "code",
     redirect_uri: env.FACTORY_ORIGIN + CALLBACK,
     scope: "org:read",
@@ -79,20 +86,20 @@ export function signIn(env: FactoryWorkerEnv) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   });
   return redirect(
-    `https://sentry.io/oauth/authorize/?${params}`,
+    `https://sentry.io/oauth/authorize/?${params.toString()}`,
     setCookie(LOGIN, verifier, 600)
   );
-}
+};
 
-export async function callback(req: Request, env: FactoryWorkerEnv) {
+export const callback = async (req: Request, env: FactoryWorkerEnv) => {
   const params = new URL(req.url).searchParams;
   const verifier = cookie(req, LOGIN);
   const code = params.get("code");
   const clear = setCookie(LOGIN, "", 0);
   const denied = () => redirect("/?notice=denied", clear);
   if (
-    !verifier ||
-    !code ||
+    !hasText(verifier) ||
+    !hasText(code) ||
     !matches(params.get("state"), sign(env, "login", verifier))
   ) {
     return denied();
@@ -103,8 +110,8 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
     body: new URLSearchParams({
-      client_id: env.SENTRY_OAUTH_CLIENT_ID!,
-      client_secret: env.SENTRY_OAUTH_CLIENT_SECRET!,
+      client_id: credentials(env).id,
+      client_secret: credentials(env).secret,
       grant_type: "authorization_code",
       redirect_uri: env.FACTORY_ORIGIN + CALLBACK,
       code_verifier: verifier,
@@ -118,7 +125,7 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
     access_token?: string;
     user?: { id: string };
   }>();
-  if (!access_token || user?.id !== env.FACTORY_OPERATOR_ID) {
+  if (!hasText(access_token) || user?.id !== env.FACTORY_OPERATOR_ID) {
     return denied();
   }
   // OAuth grants access to the organization selected during sign-in.
@@ -130,10 +137,8 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
       signal: AbortSignal.timeout(10_000),
     }
   );
-  if (
-    !org.ok ||
-    (await org.json<{ slug: string }>()).slug !== factoryConfig.sentryOrg
-  ) {
+  const organization = org.ok ? await org.json<{ slug: string }>() : null;
+  if (organization?.slug !== factoryConfig.sentryOrg) {
     return denied();
   }
 
@@ -141,32 +146,28 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
   const result = redirect("/", clear);
   result.headers.append(
     "set-cookie",
-    setCookie(SESSION, session + "." + sign(env, "session", session), HOUR)
+    setCookie(SESSION, `${session}.${sign(env, "session", session)}`, HOUR)
   );
   return result;
-}
+};
 
 // sentry-manual-end
 
-export function signOut() {
-  return redirect("/", setCookie(SESSION, "", 0));
-}
+export const signOut = () => redirect("/", setCookie(SESSION, "", 0));
 
 /** The manifest callback must return to the same signed-in browser that started it. */
-export function githubState(
+export const githubState = (
   req: Request,
   env: FactoryWorkerEnv
-): string | undefined {
+): string | undefined => {
   const session = cookie(req, SESSION);
-  if (!session || !signInConfigured(env)) {
-    return;
-  }
-  const [expires, nonce, mac] = session.split(".");
-  if (!nonce || !mac || !(Number(expires) > Date.now())) {
-    return;
-  }
-  if (!matches(mac, sign(env, "session", `${expires}.${nonce}`))) {
-    return;
-  }
-  return sign(env, "github", session);
-}
+  const [expires, nonce, mac] = session?.split(".") ?? [];
+  return hasText(session) &&
+    signInConfigured(env) &&
+    hasText(nonce) &&
+    hasText(mac) &&
+    Number(expires) > Date.now() &&
+    matches(mac, sign(env, "session", `${expires}.${nonce}`))
+    ? sign(env, "github", session)
+    : undefined;
+};

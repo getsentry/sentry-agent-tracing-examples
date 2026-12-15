@@ -8,6 +8,7 @@ import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 
 import { DEFAULT_MODEL_BASE_URL } from "../core/factory-env.ts";
 import type { AgentRole, ModelRoute } from "../core/factory-types.ts";
+import { nonEmpty, hasText } from "../core/text.ts";
 
 export interface ModelEnv {
   readonly FACTORY_MODEL_ROUTE?: ModelRoute;
@@ -39,7 +40,7 @@ type FactoryModel = Model<
   "openai-completions" | "anthropic-messages" | "openai-responses"
 >;
 
-function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
+const modelOf = (role: AgentRole, env: ModelEnv): FactoryModel => {
   const spec = MODEL_BY_ROLE[role];
   const common = {
     name: spec.name,
@@ -54,7 +55,7 @@ function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
         id: spec.openrouter,
         provider: "openrouter",
         api: "openai-completions",
-        baseUrl: env.MODEL_BASE_URL || DEFAULT_MODEL_BASE_URL,
+        baseUrl: nonEmpty(env.MODEL_BASE_URL) ?? DEFAULT_MODEL_BASE_URL,
         reasoning: false,
         cost:
           role === "triager"
@@ -76,7 +77,8 @@ function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
           api: "openai-responses",
           baseUrl: "https://api.openai.com/v1",
           reasoning: true,
-          thinkingLevelMap: { off: null }, // Sol rejects reasoning effort "none".
+          // Sol rejects reasoning effort "none".
+          thinkingLevelMap: { off: null },
           cost: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
         };
       }
@@ -107,11 +109,14 @@ function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
             : { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
       };
     }
+    default: {
+      throw new Error("Unexpected model route");
+    }
   }
-}
+};
 
 /** Only the selected provider is registered. A failed request cannot bill a different account. */
-export function agentModels(role: AgentRole, env: ModelEnv) {
+export const agentModels = (role: AgentRole, env: ModelEnv) => {
   const model = modelOf(role, env);
   const [source, api] = (
     {
@@ -130,16 +135,16 @@ export function agentModels(role: AgentRole, env: ModelEnv) {
       auth: {
         apiKey: {
           name: model.provider,
-          resolve: async () => {
+          resolve: () => {
             const apiKey = env[source]?.trim();
-            if (!apiKey) {
+            if (!hasText(apiKey)) {
               throw new Error(`${source} is not set for this stage`);
             }
-            return { auth: { apiKey }, source };
+            return Promise.resolve({ auth: { apiKey }, source });
           },
         },
       },
     })
   );
   return { model, models };
-}
+};

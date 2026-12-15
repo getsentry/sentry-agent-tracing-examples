@@ -2,11 +2,15 @@
 // Sentry, GitHub and the model provider are offline. Test credentials never reach the network.
 import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 
+import * as Schema from "effect/Schema";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
-import type { FactoryScreen, TicketRow } from "../core/factory-screen.ts";
+import { FactoryScreenSchema } from "../core/factory-screen.ts";
+import type { TicketRow } from "../core/factory-screen.ts";
+import { hasText } from "../core/text.ts";
+import { required } from "../testing/required.ts";
 
 const origin = "https://factory.example";
 const project = "coding-factory-fixture-prod";
@@ -32,7 +36,7 @@ test(
     const mf = new Miniflare(
       convertV4MiniflareOptions({
         modules: true,
-        script: outputFiles[0]!.text,
+        script: required(outputFiles[0]).text,
         compatibilityDate: "2026-11-15",
         compatibilityFlags: ["nodejs_compat"],
         cf: false,
@@ -146,16 +150,18 @@ test(
     );
 
     const get = (path = "", cookie = "") =>
-      mf.dispatchFetch(origin + "/api/factory" + path, {
+      mf.dispatchFetch(`${origin}/api/factory${path}`, {
         headers: { cookie },
         redirect: "manual",
       });
     const login = async (code: string) => {
       const start = await get("/sign-in");
-      const auth = new URL(start.headers.get("location")!);
+      const auth = new URL(required(start.headers.get("location")));
       challenge = auth.searchParams.get("code_challenge");
       const state = auth.searchParams.get("state");
-      const cookie = start.headers.get("set-cookie")!.split(";")[0]!;
+      const cookie = required(
+        required(start.headers.get("set-cookie")).split(";")[0]
+      );
       const back = await get(`/callback?code=${code}&state=${state}`, cookie);
       return back.headers
         .getSetCookie()
@@ -163,23 +169,28 @@ test(
         ?.split(";")[0];
     };
     try {
-      expect(await (await get()).json()).toEqual({
-        _tag: "SignedOut",
+      const signedOut = await get();
+      const signedOutScreen = FactoryScreenSchema.cases.SignedOut.make({
         configured: true,
       });
+      expect(await signedOut.json()).toEqual(signedOutScreen);
       expect(await login("42")).toBeUndefined();
       selectedOrg = "sentry-developer-experience";
       expect(await login("other")).toBeUndefined();
-      const cookie = (await login("42"))!;
+      const cookie = required(await login("42"));
       expect(cookie).toBeTruthy();
-      const read = async () =>
-        (await get("", cookie)).json() as Promise<FactoryScreen>;
+      const read = async () => {
+        const screen = await get("", cookie);
+        return Schema.decodeUnknownSync(FactoryScreenSchema)(
+          await screen.json()
+        );
+      };
       const post = (
         path: string,
         fields: Record<string, string>,
         from = origin
       ) =>
-        mf.dispatchFetch(origin + "/api/factory/" + path, {
+        mf.dispatchFetch(`${origin}/api/factory/${path}`, {
           method: "POST",
           redirect: "manual",
           body: new URLSearchParams(fields).toString(),
@@ -190,18 +201,20 @@ test(
           },
         });
       const first = await read();
-      if (first._tag !== "Setup" || !first.state) {
+      if (!FactoryScreenSchema.guards.Setup(first) || !hasText(first.state)) {
         throw new Error("Missing setup");
       }
       await get(`/github?code=app&state=${first.state}`, cookie);
       expect(await read()).toMatchObject({ step: "install" });
       await post("installed", {});
       expect(await read()).toMatchObject({ step: "sentry" });
-      expect(
-        (await post("connect", { token: "personal" })).headers.get("location")
-      ).toBe("/?notice=token");
+      const personal = await post("connect", { token: "personal" });
+      expect(personal.headers.get("location")).toBe("/?notice=token");
       await post("connect", { token: "read-only" });
-      expect(await read()).toMatchObject({ _tag: "Floor", tickets: [] });
+      const floor = await read();
+      expect(FactoryScreenSchema.guards.Floor(floor) && floor.tickets).toEqual(
+        []
+      );
 
       const body = JSON.stringify({
         action: "assigned",
@@ -216,7 +229,7 @@ test(
           },
         },
       });
-      const delivery = await mf.dispatchFetch(origin + "/api/webhooks/sentry", {
+      const delivery = await mf.dispatchFetch(`${origin}/api/webhooks/sentry`, {
         method: "POST",
         body,
         headers: {
@@ -232,8 +245,10 @@ test(
         vi.waitUntil(
           async () => {
             const data = await read();
-            const row = data._tag === "Floor" && data.tickets[0];
-            return row && row.state === "stuck" && row.revision !== previous
+            const row = FactoryScreenSchema.guards.Floor(data)
+              ? data.tickets.at(0)
+              : undefined;
+            return row?.state === "stuck" && row.revision !== previous
               ? row
               : undefined;
           },
@@ -254,13 +269,15 @@ test(
         revision: firstStop.revision,
         hint: "Check the new release",
       };
-      expect(
-        (await post("control", resume, "https://other.example")).status
-      ).toBe(403);
-      issueAccess = true;
-      expect((await post("control", resume)).headers.get("location")).toBe(
-        `/?ticket=${ticket}`
+      const crossOrigin = await post(
+        "control",
+        resume,
+        "https://other.example"
       );
+      expect(crossOrigin.status).toBe(403);
+      issueAccess = true;
+      const accepted = await post("control", resume);
+      expect(accepted.headers.get("location")).toBe(`/?ticket=${ticket}`);
       const next = await stopped(firstStop.revision);
       expect(agentRequest).toContain(resume.hint);
       expect(next.attempt).toBe(firstStop.attempt);
@@ -268,7 +285,8 @@ test(
         expect.objectContaining({ event: "resume", attempt: firstStop.attempt })
       );
       expect(JSON.stringify(next.activity)).not.toContain(resume.hint);
-      expect((await post("control", resume)).headers.get("location")).toBe(
+      const stale = await post("control", resume);
+      expect(stale.headers.get("location")).toBe(
         `/?ticket=${ticket}&notice=changed`
       );
       await post("control", {
@@ -279,7 +297,8 @@ test(
       expect(await read()).toMatchObject({
         tickets: [{ key: ticket, state: "abandoned" }],
       });
-      expect(await (await get()).json()).toMatchObject({ _tag: "SignedOut" });
+      const loggedOut = await get();
+      expect(await loggedOut.json()).toEqual(signedOutScreen);
     } finally {
       await mf.dispose();
     }

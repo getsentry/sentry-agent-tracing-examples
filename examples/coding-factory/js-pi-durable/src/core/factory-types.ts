@@ -1,24 +1,24 @@
+import * as Brand from "effect/Brand";
+
 import type { MonitorEvidence } from "./monitor.ts";
 /** How a stage pays for model calls. */
 export const MODEL_ROUTES = ["openrouter", "direct"] as const;
 export type ModelRoute = (typeof MODEL_ROUTES)[number];
 
 /** Branded Sentry issue short ID (or prefixed external ticket ID) identifying one ticket. */
-export type TicketKey = string & { readonly __brand: "TicketKey" };
+export type TicketKey = Brand.Branded<string, "TicketKey">;
 
 /** Branded webhook delivery ID used for idempotent intake and trace correlation. */
-export type DeliveryId = string & { readonly __brand: "DeliveryId" };
+export type DeliveryId = Brand.Branded<string, "DeliveryId">;
 
 /** Branded idempotent command ID scoped to ticket key, attempt, command name, and round. */
-export type CommandId = string & { readonly __brand: "CommandId" };
+export type CommandId = Brand.Branded<string, "CommandId">;
 
 /** Branded Capacity request ID used to deduplicate slot and daily spend reservations. */
-export type CapacityRequestId = string & {
-  readonly __brand: "CapacityRequestId";
-};
+export type CapacityRequestId = Brand.Branded<string, "CapacityRequestId">;
 
 /** Non-negative integer USD amount in microdollars ($1 = 1_000_000) to avoid floating-point drift. */
-export type UsdMicros = number & { readonly __brand: "UsdMicros" };
+export type UsdMicros = Brand.Branded<number, "UsdMicros">;
 
 /** Human-readable dollar string used in factory rules config, such as "$20". */
 export type UsdAmountString = `$${number}`;
@@ -50,67 +50,70 @@ export type EvidenceSignalKind =
 /** Microdollars equal to one US dollar. */
 export const MICROS_PER_USD = 1_000_000;
 
-/** Zero microdollars constant. */
-export const ZERO_USD_MICROS = 0 as UsdMicros;
-
+const makeTicketKey = Brand.nominal<TicketKey>();
+const makeDeliveryId = Brand.nominal<DeliveryId>();
+const makeCommandId = Brand.nominal<CommandId>();
+const makeCapacityRequestId = Brand.nominal<CapacityRequestId>();
+const makeUsdMicros = Brand.nominal<UsdMicros>();
 /** Wraps a non-empty string as a branded TicketKey. */
-export function asTicketKey(value: string): TicketKey {
+export const asTicketKey = (value: string): TicketKey => {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
     throw new Error(
       `Invalid ticket key: expected non-empty string, received "${value}"`
     );
   }
-  return trimmed as TicketKey;
-}
+  return makeTicketKey(trimmed);
+};
 
 /** Wraps a non-empty string as a branded DeliveryId. */
-export function asDeliveryId(value: string): DeliveryId {
+export const asDeliveryId = (value: string): DeliveryId => {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
     throw new Error(
       `Invalid webhook delivery id: expected non-empty string, received "${value}"`
     );
   }
-  return trimmed as DeliveryId;
-}
+  return makeDeliveryId(trimmed);
+};
 
 /** Wraps a non-empty string as a branded CommandId. */
-export function asCommandId(value: string): CommandId {
+export const asCommandId = (value: string): CommandId => {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
     throw new Error(
       `Invalid command id: expected non-empty string, received "${value}"`
     );
   }
-  return trimmed as CommandId;
-}
+  return makeCommandId(trimmed);
+};
 
 /** Wraps a non-empty string as a branded CapacityRequestId. */
-export function asCapacityRequestId(value: string): CapacityRequestId {
+export const asCapacityRequestId = (value: string): CapacityRequestId => {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
     throw new Error(
       `Invalid capacity request id: expected non-empty string, received "${value}"`
     );
   }
-  return trimmed as CapacityRequestId;
-}
+  return makeCapacityRequestId(trimmed);
+};
 
 /** Validates and wraps a non-negative integer microdollar amount ($1 = 1_000_000). */
-export function asUsdMicros(value: number): UsdMicros {
+export const asUsdMicros = (value: number): UsdMicros => {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error(
       `Invalid USD microdollar value: expected non-negative safe integer, received ${value}`
     );
   }
-  return value as UsdMicros;
-}
+  return makeUsdMicros(value);
+};
+
+export const ZERO_USD_MICROS = asUsdMicros(0);
 
 /** Sums two microdollar amounts using integer arithmetic. */
-export function addUsdMicros(left: UsdMicros, right: UsdMicros): UsdMicros {
-  return asUsdMicros(left + right);
-}
+export const addUsdMicros = (left: UsdMicros, right: UsdMicros): UsdMicros =>
+  asUsdMicros(left + right);
 
 /** Evidence gathered around an issue before running triager and fixer. */
 export interface EvidenceBundle {

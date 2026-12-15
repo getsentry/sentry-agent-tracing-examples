@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { required } from "../src/testing/required.ts";
 import {
   checkPreviewCleanup,
   deleteIntegration,
@@ -15,7 +16,7 @@ afterEach(() => {
 test("a deployer who can create but cannot delete previews is stopped before deployment", async () => {
   vi.stubEnv("SENTRY_AUTH_TOKEN", "test");
   const access = ["org:write", "team:read", "project:write", "alerts:write"];
-  const request = vi.fn(async () => Response.json({ access }));
+  const request = vi.fn(() => Promise.resolve(Response.json({ access })));
   vi.stubGlobal("fetch", request);
 
   await expect(Effect.runPromise(checkPreviewCleanup("demo"))).rejects.toThrow(
@@ -32,7 +33,9 @@ test("a deployer who can create but cannot delete previews is stopped before dep
 test("losing permission during teardown stops deliveries and keeps deletion pending until it succeeds", async () => {
   vi.stubEnv("SENTRY_AUTH_TOKEN", "test");
   const request = vi
-    .fn()
+    .fn<
+      (url: string, init: { method: string; body: string }) => Promise<Response>
+    >()
     .mockResolvedValueOnce(new Response(null, { status: 403 }))
     .mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
@@ -50,7 +53,7 @@ test("losing permission during teardown stops deliveries and keeps deletion pend
     [url, "PUT"],
     [url, "DELETE"],
   ]);
-  expect(JSON.parse(request.mock.calls[1]![1].body)).toMatchObject({
+  expect(JSON.parse(required(request.mock.calls[1])[1].body)).toMatchObject({
     events: [],
     isAlertable: false,
     webhookUrl: "",
@@ -60,7 +63,7 @@ test("losing permission during teardown stops deliveries and keeps deletion pend
 test("a hand-off plan targets the named monitors in one project and catches a deleted monitor", async () => {
   vi.stubEnv("SENTRY_AUTH_TOKEN", "test");
   const second = [{ id: "3", name: "Slow checkout" }];
-  vi.stubGlobal("fetch", async (url: string) => {
+  const page = (url: string) => {
     const { pathname, searchParams } = new URL(url);
     if (pathname.endsWith("/projects/demo/shop/")) {
       return Response.json({ id: "42" });
@@ -76,7 +79,8 @@ test("a hand-off plan targets the named monitors in one project and catches a de
         link: '<https://sentry.io/>; rel="next"; results="true"; cursor="next-page"',
       },
     });
-  });
+  };
+  vi.stubGlobal("fetch", (url: string) => Promise.resolve(page(url)));
   const plan = resolveMonitors("demo", "shop", [
     "Issue Stream",
     "Slow checkout",

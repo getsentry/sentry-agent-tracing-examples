@@ -41,11 +41,11 @@ export interface StateMachine<
   Command,
 > {
   readonly table: MachineTable<State, Event, Command>;
-  transition(state: State, event: Event): MachineTransition<State, Command>;
+  transition: (state: State, event: Event) => MachineTransition<State, Command>;
 }
 
 /** Builds a pure state machine whose transitions come directly from a static table plus an unmatched handler. */
-export function createStateMachine<
+export const createStateMachine = <
   State extends { readonly kind: string },
   Event extends { readonly kind: string },
   Command,
@@ -55,21 +55,27 @@ export function createStateMachine<
     state: State,
     event: Event
   ) => MachineTransition<State, Command>;
-}): StateMachine<State, Event, Command> {
-  return {
-    table: definition.table,
-    transition(state: State, event: Event): MachineTransition<State, Command> {
-      const row = definition.table[state.kind as State["kind"]] as Partial<
-        Record<string, TransitionHandler<State, State, Event, Command>>
-      >;
-      const handler = row[event.kind];
-      if (handler) {
-        const result = handler(state, event);
-        if (result !== null) {
-          return result;
-        }
-      }
-      return definition.unmatched(state, event);
-    },
-  };
-}
+}): StateMachine<State, Event, Command> => ({
+  table: definition.table,
+  transition(state: State, event: Event): MachineTransition<State, Command> {
+    const stateKind: State["kind"] = state.kind;
+    const eventKind: Event["kind"] = event.kind;
+    const handler = definition.table[stateKind][eventKind];
+    if (
+      handler &&
+      matchesState(state, stateKind) &&
+      matchesEvent(event, eventKind)
+    ) {
+      return handler(state, event) ?? definition.unmatched(state, event);
+    }
+    return definition.unmatched(state, event);
+  },
+});
+const matchesState = <S extends { readonly kind: string }, K extends S["kind"]>(
+  state: S,
+  kind: K
+): state is S & NarrowStateVariant<S, K> => state.kind === kind;
+const matchesEvent = <E extends { readonly kind: string }, K extends E["kind"]>(
+  event: E,
+  kind: K
+): event is Extract<E, { readonly kind: K }> => event.kind === kind;

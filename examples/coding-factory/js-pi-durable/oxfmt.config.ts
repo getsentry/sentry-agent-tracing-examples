@@ -6,6 +6,7 @@ export default defineConfig({
   ignorePatterns: [
     ...(ultracite.ignorePatterns ?? []),
     "runs/**",
+    "tools/oxlint/anti-slop/**",
     "scenarios/fixture/**",
     "src/adapters/fixtures/**",
     "PRD.md",

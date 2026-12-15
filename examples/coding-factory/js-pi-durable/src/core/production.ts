@@ -8,7 +8,7 @@ export interface CriticalPath {
   readonly operation: string;
 }
 
-export const Verification = Schema.Struct({
+export const VerificationSchema = Schema.Struct({
   release: Schema.String,
   startedAt: Schema.Number,
   checkedAt: Schema.optional(Schema.Number),
@@ -25,31 +25,29 @@ export const Verification = Schema.Struct({
   last: Schema.Number,
   failures: Schema.Number,
 });
-export type Verification = typeof Verification.Type;
+export type Verification = typeof VerificationSchema.Type;
 
-export function needsAcknowledgment(v: Verification) {
-  return (
-    !v.nextCheck &&
-    !v.acknowledgedAt &&
-    (v.status === "regressed" ||
-      v.status === "insufficient" ||
-      v.status === "unavailable")
-  );
-}
+export const needsAcknowledgment = (v: Verification) =>
+  v.nextCheck === undefined &&
+  v.acknowledgedAt === undefined &&
+  (v.status === "regressed" ||
+    v.status === "insufficient" ||
+    v.status === "unavailable");
 
 const minute = 60_000;
 export const observationWindow = 24 * 60 * minute;
-export function watchRelease(release: string, startedAt: number): Verification {
-  return {
-    release,
-    startedAt,
-    nextCheck: startedAt + 2 * minute,
-    status: "waiting",
-    first: 0,
-    last: 0,
-    failures: 0,
-  };
-}
+export const watchRelease = (
+  release: string,
+  startedAt: number
+): Verification => ({
+  release,
+  startedAt,
+  nextCheck: startedAt + 2 * minute,
+  status: "waiting",
+  first: 0,
+  last: 0,
+  failures: 0,
+});
 
 export interface PageCount {
   readonly "books.page": string | null;
@@ -58,11 +56,11 @@ export interface PageCount {
 }
 
 // Each read covers the whole release window. Never add two overlapping snapshots.
-export function verify(
+export const verify = (
   previous: Verification,
   rows: readonly PageCount[] | undefined,
   now: number
-): Verification {
+): Verification => {
   const until = previous.startedAt + observationWindow;
   const nextCheck =
     now < until
@@ -78,9 +76,9 @@ export function verify(
       status: previous.status === "verified" ? "verified" : "unavailable",
     };
   }
-  let first = 0,
-    last = 0,
-    failures = 0;
+  let failures = 0;
+  let first = 0;
+  let last = 0;
   for (const row of rows) {
     const count = row["count()"];
     if (
@@ -99,13 +97,13 @@ export function verify(
       last += count;
     }
   }
-  const status = failures
-    ? "regressed"
-    : first && last
-      ? "verified"
-      : nextCheck
-        ? "waiting"
-        : "insufficient";
+  let status: Verification["status"] =
+    nextCheck === undefined ? "insufficient" : "waiting";
+  if (failures > 0) {
+    status = "regressed";
+  } else if (first > 0 && last > 0) {
+    status = "verified";
+  }
   return {
     release: previous.release,
     startedAt: previous.startedAt,
@@ -116,4 +114,4 @@ export function verify(
     last,
     failures,
   };
-}
+};

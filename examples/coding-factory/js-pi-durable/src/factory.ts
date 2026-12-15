@@ -6,7 +6,25 @@ export {
   openrouter,
   sentry,
 } from "./core/factory-config.ts";
-export * from "./core/extensions.ts";
+export {
+  defineStep,
+  defineTool,
+  on,
+  defineSource,
+  defineForge,
+  defineRunner,
+  defineAgentRuntime,
+} from "./core/extensions.ts";
+export type {
+  ExtensionContext,
+  TicketContext,
+  Step,
+  Tool,
+  TransitionNotice,
+  Reaction,
+  Source,
+  Forge,
+} from "./core/extensions.ts";
 export {
   asDeliveryId,
   asTicketKey,

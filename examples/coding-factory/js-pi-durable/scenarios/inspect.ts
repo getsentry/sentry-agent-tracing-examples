@@ -1,12 +1,15 @@
 // Read-only operator commands. The agents' sandbox never receives the operator's token.
 import { execFileSync } from "node:child_process";
 
+import { z } from "zod";
+
 import factory from "../factory.config.ts";
+import { hasText } from "../src/core/text.ts";
 
 const [command, ticket] = process.argv.slice(2);
 if (
-  !ticket ||
-  !/^[A-Z0-9_-]+-[A-Z0-9]+$/.test(ticket) ||
+  !hasText(ticket) ||
+  !/^[A-Z0-9_-]+-[A-Z0-9]+$/u.test(ticket) ||
   !["costs", "conversation"].includes(command ?? "")
 ) {
   throw new Error(
@@ -15,10 +18,13 @@ if (
 }
 
 // sentry-manual: operator-evidence
+const cost = (value: unknown) =>
+  typeof value === "number" ? value.toFixed(6) : "unknown";
+
 if (command === "conversation") {
   execFileSync(
     "sentry",
-    ["agent-conversation", "view", factory.sentryOrg + "/" + ticket],
+    ["agent-conversation", "view", `${factory.sentryOrg}/${ticket}`],
     { stdio: "inherit" }
   );
 } else {
@@ -37,15 +43,16 @@ if (command === "conversation") {
   ]) {
     params.append("field", field);
   }
-  const path = `organizations/${factory.sentryOrg}/events/?${params}`;
-  const { data } = JSON.parse(
-    execFileSync("sentry", ["api", path], { encoding: "utf-8" })
-  );
+  const path = `organizations/${factory.sentryOrg}/events/?${params.toString()}`;
+  const { data } = z
+    .object({ data: z.array(z.record(z.string(), z.unknown())) })
+    .parse(
+      JSON.parse(execFileSync("sentry", ["api", path], { encoding: "utf-8" }))
+    );
   if (!data.length) {
     throw new Error("No recorded model calls in the last seven days");
   }
-  const cost = (value: unknown) =>
-    typeof value === "number" ? value.toFixed(6) : "unknown";
+
   console.table(
     data.map((row: Record<string, unknown>) => ({
       role: row["gen_ai.agent.name"],

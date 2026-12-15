@@ -71,11 +71,11 @@ export interface LoopConfig {
 }
 
 /** A loop's Sentry source: the projects to watch and the monitors whose issues to take. */
-export function sentry(options: {
+export const sentry = (options: {
   readonly projects: readonly string[];
   readonly takeIssuesFrom?: readonly string[];
   readonly only?: SentrySourceConfig["only"];
-}): SentrySourceConfig {
+}): SentrySourceConfig => {
   if (options.projects.length === 0) {
     throw new Error("Invalid sentry() source: list at least one project");
   }
@@ -85,19 +85,20 @@ export function sentry(options: {
     takeIssuesFrom: options.takeIssuesFrom ?? ["Issue Stream"],
     only: options.only ?? { seenAtLeast: 3, within: "1 hour" },
   };
-}
+};
 
 /** A loop's GitHub forge. */
-export function github(
+export const github = (
   options: { readonly repos?: readonly string[] } = {}
-): GitHubForgeConfig {
-  return { kind: "github", ...(options.repos ? { repos: options.repos } : {}) };
-}
+): GitHubForgeConfig => ({
+  kind: "github",
+  ...(options.repos ? { repos: options.repos } : {}),
+});
 
 /** A loop's Cloudflare Container sandbox. */
-export function cloudflareSandbox(): CloudflareSandboxConfig {
-  return { kind: "cloudflare-sandbox" };
-}
+export const cloudflareSandbox = (): CloudflareSandboxConfig => ({
+  kind: "cloudflare-sandbox",
+});
 
 /** Top-level factory configuration authored in factory.config.ts. */
 export interface FactoryConfig {
@@ -111,49 +112,46 @@ export interface FactoryConfig {
   readonly rules: FactoryRulesConfig;
 }
 
-const USD_STRING_PATTERN = /^\$(\d+)(?:\.(\d{1,6}))?$/;
+const USD_STRING_PATTERN = /^\$(?<dollars>\d+)(?:\.(?<fraction>\d{1,6}))?$/u;
 
 /** Parses a "$amount" string into integer microdollars without floating-point rounding. */
-export function parseUsdToMicros(amount: UsdAmountString): UsdMicros {
+export const parseUsdToMicros = (amount: UsdAmountString): UsdMicros => {
   const match = USD_STRING_PATTERN.exec(amount.trim());
   if (!match) {
     throw new Error(
       `Invalid USD amount: expected "$<digits>[.<1-6 digits>]", received "${amount}"`
     );
   }
-  const wholePart = Number(match[1]);
-  const fractionalRaw = match[2] ?? "";
+  const wholePart = Number(match.groups?.dollars);
+  const fractionalRaw = match.groups?.fraction ?? "";
   const fractionalPadded = fractionalRaw.padEnd(6, "0");
   const totalMicros = wholePart * MICROS_PER_USD + Number(fractionalPadded);
   return asUsdMicros(totalMicros);
-}
+};
 
 /** Formats integer microdollars into a human-readable "$X.XX" string. */
-export function formatMicrosToUsd(micros: UsdMicros): string {
+export const formatMicrosToUsd = (micros: UsdMicros): string => {
   const whole = Math.floor(micros / MICROS_PER_USD);
   const remainder = micros % MICROS_PER_USD;
   if (remainder === 0) {
     return `$${whole}.00`;
   }
   const sixDigits = String(remainder).padStart(6, "0");
-  const trimmed = sixDigits.replace(/0+$/, "");
+  const trimmed = sixDigits.replace(/0+$/u, "");
   const paddedToTwo = trimmed.length < 2 ? trimmed.padEnd(2, "0") : trimmed;
   return `$${whole}.${paddedToTwo}`;
-}
+};
 
 /** Creates the default OpenRouter model provider configuration with data_collection set to deny. */
-export function openrouter(options?: {
+export const openrouter = (options?: {
   readonly baseUrlEnv?: string;
-}): ModelProviderConfig {
-  return {
-    kind: "openrouter",
-    baseUrlEnv: options?.baseUrlEnv ?? "MODEL_BASE_URL",
-    dataCollection: "deny",
-  };
-}
+}): ModelProviderConfig => ({
+  kind: "openrouter",
+  baseUrlEnv: options?.baseUrlEnv ?? "MODEL_BASE_URL",
+  dataCollection: "deny",
+});
 
-/** Validates and returns a typed factory configuration object. */
-export function defineFactory(config: FactoryConfig): FactoryConfig {
+const validateLimits = (config: FactoryConfig) => {
   if (
     !Number.isSafeInteger(config.rules.reviewSlots) ||
     config.rules.reviewSlots < 1
@@ -174,6 +172,23 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
       `Invalid factory rules: ticketBudget must be > $0, received "${config.rules.ticketBudget}"`
     );
   }
+};
+
+/** Validates and returns a typed factory configuration object. */
+const checkNames = (
+  items: readonly { name: string }[],
+  used = new Set<string>()
+) => {
+  for (const { name } of items) {
+    if (!/^[a-z][a-z0-9_-]{0,63}$/u.test(name) || used.has(name)) {
+      throw new Error(`Invalid or duplicate factory extension name: ${name}`);
+    }
+    used.add(name);
+  }
+};
+
+export const defineFactory = (config: FactoryConfig): FactoryConfig => {
+  validateLimits(config);
   if (Object.keys(config.loops).length === 0) {
     throw new Error(
       "Invalid factory config: at least one loop must be configured"
@@ -181,17 +196,7 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
   }
   const routes = new Set(["sentry", "github"]);
   const forges = new Set<LoopConfig["forge"]>();
-  const checkNames = (
-    items: readonly { name: string }[],
-    used = new Set<string>()
-  ) => {
-    for (const { name } of items) {
-      if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || used.has(name)) {
-        throw new Error(`Invalid or duplicate factory extension name: ${name}`);
-      }
-      used.add(name);
-    }
-  };
+
   checkNames(
     config.tools ?? [],
     new Set([
@@ -208,7 +213,7 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
     ])
   );
   for (const name of config.extensionSecrets ?? []) {
-    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
+    if (!/^[A-Z][A-Z0-9_]*$/u.test(name)) {
       throw new Error(`Invalid extension secret name: ${name}`);
     }
   }
@@ -223,7 +228,7 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
         continue;
       }
       if (
-        !/^[a-z][a-z0-9-]{0,63}$/.test(adapter.name) ||
+        !/^[a-z][a-z0-9-]{0,63}$/u.test(adapter.name) ||
         routes.has(adapter.name)
       ) {
         throw new Error(
@@ -240,4 +245,4 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
     }
   }
   return config;
-}
+};

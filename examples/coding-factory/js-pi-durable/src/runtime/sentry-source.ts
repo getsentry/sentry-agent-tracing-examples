@@ -16,6 +16,7 @@ import type {
   EvidenceBundle,
   TicketKey,
 } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import { SourceCallError } from "../seams/ticket-source.ts";
 import type { SourceIssue, TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
@@ -45,7 +46,7 @@ export class SentryTicketSource implements TicketSource {
   async receiveWebhook(request: Request): Promise<Response> {
     const env = this.#env;
     const signature = request.headers.get("sentry-hook-signature") ?? "";
-    if (!/^[0-9a-f]{64}$/.test(signature)) {
+    if (!/^[0-9a-f]{64}$/u.test(signature)) {
       return new Response("bad signature", { status: 401 });
     }
     const body = await readLimited(request, MAX_WEBHOOK_BYTES);
@@ -65,7 +66,7 @@ export class SentryTicketSource implements TicketSource {
 
     const resource = request.headers.get("sentry-hook-resource") ?? "";
     const requestId = request.headers.get("request-id");
-    if (!requestId) {
+    if (!hasText(requestId)) {
       return new Response("missing request-id", { status: 400 });
     }
     markDelivery(requestId, resource);
@@ -105,12 +106,15 @@ export class SentryTicketSource implements TicketSource {
         );
         break;
       }
+      default: {
+        throw new Error("Unknown webhook route");
+      }
     }
     return new Response(null, { status: 204 });
   }
 
   async readIssue(ticketKey: TicketKey): Promise<SourceIssue> {
-    const issue = await this.#call(() =>
+    const issue = await SentryTicketSource.#call(() =>
       sentryApiOf(this.#env).getIssueByShortId(ticketKey)
     );
     return {
@@ -127,7 +131,7 @@ export class SentryTicketSource implements TicketSource {
     readonly ticketKey: TicketKey;
     readonly teamSlug: string;
   }): Promise<void> {
-    await this.#call(() =>
+    await SentryTicketSource.#call(() =>
       sentryApiOf(this.#env).assignToTeam(input.ticketKey, input.teamSlug)
     );
   }
@@ -137,7 +141,7 @@ export class SentryTicketSource implements TicketSource {
     readonly body: string;
     readonly commandId: CommandId;
   }): Promise<void> {
-    await this.#call(() =>
+    await SentryTicketSource.#call(() =>
       sentryApiOf(this.#env).postNote(
         input.ticketKey,
         input.body,
@@ -149,19 +153,21 @@ export class SentryTicketSource implements TicketSource {
   async gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle> {
     const api = sentryApiOf(this.#env);
     const issue = await this.readIssue(ticketKey);
-    const event = await this.#call(() => api.getLatestEvent(ticketKey));
+    const event = await SentryTicketSource.#call(() =>
+      api.getLatestEvent(ticketKey)
+    );
     const traceId = traceIdOf(event);
     // sentry-manual: monitor-evidence
     const monitor = monitorOf(event);
     const trend = monitor
-      ? await this.#optional(() =>
+      ? await SentryTicketSource.#optional(() =>
           api.getMonitorTrend(issue.projectSlug, monitor)
         )
       : null;
     // sentry-manual-end
 
-    const logs = traceId
-      ? await this.#optional(() => api.getTraceLogs(traceId))
+    const logs = hasText(traceId)
+      ? await SentryTicketSource.#optional(() => api.getTraceLogs(traceId))
       : null;
     return evidenceBundle({
       ticketKey,
@@ -176,9 +182,9 @@ export class SentryTicketSource implements TicketSource {
   }
 
   // Missing access to optional evidence needn't block triage. Transient errors still retry.
-  async #optional<T>(run: () => Promise<T>): Promise<T | null> {
+  static async #optional<T>(run: () => Promise<T>): Promise<T | null> {
     try {
-      return await this.#call(run);
+      return await SentryTicketSource.#call(run);
     } catch (error) {
       if (error instanceof SourceCallError && error.retry === "needs_you") {
         return null;
@@ -187,7 +193,7 @@ export class SentryTicketSource implements TicketSource {
     }
   }
 
-  async #call<T>(run: () => Promise<T>): Promise<T> {
+  static async #call<T>(run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error) {

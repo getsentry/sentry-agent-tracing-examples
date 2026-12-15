@@ -1,9 +1,9 @@
 import * as Schema from "effect/Schema";
 
-import { Evaluation } from "./evaluation.ts";
+import { EvaluationSchema } from "./evaluation.ts";
 import { MODEL_ROUTES } from "./factory-types.ts";
-import { MonitorReading } from "./monitor.ts";
-import { Verification } from "./production.ts";
+import { MonitorReadingSchema } from "./monitor.ts";
+import { VerificationSchema } from "./production.ts";
 
 // A run is an operation, distinct from the ticket's attempt and review round.
 // The board never needs the input hash, raw submission or operator hint.
@@ -22,7 +22,7 @@ const RunSummary = Schema.Struct({
   finishedAt: Schema.Number,
 });
 
-export const TicketActivity = Schema.Struct({
+export const TicketActivitySchema = Schema.Struct({
   at: Schema.Number,
   attempt: Schema.Number,
   event: Schema.String,
@@ -30,19 +30,19 @@ export const TicketActivity = Schema.Struct({
   state: Schema.String,
   spendMicros: Schema.Number,
 });
-export type TicketActivity = typeof TicketActivity.Type;
-export const ActivityPage = Schema.Struct({
-  entries: Schema.Array(TicketActivity),
+export type TicketActivity = typeof TicketActivitySchema.Type;
+export const ActivityPageSchema = Schema.Struct({
+  entries: Schema.Array(TicketActivitySchema),
   before: Schema.optional(Schema.Number),
 });
-export type ActivityPage = typeof ActivityPage.Type;
+export type ActivityPage = typeof ActivityPageSchema.Type;
 
 // Only the information the page needs crosses the Worker boundary. Never serialize
 // a command (prompts), ticket record (evidence), or the setup object's stored data.
-export const TicketRow = Schema.Struct({
+export const TicketRowSchema = Schema.Struct({
   key: Schema.String,
   project: Schema.optional(Schema.String),
-  activity: Schema.Array(TicketActivity),
+  activity: Schema.Array(TicketActivitySchema),
   before: Schema.optional(Schema.Number),
   title: Schema.String,
   issueUrl: Schema.optional(Schema.String),
@@ -53,8 +53,8 @@ export const TicketRow = Schema.Struct({
   budgetMicros: Schema.Number,
   budgetSpentMicros: Schema.Number,
   phase: Schema.String,
-  verification: Schema.optional(Verification),
-  monitor: Schema.optional(MonitorReading),
+  verification: Schema.optional(VerificationSchema),
+  monitor: Schema.optional(MonitorReadingSchema),
   missing: Schema.optional(Schema.Array(Schema.String)),
   goal: Schema.optional(Schema.Literals(["fix", "instrument"])),
   step: Schema.optional(Schema.String),
@@ -77,7 +77,7 @@ const stage = {
   projects: Schema.Array(Schema.String),
 };
 
-export const FactoryScreen = Schema.TaggedUnion({
+export const FactoryScreenSchema = Schema.TaggedUnion({
   SignedOut: { configured: Schema.Boolean },
   Setup: {
     ...stage,
@@ -91,7 +91,7 @@ export const FactoryScreen = Schema.TaggedUnion({
     ...stage,
     modelRoute: Schema.Literals(MODEL_ROUTES),
     capacity: Schema.Struct({
-      evaluation: Schema.optional(Evaluation),
+      evaluation: Schema.optional(EvaluationSchema),
       dayKey: Schema.String,
       reviewSlots: Schema.Number,
       slotsHeld: Schema.Number,
@@ -100,12 +100,12 @@ export const FactoryScreen = Schema.TaggedUnion({
       reservedMicros: Schema.Number,
       waiting: Schema.Number,
     }),
-    tickets: Schema.Array(TicketRow),
+    tickets: Schema.Array(TicketRowSchema),
     total: Schema.Number,
     page: Schema.Number,
     pages: Schema.Number,
   },
 });
 
-export type FactoryScreen = typeof FactoryScreen.Type;
-export type TicketRow = typeof TicketRow.Type;
+export type FactoryScreen = typeof FactoryScreenSchema.Type;
+export type TicketRow = typeof TicketRowSchema.Type;

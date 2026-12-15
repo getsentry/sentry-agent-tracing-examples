@@ -11,24 +11,24 @@ const RoleTotals = Schema.Struct({
   durationMs: Schema.Number,
   example: Schema.optional(Schema.String),
 });
-export const Evaluation = Schema.Struct({
+export const EvaluationSchema = Schema.Struct({
   at: Schema.Number,
   covered: Schema.Number,
   total: Schema.Number,
   roles: Schema.Array(RoleTotals),
 });
-export type Evaluation = typeof Evaluation.Type;
+export type Evaluation = typeof EvaluationSchema.Type;
 export type Run = NonNullable<TicketActivity["run"]>;
 
-export function evaluate(
+export const evaluate = (
   at: number,
   total: number,
   tickets: readonly { key: string; runs: readonly Run[] }[]
-): Evaluation {
+): Evaluation => {
   const groups = new Map<string, typeof RoleTotals.Type>();
   for (const ticket of tickets) {
     for (const run of ticket.runs) {
-      const id = run.role + ":" + run.version;
+      const id = `${run.role}:${run.version}`;
       const prev = groups.get(id);
       const failed = run.outcome === "failed" || run.outcome === "needs_you";
       groups.set(id, {
@@ -46,6 +46,6 @@ export function evaluate(
     at,
     total,
     covered: tickets.length,
-    roles: [...groups.values()].sort((a, b) => b.failed - a.failed),
+    roles: [...groups.values()].toSorted((a, b) => b.failed - a.failed),
   };
-}
+};

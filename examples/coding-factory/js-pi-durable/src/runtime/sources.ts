@@ -1,14 +1,15 @@
 import type { TicketKey } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import { sourceNameOfTicketKey } from "../seams/ticket-source.ts";
 import type { TicketSource } from "../seams/ticket-source.ts";
 import { SentryTicketSource } from "./sentry-source.ts";
 import { extensionContext, factoryConfig } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
-export function ticketSourceNamed(
+export const ticketSourceNamed = (
   env: FactoryWorkerEnv,
   name: string
-): TicketSource | undefined {
+): TicketSource | undefined => {
   if (name === "sentry") {
     return new SentryTicketSource(env);
   }
@@ -29,8 +30,8 @@ export function ticketSourceNamed(
         if (
           delivery.ticketKey.length > 256 ||
           prefix !== name ||
-          !key ||
-          !/^[A-Za-z0-9_-]+$/.test(key) ||
+          !hasText(key) ||
+          !/^[A-Za-z0-9_-]+$/u.test(key) ||
           rest.length
         ) {
           return new Response("Invalid source ticket key", { status: 400 });
@@ -47,16 +48,16 @@ export function ticketSourceNamed(
     };
   }
   return undefined;
-}
+};
 
-export function ticketSourceOf(
+export const ticketSourceOf = (
   env: FactoryWorkerEnv,
   ticketKey: TicketKey
-): TicketSource {
+): TicketSource => {
   const name = sourceNameOfTicketKey(ticketKey);
   const source = ticketSourceNamed(env, name);
   if (!source) {
     throw new Error(`No ticket source "${name}" for ticket ${ticketKey}`);
   }
   return source;
-}
+};

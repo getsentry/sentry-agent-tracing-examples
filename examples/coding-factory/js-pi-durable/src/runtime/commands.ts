@@ -10,9 +10,13 @@ import type {
   CommandId,
   EvidenceBundle,
 } from "../core/factory-types.ts";
+import { inOrder } from "../core/sequence.ts";
+import { hasText, nonEmpty } from "../core/text.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
+import { isCapacityOperation } from "../machines/ticket-machine.ts";
 import type {
+  CapacityOperation,
   CommandExecutionResult,
   TicketCommand,
   TicketEvent,
@@ -28,10 +32,10 @@ import type { CapacityObject } from "./capacity-object.ts";
 
 /** What the ticket keeps between commands for its agents to read. */
 export interface TicketNotes {
-  evidence(): Promise<EvidenceBundle | undefined>;
-  saveEvidence(evidence: EvidenceBundle): Promise<void>;
-  triage(): Promise<string | undefined>;
-  saveTriage(summary: string): Promise<void>;
+  evidence: () => Promise<EvidenceBundle | undefined>;
+  saveEvidence: (evidence: EvidenceBundle) => Promise<void>;
+  triage: () => Promise<string | undefined>;
+  saveTriage: (summary: string) => Promise<void>;
 }
 
 export interface CommandContext extends TicketContext {
@@ -64,10 +68,10 @@ export type CommandOutcome =
   | (CommandExecutionResult & { readonly run?: FinishedRun })
   | { readonly kind: "in_progress" };
 
-export async function executeCommand(
+export const executeCommand = async (
   command: TicketCommand,
   context: CommandContext
-): Promise<CommandOutcome> {
+): Promise<CommandOutcome> => {
   try {
     return await run(command, context);
   } catch (error) {
@@ -82,12 +86,289 @@ export async function executeCommand(
       reason: error instanceof Error ? error.message : String(error),
     };
   }
-}
+};
 
-async function run(
-  command: TicketCommand,
+const openPr = async (
+  command: Extract<TicketCommand, { kind: "open_pr" }>,
   context: CommandContext
-): Promise<CommandOutcome> {
+): Promise<CommandOutcome> => {
+  const repo = context.targetRepo;
+  if (!hasText(repo)) {
+    return {
+      kind: "needs_you_error",
+      reason: "The ticket names no repository to open a pull request in.",
+    };
+  }
+  const evidence = await evidenceOf(context);
+  const pull = await context.forge.openDraftPullRequest({
+    ...ticketBranch(context, repo),
+    ...pullRequestText(context, command.prTitle, command.prSummary, evidence),
+  });
+  return { kind: "ack", prOpened: true, prNumber: pull.prNumber, repo };
+};
+
+const runReviewer = async (
+  command: Extract<TicketCommand, { kind: "run_reviewer" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  await context.sandbox.prepareReview(command.commitSha);
+  const state = await context.agents.reviewer.start({
+    commandId: command.commandId,
+    deliveryId: command.deliveryId,
+    round: command.round,
+    startCommit: command.commitSha,
+    prompt: reviewerPrompt({
+      instrumentation:
+        context.goal === "instrument"
+          ? (nonEmpty(await context.notes.triage()) ?? "Add telemetry only")
+          : undefined,
+      evidence: await evidenceOf(context),
+      commitSha: command.commitSha,
+      round: command.round,
+      hint: command.hint,
+    }),
+  });
+  return await settle<"reviewer">(state, (result) =>
+    result.decision === "passed"
+      ? {
+          kind: "reviewer_passed",
+          prTitle: result.prTitle,
+          prSummary: result.prSummary,
+        }
+      : { kind: "reviewer_sent_back", review: result.review }
+  );
+};
+
+const runFixer = async (
+  command: Extract<TicketCommand, { kind: "run_fixer" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  // Does nothing while the checkout is there; after a restart it's cloned again.
+  const startCommit = hasText(context.targetRepo)
+    ? await context.sandbox.prepare({
+        ...ticketBranch(context, context.targetRepo),
+        resumeBranch: context.hasBranch,
+      })
+    : context.lastCommitSha;
+  const state = await context.agents.fixer.start({
+    commandId: command.commandId,
+    deliveryId: command.deliveryId,
+    round: command.round,
+    startCommit,
+    prompt: fixerPrompt({
+      goal: command.goal,
+      evidence: await evidenceOf(context),
+      triage: (await context.notes.triage()) ?? command.goal,
+      round: command.round,
+      ...(hasText(command.review) ? { review: command.review } : {}),
+      ...(hasText(command.ciOrPrFeedback)
+        ? { ciOrPrFeedback: command.ciOrPrFeedback }
+        : {}),
+      ...(hasText(command.hint) ? { hint: command.hint } : {}),
+    }),
+  });
+  if (state.status === "done" && state.result.outcome === "needs_you") {
+    return {
+      kind: "needs_you_error",
+      reason: `The fixer needs you: ${state.result.reason}`,
+      costMicros: state.costMicros,
+      run: state.run,
+    };
+  }
+  if (
+    state.status === "done" &&
+    state.result.outcome === "change_submitted" &&
+    state.result.commitSha === context.lastCommitSha
+  ) {
+    return {
+      kind: "needs_you_error",
+      reason: `The fixer resubmitted ${context.lastCommitSha} without a new commit.`,
+      costMicros: state.costMicros,
+      run: state.run,
+    };
+  }
+  // A rejected commit never enters ticket state. Resume reruns the fixer with the
+  // operator's hint, and the completed run still settles its original reservation.
+  if (state.status === "done" && state.result.outcome === "change_submitted") {
+    const { commitSha } = state.result;
+    let patch: Promise<string> | undefined;
+    const readPatch = () => (patch ??= context.sandbox.patch(commitSha));
+    const checks = inOrder(context.afterFix, async (step) => ({
+      step,
+      result: await step.run({
+        ticketKey: context.ticketKey,
+        stage: context.stage,
+        secret: context.secret,
+        commandId: `${context.stage}:${command.commandId}:step:${step.name}`,
+        commitSha,
+        patch: readPatch,
+      }),
+    }));
+    for await (const { step, result } of checks) {
+      if (!result.pass) {
+        return {
+          kind: "needs_you_error",
+          reason: `${step.name}: ${result.reason}`,
+          costMicros: state.costMicros,
+          run: state.run,
+        };
+      }
+    }
+  }
+  return await settle<"fixer">(state, (result) => ({
+    kind: "change_submitted",
+    commitSha: result.outcome === "change_submitted" ? result.commitSha : "",
+  }));
+};
+
+const startSandbox = async (
+  command: Extract<TicketCommand, { kind: "start_sandbox" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  const repo = context.targetRepo ?? context.repos[0];
+  if (!hasText(repo)) {
+    return {
+      kind: "needs_you_error",
+      reason: "The ticket's loop names no repository to change.",
+    };
+  }
+  await context.sandbox.prepare({
+    ...ticketBranch(context, repo),
+    resumeBranch: command.hasExistingBranch,
+  });
+  return {
+    kind: "event",
+    event: { kind: "sandbox_ready" },
+    costMicros: ZERO_USD_MICROS,
+  };
+};
+
+const runTriager = async (
+  command: Extract<TicketCommand, { kind: "run_triager" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  const state = await context.agents.triager.start({
+    commandId: command.commandId,
+    deliveryId: command.deliveryId,
+    prompt: triagerPrompt({
+      evidence: await evidenceOf(context),
+      repos: context.repos,
+      ...(hasText(command.previousFixContext)
+        ? { previousFixContext: command.previousFixContext }
+        : {}),
+      ...(hasText(command.hint) ? { hint: command.hint } : {}),
+    }),
+  });
+  if (
+    state.status === "done" &&
+    "targetRepo" in state.result &&
+    !context.repos.includes(state.result.targetRepo)
+  ) {
+    return {
+      kind: "needs_you_error",
+      reason: `The triager chose ${state.result.targetRepo}, which isn't one of this loop's repositories (${context.repos.join(", ")}).`,
+      costMicros: state.costMicros,
+      run: state.run,
+    };
+  }
+  return await settle<"triager">(state, async (result) => {
+    const triageSummary = () => {
+      if (result.verdict === "fix") {
+        return `${result.summary}\nRoot cause to confirm: ${result.rootCauseHypothesis}`;
+      }
+      if (result.verdict === "instrument") {
+        return `Missing ${result.missingSignals.join(", ")}. ${result.summary}`;
+      }
+      return result.summary;
+    };
+    await context.notes.saveTriage(triageSummary());
+    return {
+      kind: "triaged",
+      verdict: result.verdict,
+      summary: result.summary,
+      ...("targetRepo" in result ? { targetRepo: result.targetRepo } : {}),
+      ...("findings" in result ? { findings: result.findings } : {}),
+      ...("reason" in result ? { reason: result.reason } : {}),
+    };
+  });
+};
+
+const reconcile = async (
+  command: Extract<TicketCommand, { kind: "reconcile" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  const issue = await context.source.readIssue(context.ticketKey);
+  if (!hasText(context.targetRepo)) {
+    return {
+      kind: "reconcile_snapshot",
+      snapshot: { issueStatus: issue.status, prStatus: "none" },
+    };
+  }
+  const { status, ...pull } = await context.forge.readPullRequest(
+    ticketBranch(context, context.targetRepo)
+  );
+  return {
+    kind: "reconcile_snapshot",
+    snapshot: {
+      issueStatus: issue.status,
+      prStatus: status,
+      repo: context.targetRepo,
+      ...pull,
+    },
+  };
+};
+
+const postNote = async (
+  command: Extract<TicketCommand, { kind: "note_issue" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  if (!context.writesToSource) {
+    recordDrop(
+      "note_issue",
+      `preview stage: no writes to ${context.source.name}`,
+      {
+        "factory.ticket_key": context.ticketKey,
+        "factory.note": command.body.slice(0, 500),
+      }
+    );
+    return { kind: "ack" };
+  }
+  // sentry-manual: ticket-attributes
+  markNote(command.commandId);
+  // sentry-manual-end
+  await context.source.postNote({
+    ticketKey: context.ticketKey,
+    body: command.body,
+    commandId: command.commandId,
+  });
+  return { kind: "ack" };
+};
+
+const claimIssue = async (
+  command: Extract<TicketCommand, { kind: "claim_issue" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  if (!context.writesToSource) {
+    recordDrop(
+      "claim_issue",
+      `preview stage: no writes to ${context.source.name}`,
+      {
+        "factory.ticket_key": context.ticketKey,
+      }
+    );
+    return { kind: "ack" };
+  }
+  await context.source.claimIssue({
+    ticketKey: context.ticketKey,
+    teamSlug: context.factoryTeamSlug,
+  });
+  return { kind: "ack" };
+};
+
+const runCapacity = async (
+  command: CapacityOperation,
+  context: CommandContext
+): Promise<CommandOutcome> => {
   switch (command.kind) {
     case "request_capacity": {
       await context.capacity.request(command.request);
@@ -127,64 +408,46 @@ async function run(
       );
       return { kind: "collect_result", ...collected };
     }
+    default: {
+      throw new Error("Unexpected capacity command");
+    }
+  }
+};
+const pushBranch = async (
+  command: Extract<TicketCommand, { kind: "push_branch" }>,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  const pushed = hasText(command.commitSha)
+    ? await context.sandbox.push(command.commitSha)
+    : false;
+  if (command.purpose === "save_stuck") {
+    return { kind: "ack", branchPushed: pushed };
+  }
+  return pushed
+    ? { kind: "event", event: { kind: "pushed" } }
+    : {
+        kind: "needs_you_error",
+        reason:
+          "The sandbox restarted and lost the commit before it was pushed.",
+      };
+};
 
+const run = async (
+  command: TicketCommand,
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  if (isCapacityOperation(command)) {
+    return await runCapacity(command, context);
+  }
+  switch (command.kind) {
     case "claim_issue": {
-      if (!context.writesToSource) {
-        recordDrop(
-          "claim_issue",
-          `preview stage: no writes to ${context.source.name}`,
-          {
-            "factory.ticket_key": context.ticketKey,
-          }
-        );
-        return { kind: "ack" };
-      }
-      await context.source.claimIssue({
-        ticketKey: context.ticketKey,
-        teamSlug: context.factoryTeamSlug,
-      });
-      return { kind: "ack" };
+      return await claimIssue(command, context);
     }
     case "note_issue": {
-      if (!context.writesToSource) {
-        recordDrop(
-          "note_issue",
-          `preview stage: no writes to ${context.source.name}`,
-          {
-            "factory.ticket_key": context.ticketKey,
-            "factory.note": command.body.slice(0, 500),
-          }
-        );
-        return { kind: "ack" };
-      }
-      markNote(command.commandId); // sentry-manual: ticket-attributes
-      await context.source.postNote({
-        ticketKey: context.ticketKey,
-        body: command.body,
-        commandId: command.commandId,
-      });
-      return { kind: "ack" };
+      return await postNote(command, context);
     }
     case "reconcile": {
-      const issue = await context.source.readIssue(context.ticketKey);
-      if (!context.targetRepo) {
-        return {
-          kind: "reconcile_snapshot",
-          snapshot: { issueStatus: issue.status, prStatus: "none" },
-        };
-      }
-      const { status, ...pull } = await context.forge.readPullRequest(
-        ticketBranch(context, context.targetRepo)
-      );
-      return {
-        kind: "reconcile_snapshot",
-        snapshot: {
-          issueStatus: issue.status,
-          prStatus: status,
-          repo: context.targetRepo,
-          ...pull,
-        },
-      };
+      return await reconcile(command, context);
     }
     case "report_factory_error": {
       reportNeedsYou(command.ticketKey, command.reason);
@@ -203,7 +466,7 @@ async function run(
       return { kind: "ack" };
     }
     case "close_pr": {
-      if (context.targetRepo) {
+      if (hasText(context.targetRepo)) {
         await context.forge.closePullRequest(
           ticketBranch(context, context.targetRepo)
         );
@@ -211,7 +474,7 @@ async function run(
       return { kind: "ack" };
     }
     case "delete_branch": {
-      if (context.targetRepo) {
+      if (hasText(context.targetRepo)) {
         await context.forge.deleteBranch(
           ticketBranch(context, context.targetRepo)
         );
@@ -227,233 +490,50 @@ async function run(
     }
 
     case "run_triager": {
-      const state = await context.agents.triager.start({
-        commandId: command.commandId,
-        deliveryId: command.deliveryId,
-        prompt: triagerPrompt({
-          evidence: await evidenceOf(context),
-          repos: context.repos,
-          ...(command.previousFixContext
-            ? { previousFixContext: command.previousFixContext }
-            : {}),
-          ...(command.hint ? { hint: command.hint } : {}),
-        }),
-      });
-      if (
-        state.status === "done" &&
-        "targetRepo" in state.result &&
-        !context.repos.includes(state.result.targetRepo)
-      ) {
-        return {
-          kind: "needs_you_error",
-          reason: `The triager chose ${state.result.targetRepo}, which isn't one of this loop's repositories (${context.repos.join(", ")}).`,
-          costMicros: state.costMicros,
-          run: state.run,
-        };
-      }
-      return settle<"triager">(state, async (result) => {
-        await context.notes.saveTriage(
-          result.verdict === "fix"
-            ? `${result.summary}\nRoot cause to confirm: ${result.rootCauseHypothesis}`
-            : result.verdict === "instrument"
-              ? `Missing ${result.missingSignals.join(", ")}. ${result.summary}`
-              : result.summary
-        );
-        return {
-          kind: "triaged",
-          verdict: result.verdict,
-          summary: result.summary,
-          ...("targetRepo" in result ? { targetRepo: result.targetRepo } : {}),
-          ...("findings" in result ? { findings: result.findings } : {}),
-          ...("reason" in result ? { reason: result.reason } : {}),
-        };
-      });
+      return await runTriager(command, context);
     }
 
     case "start_sandbox": {
-      const repo = context.targetRepo ?? context.repos[0];
-      if (!repo) {
-        return {
-          kind: "needs_you_error",
-          reason: "The ticket's loop names no repository to change.",
-        };
-      }
-      await context.sandbox.prepare({
-        ...ticketBranch(context, repo),
-        resumeBranch: command.hasExistingBranch,
-      });
-      return {
-        kind: "event",
-        event: { kind: "sandbox_ready" },
-        costMicros: ZERO_USD_MICROS,
-      };
+      return await startSandbox(command, context);
     }
 
     case "run_fixer": {
-      // Does nothing while the checkout is there; after a restart it's cloned again.
-      const startCommit = context.targetRepo
-        ? await context.sandbox.prepare({
-            ...ticketBranch(context, context.targetRepo),
-            resumeBranch: context.hasBranch,
-          })
-        : context.lastCommitSha;
-      const state = await context.agents.fixer.start({
-        commandId: command.commandId,
-        deliveryId: command.deliveryId,
-        round: command.round,
-        startCommit,
-        prompt: fixerPrompt({
-          goal: command.goal,
-          evidence: await evidenceOf(context),
-          triage: (await context.notes.triage()) ?? command.goal,
-          round: command.round,
-          ...(command.review ? { review: command.review } : {}),
-          ...(command.ciOrPrFeedback
-            ? { ciOrPrFeedback: command.ciOrPrFeedback }
-            : {}),
-          ...(command.hint ? { hint: command.hint } : {}),
-        }),
-      });
-      if (state.status === "done" && state.result.outcome === "needs_you") {
-        return {
-          kind: "needs_you_error",
-          reason: `The fixer needs you: ${state.result.reason}`,
-          costMicros: state.costMicros,
-          run: state.run,
-        };
-      }
-      if (
-        state.status === "done" &&
-        state.result.outcome === "change_submitted" &&
-        state.result.commitSha === context.lastCommitSha
-      ) {
-        return {
-          kind: "needs_you_error",
-          reason: `The fixer resubmitted ${context.lastCommitSha} without a new commit.`,
-          costMicros: state.costMicros,
-          run: state.run,
-        };
-      }
-      // A rejected commit never enters ticket state. Resume reruns the fixer with the
-      // operator's hint, and the completed run still settles its original reservation.
-      if (
-        state.status === "done" &&
-        state.result.outcome === "change_submitted"
-      ) {
-        const { commitSha } = state.result;
-        let patch: Promise<string> | undefined;
-        for (const step of context.afterFix) {
-          const result = await step.run({
-            ticketKey: context.ticketKey,
-            stage: context.stage,
-            secret: context.secret,
-            commandId: `${context.stage}:${command.commandId}:step:${step.name}`,
-            commitSha,
-            patch: () => (patch ??= context.sandbox.patch(commitSha)),
-          });
-          if (!result.pass) {
-            return {
-              kind: "needs_you_error",
-              reason: `${step.name}: ${result.reason}`,
-              costMicros: state.costMicros,
-              run: state.run,
-            };
-          }
-        }
-      }
-      return settle<"fixer">(state, async (result) => ({
-        kind: "change_submitted",
-        commitSha:
-          result.outcome === "change_submitted" ? result.commitSha : "",
-      }));
+      return await runFixer(command, context);
     }
 
     case "push_branch": {
-      const pushed = command.commitSha
-        ? await context.sandbox.push(command.commitSha)
-        : false;
-      if (command.purpose === "save_stuck") {
-        return { kind: "ack", branchPushed: pushed };
-      }
-      return pushed
-        ? { kind: "event", event: { kind: "pushed" } }
-        : {
-            kind: "needs_you_error",
-            reason:
-              "The sandbox restarted and lost the commit before it was pushed.",
-          };
+      return await pushBranch(command, context);
     }
 
     case "run_reviewer": {
-      await context.sandbox.prepareReview(command.commitSha);
-      const state = await context.agents.reviewer.start({
-        commandId: command.commandId,
-        deliveryId: command.deliveryId,
-        round: command.round,
-        startCommit: command.commitSha,
-        prompt: reviewerPrompt({
-          instrumentation:
-            context.goal === "instrument"
-              ? (await context.notes.triage()) || "Add telemetry only"
-              : undefined,
-          evidence: await evidenceOf(context),
-          commitSha: command.commitSha,
-          round: command.round,
-          hint: command.hint,
-        }),
-      });
-      return settle<"reviewer">(state, async (result) =>
-        result.decision === "passed"
-          ? {
-              kind: "reviewer_passed",
-              prTitle: result.prTitle,
-              prSummary: result.prSummary,
-            }
-          : { kind: "reviewer_sent_back", review: result.review }
-      );
+      return await runReviewer(command, context);
     }
 
     case "open_pr": {
-      const repo = context.targetRepo;
-      if (!repo) {
-        return {
-          kind: "needs_you_error",
-          reason: "The ticket names no repository to open a pull request in.",
-        };
-      }
-      const evidence = await evidenceOf(context);
-      const pull = await context.forge.openDraftPullRequest({
-        ...ticketBranch(context, repo),
-        ...pullRequestText(
-          context,
-          command.prTitle,
-          command.prSummary,
-          evidence
-        ),
-      });
-      return { kind: "ack", prOpened: true, prNumber: pull.prNumber, repo };
+      return await openPr(command, context);
+    }
+    default: {
+      throw new Error("Unexpected command");
     }
   }
-}
+};
 
-function ticketBranch(context: CommandContext, repo: string): TicketBranch {
-  return {
-    repo,
-    branch: ticketKeyToBranchName(context.stage, context.ticketKey),
-  };
-}
+const ticketBranch = (context: CommandContext, repo: string): TicketBranch => ({
+  repo,
+  branch: ticketKeyToBranchName(context.stage, context.ticketKey),
+});
 
 /**
  * `Fixes <key>` makes Sentry resolve the issue at merge, which only `prod` may do (PRD 2,
  * "rehearsal"). So a rehearsal's text, the agent's included, never names the key as Sentry reads it.
  */
-function pullRequestText(
+const pullRequestText = (
   context: CommandContext,
   title: string,
   summary: string,
   evidence: EvidenceBundle
-) {
-  const issueTitle = evidence.issueTitle.replace(/[[\]]/g, "");
+) => {
+  const issueTitle = evidence.issueTitle.replaceAll(/[[\]]/gu, "");
   const issue = `Issue: [${issueTitle}](${evidence.issueUrl})`;
   if (
     context.writesToSource &&
@@ -482,15 +562,15 @@ function pullRequestText(
     title: unlinked(title),
     body: `${unlinked(summary)}\n\nIssue: [${unlinked(issueTitle)}](${evidence.issueUrl})\n\n${preview}${note}Merging this change leaves the issue open.`,
   };
-}
+};
 
 /** A settled run becomes its event, with what it cost; a run that ended without a result needs a person. */
-async function settle<R extends AgentRole>(
+const settle = async <R extends AgentRole>(
   state: AgentRunState<R>,
   toEvent: (
     result: Extract<AgentRunState<R>, { status: "done" }>["result"]
-  ) => Promise<TicketEvent>
-): Promise<CommandOutcome> {
+  ) => TicketEvent | Promise<TicketEvent>
+): Promise<CommandOutcome> => {
   switch (state.status) {
     case "running": {
       return { kind: "in_progress" };
@@ -511,11 +591,14 @@ async function settle<R extends AgentRole>(
         run: state.run,
       };
     }
+    default: {
+      throw new Error("Unexpected agent state");
+    }
   }
-}
+};
 
 /** Evidence saved by `gather_evidence`; gathered again if the ticket lost it. */
-async function evidenceOf(context: CommandContext): Promise<EvidenceBundle> {
+const evidenceOf = async (context: CommandContext): Promise<EvidenceBundle> => {
   const saved = await context.notes.evidence();
   if (saved) {
     return saved;
@@ -523,11 +606,15 @@ async function evidenceOf(context: CommandContext): Promise<EvidenceBundle> {
   const evidence = await context.source.gatherEvidence(context.ticketKey);
   await context.notes.saveEvidence(evidence);
   return evidence;
-}
+};
 
-const AGENT_COMMAND = /:a\d+:(triager|fixer|reviewer):\d+$/;
+const AGENT_COMMAND = /:a\d+:(?<role>triager|fixer|reviewer):\d+$/u;
 
 /** Which agent ran a command, from its id (`<ticket>:a<attempt>:<role>:<seq>`). */
-function roleOfCommandId(commandId: CommandId): AgentRole | undefined {
-  return AGENT_COMMAND.exec(commandId)?.[1] as AgentRole | undefined;
-}
+const roleOfCommandId = (commandId: CommandId): AgentRole | undefined => {
+  const role = AGENT_COMMAND.exec(commandId)?.groups?.role;
+  if (role === "triager" || role === "fixer" || role === "reviewer") {
+    return role;
+  }
+  return undefined;
+};

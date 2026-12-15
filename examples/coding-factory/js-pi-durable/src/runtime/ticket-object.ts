@@ -5,6 +5,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { DurableObject } from "cloudflare:workers";
+import { range } from "effect/Iterable";
 
 import { pagination } from "../../factory.config.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
@@ -18,6 +19,8 @@ import {
   watchRelease,
 } from "../core/production.ts";
 import type { Verification } from "../core/production.ts";
+import { inOrder } from "../core/sequence.ts";
+import { hasText } from "../core/text.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
@@ -65,16 +68,14 @@ import {
 import { appendDecision, RECORD_KEY, replayHistory } from "./ticket-journal.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
-function stepFor(
+const stepFor = (
   before: TicketRecord,
   input: Exclude<TicketInput, { kind: "dispatch" }>
-) {
-  return { ...decide(before, input), before, input };
-}
+) => ({ ...decide(before, input), before, input });
 
 const META_KEY = "meta";
 const activityKey = (sequence: number) =>
-  "activity:" + sequence.toString().padStart(12, "0");
+  `activity:${sequence.toString().padStart(12, "0")}`;
 const EVIDENCE_KEY = "evidence";
 const TRIAGE_KEY = "triage";
 /** Early CI failures, one per commit: an older commit's slow check must not replace a newer one's. */
@@ -87,9 +88,8 @@ const AGENT_POLL_MS = 15_000;
 const MAX_COMMANDS_PER_ALARM = 20;
 
 /** Backoff for a command that failed and may pass later: 5 s, 10 s, 20 s, 40 s, 80 s. */
-function retryDelayMs(retries: number): number {
-  return 5000 * 2 ** Math.max(0, retries - 1);
-}
+const retryDelayMs = (retries: number): number =>
+  5000 * 2 ** Math.max(0, retries - 1);
 
 /** What the ticket knows about its issue beyond the machine's state. */
 interface TicketMeta {
@@ -184,7 +184,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     sender: string
   ): Promise<void> {
     const meta = await this.ctx.storage.get<TicketMeta>(META_KEY);
-    const forge = meta?.loop
+    const forge = hasText(meta?.loop)
       ? factoryConfig.loops[meta.loop]?.forge
       : undefined;
     if (sender !== (forge?.kind === "custom" ? forge.name : "github")) {
@@ -199,7 +199,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       stage: stageOf(this.env),
       configuredProjects: [],
       knownTickets: {
-        [key]: { kind, ...(targetRepo ? { repo: targetRepo } : {}) },
+        [key]: { kind, ...(hasText(targetRepo) ? { repo: targetRepo } : {}) },
       },
       ticketKeyByBranch: {
         [ticketKeyToBranchName(stageOf(this.env), key)]: key,
@@ -261,7 +261,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       return false;
     }
     if (action === "acknowledge") {
-      return this.ctx.storage.transaction(async (txn) => {
+      return await this.ctx.storage.transaction(async (txn) => {
         const record = await txn.get<TicketRecord>(RECORD_KEY);
         const meta = await txn.get<TicketMeta>(META_KEY);
         if (
@@ -306,12 +306,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       revision: revisionOf(record),
       targetRepo: record.state.targetRepo,
       lastPull: record.state.retiredPrKeys?.at(-1),
-      ...(record.state.stuckReason
+      ...(hasText(record.state.stuckReason)
         ? { stuckReason: record.state.stuckReason }
         : {}),
-      ...(record.state.prNumber !== undefined
-        ? { prNumber: record.state.prNumber }
-        : {}),
+      ...(record.state.prNumber === undefined
+        ? {}
+        : { prNumber: record.state.prNumber }),
       spendMicros: record.totalSpendMicros,
       budgetMicros: record.state.budgetLimitMicros,
       budgetSpentMicros: record.state.budgetSpentMicros,
@@ -365,8 +365,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         ) ?? []
       );
     }
-    let before = meta.activityCount + 1;
-    while (before > 1) {
+    const pages = async (before: number): Promise<typeof runs> => {
+      if (before <= 1) {
+        return runs;
+      }
       const page = await this.activityBefore(before);
       for (const entry of page.entries) {
         if (entry.at < since) {
@@ -376,22 +378,22 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           runs.push(entry.run);
         }
       }
-      before = page.before ?? 0;
-    }
-    return runs;
+      return await pages(page.before ?? 0);
+    };
+    return await pages(meta.activityCount + 1);
   }
 
   /** Sends every pending command, saving each result with the transition it causes. */
   override async alarm(): Promise<void> {
     const tried = new Set<string>();
     let agentRunning = false;
-    for (let sent = 0; sent < MAX_COMMANDS_PER_ALARM; sent++) {
+    const sendNext = async () => {
       const record = await this.#load();
       const entry = record.pendingCommands.find(
         (pending) => !tried.has(pending.command.commandId)
       );
       if (!entry) {
-        break;
+        return false;
       }
       const { commandId } = entry.command;
       tried.add(commandId);
@@ -414,7 +416,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       if (result.kind === "in_progress") {
         // The agent's run goes on in its own object; nothing to save until it settles.
         agentRunning = true;
-        continue;
+        return true;
       }
 
       // Re-read: a webhook may have changed the ticket while the command ran.
@@ -437,22 +439,36 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       }
       const why =
         "reason" in result && result.reason
-          ? ` - ${String(result.reason).slice(0, 300)}`
+          ? ` - ${result.reason.slice(0, 300)}`
           : "";
-      const event =
-        result.kind === "event"
-          ? result.event.kind
-          : result.kind === "ack" && result.prOpened
-            ? "draft_opened"
-            : result.kind === "ack" && entry.command.kind === "gather_evidence"
-              ? "evidence_gathered"
-              : "transition";
+      const resultEvent = () => {
+        if (result.kind === "event") {
+          return result.event.kind;
+        }
+        if (result.kind === "ack" && result.prOpened === true) {
+          return "draft_opened";
+        }
+        if (result.kind === "ack" && entry.command.kind === "gather_evidence") {
+          return "evidence_gathered";
+        }
+        return "transition";
+      };
+      const event = resultEvent();
       await this.#commit(step, event, undefined, {
         reason: `${entry.command.kind}: ${result.kind}${why}`,
         run,
       });
       if (entry.command.kind === "open_pr" && result.kind === "ack") {
         await this.#deliverEarlyCi();
+      }
+      return true;
+    };
+    for await (const sent of inOrder(
+      range(1, MAX_COMMANDS_PER_ALARM),
+      sendNext
+    )) {
+      if (!sent) {
+        break;
       }
     }
     await this.#scheduleAfterAlarm(agentRunning);
@@ -462,7 +478,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   async #deliverEarlyCi(): Promise<void> {
     const record = await this.#load();
     const sha = record.state.lastCommitSha;
-    const event = sha
+    const event = hasText(sha)
       ? await this.ctx.storage.get<Extract<TicketEvent, { kind: "ci_failed" }>>(
           `${EARLY_CI_PREFIX}${sha}`
         )
@@ -482,8 +498,8 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   }
 
   #key(): TicketKey {
-    const name = this.ctx.id.name;
-    if (!name) {
+    const { name } = this.ctx.id;
+    if (!hasText(name)) {
       throw new Error(
         "TicketObject must be addressed by name (the ticket key)"
       );
@@ -523,9 +539,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     alarm?: { readonly reason: string; readonly run?: TicketActivity["run"] }
   ): Promise<void> {
     const transition =
-      step.transition?.from !== step.transition?.to
-        ? step.transition
-        : undefined;
+      step.transition?.from === step.transition?.to
+        ? undefined
+        : step.transition;
     const meta = await this.ctx.storage.transaction(async (txn) => {
       if (step.applied) {
         await appendDecision(txn, step.before, step.input, step.record);
@@ -539,42 +555,57 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         step.applied &&
         (transition || alarm?.run || (alarm && event !== "transition"))
       ) {
-        const run = alarm?.run;
-        const entry: TicketActivity = {
-          ...(run
-            ? {
-                run: {
-                  id: run.id,
-                  role: run.role,
-                  model: run.model,
-                  provider: run.provider,
-                  version: run.version,
-                  outcome: run.outcome,
-                  costMicros: run.costMicros,
-                  round: run.round,
-                  startedAt: run.startedAt,
-                  finishedAt: run.finishedAt,
-                  startCommit: run.startCommit,
-                  commit: run.commit,
-                },
-              }
-            : {}),
-          at: Date.now(),
-          attempt: step.record.state.attempt,
-          event,
-          state: step.record.state.kind,
-          spendMicros: step.record.totalSpendMicros,
-        };
-        // Seed older objects with the public entries that survived the old rolling limit.
-        const recent = saved.activity ?? [];
-        let count = saved.activityCount ?? 0;
-        if (saved.activityCount === undefined) {
-          for (const old of [...recent].reverse()) {
-            await txn.put(activityKey(++count), old);
+        const saveActivity = async () => {
+          const run = alarm?.run;
+          const entry: TicketActivity = {
+            ...(run
+              ? {
+                  run: {
+                    id: run.id,
+                    role: run.role,
+                    model: run.model,
+                    provider: run.provider,
+                    version: run.version,
+                    outcome: run.outcome,
+                    costMicros: run.costMicros,
+                    round: run.round,
+                    startedAt: run.startedAt,
+                    finishedAt: run.finishedAt,
+                    startCommit: run.startCommit,
+                    commit: run.commit,
+                  },
+                }
+              : {}),
+            at: Date.now(),
+            attempt: step.record.state.attempt,
+            event,
+            state: step.record.state.kind,
+            spendMicros: step.record.totalSpendMicros,
+          };
+          // Seed older objects with the public entries that survived the old rolling limit.
+          const recent = saved.activity ?? [];
+          let count = saved.activityCount ?? 0;
+          if (saved.activityCount === undefined) {
+            const seed: Record<string, TicketActivity> = {};
+            for (const old of recent.toReversed()) {
+              count += 1;
+              seed[activityKey(count)] = old;
+            }
+            if (count > 0) {
+              await txn.put(seed);
+            }
           }
-        }
-        await txn.put(activityKey(++count), entry);
-        const activity = [entry, ...recent].slice(0, 20);
+          count += 1;
+          await txn.put(activityKey(count), entry);
+          const activity = [entry, ...recent].slice(0, 20);
+          return { activity, count, at: entry.at };
+        };
+
+        const {
+          activity: latest,
+          count: activityCount,
+          at,
+        } = await saveActivity();
         const evidence =
           event === "evidence_gathered"
             ? await txn.get<EvidenceBundle>(EVIDENCE_KEY)
@@ -587,40 +618,51 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
               ["trace", "logs", "trend"].includes(s)
             )
           : saved.missing;
-        let verification = reset ? undefined : saved.verification;
-        const input = step.input;
-        const merge =
-          input.kind === "delivery" && input.event.kind === "pr_merged"
-            ? input.event
-            : input.kind === "result" &&
-                input.result.kind === "reconcile_snapshot"
+        const releaseCheck = async () => {
+          let verification = reset ? undefined : saved.verification;
+          const { input } = step;
+          const mergedPull = () => {
+            if (input.kind === "delivery" && input.event.kind === "pr_merged") {
+              return input.event;
+            }
+            return input.kind === "result" &&
+              input.result.kind === "reconcile_snapshot"
               ? input.result.snapshot
               : undefined;
-        const sha = merge?.mergeCommitSha;
-        if (
-          sha &&
-          /^[a-f0-9]{40}$/.test(sha) &&
-          step.before.state.triageVerdict === "fix" &&
-          !verification &&
-          saved.projectSlug === pagination.project &&
-          step.before.state.targetRepo === pagination.repo &&
-          stageOf(this.env) === "prod" &&
-          transition &&
-          ["merged", "resolved"].includes(transition.to)
-        ) {
-          // A delayed webhook or reconciliation can arrive after the first requests.
-          const mergedAt = Date.parse(merge?.mergedAt ?? "");
-          verification = watchRelease(
-            sha,
-            Number.isFinite(mergedAt) ? mergedAt : entry.at
-          );
-          if (!step.record.pendingCommands.length) {
-            await txn.setAlarm(verification.nextCheck!);
+          };
+          const merge = mergedPull();
+          const sha = merge?.mergeCommitSha;
+          if (
+            hasText(sha) &&
+            /^[a-f0-9]{40}$/u.test(sha) &&
+            step.before.state.triageVerdict === "fix" &&
+            !verification &&
+            saved.projectSlug === pagination.project &&
+            step.before.state.targetRepo === pagination.repo &&
+            stageOf(this.env) === "prod" &&
+            transition &&
+            ["merged", "resolved"].includes(transition.to)
+          ) {
+            // A delayed webhook or reconciliation can arrive after the first requests.
+            const mergedAt = Date.parse(merge?.mergedAt ?? "");
+            verification = watchRelease(
+              sha,
+              Number.isFinite(mergedAt) ? mergedAt : at
+            );
+            if (
+              !step.record.pendingCommands.length &&
+              verification.nextCheck !== undefined
+            ) {
+              await txn.setAlarm(verification.nextCheck);
+            }
           }
-        }
+          return verification;
+        };
+
+        const check = await releaseCheck();
         const from = reactionState(step.before.state);
         const to = reactionState(step.record.state);
-        if (from !== to && saved.loop) {
+        if (from !== to && hasText(saved.loop)) {
           await enqueueReactions(
             txn,
             saved.loop,
@@ -629,21 +671,21 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
               ticketKey: this.#key(),
               from,
               to,
-              attempt: entry.attempt,
+              attempt: step.record.state.attempt,
               repo: step.record.state.targetRepo,
               prNumber: step.record.state.prNumber,
             },
-            count,
+            activityCount,
             !step.record.pendingCommands.length
           );
         }
         await txn.put(META_KEY, {
           ...saved,
-          activity,
-          activityCount: count,
+          activity: latest,
+          activityCount,
           monitor,
           missing,
-          verification,
+          verification: check,
         });
       }
       return saved;
@@ -668,9 +710,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   // The release check has no authority to change a ticket, grant spend or resolve an issue.
   async #observeRelease() {
-    const saved = (await this.ctx.storage.get<TicketMeta>(META_KEY))
-      ?.verification;
-    if (!saved?.nextCheck) {
+    const details = await this.ctx.storage.get<TicketMeta>(META_KEY);
+    const saved = details?.verification;
+    if (saved?.nextCheck === undefined) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -679,10 +721,15 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       return;
     }
     const api = sentryApiOf(await configuredStage(this.env));
-    const rows = await api
-      .pageCounts(pagination, saved.release, saved.startedAt)
-      .catch(() => undefined);
-    const check = verify(saved, rows, Date.now());
+    const readCounts = async () => {
+      try {
+        return await api.pageCounts(pagination, saved.release, saved.startedAt);
+      } catch {
+        return null;
+      }
+    };
+    const rows = await readCounts();
+    const check = verify(saved, rows ?? undefined, Date.now());
     await this.ctx.storage.transaction(async (txn) => {
       const meta = await txn.get<TicketMeta>(META_KEY);
       // A regression can start another attempt while Explore is responding.
@@ -690,9 +737,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         return;
       }
       await txn.put(META_KEY, { ...meta, verification: check });
+      const record = await txn.get<TicketRecord>(RECORD_KEY);
       if (
-        check.nextCheck &&
-        !(await txn.get<TicketRecord>(RECORD_KEY))?.pendingCommands.length
+        check.nextCheck !== undefined &&
+        (record?.pendingCommands.length ?? 0) === 0
       ) {
         await txn.setAlarm(check.nextCheck);
       }
@@ -717,30 +765,36 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     const key = this.#key();
     const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
     const env = await configuredStage(this.env);
-    const loop = meta.loop ? factoryConfig.loops[meta.loop] : undefined;
+    const loop = hasText(meta.loop)
+      ? factoryConfig.loops[meta.loop]
+      : undefined;
     const context = { ...extensionContext(env), ticketKey: key };
     const sandbox =
       loop?.runner.kind === "custom"
         ? loop.runner.open(context)
         : env.SANDBOX.getByName(key);
+    const forge = codeForgeNamed(
+      env,
+      loop?.forge.kind === "custom" ? loop.forge.name : "github"
+    );
+    if (!forge) {
+      throw new Error("Missing code forge");
+    }
     return {
       ...context,
       afterFix: loop?.afterFix ?? [],
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(env, key),
       writesToSource: writesToSource(this.env),
-      forge: codeForgeNamed(
-        env,
-        loop?.forge.kind === "custom" ? loop.forge.name : "github"
-      )!,
+      forge,
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
-      ...(record.state.targetRepo
+      ...(hasText(record.state.targetRepo)
         ? { targetRepo: record.state.targetRepo }
         : {}),
       goal: record.state.triageVerdict,
       hasBranch: record.state.hasBranch,
-      ...(record.state.lastCommitSha
+      ...(hasText(record.state.lastCommitSha)
         ? { lastCommitSha: record.state.lastCommitSha }
         : {}),
       notes: this.#notes(),
@@ -758,7 +812,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   }
 
   #notes(): TicketNotes {
-    const storage = this.ctx.storage;
+    const { storage } = this.ctx;
     return {
       evidence: () => storage.get<EvidenceBundle>(EVIDENCE_KEY),
       saveEvidence: (evidence) => storage.put(EVIDENCE_KEY, evidence),
@@ -777,22 +831,23 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       attempt: record.state.attempt,
       state: record.state.kind,
       spendMicros: record.totalSpendMicros,
-      ...(meta.loop ? { loop: meta.loop } : {}),
-      ...(record.state.targetRepo ? { repo: record.state.targetRepo } : {}),
-      ...((deliveryId ?? record.state.triggerDeliveryId)
+      ...(hasText(meta.loop) ? { loop: meta.loop } : {}),
+      ...(hasText(record.state.targetRepo)
+        ? { repo: record.state.targetRepo }
+        : {}),
+      ...(hasText(deliveryId ?? record.state.triggerDeliveryId)
         ? { deliveryId: deliveryId ?? record.state.triggerDeliveryId }
         : {}),
     };
   }
 }
 
-function revisionOf(record: TicketRecord): string {
-  return `${record.state.attempt}-${record.state.commandSeq}`;
-}
+const revisionOf = (record: TicketRecord): string =>
+  `${record.state.attempt}-${record.state.commandSeq}`;
 
-function nextRetryAt(record: TicketRecord): number {
+const nextRetryAt = (record: TicketRecord): number => {
   const retries = Math.max(
     ...record.pendingCommands.map((entry) => entry.retries)
   );
   return Date.now() + retryDelayMs(retries);
-}
+};

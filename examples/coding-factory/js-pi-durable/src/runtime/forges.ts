@@ -4,10 +4,10 @@ import { GitHubForge } from "./github-forge.ts";
 import { extensionContext, factoryConfig, stageOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
-export function codeForgeNamed(
+export const codeForgeNamed = (
   env: FactoryWorkerEnv,
   name: string
-): CodeForge | undefined {
+): CodeForge | undefined => {
   if (name === "github") {
     return new GitHubForge(env);
   }
@@ -42,4 +42,4 @@ export function codeForgeNamed(
     };
   }
   return undefined;
-}
+};

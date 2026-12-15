@@ -8,12 +8,10 @@ type ConversationCreated = NonNullable<HarnessOptions["conversationCreated"]>;
  * integration reads that id from the `pi.provider` document and sets it as
  * `gen_ai.conversation.id`, so every run of a ticket shares one Sentry Conversation.
  */
-export function useTicketKeyAsConversationId(
-  ticketKey: string
-): ConversationCreated {
+export const useTicketKeyAsConversationId =
+  (ticketKey: string): ConversationCreated =>
   // sentry-manual: conversation-id-hook
-  return async (tx, conversation) => {
+  async (tx, conversation) => {
     const provider = await tx.doc(ProviderDoc, conversation.id);
     provider.sessionId = ticketKey;
   };
-}

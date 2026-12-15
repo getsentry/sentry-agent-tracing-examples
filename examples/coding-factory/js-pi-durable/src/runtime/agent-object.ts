@@ -40,9 +40,12 @@ import type {
   CommandId,
   UsdMicros,
 } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
-import { activeRun } from "../sentry/worker.ts"; // sentry-manual: agent-name-per-role
+// sentry-manual: agent-name-per-role
+import { activeRun } from "../sentry/worker.ts";
+// sentry-manual-end
 import { sandboxTransport } from "./sandbox-transport.ts";
 import { extensionContext, factoryConfig } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
@@ -61,21 +64,19 @@ interface LastSubmission<R extends AgentRole> {
 
 const SUBMISSION_KEY = "submission";
 
-abstract class AgentObject<
+export abstract class AgentObject<
   R extends AgentRole,
 > extends DurableObject<FactoryWorkerEnv> {
+  readonly role: R;
   readonly harness: PiHarness;
   readonly #tools: readonly string[];
   readonly #model: { provider: string; id: string };
   readonly lifecycle: unknown;
   #connection: Connection | undefined;
 
-  constructor(
-    ctx: DurableObjectState,
-    env: FactoryWorkerEnv,
-    readonly role: R
-  ) {
+  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv, role: R) {
     super(ctx, env);
+    this.role = role;
     const registry = createRegistry();
     if (role === "fixer") {
       registry.install(CodingTools);
@@ -95,7 +96,7 @@ abstract class AgentObject<
         }
         registry.install(
           defineExtension({
-            name: "factory-" + tool.name,
+            name: `factory-${tool.name}`,
             tools: [
               defineTool({
                 name: tool.name,
@@ -133,9 +134,11 @@ abstract class AgentObject<
           instrument({
             models,
             registry,
+            // sentry-manual: conversation-id-hook
             conversationCreated: useTicketKeyAsConversationId(
               this.#ticketKey()
-            ), // sentry-manual: conversation-id-hook
+            ),
+            // sentry-manual-end
             ...(role === "triager" ? {} : { env: () => this.#sandboxEnv() }),
           }),
           context
@@ -154,10 +157,11 @@ abstract class AgentObject<
       // Pi keeps the model on existing sessions. Apply a stage change between commands,
       // never while polling a command that has already been submitted.
       await this.harness.session().setModel(this.#model);
+      const previous = await this.#lastSubmission();
       start = {
         run: describeRun(this.role, this.#model, this.#tools, input),
         spentBefore: await this.#spentUsd(),
-        submissionsBefore: (await this.#lastSubmission())?.count ?? 0,
+        submissionsBefore: previous?.count ?? 0,
       };
       await this.ctx.storage.put(startKey, start);
     }
@@ -165,16 +169,13 @@ abstract class AgentObject<
       this.harness.submit(input.prompt, { operationId: input.commandId });
     // sentry-manual: agent-name-per-role
     await (start.run ? activeRun.run(start.run, submit) : submit());
-    return this.#state(input.commandId);
+    return await this.#state(input.commandId);
   }
 
   /** Stops the command's run, if it's still going. */
   async stop(commandId: CommandId): Promise<void> {
-    if (
-      (await this.harness.pending()).some(
-        (operation) => operation.operationId === commandId
-      )
-    ) {
+    const queued = await this.harness.pending();
+    if (queued.some((operation) => operation.operationId === commandId)) {
       await this.harness.abort({ operationId: commandId });
     }
   }
@@ -212,11 +213,8 @@ abstract class AgentObject<
         costMicros: asUsdMicros(0),
       };
     }
-    if (
-      (await this.harness.pending()).some(
-        (operation) => operation.operationId === commandId
-      )
-    ) {
+    const queued = await this.harness.pending();
+    if (queued.some((operation) => operation.operationId === commandId)) {
       return { status: "running" };
     }
     const settled = await this.harness.wait(commandId);
@@ -250,7 +248,8 @@ abstract class AgentObject<
   }
 
   async #recordSubmission(result: AgentResultByRole[R]): Promise<void> {
-    const count = ((await this.#lastSubmission())?.count ?? 0) + 1;
+    const previous = await this.#lastSubmission();
+    const count = (previous?.count ?? 0) + 1;
     await this.ctx.storage.put(SUBMISSION_KEY, {
       count,
       result,
@@ -263,7 +262,8 @@ abstract class AgentObject<
 
   /** Dollars this agent has spent on the ticket so far: model responses and tools. */
   async #spentUsd(): Promise<number> {
-    const usage = await (await this.harness.pi()).usage(BACKGROUND_CONTEXT);
+    const pi = await this.harness.pi();
+    const usage = await pi.usage(BACKGROUND_CONTEXT);
     return [
       ...Object.values(usage.models),
       ...Object.values(usage.tools),
@@ -281,7 +281,7 @@ abstract class AgentObject<
           )
         ) {
           const { meta } = await this.env.TICKET.getByName(key).view();
-          const runner = meta.loop
+          const runner = hasText(meta.loop)
             ? factoryConfig.loops[meta.loop]?.runner
             : undefined;
           if (runner?.kind === "custom") {
@@ -294,10 +294,13 @@ abstract class AgentObject<
                 "The pi agents need a runner with a pi-env transport"
               );
             }
-            return sandbox.connect(token, events);
+            return await sandbox.connect(token, events);
           }
         }
-        return sandboxTransport(this.env.SANDBOX.getByName(key))(token, events);
+        return await sandboxTransport(this.env.SANDBOX.getByName(key))(
+          token,
+          events
+        );
       },
     });
     return new RemoteExecutionEnv({
@@ -308,30 +311,12 @@ abstract class AgentObject<
   }
 
   #ticketKey(): string {
-    const name = this.ctx.id.name;
-    if (!name) {
+    const { name } = this.ctx.id;
+    if (!hasText(name)) {
       throw new Error(
         `${this.constructor.name} must be addressed by name (the ticket key)`
       );
     }
     return name;
-  }
-}
-
-export class TriagerAgent extends AgentObject<"triager"> {
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
-    super(ctx, env, "triager");
-  }
-}
-
-export class FixerAgent extends AgentObject<"fixer"> {
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
-    super(ctx, env, "fixer");
-  }
-}
-
-export class ReviewerAgent extends AgentObject<"reviewer"> {
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
-    super(ctx, env, "reviewer");
   }
 }

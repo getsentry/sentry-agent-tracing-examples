@@ -8,6 +8,7 @@ import {
   validWebhookSignature,
 } from "../adapters/webhook-request.ts";
 import { asTicketKey } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import { parseFactoryBranchName } from "../machines/command-id.ts";
 import { ForgeCallError } from "../seams/code-forge.ts";
 import type {
@@ -51,7 +52,7 @@ export class GitHubForge implements CodeForge {
     if (
       !(await validWebhookSignature(
         body,
-        signature.replace(/^sha256=/, ""),
+        signature.replace(/^sha256=/u, ""),
         env.GITHUB_WEBHOOK_SECRET ?? ""
       ))
     ) {
@@ -59,7 +60,7 @@ export class GitHubForge implements CodeForge {
     }
     const event = request.headers.get("x-github-event") ?? "";
     const delivery = request.headers.get("x-github-delivery");
-    if (!delivery) {
+    if (!hasText(delivery)) {
       return new Response("missing x-github-delivery", { status: 400 });
     }
     markDelivery(delivery, event);
@@ -114,14 +115,19 @@ export class GitHubForge implements CodeForge {
     if (!pull) {
       return { status: "none" };
     }
+    const pullStatus = () => {
+      if (hasText(pull.merged_at)) {
+        return "merged";
+      }
+      if (pull.state === "open") {
+        return "open";
+      }
+      return "closed";
+    };
     return {
-      status: pull.merged_at
-        ? "merged"
-        : pull.state === "open"
-          ? "open"
-          : "closed",
+      status: pullStatus(),
       mergedAt: pull.merged_at ?? undefined,
-      mergeCommitSha: pull.merged_at
+      mergeCommitSha: hasText(pull.merged_at)
         ? (pull.merge_commit_sha ?? undefined)
         : undefined,
       prNumber: pull.number,
@@ -142,7 +148,7 @@ export class GitHubForge implements CodeForge {
       const pull = await api.openDraft(input.repo, {
         head: input.branch,
         base,
-        title: input.title.replace(/\s+/g, " ").slice(0, 200),
+        title: input.title.replaceAll(/\s+/gu, " ").slice(0, 200),
         body: withoutMentions(input.body),
       });
       return { prNumber: pull.number, prUrl: pull.html_url };
@@ -232,9 +238,8 @@ export class GitHubForge implements CodeForge {
     webhook: Extract<VerifiedForgeWebhook, { kind: "ci_completed" }>
   ): Promise<string> {
     const api = gitHubApiOf(await configuredStage(this.#env));
-    const failed = (
-      await api.checkRuns(webhook.repo, webhook.checkSuiteId)
-    ).filter(
+    const checks = await api.checkRuns(webhook.repo, webhook.checkSuiteId);
+    const failed = checks.filter(
       (check) =>
         check.conclusion === "failure" || check.conclusion === "timed_out"
     );
@@ -259,14 +264,12 @@ export class GitHubForge implements CodeForge {
 }
 
 /** GitHub ignores a `head` filter it can't read, so keep only the repository's own branches. */
-function ownPulls(
+const ownPulls = (
   pulls: readonly GitHubPull[],
   repo: string
-): readonly GitHubPull[] {
-  return pulls.filter((pull) => pull.head.repo?.full_name === repo);
-}
+): readonly GitHubPull[] =>
+  pulls.filter((pull) => pull.head.repo?.full_name === repo);
 
 /** Text an agent wrote must not notify people: a zero-width space after `@` stops the mention. */
-function withoutMentions(text: string): string {
-  return text.replace(/@(?=[A-Za-z0-9])/g, "@​");
-}
+const withoutMentions = (text: string): string =>
+  text.replaceAll(/@(?=[A-Za-z0-9])/gu, "@​");

@@ -25,17 +25,20 @@ const charged = {
   costMicros: asUsdMicros(5000),
 } as const;
 const lifecycle = {
-  async stop() {},
-  async collect() {
-    return { finished: true, costMicros: charged.costMicros };
+  stop: () => Promise.resolve(),
+  collect() {
+    return Promise.resolve({
+      finished: true,
+      costMicros: charged.costMicros,
+    } as const);
   },
 };
 
 const runtime = defineAgentRuntime(() => ({
   triager: {
     ...lifecycle,
-    async start() {
-      return {
+    start() {
+      return Promise.resolve({
         ...charged,
         result: {
           verdict: "fix",
@@ -43,18 +46,18 @@ const runtime = defineAgentRuntime(() => ({
           summary: "Bounds",
           rootCauseHypothesis: "Off by one",
         },
-      };
+      } as const);
     },
   },
   fixer: {
     ...lifecycle,
-    async start({ commandId, prompt }) {
+    start({ commandId, prompt }) {
       // Like pi, return the original result if this operation was already submitted.
       const commitSha =
         commits.get(commandId) ??
         (prompt.includes("use the keychain") ? clean : "b".repeat(40));
       commits.set(commandId, commitSha);
-      return {
+      return Promise.resolve({
         ...charged,
         result: {
           outcome: "change_submitted",
@@ -62,13 +65,13 @@ const runtime = defineAgentRuntime(() => ({
           testCommand: "test",
           commitSha,
         },
-      };
+      } as const);
     },
   },
   reviewer: {
     ...lifecycle,
-    async start() {
-      return {
+    start() {
+      return Promise.resolve({
         ...charged,
         result: {
           decision: "passed",
@@ -76,25 +79,29 @@ const runtime = defineAgentRuntime(() => ({
           prTitle: "Bound the page",
           prSummary: "Bounds",
         },
-      };
+      } as const);
     },
   },
 }));
 
 const runner = defineRunner(() => ({
-  async prepare() {
-    return "a".repeat(40);
+  prepare() {
+    return Promise.resolve("a".repeat(40));
   },
-  async patch(sha) {
-    return sha === clean ? "+useKeychain()" : "+-----BEGIN PRIVATE KEY-----";
+  patch(sha) {
+    return Promise.resolve(
+      sha === clean ? "+useKeychain()" : "+-----BEGIN PRIVATE KEY-----"
+    );
   },
   async push(sha) {
-    return (
-      await fetch("https://repo.test/push", { method: "POST", body: sha })
-    ).ok;
+    const push = await fetch("https://repo.test/push", {
+      method: "POST",
+      body: sha,
+    });
+    return push.ok;
   },
-  async prepareReview() {},
-  async stop() {},
+  prepareReview: () => Promise.resolve(),
+  stop: () => Promise.resolve(),
 }));
 
 const forge = defineForge({
@@ -111,15 +118,15 @@ const forge = defineForge({
         deliveryId: asDeliveryId("merge"),
       };
     },
-    async readPullRequest() {
-      return { status: "none" };
+    readPullRequest() {
+      return Promise.resolve({ status: "none" } as const);
     },
     async openDraftPullRequest({ branch }) {
       await fetch("https://repo.test/draft", { method: "POST", body: branch });
       return { prNumber: 7, prUrl: "https://repo.test/pull/7" };
     },
-    async closePullRequest() {},
-    async deleteBranch() {},
+    closePullRequest: () => Promise.resolve(),
+    deleteBranch: () => Promise.resolve(),
   }),
 });
 
@@ -164,15 +171,16 @@ export default {
       return Response.json(await ticket.view());
     }
     if (path === "/resume") {
+      const current = await ticket.view();
       return Response.json(
         await ticket.control({
           ticket: key,
-          revision: (await ticket.view()).revision,
+          revision: current.revision,
           action: "resume",
           hint: "use the keychain",
         })
       );
     }
-    return worker.fetch(request, env, ctx);
+    return await worker.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<FactoryWorkerEnv>;

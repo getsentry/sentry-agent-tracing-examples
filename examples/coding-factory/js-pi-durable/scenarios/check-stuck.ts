@@ -2,22 +2,27 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
-import factory, { stuckTicketQuery } from "../factory.config.ts";
+import { z } from "zod";
 
-const ticket = process.argv[2];
-assert(
-  ticket && /^[A-Z0-9-]+$/.test(ticket),
+import factory, { stuckTicketQuery } from "../factory.config.ts";
+import { hasText } from "../src/core/text.ts";
+
+const [ticket] = process.argv.slice(2);
+assert.ok(
+  hasText(ticket) && /^[A-Z0-9-]+$/u.test(ticket),
   "Supply the Sentry short ID of the paused ticket"
 );
 const { dataset, groupBy, query } = stuckTicketQuery;
 const org = factory.sentryOrg;
-function read(path: string) {
-  return JSON.parse(
-    execFileSync("sentry", ["api", path], { encoding: "utf-8" })
+const read = <T>(path: string, schema: z.ZodType<T>) =>
+  schema.parse(
+    JSON.parse(execFileSync("sentry", ["api", path], { encoding: "utf-8" }))
   );
-}
 
-const { id } = read(`/projects/${org}/coding-factory-js-pi-durable/`);
+const { id } = read(
+  `/projects/${org}/coding-factory-js-pi-durable/`,
+  z.object({ id: z.string() })
+);
 const params = new URLSearchParams({
   dataset,
   project: id,
@@ -26,9 +31,10 @@ const params = new URLSearchParams({
 });
 params.append("field", groupBy);
 params.append("field", "count()");
-const { data } = read(`/organizations/${org}/events/?${params}`);
-const count = data.find(
-  (row: Record<string, unknown>) => row[groupBy] === ticket
-)?.["count()"];
-assert(count > 0, `No stuck transition for ${ticket} in the last day`);
+const { data } = read(
+  `/organizations/${org}/events/?${params.toString()}`,
+  z.object({ data: z.array(z.looseObject({ "count()": z.number() })) })
+);
+const count = data.find((row) => row[groupBy] === ticket)?.["count()"] ?? 0;
+assert.ok(count > 0, `No stuck transition for ${ticket} in the last day`);
 console.log(`${ticket} entered stuck ${count} time(s) in the last day.`);

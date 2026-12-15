@@ -62,31 +62,27 @@ export type FixLoopCommand =
     };
 
 /** Creates the initial writing state for a fix loop round. */
-export function createFixLoopState(
+export const createFixLoopState = (
   goal: FixLoopGoal,
   round = 1,
   feedback?: string
-): FixLoopState {
-  return {
-    kind: "writing",
-    round,
-    goal,
-    feedback,
-  };
-}
+): FixLoopState => ({
+  kind: "writing",
+  round,
+  goal,
+  feedback,
+});
 
-function stopForBudget(
+const stopForBudget = (
   state: FixLoopState
-): MachineTransition<FixLoopState, FixLoopCommand> {
-  return {
-    next: {
-      kind: "done",
-      round: state.round,
-      outcome: "budget_spent",
-    },
-    commands: [{ kind: "emit_fix_loop_done", outcome: "budget_spent" }],
-  };
-}
+): MachineTransition<FixLoopState, FixLoopCommand> => ({
+  next: {
+    kind: "done",
+    round: state.round,
+    outcome: "budget_spent",
+  },
+  commands: [{ kind: "emit_fix_loop_done", outcome: "budget_spent" }],
+});
 
 /** Pure state machine implementing the Fix loop table in PRD section 6.2 and section 9.5. */
 export const fixLoopMachine = createStateMachine<

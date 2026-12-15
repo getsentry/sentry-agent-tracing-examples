@@ -16,14 +16,29 @@ const watched: WatchedProjects = {
   slugById: { "4512575495143424": "coding-factory-fixture-prod" },
 };
 
-function decode(recorded: { headers: Record<string, string>; body: unknown }) {
-  return decodeSentryWebhook(
+const decode = (recorded: { headers: Record<string, string>; body: unknown }) =>
+  decodeSentryWebhook(
     recorded.headers["sentry-hook-resource"] ?? "",
     recorded.headers["request-id"] ?? "",
     recorded.body,
     watched
   );
-}
+
+const comment = (text: string) =>
+  decodeSentryWebhook(
+    "comment",
+    "delivery",
+    {
+      action: "created",
+      actor: { type: "user" },
+      data: {
+        issue_id: "1234",
+        project_slug: "coding-factory-fixture-prod",
+        comment: text,
+      },
+    },
+    watched
+  );
 
 describe("decodeSentryWebhook on recorded deliveries", () => {
   it("routes the hand-off alert to the issue inbox by numeric project id", () => {
@@ -63,21 +78,6 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
   });
 
   it("keeps a factory note from authorizing more spend even under a user actor", () => {
-    const comment = (text: string) =>
-      decodeSentryWebhook(
-        "comment",
-        "delivery",
-        {
-          action: "created",
-          actor: { type: "user" },
-          data: {
-            issue_id: "1234",
-            project_slug: "coding-factory-fixture-prod",
-            comment: text,
-          },
-        },
-        watched
-      );
     expect(comment("Budget spent\n\n[BOOKS-24:a1:note_stuck:8]")).toMatchObject(
       { webhook: { isBotAuthor: true } }
     );
@@ -106,7 +106,7 @@ describe("validWebhookSignature", () => {
       ["sign"]
     );
     const mac = await crypto.subtle.sign("HMAC", key, body);
-    const signature = Buffer.from(mac).toString("hex");
+    const signature = new Uint8Array(mac).toHex();
 
     expect(await validWebhookSignature(body, signature, secret)).toBe(true);
     expect(

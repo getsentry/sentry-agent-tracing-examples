@@ -6,9 +6,14 @@ export default defineConfig({
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
     "runs/**",
+    "tools/oxlint/anti-slop/**",
     "scenarios/fixture/**",
   ],
   jsPlugins: [
+    {
+      name: "anti-slop-effect",
+      specifier: "./tools/oxlint/anti-slop/effect/index.ts",
+    },
     {
       name: "quality",
       specifier: import.meta.resolve("@nkzw/oxlint-config/quality/index.js"),
@@ -22,6 +27,15 @@ export default defineConfig({
     },
   ],
   rules: {
+    "anti-slop-effect/no-manual-effect-error-tag": "error",
+    "anti-slop-effect/no-manual-tag-comparison": "error",
+    "anti-slop-effect/no-manual-tagged-construction": "error",
+    "anti-slop-effect/no-manual-tagged-type": "error",
+    "anti-slop-effect/no-service-constructor-imports": "error",
+    "anti-slop-effect/prefer-effect-match": "error",
+    "anti-slop-effect/prefer-tagged-error-handling": "error",
+    "anti-slop-effect/require-cause-when-narrowing": "error",
+    "anti-slop-effect/require-operation-span": "error",
     "jsdoc/require-param-description": "off",
     "jsdoc/require-returns-description": "off",
     "oxc/no-accumulating-spread": "error",

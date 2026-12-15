@@ -84,13 +84,13 @@ export interface CodeForge {
   /** Its webhook route is `/api/webhooks/<name>`. */
   readonly name: string;
   /** Verifies one delivery and hands it to its ticket, answering once it's saved. */
-  receiveWebhook(request: Request): Promise<Response>;
-  readPullRequest(ticket: TicketBranch): Promise<ForgePullRequestSnapshot>;
+  receiveWebhook: (request: Request) => Promise<Response>;
+  readPullRequest: (ticket: TicketBranch) => Promise<ForgePullRequestSnapshot>;
   /** Opens a draft pull request into the default branch, or returns the one already open. */
-  openDraftPullRequest(
+  openDraftPullRequest: (
     input: OpenPullRequestInput
-  ): Promise<{ readonly prNumber: number; readonly prUrl: string }>;
+  ) => Promise<{ readonly prNumber: number; readonly prUrl: string }>;
   /** Closes any pull request open from the branch. */
-  closePullRequest(ticket: TicketBranch): Promise<void>;
-  deleteBranch(ticket: TicketBranch): Promise<void>;
+  closePullRequest: (ticket: TicketBranch) => Promise<void>;
+  deleteBranch: (ticket: TicketBranch) => Promise<void>;
 }

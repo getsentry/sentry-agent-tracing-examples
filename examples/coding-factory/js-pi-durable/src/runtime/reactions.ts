@@ -16,58 +16,63 @@ const prefix = "reaction:";
 
 // The machine queues open_pr on entry into pr_open. Notify only once the forge
 // confirms the draft, so a failed create cannot announce a nonexistent PR.
-export function reactionState(state: TicketState) {
-  return state.kind === "pr_open" && !state.hasOpenPr ? "fixing" : state.kind;
-}
+export const reactionState = (state: TicketState) =>
+  state.kind === "pr_open" && !state.hasOpenPr ? "fixing" : state.kind;
 
 /** Save only public identifiers in the same transaction as the transition. */
-export async function enqueueReactions(
+export const enqueueReactions = async (
   txn: DurableObjectTransaction,
   loop: string,
   stage: string,
   transition: Omit<Notice, "id">,
   sequence: number,
   idle: boolean
-) {
+) => {
+  const writes: Promise<void>[] = [];
   for (const reaction of factoryConfig.loops[loop]?.reactions ?? []) {
     if (reaction.to !== transition.to) {
       continue;
     }
     const id = `${stage}:${transition.ticketKey}:${sequence}:${reaction.name}`;
-    await txn.put(prefix + id, {
-      loop,
-      name: reaction.name,
-      notice: { ...transition, id },
-      attempts: 0,
-      due: Date.now(),
-    } satisfies Pending);
-    if (idle) {
-      await txn.setAlarm(Date.now());
-    }
+    writes.push(
+      txn.put(prefix + id, {
+        loop,
+        name: reaction.name,
+        notice: { ...transition, id },
+        attempts: 0,
+        due: Date.now(),
+      } satisfies Pending)
+    );
   }
-}
+  await Promise.all(writes);
+  if (idle && writes.length) {
+    await txn.setAlarm(Date.now());
+  }
+};
 
 // Allow a killed Worker to redeliver by id. A failed notification never changes the
 // command retry count, the ticket's budget or the release observation deadline.
-export async function dispatchReactions(
+export const dispatchReactions = async (
   ctx: DurableObjectState,
   env: FactoryWorkerEnv,
   idle: boolean
-) {
+) => {
   const now = Date.now();
   const batch = await ctx.storage.transaction(async (txn) => {
     const ready: Pending[] = [];
     const pending = await txn.list<Pending>({ prefix });
     let next = Infinity;
+    const writes: Promise<void>[] = [];
     for (const [key, item] of pending) {
       if (item.due <= now) {
-        item.attempts++;
+        item.attempts += 1;
         item.due = now + 10_000 * 2 ** (item.attempts - 1);
-        await txn.put(key, item);
+        writes.push(txn.put(key, item));
         ready.push(item);
       }
       next = Math.min(next, item.due);
     }
+    await Promise.all(writes);
     // Busy tickets already have a command alarm. Never speed up retries to send a notification.
     if (idle && next < ((await txn.getAlarm()) ?? Infinity)) {
       await txn.setAlarm(next);
@@ -77,13 +82,13 @@ export async function dispatchReactions(
   for (const item of batch) {
     ctx.waitUntil(deliver(ctx.storage, env, item));
   }
-}
+};
 
-async function deliver(
+const deliver = async (
   storage: DurableObjectStorage,
   env: FactoryWorkerEnv,
   item: Pending
-) {
+) => {
   const reaction = factoryConfig.loops[item.loop]?.reactions?.find(
     (r) => r.name === item.name && r.to === item.notice.to
   );
@@ -106,4 +111,4 @@ async function deliver(
     }
   }
   await storage.delete(prefix + item.notice.id);
-}
+};

@@ -1,21 +1,24 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
+
+import { z } from "zod";
 
 // Creates the factory's GitHub App from a manifest: serves one local page with a button that
 // sends you to GitHub with everything filled in, then saves the App's id and private key in
 // ~/.config/coding-factory/github-app.json (readable only by you) and sends you on to install it.
 //
-//   node scripts/create-github-app.mjs <repo, such as getsentry/coding-factory-fixture>
+//   node scripts/create-github-app.ts <repo, such as getsentry/coding-factory-fixture>
 import { githubManifest } from "../src/core/github-manifest.ts";
 
-const repo = process.argv[2];
-if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) {
-  throw new Error("usage: node scripts/create-github-app.mjs <owner>/<repo>");
+const repo = process.argv[2] ?? "";
+if (!/^[\w.-]+\/[\w.-]+$/u.test(repo)) {
+  throw new Error("usage: node scripts/create-github-app.ts <owner>/<repo>");
 }
-const out = join(homedir(), ".config/coding-factory/github-app.json");
+const out = path.join(homedir(), ".config/coding-factory/github-app.json");
 if (existsSync(out)) {
   throw new Error(`${out} already exists; move it away to make another App`);
 }
@@ -23,15 +26,13 @@ const port = Number(process.env.PORT ?? 47_831);
 const origin = `http://127.0.0.1:${port}`;
 const state = randomBytes(24).toString("hex");
 
-const target = await fetch(`https://api.github.com/repos/${repo}`).then(
-  (response) => {
-    if (!response.ok) {
-      throw new Error(`GitHub repo ${repo}: HTTP ${response.status}`);
-    }
-    return response.json();
-  }
-);
-
+const repoResponse = await fetch(`https://api.github.com/repos/${repo}`);
+if (!repoResponse.ok) {
+  throw new Error(`GitHub repo ${repo}: HTTP ${repoResponse.status}`);
+}
+const target = z
+  .object({ id: z.number(), owner: z.object({ id: z.number() }) })
+  .parse(await repoResponse.json());
 const manifest = {
   ...githubManifest("https://factory.sentry.new", "/created"),
   redirect_url: `${origin}/created`,
@@ -39,39 +40,44 @@ const manifest = {
   url: "https://github.com/getsentry/sentry-agent-tracing-examples",
 };
 
-const escape = (text) =>
-  text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const escapeHtml = (text: string) =>
+  text.replaceAll(/[&<>"']/gu, (char) => `&#${char.codePointAt(0) ?? 0};`);
 const page = (
-  body
+  body: string
 ) => `<!doctype html><meta charset="utf-8"><title>Coding factory: GitHub App</title>
 <style>body{font:17px/1.5 system-ui;max-width:36rem;margin:12vh auto;padding:0 1rem}button{font:inherit;font-weight:600;padding:.6rem 1.2rem;border:0;border-radius:8px;background:#1f883d;color:#fff;cursor:pointer}</style>${body}`;
 
-createServer(async (request, response) => {
-  const url = new URL(request.url, origin);
-  const send = (status, body) =>
+const handle = async (request: IncomingMessage, response: ServerResponse) => {
+  const url = new URL(request.url ?? "/", origin);
+  const send = (status: number, body: string) => {
     response.writeHead(status, { "content-type": "text/html" }).end(page(body));
+  };
   if (
     request.headers.host !== `127.0.0.1:${port}` ||
     request.method !== "GET"
   ) {
-    return send(404, "<p>Not found</p>");
+    send(404, "<p>Not found</p>");
+    return;
   }
   if (url.pathname === "/") {
-    return send(
+    send(
       200,
       `<h1>Create the factory's GitHub App</h1>
-<p>It will be able to push code and open pull requests, and read checks, only on <b>${escape(repo)}</b>.</p>
-<ol><li>Click the button, then <b>Create GitHub App</b> on GitHub.</li><li>On the next page, check that only <b>${escape(repo)}</b> is selected, then click <b>Install</b>.</li></ol>
-<form method="post" action="https://github.com/settings/apps/new?state=${state}"><input type="hidden" name="manifest" value="${escape(JSON.stringify(manifest))}"><button>Continue to GitHub</button></form>`
+<p>It will be able to push code and open pull requests, and read checks, only on <b>${escapeHtml(repo)}</b>.</p>
+<ol><li>Click the button, then <b>Create GitHub App</b> on GitHub.</li><li>On the next page, check that only <b>${escapeHtml(repo)}</b> is selected, then click <b>Install</b>.</li></ol>
+<form method="post" action="https://github.com/settings/apps/new?state=${state}"><input type="hidden" name="manifest" value="${escapeHtml(JSON.stringify(manifest))}"><button>Continue to GitHub</button></form>`
     );
+    return;
   }
-  const given = Buffer.from(url.searchParams.get("state") ?? "");
+  const encoder = new TextEncoder();
+  const given = encoder.encode(url.searchParams.get("state") ?? "");
   if (
     url.pathname !== "/created" ||
     given.length !== state.length ||
-    !timingSafeEqual(given, Buffer.from(state))
+    !timingSafeEqual(given, encoder.encode(state))
   ) {
-    return send(404, "<p>Not found</p>");
+    send(404, "<p>Not found</p>");
+    return;
   }
   const code = url.searchParams.get("code") ?? "";
   const created = await fetch(
@@ -82,13 +88,16 @@ createServer(async (request, response) => {
     }
   );
   if (!created.ok) {
-    return send(
+    send(
       502,
       `<p>GitHub answered HTTP ${created.status}. Go back and try again.</p>`
     );
+    return;
   }
-  const app = await created.json();
-  mkdirSync(dirname(out), { recursive: true });
+  const app = z
+    .object({ id: z.number(), slug: z.string(), pem: z.string() })
+    .parse(await created.json());
+  mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(
     out,
     JSON.stringify({
@@ -106,5 +115,12 @@ createServer(async (request, response) => {
   install.searchParams.append("repository_ids[]", String(target.id));
   response.writeHead(302, { location: install.href }).end();
   // The App exists and its key is saved; nothing is left to serve.
-  setTimeout(() => process.exit(0), 1000);
-}).listen(port, "127.0.0.1", () => console.log(`open ${origin}`));
+  setTimeout(() => {
+    process.exit(0);
+  }, 1000);
+};
+createServer((request, response) => {
+  void handle(request, response);
+}).listen(port, "127.0.0.1", () => {
+  console.log(`open ${origin}`);
+});

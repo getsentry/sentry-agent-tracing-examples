@@ -5,14 +5,15 @@ import type {
   FactoryStage,
   TicketKey,
 } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 
 /** Formats a deterministic idempotent command id: "<ticketKey>:a<attempt>:<name>:<round>". */
-export function formatTicketCommandId(
+export const formatTicketCommandId = (
   ticketKey: TicketKey,
   attempt: number,
   name: string,
   round: number
-): CommandId {
+): CommandId => {
   if (!Number.isSafeInteger(attempt) || attempt < 0) {
     throw new Error(`Invalid attempt number for command id: ${attempt}`);
   }
@@ -26,15 +27,15 @@ export function formatTicketCommandId(
     );
   }
   return asCommandId(`${ticketKey}:a${attempt}:${trimmedName}:${round}`);
-}
+};
 
 /** Formats a deterministic Capacity request id scoped to ticket, attempt, kind, and sequence. */
-export function formatCapacityRequestId(
+export const formatCapacityRequestId = (
   ticketKey: TicketKey,
   attempt: number,
   kind: "triage" | "slot_and_spend" | "spend" | "slot",
   sequence: number
-): CapacityRequestId {
+): CapacityRequestId => {
   if (!Number.isSafeInteger(attempt) || attempt < 0) {
     throw new Error(
       `Invalid attempt number for capacity request id: ${attempt}`
@@ -48,47 +49,50 @@ export function formatCapacityRequestId(
   return asCapacityRequestId(
     `${ticketKey}:a${attempt}:capacity_${kind}:${sequence}`
   );
-}
+};
 
 /** Formats a deterministic money-settlement command id for Capacity acknowledgements. */
-export function formatMoneyCommandId(
+export const formatMoneyCommandId = (
   targetId: string,
   action: "settle" | "release" | "collect" | "cancel" | "release_slot"
-): CommandId {
-  return asCommandId(`${targetId}:${action}`);
-}
+): CommandId => asCommandId(`${targetId}:${action}`);
 
 /** Maps a ticket key and stage to its git branch name, keeping a source namespace as a path component. */
-export function ticketKeyToBranchName(
+export const ticketKeyToBranchName = (
   stage: FactoryStage,
   ticketKey: TicketKey
-): string {
+): string => {
   const safeKey = ticketKey.replace(":", "/");
   if (stage === "prod") {
     return `factory/${safeKey}`;
   }
   return `factory-preview/${stage}/${safeKey}`;
-}
+};
 
-const PROD_BRANCH_PATTERN = /^factory\/((?:[a-z][a-z0-9-]*\/)?[\w-]+)$/;
+const PROD_BRANCH_PATTERN =
+  /^factory\/(?<ticket>(?:[a-z][a-z0-9-]*\/)?[\w-]+)$/u;
 const PREVIEW_BRANCH_PATTERN =
-  /^factory-preview\/(pr-\d+)\/((?:[a-z][a-z0-9-]*\/)?[\w-]+)$/;
+  /^factory-preview\/(?<stage>pr-\d+)\/(?<ticket>(?:[a-z][a-z0-9-]*\/)?[\w-]+)$/u;
 
 /** Extracts the target stage and original ticket key from a factory branch name, or null if unrelated. */
-export function parseFactoryBranchName(
+export const parseFactoryBranchName = (
   branch: string
-): { readonly stage: FactoryStage; readonly branchKey: string } | null {
-  const prodMatch = PROD_BRANCH_PATTERN.exec(branch);
-  if (prodMatch && prodMatch[1]) {
-    return { stage: "prod", branchKey: prodMatch[1].replace("/", ":") };
+): { readonly stage: FactoryStage; readonly branchKey: string } | null => {
+  const prodMatch = PROD_BRANCH_PATTERN.exec(branch)?.groups;
+  if (prodMatch && hasText(prodMatch.ticket)) {
+    return { stage: "prod", branchKey: prodMatch.ticket.replace("/", ":") };
   }
-  const previewMatch = PREVIEW_BRANCH_PATTERN.exec(branch);
-  if (previewMatch && previewMatch[1] && previewMatch[2]) {
-    const prNumber = Number(previewMatch[1].slice(3));
+  const previewMatch = PREVIEW_BRANCH_PATTERN.exec(branch)?.groups;
+  if (
+    previewMatch &&
+    hasText(previewMatch.stage) &&
+    hasText(previewMatch.ticket)
+  ) {
+    const prNumber = Number(previewMatch.stage.slice(3));
     return {
       stage: `pr-${prNumber}`,
-      branchKey: previewMatch[2].replace("/", ":"),
+      branchKey: previewMatch.ticket.replace("/", ":"),
     };
   }
   return null;
-}
+};

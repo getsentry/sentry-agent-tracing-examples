@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,6 +7,7 @@ import {
   asUsdMicros,
 } from "../core/factory-types.ts";
 import type { UsdMicros } from "../core/factory-types.ts";
+import { required } from "../testing/required.ts";
 import { capacityMachine, createCapacityState } from "./capacity-machine.ts";
 import type {
   CapacityEvent,
@@ -68,26 +69,26 @@ const capacityOpArbitrary: fc.Arbitrary<CapacityOpSpec> = fc.oneof(
 );
 
 /** Independent oracle checking eligibility solely from limits, active slots, and committed spend. */
-function independentEligible(
+const independentEligible = (
   activeSlotCount: number,
   reviewSlots: number,
   spentTodayMicros: number,
   openReservationsMicros: number,
   dailySpendMicros: number,
   request: CapacityRequest
-): boolean {
+): boolean => {
   const slotFits = !request.needsSlot || activeSlotCount + 1 <= reviewSlots;
   const spendFits =
     request.estimatedMicros === 0 ||
     spentTodayMicros + openReservationsMicros + request.estimatedMicros <=
       dailySpendMicros;
   return slotFits && spendFits;
-}
+};
 
-function buildCapacityEvent(
+const buildCapacityEvent = (
   op: CapacityOpSpec,
   requestsById: Map<string, CapacityRequest>
-): CapacityEvent {
+): CapacityEvent => {
   const idx = op.kind === "day_rollover" ? 0 : op.idIndex;
   const requestId = asCapacityRequestId(`TICKET-${idx}:a1:req:${idx}`);
 
@@ -100,7 +101,7 @@ function buildCapacityEvent(
       const needsSlot = op.requestKind !== "spend";
       const estimatedMicros =
         op.requestKind === "slot"
-          ? (0 as UsdMicros)
+          ? asUsdMicros(0)
           : asUsdMicros(op.estimatedMicros);
       const created: CapacityRequest = {
         requestId,
@@ -133,16 +134,19 @@ function buildCapacityEvent(
         dayKey: `2026-12-${String(6 + op.dayOffset).padStart(2, "0")}`,
       };
     }
+    default: {
+      throw new Error("Unexpected capacity operation");
+    }
   }
-}
+};
 
-function independentOpenReservationsSum(state: CapacityState): UsdMicros {
+const independentOpenReservationsSum = (state: CapacityState): UsdMicros => {
   let total = 0;
   for (const reservation of Object.values(state.openReservations)) {
     total += reservation.estimatedMicros;
   }
   return asUsdMicros(total);
-}
+};
 
 describe("Test 5: Capacity invariants (PRD section 16)", () => {
   it("never exceeds reviewSlots or dailySpend at grant time and avoids head-of-line blocking", () => {
@@ -167,7 +171,7 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
             ).length;
             const prevOpenTotal = independentOpenReservationsSum(prevState);
 
-            const isFreshEligibleRequest =
+            const isFreshEligibleRequest = () =>
               event.kind === "request" &&
               !prevState.cancelledRequestIds[event.request.requestId] &&
               !prevState.activeGrants[event.request.requestId] &&
@@ -191,7 +195,7 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
             );
 
             // 1. Fresh request that independently fits MUST actually be granted (cannot refuse everything).
-            if (isFreshEligibleRequest && event.kind === "request") {
+            if (isFreshEligibleRequest() && event.kind === "request") {
               expect(
                 commands.some(
                   (c) => c.grant.requestId === event.request.requestId
@@ -207,34 +211,21 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
             // 3. Every newly minted paid grant keeps spentToday + openReservations <= dailySpend.
             let runningOpenMicros = prevOpenTotal;
             if (
-              event.kind === "settle" &&
+              (event.kind === "settle" ||
+                event.kind === "release_reservation" ||
+                event.kind === "cancel") &&
               prevState.openReservations[event.requestId]
             ) {
               runningOpenMicros = asUsdMicros(
                 runningOpenMicros -
-                  prevState.openReservations[event.requestId]!.estimatedMicros
-              );
-            } else if (
-              event.kind === "release_reservation" &&
-              prevState.openReservations[event.requestId]
-            ) {
-              runningOpenMicros = asUsdMicros(
-                runningOpenMicros -
-                  prevState.openReservations[event.requestId]!.estimatedMicros
-              );
-            } else if (
-              event.kind === "cancel" &&
-              prevState.openReservations[event.requestId]
-            ) {
-              runningOpenMicros = asUsdMicros(
-                runningOpenMicros -
-                  prevState.openReservations[event.requestId]!.estimatedMicros
+                  required(prevState.openReservations[event.requestId])
+                    .estimatedMicros
               );
             }
 
             const baseSpentToday = next.spentTodayMicros;
             for (const cmd of commands) {
-              const grant = cmd.grant;
+              const { grant } = cmd;
               const isNewGrant = !prevState.activeGrants[grant.requestId];
               const spec = requestsById.get(grant.requestId);
               if (spec && spec.needsSlot && spec.estimatedMicros > 0) {
