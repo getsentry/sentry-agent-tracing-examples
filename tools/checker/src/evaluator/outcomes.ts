@@ -114,7 +114,7 @@ function measure(
   results.set("conversation-boundary", {
     status: !split && distinct && conversations.every(Boolean) && ai.every(s =>
       lookup(s).data["gen_ai.conversation.id"] === s.data["gen_ai.conversation.id"]) ? "pass" : "gap",
-    detail: `${distinct} conversation IDs${split ? ", split within a trace" : ", compared with the IDs sent"}`,
+    detail: `${distinct} conversation ID${distinct === 1 ? "" : "s"}${split ? ", split within a trace" : ", compared with the IDs sent"}`,
   });
   return results;
 }
@@ -140,6 +140,10 @@ export function attachOutcomes(
     const entries = ledger.filter(e => e.checks.includes(check.id));
     check.app = entries.filter(e => e.status === "app-choice").map(e => e.id);
     check.workarounds = entries.filter(e => e.status === "worked-around").map(e => e.id);
+    if (check.id === "live-sentry-readback" || check.id === "server-scrubbing") {
+      check.hostedOnly = true;
+      continue;
+    }
     if (check.status === "skipped") continue;
     const result = measured?.get(check.id);
     if (result) {

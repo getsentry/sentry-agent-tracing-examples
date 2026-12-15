@@ -18,6 +18,7 @@ export interface CheckResult {
   app?: string[];
   workarounds?: string[];
   hosted?: HostedOutcome;
+  hostedOnly?: boolean;
   detail: string;
   spanIds: string[];
   /** On a fail: the attributes or signals the check found missing, for `missing:` on expected-failures. */

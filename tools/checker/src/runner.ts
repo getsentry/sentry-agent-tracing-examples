@@ -93,7 +93,7 @@ function formatResultsTable(evalResult: ScenarioEvaluation): string {
       : c.status;
     const spansPart =
       c.spanIds.length > 0 ? `[${c.spanIds.slice(0, 4).join(",")}${c.spanIds.length > 4 ? ",..." : ""}] ` : "";
-    if (c.id === "live-sentry-readback") return `| ${c.id} | ${c.level} | — | ${statusLabel} | — | ${c.detail} |`;
+    if (c.hostedOnly) return `| ${c.id} | ${c.level} | — | ${statusLabel} | ${applicationCode(c)} | ${c.detail} |`;
     const hosted = c.hosted ? `${c.hosted.status} (${c.hosted.detail})` : "Not checked";
     return `| ${c.id} | ${c.level} | ${statusLabel} | ${hosted} | ${applicationCode(c)} | ${spansPart}${c.detail} |`;
   });

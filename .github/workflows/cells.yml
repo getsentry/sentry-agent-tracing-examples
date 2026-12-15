@@ -306,11 +306,11 @@ jobs:
             );
           }
           const rows = summary.scenarios.flatMap(s => s.checks
-            .filter(c => c.status !== "skipped" && (c.hosted || c.expectedFailure || c.workarounds?.length))
+            .filter(c => c.status !== "skipped" && (c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length))
             .map(c => {
               const code = [...(c.workarounds ?? []).map(id => "Workaround " + id), ...(c.app ?? []).map(id => "App choice " + id)];
-              const hosted = c.hosted ? c.hosted.status + " (" + c.hosted.detail + ")" : "Not checked";
-              const sdk = c.expectedFailure && c.status === "fail" ? "Expected omission" : c.status;
+              const hosted = c.hostedOnly ? c.status : c.hosted ? c.hosted.status + " (" + c.hosted.detail + ")" : "Not checked";
+              const sdk = c.hostedOnly ? "—" : c.expectedFailure && c.status === "fail" ? "Expected omission" : c.status;
               return `| ${s.scenario} | ${c.id} | ${sdk} | ${hosted} | ${code.join(", ") || "No extra code listed"} |`;
             }));
           if (rows.length) {
