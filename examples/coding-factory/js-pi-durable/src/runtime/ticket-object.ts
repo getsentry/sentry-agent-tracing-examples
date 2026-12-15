@@ -12,7 +12,7 @@ import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import { decide, type TicketInput } from "../machines/ticket-history.ts";
-import { dispatchReactions, enqueueReactions } from "./reactions.ts";
+import { dispatchReactions, enqueueReactions, reactionState } from "./reactions.ts";
 import { appendDecision, RECORD_KEY, replayHistory } from "./ticket-journal.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
@@ -408,9 +408,11 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           verification = watchRelease(sha, Number.isFinite(mergedAt) ? mergedAt : entry.at);
           if (!step.record.pendingCommands.length) await txn.setAlarm(verification.nextCheck!);
         }
-        if (transition && saved.loop) {
+        const from = reactionState(step.before.state);
+        const to = reactionState(step.record.state);
+        if (from !== to && saved.loop) {
           await enqueueReactions(txn, saved.loop, stageOf(this.env), {
-            ticketKey: this.#key(), from: transition.from, to: transition.to, attempt: entry.attempt,
+            ticketKey: this.#key(), from, to, attempt: entry.attempt,
             repo: step.record.state.targetRepo, prNumber: step.record.state.prNumber,
           }, count, !step.record.pendingCommands.length);
         }

@@ -51,12 +51,15 @@ export interface ForgePullRequestSnapshot {
 
 /** A failed call to a forge: `retryable` may pass later; `needs_you` won't until a person acts. */
 export class ForgeCallError extends Error {
-  constructor(
-    readonly retry: "retryable" | "needs_you",
-    readonly reason: string,
-    readonly status?: number,
-  ) {
+  readonly retry: "retryable" | "needs_you";
+  readonly reason: string;
+  readonly status?: number;
+
+  constructor(retry: "retryable" | "needs_you", reason: string, status?: number) {
     super(reason);
+    this.retry = retry;
+    this.reason = reason;
+    this.status = status;
     this.name = "ForgeCallError";
   }
 }

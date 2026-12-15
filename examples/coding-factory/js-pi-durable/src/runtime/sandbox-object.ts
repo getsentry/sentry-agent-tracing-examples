@@ -73,9 +73,10 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     if (!/^[0-9a-f]{40}$/.test(commitSha)) throw new Error("Invalid patch commit");
     const result = await this[sandboxExec](["bash", "-o", "pipefail", "-c",
       `git -C ${REPO_DIR} diff --no-ext-diff --no-textconv origin/HEAD...${commitSha} | head -c 262145`]);
-    if (result.exitCode !== 0 || new TextEncoder().encode(result.output).length > 262144) {
-      throw new Error("Could not read the proposed patch within 256 KiB");
+    if (new TextEncoder().encode(result.output).length > 262144) {
+      throw new Error("The proposed patch exceeds 256 KiB");
     }
+    if (result.exitCode !== 0) throw new Error("Could not read the proposed commit from the sandbox");
     return result.output;
   }
 

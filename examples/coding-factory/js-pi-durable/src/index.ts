@@ -1,4 +1,3 @@
-export * from "./core/extensions.ts";
 export * from "./core/factory-config.ts";
 export * from "./core/factory-env.ts";
 export * from "./core/factory-types.ts";

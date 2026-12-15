@@ -1,4 +1,5 @@
 import type { ExtensionContext, TransitionNotice } from "../core/extensions.ts";
+import type { TicketState } from "../machines/ticket-machine.ts";
 import { extensionContext, factoryConfig } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
@@ -12,6 +13,12 @@ interface Pending {
 }
 
 const prefix = "reaction:";
+
+// The machine queues open_pr on entry into pr_open. Notify only once the forge
+// confirms the draft, so a failed create cannot announce a nonexistent PR.
+export function reactionState(state: TicketState) {
+  return state.kind === "pr_open" && !state.hasOpenPr ? "fixing" : state.kind;
+}
 
 /** Save only public identifiers in the same transaction as the transition. */
 export async function enqueueReactions(

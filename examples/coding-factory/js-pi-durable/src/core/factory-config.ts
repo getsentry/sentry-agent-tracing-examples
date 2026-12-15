@@ -93,7 +93,7 @@ export function cloudflareSandbox(): CloudflareSandboxConfig {
 
 /** Top-level factory configuration authored in factory.config.ts. */
 export interface FactoryConfig {
-  /** The Sentry organization every loop's projects live in, and where the factory reports. */
+  /** The Sentry organization for built-in sources, sign-in and factory telemetry. */
   readonly sentryOrg: string;
   readonly provider: ModelProviderConfig;
   readonly extensionSecrets?: readonly string[];
@@ -165,7 +165,8 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
     throw new Error("Invalid factory config: at least one loop must be configured");
   }
   const routes = new Set(["sentry", "github"]);
-  const names = (items: readonly { name: string }[], used = new Set<string>()) => {
+  const forges = new Set<LoopConfig["forge"]>();
+  const checkNames = (items: readonly { name: string }[], used = new Set<string>()) => {
     for (const { name } of items) {
       if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || used.has(name)) {
         throw new Error(`Invalid or duplicate factory extension name: ${name}`);
@@ -173,19 +174,23 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
       used.add(name);
     }
   };
-  names(config.tools ?? [], new Set(["read", "bash", "edit", "write", "grep", "find", "ls",
+  checkNames(config.tools ?? [], new Set(["read", "bash", "edit", "write", "grep", "find", "ls",
     "submit_fix", "submit_review", "submit_triage"]));
   for (const name of config.extensionSecrets ?? []) {
     if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid extension secret name: ${name}`);
   }
   for (const loop of Object.values(config.loops)) {
-    names(loop.afterFix ?? []);
-    names(loop.reactions ?? []);
+    checkNames(loop.afterFix ?? []);
+    checkNames(loop.reactions ?? []);
     for (const adapter of [loop.source, loop.forge]) {
       if (adapter.kind !== "custom") continue;
-      names([adapter], routes);
-      if (adapter.name.includes("_")) throw new Error(`Invalid webhook route: ${adapter.name}`);
+      if (adapter === loop.forge && forges.has(adapter)) continue;
+      if (!/^[a-z][a-z0-9-]{0,63}$/.test(adapter.name) || routes.has(adapter.name)) {
+        throw new Error(`Choose a unique webhook route for each source and forge. Cannot register "${adapter.name}".`);
+      }
+      routes.add(adapter.name);
     }
+    forges.add(loop.forge);
     if (loop.forge.kind === "custom" && loop.runner.kind !== "custom") {
       throw new Error("A custom forge needs a runner that can check out its repositories.");
     }

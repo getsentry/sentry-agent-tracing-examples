@@ -63,10 +63,13 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
     expect(pushes).toEqual([]);
     expect(await (await instance.dispatchFetch(base + "/resume")).json()).toBe(true);
     const draft = await settled("pr_open");
+    const operations = await (await instance.dispatchFetch(base + "/operations")).json();
+    expect(operations).toHaveLength(2);
     expect(draft.spendMicros).toBe(20_000);
     expect(pushes).toEqual(["c".repeat(40)]);
     expect(drafts).toEqual(["factory/linear/ENG-12"]);
     await vi.waitUntil(() => notifications.length === 1);
+    expect(JSON.parse(notifications[0]!).prNumber).toBe(7);
     await instance.dispatchFetch(base + "/api/webhooks/test-forge", { method: "POST", body: drafts[0] });
     expect((await settled("merged")).ticketKey).toBe("linear:ENG-12");
     await vi.waitUntil(() => notifications.length === 2, { timeout: 15_000 });

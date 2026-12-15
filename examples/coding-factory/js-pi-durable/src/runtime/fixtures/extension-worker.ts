@@ -13,6 +13,7 @@ export { CapacityObject, TicketObject } from "../../worker.ts";
 const repo = "example/catalog";
 const key = "linear:ENG-12";
 const clean = "c".repeat(40);
+const commits = new Map<string, string>();
 const charged = {
   status: "done", costMicros: asUsdMicros(5_000),
 } as const;
@@ -30,8 +31,10 @@ const runtime = defineAgentRuntime(() => ({
   },
   fixer: {
     ...lifecycle,
-    async start({ prompt }) {
-      const commitSha = prompt.includes("use the keychain") ? clean : "b".repeat(40);
+    async start({ commandId, prompt }) {
+      // Like pi, return the original result if this operation was already submitted.
+      const commitSha = commits.get(commandId) ?? (prompt.includes("use the keychain") ? clean : "b".repeat(40));
+      commits.set(commandId, commitSha);
       return { ...charged, result: { outcome: "change_submitted", summary: "Fixed", testCommand: "test", commitSha } };
     },
   },
@@ -69,8 +72,8 @@ const forge = defineForge({
   }),
 });
 
-const notify = on("pr_open", "announce", async ({ id, signal }) => {
-  const result = await fetch("https://repo.test/notify", { method: "POST", body: id, signal });
+const notify = on("pr_open", "announce", async ({ id, prNumber, signal }) => {
+  const result = await fetch("https://repo.test/notify", { method: "POST", body: JSON.stringify({ id, prNumber }), signal });
   if (!result.ok) throw new Error("Notification unavailable");
 });
 
@@ -86,6 +89,7 @@ export default {
   async fetch(request, env, ctx) {
     const ticket = env.TICKET.getByName(key);
     const path = new URL(request.url).pathname;
+    if (path === "/operations") return Response.json([...commits.keys()]);
     if (path === "/view") return Response.json(await ticket.view());
     if (path === "/resume") return Response.json(await ticket.control({
       ticket: key, revision: (await ticket.view()).revision, action: "resume", hint: "use the keychain",

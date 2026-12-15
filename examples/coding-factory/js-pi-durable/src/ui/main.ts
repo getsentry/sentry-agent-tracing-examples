@@ -348,6 +348,7 @@ function floor(h: H, data: Floor, model: typeof Model.Type, offline: boolean, hi
   const sentry = `https://${data.org}.sentry.io`;
   // sentry-manual-end
   const query = model.search.trim().toLowerCase();
+  const nativeProjects = data.projects.filter((project) => !project.includes("/"));
   const visible = data.tickets
     .filter((t) => (!model.project || t.project === model.project) && (t.key + " " + t.title).toLowerCase().includes(query))
     .sort((a, b) => (b.activity[0]?.at ?? 0) - (a.activity[0]?.at ?? 0));
@@ -373,8 +374,9 @@ function floor(h: H, data: Floor, model: typeof Model.Type, offline: boolean, hi
     weekly(h, data),
     data.total === 0 ? h.section.class("empty").children(
       h.h2("No tickets yet"),
-      h.p("Assign an issue in ", h.b(data.projects.join(", ")), " to ", h.b("#" + data.team), " to start the first run."),
-      external(h, sentry + "/issues/").class("button primary").children("Find an issue", icon(h, "external")),
+      nativeProjects.length ? h.p("Assign an issue in ", h.b(nativeProjects.join(", ")), " to ", h.b("#" + data.team), " to start the first run.")
+        : h.p("Hand off an issue from ", h.b(data.projects.join(", ")), " to start the first run."),
+      nativeProjects.length > 0 && external(h, sentry + "/issues/").class("button primary").children("Find an issue", icon(h, "external")),
     ) : visible.length === 0 ? h.p.class("empty").children(data.pages > 1 ? "No matching tickets on this page" : "No matching tickets") :
       h.div.class("lanes").children(lanes.map((title) => {
         const rows = visible.filter((t) => lane(t) === title);
