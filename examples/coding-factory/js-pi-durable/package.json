@@ -6,7 +6,7 @@
     "build": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
-    "lint": "node scripts/lint.ts && oxfmt --check .",
+    "lint": "node scripts/lint.ts && pnpm run format:check",
     "lint:prune": "node scripts/lint.ts --prune",
     "lint:strict": "oxlint",
     "scenario": "node scenarios/run.ts",
