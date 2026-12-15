@@ -109,7 +109,7 @@
 
 - id: monitor-evidence
   what: Plans project monitors, resolves hand-off detectors and signed metric alerts, and reads trigger evidence and trends from Explore.
-  why: The factory links monitor incidents to tickets and the projects where agents investigate them. The conversation check covers the ticket identity. The separate Alchemy lifecycle test covers setup, drift and release.
+  why: The factory links monitor incidents to tickets and the projects where agents investigate them. The conversation check covers the ticket identity. The Alchemy lifecycle test covers creation, name collisions, drift and deletion.
   class: app
   owner: this-repo
   status: app-choice

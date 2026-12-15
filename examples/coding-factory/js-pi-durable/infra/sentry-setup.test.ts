@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test("production monitors detect drift, retain adopted monitors and delete only their own", async () => {
+test("the production stack refuses existing monitors and checks for drift before edits or deletion", async () => {
   vi.stubEnv("SENTRY_AUTH_TOKEN", "test");
   const state = inMemoryState();
   const apply = (settings: Setup, stage = "prod") =>
@@ -119,14 +119,6 @@ test("production monitors detect drift, retain adopted monitors and delete only 
   );
   monitors = [recorded];
   await expect(apply(settings)).rejects.toThrow("already exists");
-  const adopted = {
-    Connections: { ...settings.Connections, adopt: true, remoteId: "78" },
-  } satisfies Setup;
-  monitors = [{ ...recorded, enabled: false }];
-  await expect(apply(adopted)).rejects.toThrow("Sentry differs");
-  monitors = [recorded];
-  await apply(adopted);
-  await expect(apply({})).resolves.toMatchObject({ orphaned: 1 });
   expect(writes).toEqual([]);
 
   monitors = [];
@@ -136,6 +128,7 @@ test("production monitors detect drift, retain adopted monitors and delete only 
   settings.Connections.settings.threshold = 20;
   monitors = [{ ...recorded, enabled: false }];
   await expect(apply(settings)).rejects.toThrow("Sentry differs");
+  await expect(apply({})).rejects.toThrow("Sentry differs");
   expect(writes).toHaveLength(1);
   monitors = [recorded];
   await apply(settings);

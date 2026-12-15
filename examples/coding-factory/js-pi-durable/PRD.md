@@ -892,10 +892,10 @@ Each step stops for your review before the next.
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.
 7. **Your Sentry setup as code.** Monitors as Alchemy
-   resources in [their own stack](sentry.run.ts) on `prod` only. Adoption
-   requires `adopt: true`, the Sentry ID and matching settings. The plan checks
+   resources in [their own stack](sentry.run.ts) on `prod` only. The stack manages
+   only monitors it creates. An existing name stops the plan. The plan checks
    live settings against the last deployment before accepting a proposed edit.
-   Removing an adopted entry releases it without deletion. Loop 1 can propose
+   Removing a declaration deletes the monitor after the same check. Loop 1 can propose
    threshold changes by PR. [Plan and apply](README.md#manage-production-monitors)
    separately from the Worker.
 8. **The eval fixture.** The strip script and test 8. The evals-repo PR only

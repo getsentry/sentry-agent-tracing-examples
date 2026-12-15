@@ -19,11 +19,7 @@ const monitor = z.strictObject({
   threshold: z.number(),
   extrapolationMode: z.enum(["unknown", "client_and_server_weighted"]),
 });
-const target = z.object({ projectId: id, settings: monitor });
-const declaration = z.discriminatedUnion("adopt", [
-  target.extend({ adopt: z.literal(true), remoteId: id }).strict(),
-  target.extend({ adopt: z.literal(false).optional() }).strict(),
-]);
+const declaration = z.strictObject({ projectId: id, settings: monitor });
 export type Declaration = z.infer<typeof declaration>;
 export const props = z.object({
   org: z.string().regex(/^[\w-]+$/u),
@@ -155,17 +151,13 @@ export const check = (
         )
       );
 
-export const discover = (p: Props) =>
-  Effect.gen(function* findExisting() {
+export const requireUnusedName = (p: Props) =>
+  Effect.gen(function* checkName() {
     const live = yield* lookup(p);
-    if (p.resource.adopt === true) {
-      yield* check(p, p.resource.remoteId, live);
-      return { id: p.resource.remoteId, created: false };
-    }
     if (live) {
       return yield* problem(
         p,
-        `already exists. To adopt it, match its settings and set adopt: true, remoteId: "${live.id}".`
+        `already exists in Sentry (ID ${live.id}). Choose a different name or reference the existing monitor in the hand-off.`
       );
     }
     return live;

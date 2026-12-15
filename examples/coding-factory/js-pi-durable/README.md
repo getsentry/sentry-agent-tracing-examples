@@ -85,9 +85,9 @@ The optional [Sentry setup stack](sentry.run.ts) manages only declared monitors.
 
 Declare one static high-priority threshold with `gt` or `lt` on a span, log or metric query. To list existing monitors and IDs, run `sentry api '/organizations/sentry-developer-experience/detectors/?project=4512575495143424'`.
 
-- **Adopt** an existing entry with `adopt: true`, its `remoteId` and matching settings. The global `--adopt` flag alone cannot take ownership. Multiple matches stop the plan.
-- **Resolve drift** by checking the reported ID against the last deployment. A missing resource, a changed ID or an edit in Sentry blocks a new change. Restore the previous settings before applying a reviewed change. To keep an outside edit to an adopted entry, remove its declaration, deploy the release, then adopt the current settings in a new plan.
-- **Remove** a declaration to release an adopted entry unchanged. Alchemy labels the release `orphaned`. Removal deletes a resource this stack created. Remove any hand-off references before deleting a monitor.
+- **Existing monitors stay in Sentry.** Reference them by name in the [hand-off](#hand-off-a-span-log-or-metric-monitor). A name collision stops the plan, even with `--adopt`.
+- **Check the reported ID** if someone changed a monitor in Sentry. A missing, replaced or edited monitor blocks updates and deletion. Restore the last deployed settings before applying a reviewed change.
+- **Removing a declaration deletes the monitor** this stack created. Remove its hand-off references first.
 
 Deploying the Worker never applies this stack. To send the new monitor's issues to the factory, [configure the hand-off](#hand-off-a-span-log-or-metric-monitor) after the monitor exists. The default remains Issue Stream.
 

@@ -9,16 +9,16 @@ import { z } from "zod";
 
 import {
   check,
-  discover,
   identity,
   lookup,
   props,
   remove,
+  requireUnusedName,
   write,
 } from "./sentry-settings.ts";
 import type { Declaration, Props } from "./sentry-settings.ts";
 
-const outputSchema = z.object({ id: z.string(), created: z.boolean() });
+const outputSchema = z.object({ id: z.string() });
 type Output = z.infer<typeof outputSchema>;
 type MonitorResource = Alchemy.Resource<"Factory.Monitor", Props, Output>;
 const Monitor = Alchemy.Resource<MonitorResource>("Factory.Monitor");
@@ -30,13 +30,13 @@ const lifecycle = {
           Effect.flatMap((live) => check(olds, output.id, live)),
           Effect.as(output)
         )
-      : discover(olds),
+      : requireUnusedName(olds),
   reconcile: ({ news, olds, output }) =>
     Effect.gen(function* reconcileSettings() {
       if (!output || !olds) {
         // A resource may have appeared since the plan. Never PUT over it.
-        const existing = yield* discover(news);
-        return existing ?? { id: yield* write(news), created: true };
+        yield* requireUnusedName(news);
+        return { id: yield* write(news) };
       }
       const current = yield* check(olds, output.id, yield* lookup(olds));
       if (!isDeepStrictEqual(olds, news)) {
@@ -45,10 +45,7 @@ const lifecycle = {
       return output;
     }),
   delete: ({ olds, output }) =>
-    Effect.gen(function* releaseSettings() {
-      if (!output.created) {
-        return;
-      }
+    Effect.gen(function* deleteMonitor() {
       const live = yield* lookup(olds);
       if (live) {
         yield* check(olds, output.id, live);
@@ -59,9 +56,6 @@ const lifecycle = {
 
 const stackName = "CodingFactorySentry";
 export type Setup = Record<string, Declaration>;
-
-const adoptedId = ({ resource }: Props) =>
-  resource.adopt === true ? resource.remoteId : undefined;
 
 const declare = (org: string, settings: Setup) =>
   Effect.gen(function* declareSettings() {
@@ -99,21 +93,15 @@ const declare = (org: string, settings: Setup) =>
           `Keep the existing logical name ${saved.logicalId} for ${identity(old)}`
         );
       }
-      if (
-        next &&
-        (identity(old) !== identity(next) || adoptedId(old) !== adoptedId(next))
-      ) {
+      if (next && identity(old) !== identity(next)) {
         throw new Error(
-          `Cannot change identity or ownership of ${saved.logicalId} in place`
+          `Cannot change identity of ${saved.logicalId} in place`
         );
       }
-      if (next || output.created) {
-        yield* check(old, output.id, yield* lookup(old));
-      }
+      yield* check(old, output.id, yield* lookup(old));
     }
     for (const [key, p] of resources) {
-      const retention = Alchemy.RemovalPolicy.retain(p.resource.adopt === true);
-      yield* Monitor(key, p).pipe(retention);
+      yield* Monitor(key, p);
     }
     return {};
   }).pipe(Effect.orDie);
