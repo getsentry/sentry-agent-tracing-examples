@@ -1,0 +1,25 @@
+call-tools:
+  rules:
+    - id: find-order
+      times: 1
+      match: { tool: getOrder, hasToolResult: false }
+      reply: [{ type: tool_call, name: getOrder, arguments: {} }]
+    - id: track
+      times: 1
+      match: { tool: trackPackage, hasToolResult: true }
+      reply: [{ type: tool_call, name: trackPackage, arguments: {} }]
+    - id: location
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "The package is at the Toronto sorting centre." }]
+
+tool-failure:
+  rules:
+    - id: missing-order
+      times: 1
+      match: { tool: getOrder, hasToolResult: false }
+      reply: [{ type: tool_call, name: getOrder, arguments: {} }]
+    - id: explain
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "I could not find that order." }]

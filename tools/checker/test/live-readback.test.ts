@@ -12,7 +12,7 @@ interface Recording {
   responses: Array<{ dataset: string; query: string; data: Array<Record<string, unknown>> }>;
 }
 
-// The Sentry API answers to the readback of one live chat/js-ai-sdk two-turns run (2026-12-10).
+// Sentry's per-trace responses on Dec 15 for the Dec 10 chat/js-ai-sdk two-turns run.
 function loadRecording(): Recording {
   const file = path.join(checkerFixturesDir(), "live-readback", "chat-js-ai-sdk-two-turns.json");
   return JSON.parse(fs.readFileSync(file, "utf8")) as Recording;
@@ -59,9 +59,10 @@ test("a live trace that becomes searchable after six minutes still passes withou
   assert.equal(readback.ok, true, readback.detail);
 });
 
-test("live readback passes on a recorded Sentry answer and fails when Sentry lost a provider or a span", async () => {
+test("live readback finds all three traces and still fails on a missing provider or span", async () => {
   const passed = await replay(loadRecording());
   assert.equal(passed.ok, true, passed.detail);
+  assert.match(passed.detail, /all 142 captured span\(s\) of 3 AI trace\(s\)/);
 
   const noProvider = loadRecording();
   const modelRow = noProvider.responses.flatMap((r) => r.data).find((row) => "gen_ai.provider.name" in row)!;

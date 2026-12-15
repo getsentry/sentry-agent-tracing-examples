@@ -1,0 +1,21 @@
+row: rag
+column: php
+framework: neuron
+sdk: sentry/sentry
+sentry-project: rag-php-neuron
+agents: [bike-support]
+entry: cli
+baseline: [instrument.php]
+scenarios:
+  answer: { run: php scenario.php answer, turns: 1 }
+  tool-failure: { run: php scenario.php tool-failure, turns: 1 }
+  opted-out: { run: php scenario.php opted-out, turns: 1 }
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
+privacy:
+  - pattern: drop-opted-out
+    off: opted-out
+    on: answer
+    seeded: ["rider-3329"]

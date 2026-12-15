@@ -1,0 +1,29 @@
+row: background
+column: laravel
+framework: laravel-ai-queue
+sdk: sentry/sentry-laravel
+sentry-project: background-laravel-ai-queue
+agents: [StockBriefing]
+entry: queue
+baseline: [config/sentry.php, bootstrap/app.php]
+scenarios:
+  run:
+    run: php scenario.php run
+    turns: 2
+  tool-failure:
+    run: php scenario.php tool-failure
+    turns: 1
+  production:
+    run: php scenario.php production
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: content-only-outside-production
+    off: production
+    on: run
+    seeded: ["night-shift@example.com"]

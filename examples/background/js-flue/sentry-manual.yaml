@@ -3,7 +3,7 @@
   why: "flue run (@flue/cli 2.3.1) ends with process.exit() after disposing instrumentations, and the instrumentation from Sentry.createFlueInstrumentation() (@sentry/node 11.24.0) ends its spans in dispose() but never flushes. Without this, a short review run sent 0 envelopes."
   class: sdk
   owner: sentry-javascript
-  tracking: https://github.com/getsentry/sentry-javascript/issues/27448
+  tracking: https://github.com/getsentry/sentry-javascript/pull/27449
   status: worked-around
   checks: [delivered-before-exit]
   since: 2026-12-10
@@ -23,7 +23,7 @@
   why: "@sentry/node 11.24.0 names a task session's agent span from ctx.agentName and observation.agentName, which are the top-level agent's; the subagent's name (correctness-reviewer, style-reviewer) is only on Flue's task_start observation. agents-named still passes, because review-lead is a declared agent; no contract check catches a subagent reported under its parent's name."
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/flue-agent-names.md
+  tracking: https://github.com/getsentry/sentry-javascript/pull/27453
   status: visible
   checks: [agents-named]
   since: 2026-12-10

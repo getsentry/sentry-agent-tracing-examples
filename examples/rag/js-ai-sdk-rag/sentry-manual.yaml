@@ -1,0 +1,55 @@
+- id: cli-trace
+  what: Starts a trace around the bike shop command.
+  why: A CLI has no incoming request to start the trace.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-14
+
+- id: conversation-id
+  what: Assigns one conversation ID to each CLI session.
+  why: The lookup and the answer belong to the same rider question.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-14
+
+- id: private-notes
+  what: Drops private tool output and the matching message in the next model call.
+  why: A repair note can contain work order details. Keep the question and the answer in Sentry without the retrieved record.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent, content-off-keeps-spans, content-on-elsewhere]
+  since: 2026-12-14
+
+- id: flush-on-exit
+  what: Waits for Sentry to send its last batch.
+  why: A short CLI run can finish before the pending spans leave the process.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [model-calls-complete]
+  since: 2026-12-14
+
+- id: no-agent-name
+  what: Leaves gen_ai.agent.name unset on the agent and its children.
+  why: "@sentry/node 11.27.0 does not read the ToolLoopAgent id in AI SDK 7.1.5."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: visible
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-14
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on the failed tool span.
+  why: "@sentry/node 11.27.0 reports the tool error status and exception but omits the error type."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-14

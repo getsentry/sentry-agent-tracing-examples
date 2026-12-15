@@ -1248,7 +1248,7 @@
  "responses": [
   {
    "dataset": "spans",
-   "query": "id:[9a38ab11ed14bbbc,8000d290e9bc6583,9110b03a93774ff4,a3481a7b0e9dfd59,9c358dde391a1616,a5205b43a520ec9f,8478ca5c63609481,b4d537197e36502c,9d8f4935eced8e36,8536106c61685747,83020e505bc4aa39,b9e01ed7e57e026f,86df6b870f3b1088,becfbe110bcc9b14,b9db21ce9fc3a14f,8b607de07792a78f,85491d38e059a2df,abc797571c54f7b7,b950a7c873ecc0c6,878015f165ede2f4,a1a032819b3c49a6,a954611c9219642e,9a4a77b202560691,b6ffcc26de6ea680,b31bd8c3c3fdba2c,a954b6208ef58817,b28da482f9592698,ab44b8ae8ef6450d,9cb54392c3d8ecea,856d7a5558313170,b368d8dc07866388,99f80fd1c549ff69,b961e8441f4ef06d,a9201323dc3dd91a,877e4bf88afb3324,a75915aa43aa726b,8831526f94b46bc4,ab2b29ec80dcf22e,b381eaf1b3f78acb,89a00a6064c1d8e6,b251642ffedd47be,85be86599be15554,a8b79611d9ce8f20,914063f449a33fd2,94cee979f0441e8b,8b529ce513728146,a9453bae1f840dc2,bdbd6944ade5b212,b21e46d9a35ebe25,90eb5ca558f8e5c8]",
+   "query": "trace:05aeea5a8f1449e88c4c7463e6ad53e2 id:[9a38ab11ed14bbbc,8000d290e9bc6583,9110b03a93774ff4,a3481a7b0e9dfd59,9c358dde391a1616,a5205b43a520ec9f,8478ca5c63609481,b4d537197e36502c,9d8f4935eced8e36,8536106c61685747,83020e505bc4aa39,b9e01ed7e57e026f,86df6b870f3b1088,becfbe110bcc9b14,b9db21ce9fc3a14f,8b607de07792a78f,85491d38e059a2df,abc797571c54f7b7,b950a7c873ecc0c6,878015f165ede2f4,a1a032819b3c49a6,a954611c9219642e,9a4a77b202560691,b6ffcc26de6ea680,b31bd8c3c3fdba2c,a954b6208ef58817,b28da482f9592698,ab44b8ae8ef6450d,9cb54392c3d8ecea,856d7a5558313170,b368d8dc07866388,99f80fd1c549ff69,b961e8441f4ef06d,a9201323dc3dd91a,877e4bf88afb3324,a75915aa43aa726b,8831526f94b46bc4,ab2b29ec80dcf22e,b381eaf1b3f78acb,89a00a6064c1d8e6,b251642ffedd47be,85be86599be15554,a8b79611d9ce8f20,914063f449a33fd2,94cee979f0441e8b,8b529ce513728146,a9453bae1f840dc2,bdbd6944ade5b212,b21e46d9a35ebe25,90eb5ca558f8e5c8]",
    "data": [
     {
      "id": "8000d290e9bc6583",
@@ -1504,7 +1504,7 @@
   },
   {
    "dataset": "spans",
-   "query": "id:[a401ea65a0f0f063,af810e5d7915b7fa,966c25d28023767a,8da92bce77d57b47,b6ae02a5c9144d67,894e0375e3afe958,852dfbfe7c75f7ac,b656da0a65871cb2,a01a0c06f80e6b6f,911e8e90a167feb9,8fbc7d4b6a5bb1cb,8d0cefb15a0585e4,afa529c8100cc2b3,944406719c6a2c15,ae65eeab9a478bde,bc5034b916c98d26,af975daa2287a5d7,856f6e0779ae5829,95e136640b4534d0,88393b923fd36641,b66c0a70e0635333,9af691622307bf56,8fd54c59a84d52c0,8dd9c05c83c11bdc,944c07ec3970a66f,bcabd579182c197b,9894f8e4522aa9fc,bd63fb6c1d52bc35,881fe92826713543,aa2bb36c67b2a91b,a370516a246a935a,839f6c481a6a50e0,9fd1762fd97a9fd6,b8bee6c5437cfd3e,a948ca39669c0682,bd43703717dd184f,8e97e39a7f97919a,9748e2dd1dda84be,b26e02071cf94116,a7c0eb55dbc5f66f,aa837230975383a4,98dc27648894131c,b4540dcf2d12ae9e,b125e17009d49ed9,818f5566be4369af,bf9edac268031c8e,84f4663a8fb46440,b1aaf7ee4e9bc807,b94c005e4d098ae2,89766e52084cb436]",
+   "query": "trace:05aeea5a8f1449e88c4c7463e6ad53e2 id:[a401ea65a0f0f063,af810e5d7915b7fa,966c25d28023767a,8da92bce77d57b47,b6ae02a5c9144d67,894e0375e3afe958,852dfbfe7c75f7ac,b656da0a65871cb2,a01a0c06f80e6b6f,911e8e90a167feb9,8fbc7d4b6a5bb1cb,8d0cefb15a0585e4,afa529c8100cc2b3,944406719c6a2c15,ae65eeab9a478bde,bc5034b916c98d26,af975daa2287a5d7,856f6e0779ae5829,95e136640b4534d0,88393b923fd36641,b66c0a70e0635333,9af691622307bf56,8fd54c59a84d52c0,8dd9c05c83c11bdc,944c07ec3970a66f,bcabd579182c197b,9894f8e4522aa9fc,bd63fb6c1d52bc35,881fe92826713543,aa2bb36c67b2a91b,a370516a246a935a,839f6c481a6a50e0,9fd1762fd97a9fd6,b8bee6c5437cfd3e,a948ca39669c0682,bd43703717dd184f,8e97e39a7f97919a,9748e2dd1dda84be,b26e02071cf94116,a7c0eb55dbc5f66f,aa837230975383a4,98dc27648894131c,b4540dcf2d12ae9e,b125e17009d49ed9,818f5566be4369af,bf9edac268031c8e,84f4663a8fb46440,b1aaf7ee4e9bc807,b94c005e4d098ae2,89766e52084cb436]",
    "data": [
     {
      "id": "818f5566be4369af",
@@ -1760,143 +1760,8 @@
   },
   {
    "dataset": "spans",
-   "query": "id:[922ebc2342696eea,9fe74c5c8787496b,87a6d89c09ef8173,819661b0f3b5f843,a359a0542f1c48be,b7f61c75dfd544a5,bcbb2d49b47b26aa,b1d9a30eb1455ddd,a547e12c95cb4a0a,b564ccb3bbec8d44,ab2c7a0bea74d559,af92a9458824764f,9e1f519eee27f1bc,81838039386dd80d,b804cee625bcc47d,ac47ce91adf24c09,b066b205e76b81bc,9a7ee263cdedb5dc,80221692db9ef8e0,a2aa78118b30dce5,967bf844cc66f5d0,bee7038c80968bb6,8b4c66026b354028,b2516b7ad513fbe5,9432cc06d2d0b283,8fc637ac9a450c84,bfaf07f3239131bb,a74a4ff3844d4a3b,82b0c45e79c68de9,89a5cadd2a7788f8,94eacd76b5a1eb70,b71d277d9cfd4376,b61d0d9f9c3719e6,9ffa55507e5dfe1b,9280308bd0ab0013,aa34559f40e35a00,9b112364ef3231f9,aaf5b1b59488764f,bdd6255b9004060c,ad8b41851812cee1,8d279a8f0514f250,ab7adb96a31ca00f]",
+   "query": "trace:05aeea5a8f1449e88c4c7463e6ad53e2 id:[922ebc2342696eea,9fe74c5c8787496b,87a6d89c09ef8173,819661b0f3b5f843,a359a0542f1c48be,b7f61c75dfd544a5,bcbb2d49b47b26aa,b1d9a30eb1455ddd,a547e12c95cb4a0a,b564ccb3bbec8d44,ab2c7a0bea74d559,af92a9458824764f,9e1f519eee27f1bc,81838039386dd80d,b804cee625bcc47d]",
    "data": [
-    {
-     "id": "82b0c45e79c68de9",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "89a5cadd2a7788f8",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "8d279a8f0514f250",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "9280308bd0ab0013",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "94eacd76b5a1eb70",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "9ffa55507e5dfe1b",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "ab7adb96a31ca00f",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "b61d0d9f9c3719e6",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "b71d277d9cfd4376",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "9b112364ef3231f9",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "aa34559f40e35a00",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "aaf5b1b59488764f",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "ad8b41851812cee1",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "bdd6255b9004060c",
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "80221692db9ef8e0",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "967bf844cc66f5d0",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "9a7ee263cdedb5dc",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "a2aa78118b30dce5",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "a74a4ff3844d4a3b",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "ac47ce91adf24c09",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "b066b205e76b81bc",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "bee7038c80968bb6",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "bfaf07f3239131bb",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "8b4c66026b354028",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "8fc637ac9a450c84",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "9432cc06d2d0b283",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "b2516b7ad513fbe5",
-     "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
-    },
     {
      "id": "81838039386dd80d",
      "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
@@ -1976,7 +1841,180 @@
   },
   {
    "dataset": "spans",
-   "query": "id:[b4d537197e36502c,9e1f519eee27f1bc,bee7038c80968bb6,8fc637ac9a450c84,9280308bd0ab0013,ad8b41851812cee1]",
+   "query": "trace:b00192d49b2e4007913dac16b0aec6e3 id:[ac47ce91adf24c09,b066b205e76b81bc,9a7ee263cdedb5dc,80221692db9ef8e0,a2aa78118b30dce5,967bf844cc66f5d0,bee7038c80968bb6,8b4c66026b354028,b2516b7ad513fbe5,9432cc06d2d0b283,8fc637ac9a450c84,bfaf07f3239131bb,a74a4ff3844d4a3b]",
+   "data": [
+    {
+     "id": "80221692db9ef8e0",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "967bf844cc66f5d0",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "9a7ee263cdedb5dc",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "a2aa78118b30dce5",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "a74a4ff3844d4a3b",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "ac47ce91adf24c09",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "b066b205e76b81bc",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "bee7038c80968bb6",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "bfaf07f3239131bb",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "8b4c66026b354028",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "8fc637ac9a450c84",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "9432cc06d2d0b283",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "b2516b7ad513fbe5",
+     "trace": "b00192d49b2e4007913dac16b0aec6e3",
+     "project.name": "storefront-commerce"
+    }
+   ]
+  },
+  {
+   "dataset": "spans",
+   "query": "trace:a440a8e2e7104377b4bfebc987782c8c id:[82b0c45e79c68de9,89a5cadd2a7788f8,94eacd76b5a1eb70,b71d277d9cfd4376,b61d0d9f9c3719e6,9ffa55507e5dfe1b,9280308bd0ab0013,aa34559f40e35a00,9b112364ef3231f9,aaf5b1b59488764f,bdd6255b9004060c,ad8b41851812cee1,8d279a8f0514f250,ab7adb96a31ca00f]",
+   "data": [
+    {
+     "id": "82b0c45e79c68de9",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "89a5cadd2a7788f8",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "8d279a8f0514f250",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "9280308bd0ab0013",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "94eacd76b5a1eb70",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "9ffa55507e5dfe1b",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "ab7adb96a31ca00f",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "b61d0d9f9c3719e6",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "b71d277d9cfd4376",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "9b112364ef3231f9",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "aa34559f40e35a00",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "aaf5b1b59488764f",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "ad8b41851812cee1",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "bdd6255b9004060c",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "project.name": "storefront-commerce"
+    }
+   ]
+  },
+  {
+   "dataset": "spans",
+   "query": "trace:05aeea5a8f1449e88c4c7463e6ad53e2 id:[b4d537197e36502c,9e1f519eee27f1bc]",
+   "data": [
+    {
+     "id": "b4d537197e36502c",
+     "gen_ai.provider.name": "openrouter",
+     "gen_ai.request.model": "anthropic/claude-sonnet-5",
+     "gen_ai.response.model": "anthropic/claude-sonnet-5",
+     "gen_ai.usage.input_tokens": 1290,
+     "gen_ai.usage.output_tokens": 52,
+     "gen_ai.cost.total_tokens": 0.0034100000000000003,
+     "project.name": "storefront-commerce"
+    },
+    {
+     "id": "9e1f519eee27f1bc",
+     "gen_ai.provider.name": "openrouter",
+     "gen_ai.request.model": "anthropic/claude-sonnet-5",
+     "gen_ai.response.model": "anthropic/claude-sonnet-5",
+     "gen_ai.usage.input_tokens": 1476,
+     "gen_ai.usage.output_tokens": 45,
+     "gen_ai.cost.total_tokens": 0.0037422,
+     "project.name": "storefront-commerce"
+    }
+   ]
+  },
+  {
+   "dataset": "spans",
+   "query": "trace:b00192d49b2e4007913dac16b0aec6e3 id:[bee7038c80968bb6,8fc637ac9a450c84]",
    "data": [
     {
      "id": "bee7038c80968bb6",
@@ -1997,27 +2035,13 @@
      "gen_ai.usage.output_tokens": 81,
      "gen_ai.cost.total_tokens": 0.004314200000000001,
      "project.name": "storefront-commerce"
-    },
-    {
-     "id": "b4d537197e36502c",
-     "gen_ai.provider.name": "openrouter",
-     "gen_ai.request.model": "anthropic/claude-sonnet-5",
-     "gen_ai.response.model": "anthropic/claude-sonnet-5",
-     "gen_ai.usage.input_tokens": 1290,
-     "gen_ai.usage.output_tokens": 52,
-     "gen_ai.cost.total_tokens": 0.0034100000000000003,
-     "project.name": "storefront-commerce"
-    },
-    {
-     "id": "9e1f519eee27f1bc",
-     "gen_ai.provider.name": "openrouter",
-     "gen_ai.request.model": "anthropic/claude-sonnet-5",
-     "gen_ai.response.model": "anthropic/claude-sonnet-5",
-     "gen_ai.usage.input_tokens": 1476,
-     "gen_ai.usage.output_tokens": 45,
-     "gen_ai.cost.total_tokens": 0.0037422,
-     "project.name": "storefront-commerce"
-    },
+    }
+   ]
+  },
+  {
+   "dataset": "spans",
+   "query": "trace:a440a8e2e7104377b4bfebc987782c8c id:[9280308bd0ab0013,ad8b41851812cee1]",
+   "data": [
     {
      "id": "9280308bd0ab0013",
      "gen_ai.provider.name": "openrouter",
@@ -2042,21 +2066,33 @@
   },
   {
    "dataset": "spans",
-   "query": "trace:[05aeea5a8f1449e88c4c7463e6ad53e2,b00192d49b2e4007913dac16b0aec6e3,a440a8e2e7104377b4bfebc987782c8c] has:gen_ai.conversation.id",
+   "query": "trace:05aeea5a8f1449e88c4c7463e6ad53e2 has:gen_ai.conversation.id",
    "data": [
     {
-     "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "gen_ai.conversation.id": "chat-b-mxhrftx6",
+     "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
+     "gen_ai.conversation.id": "chat-a-mxhrftx6",
      "count()": 4
-    },
+    }
+   ]
+  },
+  {
+   "dataset": "spans",
+   "query": "trace:b00192d49b2e4007913dac16b0aec6e3 has:gen_ai.conversation.id",
+   "data": [
     {
      "trace": "b00192d49b2e4007913dac16b0aec6e3",
      "gen_ai.conversation.id": "chat-a-mxhrftx6",
      "count()": 4
-    },
+    }
+   ]
+  },
+  {
+   "dataset": "spans",
+   "query": "trace:a440a8e2e7104377b4bfebc987782c8c has:gen_ai.conversation.id",
+   "data": [
     {
-     "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
-     "gen_ai.conversation.id": "chat-a-mxhrftx6",
+     "trace": "a440a8e2e7104377b4bfebc987782c8c",
+     "gen_ai.conversation.id": "chat-b-mxhrftx6",
      "count()": 4
     }
    ]
