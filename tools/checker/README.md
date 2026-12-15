@@ -6,11 +6,15 @@ For a small SDK reproduction, use [Sentry Local](https://cli.sentry.dev/commands
 | --- | --- | --- |
 | Standalone SDK reproduction | The SDK and a small app, usually with a scripted model reply | Sentry Local on loopback |
 | [MCP client tests](mcp-client/README.md) | The command-line client and an MCP server with scripted tool results | A separate Sentry Local session per test |
-| [Example checks](src/runner.ts) and [chat end-to-end test](test/e2e-chat-js-ai-sdk.test.ts) | The example and its SDK. Model, Slack and GitHub calls go to emulators. | A separate [Sentry Local session](src/receiver/sentry-local.ts) per JavaScript, Python or Laravel scenario |
-| [Manual live run](../../docs/system/checker.md#3-live-mode) | The example, model and hosted Sentry. Ordinary examples still emulate Slack and GitHub. | The checker forwards the capture to the example’s project and queries Sentry to verify ingestion. |
+| [Example checks](src/runner.ts) and [chat end-to-end test](test/e2e-chat-js-ai-sdk.test.ts) | The example and its SDK. Model, Slack and GitHub calls go to emulators. | A separate [Sentry Local session](src/receiver/sentry-local.ts) per JavaScript, Python, PHP or Laravel scenario |
+| [Live run](../../docs/system/checker.md#3-live-mode) | The example, model and hosted Sentry. Ordinary examples still emulate Slack and GitHub. | The checker forwards the capture to the example’s project and queries Sentry to verify ingestion. |
 | [Install check](../../docs/system/checker.md#3a-install-check) | The setup a user copies, in a dedicated sandbox | The example’s real integration. Run separately when the setup itself needs testing. |
 
-The [CI workflow](../../.github/workflows/cells.yml) runs affected examples on pull requests and pushes to main. Shared checker changes select all emulated examples. The checker test job includes the chat and MCP tests. New examples start advisory. The separate live-only coding factory has its own service rules. [Monday’s dependency check](../../.github/workflows/latest.yml) uses emulators. Hosted runs require a manual invocation.
+The [CI workflow](../../.github/workflows/cells.yml) runs affected examples on pull requests and pushes to main. Shared checker changes select all emulated examples. The checker test job includes the chat and MCP tests. New examples start advisory. The separate live-only coding factory has its own service rules. [Monday’s dependency check](../../.github/workflows/latest.yml) uses emulators. On Wednesdays at 09:17 UTC the workflow checks the same locked versions against real OpenRouter and Sentry. Only examples that emulate external services run on the schedule. Board and the software factory require a manual live run with an explicit example ID.
+
+The weekly run stops sending new model requests after the checker observes spending of $0.85 for Eve, $0.12 each for Next.js and Flue, or $0.03 per other example. A request already in progress can exceed that threshold. The hosted job uploads only its summary. Raw local captures can include prompts and replies.
+
+Retrieval scenarios need Docker. The checker starts one PostgreSQL container with pgvector per scenario, bound to a random loopback port. It overrides `DATABASE_URL` for the child process and removes the database on exit.
 
 ## Inspect one SDK locally
 

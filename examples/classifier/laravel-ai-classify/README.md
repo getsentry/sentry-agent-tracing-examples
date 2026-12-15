@@ -42,7 +42,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Gaps
 
-- **Decisions use a deprecated name** (`deprecated-evaluate`, visible): `gen_ai.evaluate` instead of `gen_ai.decide`. [Draft issue](../../../docs/system/drafts/laravel-decision-spans.md).
+- **Decisions use a deprecated name** (`deprecated-evaluate`, visible): `gen_ai.evaluate` instead of `gen_ai.decide`. [Proposed fix](https://github.com/getsentry/sentry-laravel/pull/1317).
 - **Prompts and replies are off by default** (`record-content`, worked around) in sentry-laravel 4.x, unlike the other SDKs. [5.0 turns them on](https://github.com/getsentry/sentry-laravel/releases/tag/5.0.0-beta1).
 
 ## Gotchas

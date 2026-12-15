@@ -1,10 +1,9 @@
 - id: typesafe-integration
   what: Turns on TypeSafeIntegration in the Sentry init.
   why: sentry-sdk 3.1.0 ships the integration but does not enable it when typesafe-sdk is installed, so without this line there are no gen_ai.decide spans.
-  class: sdk
-  owner: sentry-python
-  tracking: draft:docs/system/drafts/python-decision-spans.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [decision-span, decision-before-agent, decision-content, judge-after-agent]
   since: 2026-12-11
 
@@ -20,10 +19,9 @@
 - id: pii-redaction
   what: Masks emails, card numbers and phone numbers in gen_ai span attributes with before_send_span, and in every string of error reports and logs with before_send and before_send_log.
   why: Implements privacy pattern 4. sentry-sdk 3.1.0 has no option to mask AI content, only to record all of it or none. Error reports need it too, because a provider's error message can quote the email it failed on.
-  class: sdk
-  owner: sentry-python
-  tracking: draft:docs/system/drafts/ai-content-masking.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [seeded-values-absent, server-scrubbing]
   since: 2026-12-11
 
@@ -51,7 +49,7 @@
   why: Logs wait in a batch for up to 5 seconds. uvicorn 0.56.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Every stop or deploy would lose the last logs. No required check proves delivery yet; logs-carry-conversation is the only one that reads the delivered logs.
   class: sdk
   owner: sentry-python
-  tracking: draft:docs/system/drafts/python-logs-lost-on-uvicorn-stop.md
+  tracking: https://github.com/getsentry/sentry-python/pull/8524
   status: worked-around
   checks: [logs-carry-conversation]
   since: 2026-12-11

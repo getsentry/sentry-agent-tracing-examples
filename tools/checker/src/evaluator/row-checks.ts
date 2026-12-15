@@ -152,13 +152,10 @@ function isMcpToolCallSpan(span: CapturedSpan): boolean {
       return false;
     }
   }
-  if (
+  return Boolean(
     asNonEmptyString(span.data["gen_ai.tool.name"]) ||
-    asNonEmptyString(span.data["mcp.tool.name"])
-  ) {
-    return true;
-  }
-  return true;
+    asNonEmptyString(span.data["mcp.tool.name"]),
+  );
 }
 
 function isRetrievalSpan(span: CapturedSpan): boolean {

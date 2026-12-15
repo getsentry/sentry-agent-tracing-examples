@@ -50,7 +50,7 @@ Expected capture per `POST /api/chat` turn:
 - **`failed-tool-is-error` (`no-tool-error-type`, visible gap):** `@sentry/nextjs` 11.23.0 `captureToolError` sets error status on failed `execute_tool` spans and captures the exception event, but does not set `error.type` on the span (`docs/system/drafts/vercel-ai-tool-error-type.md`). Listed in `example.yaml` under `expected-failures`.
 - **`conversation-on-errors` and `conversation-on-logs` (worked around):** `Sentry.setConversationId` stamps `gen_ai.*` spans only; `app/api/chat/route.ts` copies `gen_ai.conversation.id` onto the isolation scope tag and `lib/ai/tools.ts` attaches it to `Sentry.logger.info` (`docs/system/drafts/conversation-id-on-errors-and-logs.md`).
 - **`streamtext-on-error` (worked around):** `streamText` resolves rather than throwing when the upstream model returns 5xx, so `app/api/chat/route.ts` wires `onError` to `Sentry.captureException` (`docs/system/drafts/streamtext-provider-error-not-captured.md`).
-- **`route-error-boundary` (worked around):** Next.js `app/error.tsx` intercepts React errors before global handlers (`docs/system/drafts/nextjs-error-boundary-capture.md`).
+- **Route errors.** The [Next.js boundary](app/error.tsx) reports errors it handles with `Sentry.captureException`.
 
 ## Gotchas
 

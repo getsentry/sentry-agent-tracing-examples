@@ -1585,6 +1585,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     separateMcpServer.trace_id = "44444444444444444444444444444444";
     separateMcpServer.parent_span_id = undefined;
     separateMcpServer.op = "mcp.server";
+    separateMcpServer.data["mcp.method.name"] = "tools/call";
     const mcpAskFail = evalFixture(
       mcpManifest,
       "ask",
@@ -1661,8 +1662,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     // Partial client instrumentation: two mcp.server tool calls with only one client execute_tool span fails client-tool-span.
     const secondMcpServer = structuredClone(nestedMcpServer);
     secondMcpServer.span_id = "3333333333333334";
-    secondMcpServer.data["mcp.method.name"] = "tools/call";
-    nestedMcpServer.data["mcp.method.name"] = "tools/call";
     const partialClientToolFail = evalFixture(
       mcpManifest,
       "ask",
@@ -1684,10 +1683,13 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(mcpWithListPass, "client-tool-span").status, "pass");
     assert.equal(checkStatus(mcpWithListPass, "server-in-client-trace").status, "pass");
+    const unknownRequest = structuredClone(nestedMcpServer);
+    delete unknownRequest.data["mcp.method.name"];
+    unknownRequest.description = "Streamable HTTP";
     const discoveryOnly = evalFixture(
       mcpManifest,
       "ask",
-      { spans: [...turn1.spans, listToolsMcpServer], ...emptyExtras },
+      { spans: [...turn1.spans, listToolsMcpServer, unknownRequest], ...emptyExtras },
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(discoveryOnly, "server-in-client-trace").status, "fail");

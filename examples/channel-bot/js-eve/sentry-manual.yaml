@@ -1,10 +1,9 @@
 - id: per-channel-audience
   what: Overrides the eve provider's tracePolicy so prompts and replies are recorded only for public Slack audiences.
   why: "Sentry.eveInstrumentation() in @sentry/node 11.23.0 always returns { emit: true, recordInputs: true, recordOutputs: true } (server-utils eveTracePolicy), which overrides eve 1.10.0's own default of content only for public conversations, so Slack DMs and private channels are recorded. Implements privacy pattern 3."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/eve-instrumentation-records-dms.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [content-off-keeps-spans, content-on-elsewhere, seeded-values-absent]
   since: 2026-12-09
 

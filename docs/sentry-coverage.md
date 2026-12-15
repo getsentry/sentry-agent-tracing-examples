@@ -6,11 +6,11 @@ For each example, this page answers three questions about each of Sentry's four 
 - What did we add, and why?
 - What is still missing?
 
-It covers the 8 examples below, out of the repo's 11. Not covered yet: `background/js-flue`, `channel-bot/js-eve`, and `coding-factory/js-pi-durable`, which is separate work in progress.
+The first eight examples have a signal-by-signal breakdown. [Ten more examples](#channel-background-retrieval-mcp-and-board) show what changes for Slack, workers, retrieval and cross-process calls. The software factory has a separate verification process.
 
-Everything we added is also listed, line by line, in the example's `sentry-manual.yaml` (the "ledger"). The entry names below are the ids used there. Counts come from the offline runs of 2026-12-11, in which the model is faked and Sentry is the checker's local receiver.
+Everything we added is also listed, line by line, in the example's `sentry-manual.yaml` (the "ledger"). The entry names below are the ids used there. Counts in the first eight sections come from the offline runs of 2026-12-11, in which the model is faked and Sentry is the checker's local receiver.
 
-## Summary
+## Summary for the first eight examples
 
 | Signal | Out of the box | Still missing |
 | --- | --- | --- |
@@ -96,6 +96,23 @@ Errors and logs also carry private data. In 3 examples, error reports or logs se
 | Logs | Turned on, at warning level and above: uvicorn's info-level access logs carry client IP addresses. The app logs a warning when a trip fails. | `flush-on-exit` (see the router above). | — |
 | Metrics | Nothing. | — | — |
 | Privacy | — | `drop-opted-out`: an opted-out user sends no traces; since 2026-12-11 also no errors or logs. `no-frame-variables`: an error's local variables held the user's whole prompt. `no-raw-user`, `hashed-user`: no IP address, and a hashed user id. The `opted-out-error` scenario proves an opted-out user's failed request sends nothing. | — |
+
+## Channel, background, retrieval, MCP and Board
+
+These examples exercise a real SDK and their named framework. The links include the checks, observed gaps and live traces. The table describes tracing and privacy. It makes no claim about log or metric coverage.
+
+| Example | What the SDK gives us | What the app adds or still needs |
+| --- | --- | --- |
+| [Eve on Slack](../examples/channel-bot/js-eve/) | AI calls and workflow steps | On the pinned Eve version the app limits content to public audiences and disables HTTP body capture. A tool can still appear outside its agent span. |
+| [Flue review](../examples/background/js-flue/) | Agent, model and tool spans | Flush before process exit. Delegated runs can still show the lead's name. |
+| [Laravel queue](../examples/background/laravel-ai-queue/) | Queue transactions, model calls and tool starts | Finish failed tool spans, keep each job separate and disable production content. |
+| [Plain PHP](../examples/background/php-openai/) | The PHP tracing API | Start a transaction per parcel and instrument the agent, OpenAI client and lookup. |
+| [AI SDK retrieval](../examples/rag/js-ai-sdk-rag/) | Agent, model, embedding, tool and PostgreSQL spans | Hide private notes while preserving the question and answer. Agent names and failed tool types are missing. |
+| [LangChain retrieval](../examples/rag/python-langchain/) | Agent, model, tool and embedding spans | Trace the database query and filter private results. Embedding spans lack the agent name. |
+| [Neuron AI](../examples/rag/php-neuron/) | The PHP tracing API | Trace the Neuron events, embeddings and database calls. Opted-out requests send no telemetry. |
+| [JavaScript MCP](../examples/mcp/js-mcp-sdk/) | Client tools and server requests | Suppress tool arguments and HTTP bodies. Mark returned tool errors on the client. |
+| [Python MCP](../examples/mcp/python-fastmcp/) | Client tools and server requests | Suppress arguments, local variables and bodies. Mark returned errors on both sides. |
+| [Vercel Board](../examples/multi-agent/js-board/) | AI SDK spans in each process | Pass trace context through tasks, name each process's agent and record the tool exception type. |
 
 ## What the checker does and doesn't verify
 

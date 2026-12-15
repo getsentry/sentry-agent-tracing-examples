@@ -55,11 +55,11 @@ Each scenario should end with every required check at `pass`, `skipped`, `expect
 - **Prompts and replies are off by default** (`record-content`, worked around) in sentry-laravel 4.x, unlike the other SDKs. [5.0 turns them on](https://github.com/getsentry/sentry-laravel/releases/tag/5.0.0-beta1).
 - **No per-request content setting** (`per-customer-opt-out`, worked around): the app has to remove each content attribute itself. [Draft issue](../../../docs/system/drafts/php-per-call-content.md).
 - **A failed tool has no span** (`failed-tool-lost`, visible). What the tool did before it failed, such as a query, also loses its place in the trace. [Fix in progress](https://github.com/getsentry/sentry-laravel/pull/1287).
-- **A failed model call has no prompt** (`failed-call-no-prompt`, visible). [Draft issue](../../../docs/system/drafts/laravel-failed-model-call.md).
+- **A failed model call has no prompt** (`failed-call-no-prompt`, visible). [Proposed fix](https://github.com/getsentry/sentry-laravel/pull/1316).
 
 ## Gotchas
 
-- `laravel/ai` can start a chat by itself (`continueOrStart()`), but if that first message fails, its trace has no conversation id. That is why the app has `POST /chats`. [Draft issue](../../../docs/system/drafts/laravel-failed-model-call.md).
+- `laravel/ai` can start a chat by itself (`continueOrStart()`), but if that first message fails, its trace has no conversation id. That is why the app has `POST /chats`.
 - `laravel/ai` does not check who owns a chat it continues. The app does.
 - An error event copies the data of the span it happened in, prompt included, and its message can quote the model provider's reply. So `stripContent` is set as `before_send` as well as `before_send_transaction`.
 - Setting `data_collection` turns on several other kinds of data, such as request bodies. `config/sentry.php` turns them off again.

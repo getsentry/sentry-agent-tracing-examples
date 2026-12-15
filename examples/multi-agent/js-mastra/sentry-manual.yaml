@@ -22,7 +22,7 @@
   why: "@sentry/node 11.26.0 writes Mastra's span input and output as they are: a plain string or {messages:[...]} for the input and {text, files} for the output, instead of a list of messages with roles."
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/mastra-message-format.md
+  tracking: https://github.com/getsentry/sentry-javascript/pull/27454
   status: visible
   checks: [transcript-has-user-message]
   since: 2026-12-11
@@ -32,7 +32,7 @@
   why: "@sentry/node 11.26.0 sets the agent name only on Mastra's agent and model spans."
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/mastra-tool-agent-name.md
+  tracking: https://github.com/getsentry/sentry-javascript/pull/27452
   status: visible
   checks: [agent-name-on-children]
   since: 2026-12-11

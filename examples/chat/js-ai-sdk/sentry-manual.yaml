@@ -115,10 +115,9 @@
 - id: route-error-boundary
   what: Reports caught route errors inside app/error.tsx via Sentry.captureException.
   why: Next.js route error boundaries intercept React errors before they reach global handlers (@sentry/nextjs 11.23.0).
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/nextjs-error-boundary-capture.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [errors-in-turn-trace]
   since: 2026-12-06
 
