@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { Request, Response, WebSocketPair } from "miniflare";
+import { Request, Response, WebSocket, WebSocketPair } from "miniflare";
 
 export const repo = "getsentry/coding-factory-fixture";
 const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
@@ -115,11 +115,19 @@ export class Docker {
     const daemon = spawn("docker", ["exec", "-i", this.name, "pi-env", "serve", "--token", token]);
     const { 0: client, 1: socket } = new WebSocketPair();
     socket.accept();
-    socket.addEventListener("message", ({ data }) => daemon.stdin.write(Buffer.from(data)));
+    // Stopping a container can close the pipe before pi's last frame arrives.
+    // Report a transport failure to pi just as the deployed relay does.
+    const open = () => socket.readyState === WebSocket.READY_STATE_OPEN;
+    daemon.stdin.on("error", () => {
+      if (open()) socket.close(1011, "stdin closed");
+    });
+    socket.addEventListener("message", ({ data }) => {
+      if (daemon.stdin.writable) daemon.stdin.write(Buffer.from(data));
+    });
     socket.addEventListener("close", () => daemon.stdin.end());
-    daemon.stdout.on("data", (chunk) => socket.send(chunk));
-    daemon.stderr.on("data", (chunk) => socket.send(chunk.toString()));
-    daemon.on("close", () => socket.close());
+    daemon.stdout.on("data", (chunk) => { if (open()) socket.send(chunk); });
+    daemon.stderr.on("data", (chunk) => { if (open()) socket.send(chunk.toString()); });
+    daemon.on("close", () => { if (open()) socket.close(); });
     return new Response(null, { status: 101, webSocket: client });
   }
 }
