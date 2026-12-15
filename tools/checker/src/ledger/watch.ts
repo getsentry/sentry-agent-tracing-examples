@@ -29,6 +29,7 @@ export type FixUse =
       column: string;
       sdk: string;
       entryId: string;
+      what: string;
       status: "visible" | "worked-around";
       checks: string[];
     }
@@ -103,6 +104,7 @@ export function collectTrackedFixes(repoRoot: string): Omit<UpstreamReport, "fai
         column: cell.manifest.column,
         sdk: cell.manifest.sdk,
         entryId: entry.id,
+        what: entry.what,
         status: entry.status,
         checks: cell.manifest.expectedFailures.filter((f) => f.ledger === entry.id).map((f) => f.check).concat(
           entry.status === "worked-around" ? entry.checks : [],
@@ -194,6 +196,10 @@ function retestSteps(fix: TrackedFix, tag: string, version: string): string[] {
   return fix.uses.map((use) => {
     if (use.kind === "upstream") return use.retest.replaceAll("{version}", version).replaceAll("{tag}", tag);
     const dir = `examples/${use.cell}`;
+    if (use.status === "visible" && !use.checks.length) {
+      return `${use.cell} (${use.entryId}): in a temporary checkout, run ${upgradeCommand(use, fix.ref, version)} and ` +
+        `\`pnpm --dir tools/checker check ${dir}\`. Inspect the capture by hand. No contract check detects this behavior: ${use.what}`;
+    }
     const removal =
       use.status === "worked-around"
         ? `remove only the workaround marked \`sentry-manual: ${use.entryId}\` and its entry in \`${dir}/sentry-manual.yaml\``
