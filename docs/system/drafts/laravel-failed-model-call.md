@@ -1,7 +1,6 @@
 # A failed Laravel AI call loses messages and usage from earlier steps
 
-> **Fix** · [getsentry/sentry-laravel](https://github.com/getsentry/sentry-laravel).
-> Both failure paths reproduced with fake provider replies. A fix needs tests for both.
+> [Proposed fix in sentry-laravel#1316](https://github.com/getsentry/sentry-laravel/pull/1316)
 
 ---
 

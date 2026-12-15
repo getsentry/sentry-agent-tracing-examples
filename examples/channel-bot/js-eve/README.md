@@ -108,6 +108,10 @@ Run `pnpm --dir tools/checker live examples/channel-bot/js-eve`. It fetches the 
 
 The spend cap is $1; a full run cost $0.65. Record the run here.
 
+## Slack installation status
+
+The automated checks use simulated Slack, including the signed event callbacks. They do not verify a real Slack installation. The earlier bot relay tested posting with an existing bot. A separate sandbox install of [the manifest](slack-app-manifest.yaml) has not been verified.
+
 ## Run it for real
 
 For a demo or a workshop, in a real Slack workspace. The checker is not involved: run a scenario from this folder with `pnpm scenario <name>`, then open its traces in Sentry. It needs the bot invited to a public channel and these in the environment:

@@ -1,7 +1,6 @@
 # Use gen_ai.decide for Laravel AI classifications
 
-> **Fix** · [getsentry/sentry-laravel](https://github.com/getsentry/sentry-laravel).
-> Small SDK change. Check the guard that prevents duplicate chat spans too.
+> [Proposed fix in sentry-laravel#1317](https://github.com/getsentry/sentry-laravel/pull/1317)
 
 ---
 

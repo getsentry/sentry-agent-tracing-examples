@@ -1,7 +1,7 @@
 # Flue names the subagent span after its parent
 
-> **Fix** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
-> The task names its delegate explicitly. We can test both names in one trace.
+> [Proposed fix in sentry-javascript#27453](https://github.com/getsentry/sentry-javascript/pull/27453)
+> The patch names the delegated agent. Model and tool spans still lack the caller’s name.
 
 ---
 

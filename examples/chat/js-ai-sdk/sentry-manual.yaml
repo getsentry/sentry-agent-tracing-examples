@@ -59,10 +59,9 @@
 - id: function-id
   what: Sets telemetry.functionId to "shopping-assistant" on streamText.
   why: AI SDK 7 names the invoke_agent span from telemetry.functionId and emits gen_ai.function_id.
-  class: framework
-  owner: vercel/ai
-  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [agents-named]
   since: 2026-12-06
 
