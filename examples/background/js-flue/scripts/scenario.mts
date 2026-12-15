@@ -244,13 +244,14 @@ async function expectCaptured(what: string, check: (spans: CapturedSpan[]) => vo
     console.warn(`skipped (no CHECKER_CAPTURE_FILE): ${what}`);
     return;
   }
-  // The receiver writes what it got within a few milliseconds of each request.
-  for (let i = 0; ; i++) {
+  // The checker may still be reading envelopes from Sentry Local when the reviewer exits.
+  const deadline = Date.now() + 20_000;
+  for (;;) {
     try {
       check(capturedSpans());
       return;
     } catch (err) {
-      if (i >= 10) throw new Error(`Not in the capture after the reviewer exited: ${what}: ${(err as Error).message}`);
+      if (Date.now() >= deadline) throw new Error(`Not in the capture after 20s: ${what}: ${(err as Error).message}`);
       await sleep(200);
     }
   }

@@ -45,7 +45,11 @@ export async function startSentryLocal(label: string, capturePath?: string) {
       await local("daemon", "stop");
     } finally {
       // The daemon can still be writing its Node code cache when the stop command returns.
-      await rm(home, { recursive: true, force: true, maxRetries: 5 });
+      try {
+        await rm(home, { recursive: true, force: true, maxRetries: 5 });
+      } catch (error) {
+        console.warn(`Could not remove Sentry Local cache at ${home}:`, error);
+      }
     }
   }
 

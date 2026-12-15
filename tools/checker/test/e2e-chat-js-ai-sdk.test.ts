@@ -3,7 +3,9 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { text } from "node:stream/consumers";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { doctorInstall } from "../src/doctor.ts";
 import { EmulateHarness } from "../src/emulate/server.ts";
 import { evaluateScenario } from "../src/evaluator/index.ts";
@@ -360,7 +362,9 @@ test("LivePassThrough redacts headers, shares SpendBudget, prices unknown models
 });
 
 test("LocalReceiver awaits forwarding and evaluateScenario fails on Sentry forwarding errors", async (t) => {
-  const rejectServer = http.createServer((_req, res) => {
+  let forwarded = "";
+  const rejectServer = http.createServer(async (req, res) => {
+    forwarded = await text(req);
     res.writeHead(403, { "content-type": "application/json" });
     res.end(JSON.stringify({ detail: "Invalid DSN project key" }));
   });
@@ -379,17 +383,18 @@ test("LocalReceiver awaits forwarding and evaluateScenario fails on Sentry forwa
 
   const fx = loadJsSpanV2Fixture("two-turns");
   const { lines } = loadCaptureFile(path.join(checkerFixturesDir(), "js-span-v2", "two-turns", "capture.ndjson"));
-  const { projectId } = receiver.registerRun("fwd-fail");
+  const { projectId, finish } = receiver.registerRun("fwd-fail");
 
   const postRes = await fetch(`${receiver.baseUrl}/api/${projectId}/envelope/`, {
     method: "POST",
-    headers: { "content-type": "application/x-sentry-envelope" },
-    body: lines[0].rawUtf8,
+    headers: { "content-type": "application/x-sentry-envelope", "content-encoding": "gzip" },
+    body: new Uint8Array(gzipSync(lines[0].rawUtf8)),
   });
   assert.equal(postRes.status, 200);
-  await receiver.waitForIdle(50, 3000);
-
-  const capture = receiver.getCapture("fwd-fail");
+  const capture = await finish();
+  assert.deepEqual(capture.rawTexts, [lines[0].rawUtf8]);
+  // Forwarding rewrites the envelope header for the destination project.
+  assert.deepEqual(forwarded.split("\n").slice(1), lines[0].rawUtf8.split("\n").slice(1));
   assert.equal(capture.forwardingErrors.length, 1);
 
   const evalRes = evaluateScenario(

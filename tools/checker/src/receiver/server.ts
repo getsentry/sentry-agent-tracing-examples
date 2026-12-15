@@ -142,7 +142,7 @@ export class LocalReceiver {
     return this.port;
   }
 
-  registerRun(runId: string, captureFilePath?: string): { projectId: string; dsn: string; otlpEndpoint: string } {
+  registerRun(runId: string, captureFilePath?: string) {
     this.runCounter++;
     const projectId = String(1000 + this.runCounter);
     this.projectToRunId.set(projectId, runId);
@@ -154,8 +154,14 @@ export class LocalReceiver {
     }
     return {
       projectId,
+      baseUrl: this.baseUrl,
       dsn: `http://public@${this.host}:${this.port}/${projectId}`,
-      otlpEndpoint: `http://${this.host}:${this.port}/api/${projectId}/integration/otlp/v1/traces`,
+      otlpEndpoint: `${this.baseUrl}/api/${projectId}/integration/otlp/v1/traces`,
+      otlpHeaders: this.otlpHeaders(),
+      finish: async () => {
+        await this.waitForIdle();
+        return this.getCapture(runId);
+      },
     };
   }
 

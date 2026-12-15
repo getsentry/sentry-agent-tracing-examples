@@ -22,7 +22,7 @@ import { LivePassThrough, SpendBudget } from "./proxy/live-passthrough.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "./proxy/headers.ts";
 import { startSentryLocal } from "./receiver/sentry-local.ts";
 import { LocalReceiver, parseSentryDsn } from "./receiver/server.ts";
-import type { RecordedHttpCall } from "./receiver/types.ts";
+import type { RecordedHttpCall, ScenarioCapture } from "./receiver/types.ts";
 
 export interface CheckRunOptions {
   mode: "emulated" | "live";
@@ -689,10 +689,11 @@ export async function checkCell(
       const resultsPath = path.join(runDir, "results.json");
       const callsPath = path.join(runDir, "calls.json");
 
-      await using local = proxy ? null : await startSentryLocal(runId, capturePath);
-      const reg = proxy?.registerRun(runId, capturePath);
-      const dsn = local?.dsn ?? reg!.dsn;
-      const receiverUrl = local?.baseUrl ?? proxy!.baseUrl;
+      await using resources = new AsyncDisposableStack();
+      const receiver = proxy
+        ? proxy.registerRun(runId, capturePath)
+        : resources.use(await startSentryLocal(runId, capturePath));
+      const { dsn, baseUrl: receiverUrl } = receiver;
 
       let expectedRuleIds: string[] = [];
       if (emulateHarness) await emulateHarness.resetForScenario();
@@ -720,9 +721,9 @@ export async function checkCell(
       childEnv.SENTRY_DSN = dsn;
       childEnv.NEXT_PUBLIC_SENTRY_DSN = dsn;
       childEnv.SENTRY_LARAVEL_DSN = dsn;
-      if (proxy && reg) {
-        childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = reg.otlpEndpoint;
-        childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = proxy.otlpHeaders();
+      if ("otlpEndpoint" in receiver) {
+        childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = receiver.otlpEndpoint;
+        childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders;
       } else {
         delete childEnv.SENTRY_SPOTLIGHT;
         delete childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
@@ -761,6 +762,7 @@ export async function checkCell(
       childEnv.CHECKER_CAPTURE_FILE = capturePath;
 
       let execResult: { exitCode: number | null; stdout: string; stderr: string };
+      let capture: ScenarioCapture;
       let extraCalls: RecordedHttpCall[] = [];
       try {
         const preRunDoctor = await doctorRun({
@@ -779,13 +781,12 @@ export async function checkCell(
         }
 
         execResult = await runShellCommand(scenario.run, cellDir, childEnv);
-        await proxy?.waitForIdle(2000, 15000);
+        capture = await receiver.finish();
         extraCalls = readExtraRecordedCalls(extraCallsPath);
       } finally {
         fs.rmSync(extraCallsTmpDir, { recursive: true, force: true });
       }
 
-      const capture = local ? await local.finish() : proxy!.getCapture(runId);
       const harnessCalls: RecordedHttpCall[] = [
         ...(emulateHarness?.getRecordedCalls() ?? []),
         ...[...passThroughs.values()].flatMap((pt) => pt.getRecordedCalls()),

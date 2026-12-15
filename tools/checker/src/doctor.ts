@@ -386,18 +386,19 @@ export async function doctorRun(options: {
   // 3. Process environment points at receiver & emulate/passthrough
   const targetsReceiver = (url: string) => URL.canParse(url) && new URL(url).origin === options.receiverUrl;
   const destinations = [
-    options.childEnv.SENTRY_DSN,
-    options.childEnv.NEXT_PUBLIC_SENTRY_DSN,
-    options.childEnv.SENTRY_LARAVEL_DSN,
-    options.childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
-  ].filter(Boolean);
-  const pointsToReceiver = destinations.length > 0 && destinations.every(targetsReceiver);
+    "SENTRY_DSN",
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "SENTRY_LARAVEL_DSN",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+  ].filter((name) => options.childEnv[name]);
+  const mismatches = destinations.filter((name) => !targetsReceiver(options.childEnv[name]));
+  const pointsToReceiver = destinations.length > 0 && mismatches.length === 0;
   checks.push({
     name: "env-dsn-points-to-receiver",
     ok: pointsToReceiver,
     detail: pointsToReceiver
       ? `SDK endpoints target ${options.receiverUrl}`
-      : `Expected all SDK endpoints to target ${options.receiverUrl}`,
+      : `Expected ${mismatches.join(", ") || "an SDK endpoint"} to target ${options.receiverUrl}`,
   });
 
   const expectedPrefix =

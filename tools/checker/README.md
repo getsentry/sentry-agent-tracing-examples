@@ -39,7 +39,17 @@ unset SENTRY_SPOTLIGHT
 export SENTRY_DSN=http://public@127.0.0.1:8969/1
 ```
 
-Run the reproduction and compare its output with the SDK data. Stop the receiver with Ctrl-C. For parent IDs and fields absent from the summary, inspect the [original envelopes from a Local session](src/receiver/sentry-local.ts). A local capture proves what the SDK sent. Hosted storage, server scrubbing and cost require a live check.
+Run the reproduction and compare its output with the SDK data. Stop the receiver with Ctrl-C. A local capture proves what the SDK sent. Hosted storage, server scrubbing and cost require a live check.
+
+For parent IDs and other fields missing from the summary, use a session in place of `serve`. Start it on a free port and point the app at the DSN printed by `session create`. Replace `SESSION_ID` and `ENVELOPE_ID` with the IDs printed by the preceding commands.
+
+```sh
+sentry local session create example --host 127.0.0.1 --port 8969
+# Run the app with the session DSN.
+sentry local envelope list SESSION_ID
+sentry local envelope view SESSION_ID ENVELOPE_ID --json
+sentry local session close SESSION_ID
+```
 
 ## What the checker adds
 
