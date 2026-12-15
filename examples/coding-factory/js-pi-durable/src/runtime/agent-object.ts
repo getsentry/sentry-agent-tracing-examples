@@ -9,6 +9,8 @@ import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
+import { activeRun } from "../sentry/worker.ts"; // sentry-manual: agent-name-per-role
+import { describeRun, finishRun, type Run, type FinishedRun, type RunInput } from "../agents/run.ts";
 import { agentModels } from "../agents/models.ts";
 import { MAX_TURNS, REPO_DIR, REVIEW_DIR, roleExtension } from "../agents/roles.ts";
 import {
@@ -23,19 +25,15 @@ import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
 import { sandboxTransport } from "./sandbox-transport.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
-export interface StartRunInput {
-  readonly commandId: CommandId;
-  readonly prompt: string;
-}
-
 /** Where a run is: still going, settled with the agent's submission, or settled without one. */
-export type AgentRunState<R extends AgentRole> =
+export type AgentRunState<R extends AgentRole> = { readonly run?: FinishedRun } & (
   | { readonly status: "running" }
   | { readonly status: "done"; readonly result: AgentResultByRole[R]; readonly costMicros: UsdMicros }
-  | { readonly status: "failed"; readonly reason: string; readonly costMicros: UsdMicros };
+  | { readonly status: "failed"; readonly reason: string; readonly costMicros: UsdMicros });
 
 /** Saved when a command's run is first submitted: what the agent had spent and submitted before it. */
 interface RunStart {
+  readonly run?: Run;
   readonly spentBefore: number;
   readonly submissionsBefore: number;
 }
@@ -49,6 +47,7 @@ const SUBMISSION_KEY = "submission";
 
 abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWorkerEnv> {
   readonly harness: PiHarness;
+  readonly #tools: readonly string[];
   readonly #model: { provider: string; id: string };
   readonly lifecycle: unknown;
   #connection: Connection | undefined;
@@ -63,6 +62,7 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
       registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
     }
     registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
+    this.#tools = registry.snapshot().tools().map(({ tool }) => tool.name);
     const { model, models } = agentModels(role, env);
     this.#model = { provider: model.provider, id: model.id };
     this.harness = new PiHarness({
@@ -84,18 +84,23 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   }
 
   /** Submits the command's run if it isn't yet, and says where it is. Safe to call again and again. */
-  async start(input: StartRunInput): Promise<AgentRunState<R>> {
+  async start(input: RunInput): Promise<AgentRunState<R>> {
     const startKey = `run:${input.commandId}`;
-    if (!(await this.ctx.storage.get<RunStart>(startKey))) {
+    let start = await this.ctx.storage.get<RunStart>(startKey);
+    if (!start) {
       // Pi keeps the model on existing sessions. Apply a stage change between commands,
       // never while polling a command that has already been submitted.
       await this.harness.session().setModel(this.#model);
-      await this.ctx.storage.put(startKey, {
+      start = {
+        run: describeRun(this.role, this.#model, this.#tools, input),
         spentBefore: await this.#spentUsd(),
         submissionsBefore: (await this.#lastSubmission())?.count ?? 0,
-      } satisfies RunStart);
+      };
+      await this.ctx.storage.put(startKey, start);
     }
-    await this.harness.submit(input.prompt, { operationId: input.commandId });
+    const submit = () => this.harness.submit(input.prompt, { operationId: input.commandId });
+    // sentry-manual: agent-name-per-role
+    await (start.run ? activeRun.run(start.run, submit) : submit());
     return this.#state(input.commandId);
   }
 
@@ -140,10 +145,10 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
     const costMicros = asUsdMicros(Math.max(0, Math.round(((await this.#spentUsd()) - start.spentBefore) * MICROS_PER_USD)));
     const submission = await this.#lastSubmission();
     if (submission && submission.count > start.submissionsBefore) {
-      return { status: "done", result: submission.result, costMicros };
+      return { status: "done", result: submission.result, costMicros, run: start.run && finishRun(start.run, costMicros, submission.result) };
     }
     const why = settled.status === "unanswered" ? (settled.reason ?? "it failed") : "it answered without calling its submit tool";
-    return { status: "failed", reason: `The ${this.role} ended without a result: ${why}`, costMicros };
+    return { status: "failed", run: start.run && finishRun(start.run, costMicros), reason: `The ${this.role} ended without a result: ${why}`, costMicros };
   }
 
   async #recordSubmission(result: AgentResultByRole[R]): Promise<void> {

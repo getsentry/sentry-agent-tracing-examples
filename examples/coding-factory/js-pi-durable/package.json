@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
     "lint": "oxlint",
+    "scenario": "node scenarios/run.ts",
     "test": "vitest run",
     "stage:deploy": "alchemy deploy",
     "stage:destroy": "alchemy destroy"

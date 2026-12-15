@@ -3,6 +3,7 @@ import { aiPlugin } from "@emulators/ai";
 import { createCustomRuntime, createServer, type CustomRuntime } from "@emulators/core";
 import githubPlugin, { getGitHubStore, seedFromConfig as seedGitHubFromConfig, type GitHubSeedConfig } from "@emulators/github";
 import slackPlugin, { seedFromConfig, type SlackSeedConfig } from "@emulators/slack";
+import { sentryEmulator } from "../../emulators/sentry.ts";
 import { embeddingsEmulator } from "../../emulators/embeddings.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "../proxy/headers.ts";
 import type { RecordedHttpCall } from "../receiver/types.ts";
@@ -54,6 +55,9 @@ export class EmulateHarness {
   private aiPort = 0;
   private slackPort = 0;
   private githubPort = 0;
+  private sentryPort = 0;
+  private sentryServer: http.Server | null = null;
+  private sentryRuntime: CustomRuntime | null = null;
   private recordedCalls: RecordedHttpCall[] = [];
   private seqCounter = 0;
   private readonly services: Set<string>;
@@ -95,7 +99,17 @@ export class EmulateHarness {
     return this.githubPort > 0 ? `http://127.0.0.1:${this.githubPort}` : undefined;
   }
 
+  get sentryBaseUrl(): string | undefined {
+    return this.sentryPort ? `http://127.0.0.1:${this.sentryPort}/api/0` : undefined;
+  }
+
   async start(): Promise<void> {
+    if (this.services.has("sentry")) {
+      this.sentryRuntime = await createCustomRuntime(sentryEmulator, { baseUrl: "http://127.0.0.1" });
+      this.sentryServer = await this.serveApi("sentry", (req) => this.sentryRuntime!.fetch(req), (p) => {
+        this.sentryPort = p;
+      });
+    }
     if (this.emulatesModel) await this.startModelServer();
     if (this.services.has("slack")) {
       this.slackServer = await this.startPluginServer("slack", slackPlugin, (p) => {
@@ -155,6 +169,18 @@ export class EmulateHarness {
     }
     // Each scenario starts from the seed, so pull request numbers and messages don't depend on scenario order.
     this.seededStores.push({ store: instance.store, snapshot: instance.store.snapshot() });
+    return this.serveApi(serviceName, async (req) => {
+      const response = await instance.app.fetch(req);
+      if (serviceName === "github" && req.method !== "GET" && response.ok) syncPullRequestHeads(instance.store);
+      return response;
+    }, onPort);
+  }
+
+  private async serveApi(
+    serviceName: "slack" | "github" | "sentry",
+    handle: (request: Request) => Promise<Response> | Response,
+    onPort: (port: number) => void,
+  ): Promise<http.Server> {
     let listeningPort = 0;
     const server = http.createServer(async (req, res) => {
       const origin = listeningPort > 0 ? `http://127.0.0.1:${listeningPort}` : "http://127.0.0.1";
@@ -183,8 +209,7 @@ export class EmulateHarness {
         headers,
         ...(bodyText !== undefined ? { body: bodyText } : {}),
       });
-      const response = await instance.app.fetch(webReq);
-      if (serviceName === "github" && method !== "GET" && response.ok) syncPullRequestHeads(instance.store);
+      const response = await handle(webReq);
       const responseBuf = Buffer.from(await response.arrayBuffer());
       const responseText = responseBuf.toString("utf8");
 
@@ -412,6 +437,8 @@ export class EmulateHarness {
       closeServer(this.proxyServer),
       closeServer(this.slackServer),
       closeServer(this.githubServer),
+      closeServer(this.sentryServer),
+      this.sentryRuntime?.close(),
       this.embeddingsRuntime ? this.embeddingsRuntime.close() : Promise.resolve(),
     ]);
     this.proxyServer = null;

@@ -43,7 +43,7 @@
   since: 2026-12-10
 
 - id: ticket-attributes
-  what: Puts factory.ticket_key, factory.attempt, factory.ticket_state, factory.ticket_spend, factory.loop, factory.repo and factory.delivery_id on the active span, and the delivery id on the webhook's root span.
+  what: Puts factory.ticket_key, factory.attempt, factory.ticket_state, factory.ticket_spend, factory.loop, factory.repo and factory.trigger_delivery_id on ticket spans. Links the webhook and agent roots with factory.delivery_id. Records run id, agent version and round on agent roots, and the command id on note writes.
   why: "Which ticket, loop and webhook delivery a span belongs to is this app's own model; the delivery id is what joins a webhook trace to the agent-run traces it starts (PRD 6.7)."
   class: app
   owner: this-repo
@@ -79,13 +79,13 @@
   since: 2026-12-10
 
 - id: agent-name-per-role
-  what: Each agent role is its own Durable Object class, wrapped with an integration whose spanStart hook sets gen_ai.agent.name to the role on every gen_ai span.
+  what: Uses async-local run metadata and the root span to name each agent and its children, including after a restart. Cloudflare shares a client across objects in one isolate.
   why: "piDurableIntegration in @sentry/cloudflare 11.23.0 starts invoke_agent with only the operation name and conversation id, and PiHarness's agentName reaches only its own OpenTelemetry tracing, so Sentry shows triager, fixer and reviewer runs as one unnamed agent (PRD 14)."
   class: sdk
   owner: sentry-javascript
   tracking: draft:docs/system/drafts/pi-durable-agent-name.md
   status: worked-around
-  checks: [distinct-agent-names]
+  checks: [agents-named, agent-name-on-children]
   since: 2026-12-10
 
 - id: factory-sign-in
@@ -96,3 +96,13 @@
   status: app-choice
   checks: [conversation-is-ticket]
   since: 2026-12-13
+
+- id: missing-tool-error-type
+  what: A failed pi-durable bash span has error status but no error.type.
+  why: The SDK records the nonzero exit as an internal error without distinguishing its type. The failed tool is visible in the trace.
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/pi-durable-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-14

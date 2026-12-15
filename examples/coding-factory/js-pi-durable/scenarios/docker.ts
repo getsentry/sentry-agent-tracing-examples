@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { Request, Response, WebSocketPair } from "miniflare";
+
+export const repo = "getsentry/coding-factory-fixture";
+const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
+
+// A volume holds only the bare remote. The checkout dies with the container.
+// No host filesystem, network, provider credentials or Docker socket inside it.
+export class Docker {
+  readonly name = "factory-" + randomUUID();
+  readonly github: string;
+  running = false;
+  initialized = false;
+  volume = false;
+  pushes: string[] = [];
+
+  constructor(github: string) {
+    this.github = github + "/repos/" + repo;
+  }
+
+  start() {
+    if (this.running) return;
+    const image = process.env.FACTORY_SANDBOX_IMAGE ||
+      docker("build", "--platform", "linux/amd64", "--quiet", "container");
+    docker("run", "-d", "--rm", "--name", this.name, "--platform", "linux/amd64", "--network", "none",
+      "-v", this.name + ":/remote", "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=url.file:///remote/.insteadOf",
+      "-e", "GIT_CONFIG_VALUE_0=http://git.factory.internal/", image);
+    this.running = true;
+    this.volume = true;
+    if (!this.initialized) {
+      docker("cp", "scenarios/fixture", this.name + ":/seed");
+      docker("exec", this.name, "sh", "-ec", `
+        chown -R root:root /seed && cd /seed && git init -q -b main && git add .
+        git -c user.name=Fixture -c user.email=fixture@example.com commit -qm baseline
+        git tag baseline
+        git clone -q --bare . /remote/${repo}.git`);
+      this.initialized = true;
+    }
+  }
+
+  stop() {
+    if (this.running) docker("rm", "-f", this.name);
+    this.running = false;
+  }
+
+  close() {
+    this.stop();
+    if (this.volume) docker("volume", "rm", this.name);
+  }
+
+  async api(path: string, method = "GET", body?: unknown) {
+    const response = await fetch(this.github + path, {
+      method, body: JSON.stringify(body), headers: { authorization: "Bearer ghp_factory", "content-type": "application/json" },
+    });
+    const text = await response.text();
+    assert(response.ok, `${method} ${path}: ${response.status} ${text.slice(0, 150)}`);
+    return text ? JSON.parse(text) : null;
+  }
+
+  // Run the proposed tests against both versions, independently of the model's verdict.
+  checkFix() {
+    this.start();
+    const head = this.pushes.at(-1);
+    assert(head);
+    docker("exec", this.name, "sh", "-ec", `
+      git clone -q /remote/${repo}.git /check && cd /check
+      git checkout -q --detach ${head}
+      node --test
+      git checkout baseline -- src/books.js
+      if node --test; then echo "The test missed the original defect" >&2; exit 1; fi
+    `);
+    this.stop();
+  }
+
+  git(...args: string[]) {
+    return docker("exec", this.name, "git", "-C", "/remote/" + repo + ".git", ...args);
+  }
+
+  // The GitHub emulator speaks REST only. Publish exactly the tree that git
+  // accepted on the bare remote, then move the emulator's corresponding ref.
+  async publish(refspec: string) {
+    const [sha, ref] = refspec.split(":");
+    assert(sha && ref && this.git("rev-parse", ref) === sha);
+    const parent = await this.api("/git/ref/" + (this.pushes.length ? ref.slice(5) : "heads/main"));
+    const tree = this.git("ls-tree", "-r", "--name-only", sha).split("\n").map((path) => ({
+      path, mode: "100644", type: "blob", content: this.git("show", sha + ":" + path) + "\n",
+    }));
+    const snapshot = await this.api("/git/trees", "POST", { tree });
+    const commit = await this.api("/git/commits", "POST", {
+      tree: snapshot.sha, message: this.git("show", "-s", "--format=%s", sha), parents: [parent.object.sha],
+    });
+    if (this.pushes.length) await this.api("/git/refs/" + ref.slice(5), "PATCH", { sha: commit.sha });
+    else await this.api("/git/refs", "POST", { sha: commit.sha, ref });
+    this.pushes.push(sha);
+  }
+
+  async handle(request: Request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/stop") {
+      this.stop();
+      return new Response(null);
+    }
+    this.start();
+    if (url.pathname === "/exec") {
+      const argv = await request.json() as string[];
+      const result = spawnSync("docker", ["exec", this.name, ...argv], { encoding: "utf8" });
+      const output = result.stdout + result.stderr;
+      if (result.status === 0 && argv[0] === "git" && argv[3] === "push") await this.publish(argv.at(-1)!);
+      return Response.json({ exitCode: result.status, output });
+    }
+    const token = url.searchParams.get("daemonToken");
+    assert(token && /^[0-9a-f]+$/.test(token));
+    const daemon = spawn("docker", ["exec", "-i", this.name, "pi-env", "serve", "--token", token]);
+    const { 0: client, 1: socket } = new WebSocketPair();
+    socket.accept();
+    socket.addEventListener("message", ({ data }) => daemon.stdin.write(Buffer.from(data)));
+    socket.addEventListener("close", () => daemon.stdin.end());
+    daemon.stdout.on("data", (chunk) => socket.send(chunk));
+    daemon.stderr.on("data", (chunk) => socket.send(chunk.toString()));
+    daemon.on("close", () => socket.close());
+    return new Response(null, { status: 101, webSocket: client });
+  }
+}

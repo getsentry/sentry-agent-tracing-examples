@@ -1,5 +1,6 @@
 // Runs one ticket command and turns the outcome into a result for the ticket machine
 // (PRD 6.7). Every command here is safe to send twice.
+import type { FinishedRun } from "../agents/run.ts";
 import { fixerPrompt, reviewerPrompt, triagerPrompt } from "../agents/roles.ts";
 import {
   ZERO_USD_MICROS,
@@ -13,7 +14,7 @@ import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import type { CommandExecutionResult, TicketCommand, TicketEvent } from "../machines/ticket-machine.ts";
 import { ForgeCallError, type CodeForge, type TicketBranch } from "../seams/code-forge.ts";
 import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
-import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
+import { markNote, recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import type { AgentRunState, FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts";
 import type { CapacityObject } from "./capacity-object.ts";
 import type { SandboxObject } from "./sandbox-object.ts";
@@ -56,7 +57,7 @@ export interface CommandContext {
  * A command's outcome: a result for the ticket machine, or `in_progress` for an agent run that
  * hasn't settled. The ticket keeps that command pending, without counting a retry, and asks again.
  */
-export type CommandOutcome = CommandExecutionResult | { readonly kind: "in_progress" };
+export type CommandOutcome = (CommandExecutionResult & { readonly run?: FinishedRun }) | { readonly kind: "in_progress" };
 
 export async function executeCommand(command: TicketCommand, context: CommandContext): Promise<CommandOutcome> {
   try {
@@ -116,6 +117,7 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
         });
         return { kind: "ack" };
       }
+      markNote(command.commandId); // sentry-manual: ticket-attributes
       await context.source.postNote({ ticketKey: context.ticketKey, body: command.body, commandId: command.commandId });
       return { kind: "ack" };
     case "reconcile": {
@@ -160,7 +162,7 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
 
     case "run_triager": {
       const state = await context.agents.triager.start({
-        commandId: command.commandId,
+        commandId: command.commandId, deliveryId: command.deliveryId,
         prompt: triagerPrompt({
           evidence: await evidenceOf(context),
           repos: context.repos,
@@ -176,7 +178,7 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
         return {
           kind: "needs_you_error",
           reason: `The triager chose ${state.result.targetRepo}, which isn't one of this loop's repositories (${context.repos.join(", ")}).`,
-          costMicros: state.costMicros,
+          costMicros: state.costMicros, run: state.run,
         };
       }
       return settle<"triager">(state, async (result) => {
@@ -205,11 +207,11 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
 
     case "run_fixer": {
       // Does nothing while the checkout is there; after a restart it's cloned again.
-      if (context.targetRepo) {
-        await context.sandbox.prepare({ ...ticketBranch(context, context.targetRepo), resumeBranch: context.hasBranch });
-      }
+      const startCommit = context.targetRepo
+        ? await context.sandbox.prepare({ ...ticketBranch(context, context.targetRepo), resumeBranch: context.hasBranch })
+        : context.lastCommitSha;
       const state = await context.agents.fixer.start({
-        commandId: command.commandId,
+        commandId: command.commandId, deliveryId: command.deliveryId, round: command.round, startCommit,
         prompt: fixerPrompt({
           evidence: await evidenceOf(context),
           triage: (await context.notes.triage()) ?? "fix",
@@ -220,13 +222,13 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
         }),
       });
       if (state.status === "done" && state.result.outcome === "needs_you") {
-        return { kind: "needs_you_error", reason: `The fixer needs you: ${state.result.reason}`, costMicros: state.costMicros };
+        return { kind: "needs_you_error", reason: `The fixer needs you: ${state.result.reason}`, costMicros: state.costMicros, run: state.run };
       }
       if (state.status === "done" && state.result.outcome === "change_submitted" && state.result.commitSha === context.lastCommitSha) {
         return {
           kind: "needs_you_error",
           reason: `The fixer resubmitted ${context.lastCommitSha} without a new commit.`,
-          costMicros: state.costMicros,
+          costMicros: state.costMicros, run: state.run,
         };
       }
       return settle<"fixer">(state, async (result) => ({
@@ -248,7 +250,7 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
     case "run_reviewer": {
       await context.sandbox.prepareReview(command.commitSha);
       const state = await context.agents.reviewer.start({
-        commandId: command.commandId,
+        commandId: command.commandId, deliveryId: command.deliveryId, round: command.round, startCommit: command.commitSha,
         prompt: reviewerPrompt({
           evidence: await evidenceOf(context),
           commitSha: command.commitSha,
@@ -305,9 +307,9 @@ async function settle<R extends AgentRole>(
     case "running":
       return { kind: "in_progress" };
     case "failed":
-      return { kind: "needs_you_error", reason: state.reason, costMicros: state.costMicros };
+      return { kind: "needs_you_error", reason: state.reason, costMicros: state.costMicros, run: state.run };
     case "done":
-      return { kind: "event", event: await toEvent(state.result), costMicros: state.costMicros };
+      return { kind: "event", event: await toEvent(state.result), costMicros: state.costMicros, run: state.run };
   }
 }
 

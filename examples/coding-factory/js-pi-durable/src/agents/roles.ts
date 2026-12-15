@@ -52,6 +52,8 @@ is it the smallest sensible change, does its test fail without it, and does it b
 Read the diff with \`git show\`, read the code around it, and run the tests. Never edit files or commit.
 Call submit_review once: "passed" with a pull request title and summary, or "sent_back" with what the fixer must change.`;
 
+export const roleInstructions = { triager: TRIAGER_INSTRUCTIONS, fixer: FIXER_INSTRUCTIONS, reviewer: REVIEWER_INSTRUCTIONS };
+
 const submitTriage = defineTool({
   name: SUBMIT_TOOL.triager,
   description: "Submit the triage decision for the issue. Ends your work.",
@@ -176,16 +178,10 @@ export function roleExtension<R extends AgentRole>(
   role: R,
   onSubmit: (result: AgentResultByRole[R]) => Promise<void>,
 ): Extension {
-  const [instructions, tool] = (
-    role === "triager"
-      ? [TRIAGER_INSTRUCTIONS, submitTriage]
-      : role === "fixer"
-        ? [FIXER_INSTRUCTIONS, submitFix]
-        : [REVIEWER_INSTRUCTIONS, submitReview]
-  ) as [string, typeof submitTriage];
+  const tool = { triager: submitTriage, fixer: submitFix, reviewer: submitReview }[role] as typeof submitTriage;
   return defineExtension({
     name: role,
-    sections: [section("role", () => instructions, { tag: false })],
+    sections: [section("role", () => roleInstructions[role], { tag: false })],
     tools: [
       defineTool({
         ...tool,

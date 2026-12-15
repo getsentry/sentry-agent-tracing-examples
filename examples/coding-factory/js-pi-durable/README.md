@@ -4,12 +4,15 @@
 
 A `coding-factory` cell built with TypeScript and `@sentry/cloudflare` for the `pi-durable` agent runtime on Cloudflare Durable Objects. Sentry issues arrive by webhook, pass through capacity-gated state machines (`triager`, `fixer`, and `reviewer`), and produce draft pull requests while keeping one Sentry Conversation per ticket key across attempts and restarts.
 
-> [!NOTE]
-> The Worker, agents, GitHub App and Factory UI are implemented through [Step 3d](PRD.md#22-step-3-the-split-and-step-3as-results-2026-12-10). The scenario runner and Sentry emulator are next.
-
 ## Scenarios
 
-Planned scenarios declared in [example.yaml](example.yaml) (scenario runner added in Step 3):
+Run from the repository root with Node 24 or newer, pnpm, Docker and `pgrep`. The sandbox runs Linux on amd64. The first run builds [the sandbox image](container/Dockerfile). Set `FACTORY_SANDBOX_IMAGE` to reuse a local build.
+
+```bash
+pnpm --dir tools/checker check examples/coding-factory/js-pi-durable
+```
+
+The [checker](../../../docs/system/checker.md) supplies the local endpoints and runs [these scenarios](example.yaml). Add `--scenario ticket` for just the first. The Worker receives signed webhook requests in workerd. The agents run git, pi-env and Node tests in an isolated container against a [small copy](scenarios/fixture/src/books.js) of the [fixture](https://github.com/getsentry/coding-factory-fixture/blob/baseline/src/books.js). GitHub and the Sentry issue API are local. A separate receiver captures SDK envelopes. The checker's `live` command sends model requests and telemetry to the real services and keeps issue and repository writes local.
 
 - **`ticket`** (`pnpm scenario ticket`, 2 turns): Hand-off alert opens a ticket, fixes and opens a draft PR, merges, resolves, and handles a post-merge regression on a new attempt.
 - **`ticket-restart`** (`pnpm scenario ticket-restart`, 1 turn, `modes: [emulated]`): Kills workerd and stops the sandbox mid-`fixer`, restarts, and completes without repeating finished pushes, notes, or PRs.
@@ -80,7 +83,7 @@ On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the 
 
 Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. Shared GitHub Apps and integration tokens are managed separately.
 
-Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/coding-factory/js-pi-durable`) will drive the webhook entry point and verify `gen_ai.conversation.id = <ticket-key>`, `restart-no-repeat`, and `stuck-not-error`.
+The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. Prompts, input hashes and hints stay off the board.
 
 ## Gaps
 
@@ -88,6 +91,7 @@ Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/
 
 - Gaps: `conversation-id-hook` (the ticket key written as pi-durable's provider session id, so it becomes `gen_ai.conversation.id`), `trace-propagation-bindings` (the Durable Object bindings Sentry's Vite plugin can't find without a wrangler config), and `webhook-ignores-unsampled-parent` (Sentry's webhooks arrive with an unsampled trace header, so the cell samples that route itself).
 - App choices include ticket attributes, transition logs, operator errors, the rollover monitor and `factory-sign-in` for operator access and conversation links.
+- The [failed-tool gap](../../../docs/system/drafts/pi-durable-tool-error-type.md) records the missing `error.type` attribute. A missing error status still fails the check.
 - Still to settle: `cloudflare-baseline-wrap` (the baseline `withSentry` wrap, marked until the ledger lint recognizes it).
 
 `agent-name-per-role` distinguishes the three agents in Sentry.
@@ -105,4 +109,6 @@ Step 3 scenario runs (`pnpm scenario <name>`, via `tools/checker check examples/
 
 ## Last live run
 
-The end-to-end scenario run is planned for Step 3e. [The Step 3 notes](PRD.md#22-step-3-the-split-and-step-3as-results-2026-12-10) record earlier live checks.
+On December 14, 2026 the deployed fixture produced [a paused fix](https://github.com/getsentry/coding-factory-fixture/pull/4) and [an automatic hand-off](https://github.com/getsentry/coding-factory-fixture/pull/5). The first resumed at review with the same commit. The second [issue](https://sentry-developer-experience.sentry.io/issues/7900173945/) resolved when Sentry received the release containing the merge, then regressed on the next release. Both tickets were ignored after the test. The [fixture reset](https://github.com/getsentry/coding-factory-fixture/commit/614d843ddd3304f9d06430d8350d20db2172f03b) preserves CI.
+
+To repeat the deployed test, follow [tests 1 and 3](PRD.md#16-tests) with permission for model spend and external writes. Give each run a fresh `RUN_ID`. After the merge, register a release for just the fixture project with the repository and merge SHA. Wait for resolution. Restore the planted bug, register the new commit as a later release and send the same fingerprint with that release in the event. A merge alone can leave Sentry waiting for a release.

@@ -19,13 +19,16 @@ export interface PrepareSandboxInput {
   readonly resumeBranch: boolean;
 }
 
+// A symbol lets the local Docker adapter supply exec without exposing a shell method over RPC.
+export const sandboxExec = Symbol("sandboxExec");
+
 export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
   /**
    * Starts the container and checks the repository out on the ticket's branch. Safe to call
    * twice: an existing checkout is kept, so a resent command doesn't lose the fixer's work.
    * Git goes through the proxy in sandbox-egress.ts; the sandbox holds no token.
    */
-  async prepare(input: PrepareSandboxInput): Promise<void> {
+  async prepare(input: PrepareSandboxInput): Promise<string> {
     if (!/^[\w.-]+\/[\w.-]+$/.test(input.repo) || !/^[\w./-]+$/.test(input.branch)) {
       throw new Error(`Refusing repo ${input.repo} or branch ${input.branch}`);
     }
@@ -33,17 +36,19 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     const from = input.resumeBranch ? `origin/${input.branch}` : "HEAD";
     const script = [
       "set -eu",
-      `if [ -d ${REPO_DIR}/.git ]; then exit 0; fi`,
+      `if [ -d ${REPO_DIR}/.git ]; then git -C ${REPO_DIR} rev-parse HEAD; exit 0; fi`,
       `git clone --quiet http://${GIT_PROXY_HOST}/${input.repo}.git ${REPO_DIR}`,
       `cd ${REPO_DIR}`,
       `git config user.name "coding-factory" && git config user.email "coding-factory@users.noreply.github.com"`,
       `start=$(git rev-parse --verify --quiet ${from} || git rev-parse HEAD)`,
       `git checkout --quiet --no-track -B ${input.branch} "$start"`,
+      "git rev-parse HEAD",
     ].join("\n");
-    const result = await this.#exec(["sh", "-c", script]);
+    const result = await this[sandboxExec](["sh", "-c", script]);
     if (result.exitCode !== 0) {
       throw new Error(`Preparing the sandbox failed (${result.exitCode}): ${result.output.slice(-2000)}`);
     }
+    return result.output.trim().split("\n").at(-1)!;
   }
 
   /**
@@ -63,7 +68,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       `git clone --quiet --no-hardlinks "$from" ${REVIEW_DIR}`,
       `git -C ${REVIEW_DIR} checkout --quiet --detach ${commitSha}`,
     ].join("\n");
-    const result = await this.#exec(["sh", "-c", script]);
+    const result = await this[sandboxExec](["sh", "-c", script]);
     if (result.exitCode !== 0) {
       throw new Error(`Preparing the review checkout failed (${result.exitCode}): ${result.output.slice(-2000)}`);
     }
@@ -82,16 +87,16 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       return false;
     }
     const remote = `refs/heads/${target.branch}`;
-    const has = await this.#exec(["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]);
+    const has = await this[sandboxExec](["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]);
     if (has.exitCode !== 0) {
-      const listed = await this.#exec(["git", "ls-remote", await this.#remote(), remote]);
+      const listed = await this[sandboxExec](["git", "ls-remote", await this.#remote(), remote]);
       if (listed.exitCode !== 0) {
         throw new Error(`Reading ${target.branch} failed (${listed.exitCode}): ${listed.output.slice(-2000)}`);
       }
       return listed.output.startsWith(commitSha);
     }
     const push = ["git", "-C", REPO_DIR, "push", "--quiet", `--force-with-lease=${remote}`, "origin", `${commitSha}:${remote}`];
-    const result = await this.#exec(push);
+    const result = await this[sandboxExec](push);
     if (result.exitCode !== 0) {
       throw new Error(`Pushing ${target.branch} failed (${result.exitCode}): ${result.output.slice(-2000)}`);
     }
@@ -184,7 +189,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     return container;
   }
 
-  async #exec(argv: string[]): Promise<{ readonly exitCode: number; readonly output: string }> {
+  protected async [sandboxExec](argv: string[]): Promise<{ readonly exitCode: number; readonly output: string }> {
     const process = await (await this.#container()).exec(argv, { stdout: "pipe", stderr: "pipe" });
     let output = "";
     await Promise.all([

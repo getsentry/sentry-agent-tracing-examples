@@ -1,10 +1,28 @@
 import * as Schema from "effect/Schema";
 import { MODEL_ROUTES } from "./factory-types.ts";
 
+// A run is an operation, distinct from the ticket's attempt and review round.
+// The board never needs the input hash, raw submission or operator hint.
+const RunSummary = Schema.Struct({
+  id: Schema.String,
+  role: Schema.Literals(["triager", "fixer", "reviewer"]),
+  version: Schema.String,
+  provider: Schema.String,
+  model: Schema.String,
+  outcome: Schema.String,
+  round: Schema.optional(Schema.Number),
+  startCommit: Schema.optional(Schema.String),
+  commit: Schema.optional(Schema.String),
+  costMicros: Schema.Number,
+  startedAt: Schema.Number,
+  finishedAt: Schema.Number,
+});
+
 export const TicketActivity = Schema.Struct({
   at: Schema.Number,
   attempt: Schema.Number,
   event: Schema.String,
+  run: Schema.optional(RunSummary),
   state: Schema.String,
   spendMicros: Schema.Number,
 });

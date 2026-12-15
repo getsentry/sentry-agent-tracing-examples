@@ -565,7 +565,7 @@ export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
 }
 
 // Upstreams named after an emulated service. Every other upstream is a model API.
-const SERVICE_UPSTREAMS = new Set(["slack", "github"]);
+const SERVICE_UPSTREAMS = new Set(["slack", "github", "sentry"]);
 
 export async function checkCell(
   cellArg: string,
@@ -657,6 +657,7 @@ export async function checkCell(
   const serviceUrls: Record<string, string | undefined> = {
     slack: emulateHarness?.slackBaseUrl,
     github: emulateHarness?.githubBaseUrl,
+    sentry: emulateHarness?.sentryBaseUrl,
   };
 
   const evaluations: ScenarioEvaluation[] = [];

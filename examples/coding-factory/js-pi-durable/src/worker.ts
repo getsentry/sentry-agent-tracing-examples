@@ -14,7 +14,7 @@ import { factoryUi } from "./runtime/factory-ui.ts";
 import { configuredStage, setupStateOf, stageOf } from "./runtime/stage.ts";
 import { TicketObject as TicketObjectBase } from "./runtime/ticket-object.ts";
 import type { FactoryWorkerEnv } from "./runtime/worker-env.ts";
-import { instrumentAgentObject, instrumentFactoryDurableObject, withFactorySentry } from "./sentry/worker.ts";
+import { instrumentFactoryDurableObject, withFactorySentry } from "./sentry/worker.ts";
 
 export { SetupObject } from "./runtime/setup-object.ts";
 export { SandboxEgress } from "./runtime/sandbox-egress.ts";
@@ -22,9 +22,9 @@ export const TicketObject = instrumentFactoryDurableObject(TicketObjectBase);
 export const CapacityObject = instrumentFactoryDurableObject(CapacityObjectBase);
 export const IssueInboxObject = instrumentFactoryDurableObject(IssueInboxObjectBase);
 export const SandboxObject = instrumentFactoryDurableObject(SandboxObjectBase);
-export const TriagerAgent = instrumentAgentObject(TriagerAgentBase, "triager");
-export const FixerAgent = instrumentAgentObject(FixerAgentBase, "fixer");
-export const ReviewerAgent = instrumentAgentObject(ReviewerAgentBase, "reviewer");
+export const TriagerAgent = instrumentFactoryDurableObject(TriagerAgentBase);
+export const FixerAgent = instrumentFactoryDurableObject(FixerAgentBase);
+export const ReviewerAgent = instrumentFactoryDurableObject(ReviewerAgentBase);
 
 const WEBHOOK = /^\/api\/webhooks\/([a-z][a-z0-9-]*)$/;
 

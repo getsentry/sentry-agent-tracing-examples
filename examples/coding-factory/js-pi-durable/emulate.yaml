@@ -1,0 +1,126 @@
+github:
+  users: [{ login: getsentry }]
+  tokens:
+    ghp_factory: { login: getsentry, scopes: [repo] }
+  repos: [{ owner: getsentry, name: coding-factory-fixture, auto_init: true }]
+
+decline:
+  rules:
+    - id: decline
+      match: { model: anthropic/claude-haiku-5.5 }
+      reply:
+        - type: tool_call
+          name: submit_triage
+          arguments: { verdict: decline, summary: "The caller cancelled the request.", reason: "No defect in the app." }
+
+ticket:
+  rules:
+    - &triage
+      id: diagnose
+      times: 1
+      match: { model: anthropic/claude-haiku-5.5, textContains: "last book" }
+      reply:
+        - type: tool_call
+          name: submit_triage
+          arguments:
+            verdict: fix
+            targetRepo: getsentry/coding-factory-fixture
+            summary: "The final page is shorter than the limit."
+            rootCauseHypothesis: "listBooks passes an undefined book to summarize."
+    - &fix
+      id: fix-pagination
+      times: 1
+      match: { model: anthropic/claude-sonnet-5.5 }
+      reply:
+        - type: tool_call
+          name: bash
+          arguments:
+            command: |
+              set -eu
+              sed -i 's/i < offset + limit/i < books.length \&\& i < offset + limit/' src/books.js
+              cat > page.test.js <<'TEST'
+              import assert from "node:assert/strict";
+              import { listBooks } from "./src/books.js";
+              assert.equal(listBooks({offset: 4, limit: 2}).items.length, 1);
+              TEST
+              node --test
+              git add src/books.js page.test.js
+              git commit -m 'Stop at the last book'
+    - &submit
+      id: submit
+      times: 1
+      match: { model: anthropic/claude-sonnet-5.5, hasToolResult: true }
+      reply:
+        - type: tool_call
+          name: submit_fix
+          arguments: { outcome: change_submitted, summary: "Bound the final page.", testCommand: "node --test" }
+    - &review
+      id: run-tests
+      times: 1
+      match: { model: openai/gpt-6.2-sol }
+      reply:
+        - type: tool_call
+          name: bash
+          arguments: { command: "git show --stat && node --test" }
+    - &pass
+      id: approve
+      match: { model: openai/gpt-6.2-sol, hasToolResult: true }
+      reply:
+        - type: tool_call
+          name: submit_review
+          arguments: { decision: passed, summary: "Partial pages stop at the last book.", prTitle: "Bound the final page" }
+    - id: regression
+      match: { model: anthropic/claude-haiku-5.5 }
+      reply:
+        - type: tool_call
+          name: submit_triage
+          arguments: { verdict: report, summary: "The issue recurred.", findings: "Check the deployed version." }
+
+stuck:
+  rules: [*triage, *fix, *submit, *review, *pass]
+
+ticket-restart:
+  rules:
+    - *triage
+    - *fix
+    - *submit
+    - id: request-change
+      times: 1
+      match: { model: openai/gpt-6.2-sol }
+      reply:
+        - type: tool_call
+          name: submit_review
+          arguments: { decision: sent_back, summary: "Also cover an empty page.", review: "Add a test past the end." }
+    - id: second-round
+      times: 1
+      match: { model: anthropic/claude-sonnet-5.5, textContains: "past the end" }
+      reply:
+        - type: tool_call
+          name: bash
+          arguments:
+            command: |
+              echo 'assert.equal(listBooks({offset: 6}).items.length, 0);' >>page.test.js
+              node --test && git commit -am 'Cover empty pages'
+    - id: submit-second
+      match: { model: anthropic/claude-sonnet-5.5, hasToolResult: true }
+      reply:
+        - type: tool_call
+          name: submit_fix
+          arguments: { outcome: change_submitted, summary: "Covered empty pages.", testCommand: "node --test" }
+    - *review
+    - *pass
+
+tool-failure:
+  rules:
+    - *triage
+    - id: fail-command
+      times: 1
+      match: { model: anthropic/claude-sonnet-5.5 }
+      reply:
+        - type: tool_call
+          name: bash
+          arguments: { command: "node --test missing.test.js" }
+    - *fix
+    - *submit
+    - *review
+    - *pass

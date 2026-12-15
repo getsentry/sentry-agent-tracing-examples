@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Run } from "../agents/run.ts";
 import type { CloudflareOptions } from "@sentry/cloudflare";
 import * as Sentry from "@sentry/cloudflare";
 import type { DurableObject } from "cloudflare:workers";
@@ -12,6 +14,8 @@ interface SentryEnv {
 function factorySentryOptions(env: SentryEnv): CloudflareOptions {
   return {
     ...createSentryBaselineOptions(env),
+    // sentry-manual: agent-name-per-role
+    integrations: (defaults) => [...defaults, agentNameIntegration()],
     // sentry-manual: trace-propagation-bindings
     rpcTracePropagationBindings: ["TICKET", "CAPACITY", "INBOX", "TRIAGER", "FIXER", "REVIEWER", "SANDBOX"],
     // sentry-manual: webhook-ignores-unsampled-parent
@@ -33,36 +37,27 @@ function isSentryWebhook(context: {
   return url !== undefined && URL.canParse(url) && new URL(url).pathname === SENTRY_WEBHOOK_PATH;
 }
 
-/**
- * Wraps an agent's Durable Object class like the others, and names the agent on its spans.
- * Each role has its own class, so every gen_ai span its object starts is that role's.
- */
-export function instrumentAgentObject<
-  // oxlint-disable-next-line no-explicit-any -- each class has its own env type
-  C extends new (state: DurableObjectState, env: any) => DurableObject,
->(durableObjectClass: C, role: string): C {
-  // sentry-manual: cloudflare-baseline-wrap
-  return Sentry.instrumentDurableObjectWithSentry<SentryEnv, DurableObject, C>(
-    (env) => ({
-      ...factorySentryOptions(env),
-      // sentry-manual: agent-name-per-role
-      integrations: (defaults) => [...defaults, agentNameIntegration(role)],
-    }),
-    durableObjectClass,
-  );
-}
+// Cloudflare caches one SDK client per isolate. Keep the run local to pi's work,
+// even when different roles and tickets share that client.
+export const activeRun = new AsyncLocalStorage<Run>();
 
-/** Sets gen_ai.agent.name on every gen_ai span: Sentry's pi-durable integration names no agent. */
-function agentNameIntegration(role: string): Integration {
+function agentNameIntegration(): Integration {
   return {
-    name: "FactoryAgentName",
+    name: "FactoryRun",
     setup(client) {
       // sentry-manual: agent-name-per-role
       client.on("spanStart", (span) => {
         const op = Sentry.spanToJSON(span).attributes[Sentry.SEMANTIC_ATTRIBUTE_SENTRY_OP];
-        if (typeof op === "string" && op.startsWith("gen_ai.")) {
-          span.setAttribute("gen_ai.agent.name", role);
-        }
+        if (typeof op !== "string" || !op.startsWith("gen_ai.")) return;
+        // After recovery a tool can be dispatched by an alarm in a different async scope.
+        const run = activeRun.getStore();
+        const role = Sentry.spanToJSON(Sentry.getRootSpan(span)).attributes["gen_ai.agent.name"] ?? run?.role;
+        if (typeof role === "string") span.setAttribute("gen_ai.agent.name", role);
+        // sentry-manual: ticket-attributes
+        if (run && op === "gen_ai.invoke_agent") span.setAttributes({
+          "factory.run_id": run.id, "factory.agent_version": run.version,
+          "factory.delivery_id": run.deliveryId, "factory.round": run.round,
+        });
       });
     },
   };
