@@ -1,15 +1,33 @@
-# When a `laravel/ai` agent run fails, its model-call spans record no input messages, and earlier successful calls lose their reply and token usage too
+# A failed Laravel AI call loses messages and usage from earlier steps
 
-**Target repo:** `getsentry/sentry-laravel`
-**Status:** draft (do not file without repo owner approval)
-**Kind:** bug
-**Versions:** sentry-laravel 4.31.0 (same code on `master` and the `5.x` branch), laravel/ai 1.6.0; checked 2026-12-11
+> **Fix** · [getsentry/sentry-laravel](https://github.com/getsentry/sentry-laravel).
+> Both failure paths reproduced with fake provider replies. A fix needs tests for both.
 
-## Problem
-When a model request fails during a `laravel/ai` agent run, none of the run's `gen_ai.chat` spans get `gen_ai.input.messages`, even with prompt recording on. Calls in the same run that succeeded before the failure (for example the call that asked for a tool) also lose their output messages and token usage. The run that failed is the one a developer most needs to read. Only the parent `gen_ai.invoke_agent` span keeps the prompt. No existing issue found. Open PR [#1287](https://github.com/getsentry/sentry-laravel/pull/1287) changes failed tool and embeddings spans in the same integration; it is separate from this.
+---
 
-## Steps to reproduce
-`config/sentry.php`: `'traces_sample_rate' => 1.0, 'data_collection' => ['gen_ai' => ['inputs' => true, 'outputs' => true]]`. `config/ai.php`: `'default' => 'openrouter'`, with an `openrouter` provider (any key; the requests are faked).
+When the second model call fails after a successful tool call, both chat spans lack messages and usage. The parent still has the prompt and the tool span is complete. A failure on the first call also leaves that chat span without input.
+
+Record each request’s input when sent and each successful step’s output and usage when available. Respect the content settings even on failure.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+export SENTRY_LARAVEL_DSN="$SENTRY_DSN"
+```
+
+Use PHP 8.4, `sentry/sentry-laravel` 4.31.0, `sentry/sentry` 4.40.0 and `laravel/ai` 1.6.0. Set `traces_sample_rate` to `1.0` and clear cached configuration before starting the app. Set `data_collection.gen_ai.inputs` and `outputs` to `true`. Select OpenRouter as the default provider with a dummy key. The HTTP client is faked. Split the code at the file comments.
+
 ```php
 // app/Ai/SupportAssistant.php
 namespace App\Ai;
@@ -44,24 +62,9 @@ Route::get('/ask/{scenario}', function (string $scenario) {
     return (new SupportAssistant)->prompt('Where is order 1029?')->text;
 });
 ```
-Call `GET /ask/first` and `GET /ask/after-tool`. Both fail with HTTP 500. Open each transaction.
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/chat/laravel-ai (its `provider-error` scenario)
 
-## Expected
-1. The failed `gen_ai.chat` span has `gen_ai.input.messages` with the user's prompt, and an error status.
-2. The first `gen_ai.chat` span has its input, the tool call as `gen_ai.output.messages`, and token usage (20 in, 5 out). The second has the input it sent (prompt, tool call, tool result) and an error status.
+Request `/ask/first` and `/ask/after-tool`. Both return HTTP 500. In the second trace the first chat should retain the tool call and its 20 input and 5 output tokens. The failed call should retain its input and error status.
 
-## Actual
-1. The `gen_ai.chat` span has an error status, model, provider and agent name, but no `gen_ai.input.messages`.
-2. Neither `gen_ai.chat` span has input, output or token usage. The `execute_tool` span is complete.
+[Message enrichment](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L541-L597) currently depends on a successful final response. [The failure handler](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L244-L261) ends the run without that step.
 
-In both, the `gen_ai.invoke_agent` span has the prompt and `gen_ai.system_instructions`. (Read from the 4.31.0 source; the faked requests above were not run.)
-
-## Cause
-Chat spans start in `handleHttpRequestSending` with no messages ([AiIntegration.php#L263-L310](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L263-L310)). Messages, outputs and usage are added only by `enrichChatSpansWithStepData()` ([#L541-L597](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L541-L597)), from the finished `AgentResponse`, which is called only from `handleAgentPromptedForTracing` on success ([#L220](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L220)). `handleAgentFailedForTracing` ends the spans without it ([#L244-L261](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L244-L261)). A fix: set the input when each chat span starts, and the output and usage when each step completes (laravel/ai dispatches per-step events), instead of at the end of the run.
-
-## Workaround
-None.
-
-## Who it affects
-Laravel apps using `laravel/ai` agents with tracing and `data_collection.gen_ai.inputs` on, whenever a model call fails (provider outages, rate limits, bad keys, timeouts, invalid requests).
+</details>

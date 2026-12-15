@@ -1,14 +1,33 @@
-# Comment for #25776: evidence for the `error.tsx` item
+# A client render failure reaches the Next.js boundary without an event
 
-**Target repo:** `getsentry/sentry-javascript`
-**Status:** draft comment for getsentry/sentry-javascript#25776, do not post without repo owner approval
-**Kind:** feature request
-**Versions:** `@sentry/nextjs` 11.24.0 with Next.js 16.5.1 and React 19.3.1. Nothing in `@sentry/nextjs` 11.27.0 (latest) handles it. Checked 2026-12-11.
+> **Drop** · [Replace manual wrapping with build-time auto-wrapping on one shared rewriter](https://github.com/getsentry/sentry-javascript/issues/25776).
+> Skip this comment. The existing issue already covers the behavior. Keep the reproduction for regression testing.
 
-## Problem
-[#25776](https://github.com/getsentry/sentry-javascript/issues/25776) (build-time auto-wrapping) lists "`global-error.tsx` / `error.tsx` error capture" under `@sentry/nextjs`. This comment adds evidence for why that item matters: today a client render error caught by an app's own `error.tsx` sends nothing to Sentry, and no warning tells the app to add `captureException` by hand.
+---
 
-## Steps to reproduce
+In a production App Router build, clicking **Break** rendered the custom error boundary and logged the render error. Sentry received zero error events. Adding `captureException(error)` in the boundary’s effect produced one event on the same click.
+
+Both SDK flushes succeeded. This gives the auto-wrapping change a regression case for client errors caught after hydration.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+export NEXT_PUBLIC_SENTRY_DSN="$SENTRY_DSN"
+```
+
+Use `@sentry/nextjs` 11.24.0, Next.js 16.5.1 and React 19.3.1. In an App Router project, split this sample at the file comments.
+
 ```tsx
 // instrumentation-client.ts
 import * as Sentry from "@sentry/nextjs";
@@ -29,22 +48,17 @@ export default function Error({ reset }: { reset: () => void }) {
   return <button onClick={reset}>Try again</button>;
 }
 ```
-Run `next build && next start`, open `/boom`, click **Break**. The page renders and hydrates normally; the throw happens on the client afterwards, so the build's prerender is not affected.
 
-## Expected
-One Sentry error event for `Error: render failed`, with a mechanism that names the boundary, in the page's trace.
+Run `npx next build && npx next start`, visit `/boom` and click **Break**. Replace the boundary with the version below, rebuild and repeat. Count error events for `render failed` only.
 
-## Actual
-The error page shows. No Sentry event. The only trace is a `console.error` line in the browser.
-
-## Cause
-In production, Next.js passes errors caught by a user's `error.tsx` to its [`onCaughtError`](https://github.com/vercel/next.js/blob/v16.5.1/packages/next/src/client/react-client-callbacks/error-boundary-callbacks.ts#L20) root option, which only calls `console.error` ([line 128](https://github.com/vercel/next.js/blob/v16.5.1/packages/next/src/client/react-client-callbacks/error-boundary-callbacks.ts#L128)). Only errors caught by Next.js's built-in boundaries reach `reportGlobalError` ([line 154](https://github.com/vercel/next.js/blob/v16.5.1/packages/next/src/client/react-client-callbacks/error-boundary-callbacks.ts#L154)), which Sentry's global handler sees. `@sentry/react` has `reactErrorHandler` for `onCaughtError`, but Next.js creates the React root itself, so the app can't pass it. `@sentry/nextjs` has no code for caught errors (no `onCaughtError` reference in the 11.24.0 build).
-
-## Workaround
-In every `error.tsx`, take `error` from the props and add:
 ```tsx
-useEffect(() => { Sentry.captureException(error); }, [error]);
+"use client";
+import * as Sentry from "@sentry/nextjs";
+import { useEffect } from "react";
+export default function Boundary({ error, reset }: { error: Error; reset: () => void }) {
+  useEffect(() => { Sentry.captureException(error); }, [error]);
+  return <button onClick={reset}>Try again</button>;
+}
 ```
 
-## Who it affects
-Every App Router app that has an `error.tsx` and has not added the line above. Every client render error such a boundary catches is lost. Example app with the workaround in place: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/chat/js-ai-sdk
+</details>

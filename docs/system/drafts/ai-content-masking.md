@@ -1,15 +1,33 @@
-# Feature request: there is no way to mask personal data in recorded prompts and replies, only to record all of it or none
+# The existing Python span hook can mask message content
 
-**Target repo:** `getsentry/sentry-python` (the same gap likely exists in other SDKs; not checked)
-**Status:** draft (do not file without repo owner approval)
-**Kind:** feature request
-**Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1); checked 2026-12-11
+> **Drop** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python).
+> Keep this as guidance. The existing hook worked without a list of message keys.
 
-## Problem
-`data_collection={"gen_ai": {"inputs": ..., "outputs": ...}}` takes two booleans: the SDK records prompts and replies in full, or not at all. An app that wants the content for debugging but must not send emails, card numbers or phone numbers has to write a `before_send_span` that knows which attributes hold AI content. That list is easy to get wrong, because integrations also write deprecated names for the same content ([#8426](https://github.com/getsentry/sentry-python/issues/8426)): the prompt can be under `gen_ai.request.messages` instead of `gen_ai.input.messages`. Langfuse (`mask`), LangSmith (`hide_inputs` / `hide_outputs` as functions) and Logfire (`ScrubbingOptions(callback=...)`) each offer a hook for this. No upstream issue or PR found.
+---
 
-## Steps to reproduce
-What an app must write today to keep the content but mask emails. Runs offline with pydantic-ai's test model:
+A `before_send_span` hook replaced a synthetic email address in both prompt and reply by scanning string values under `gen_ai.*`. It covered the legacy fields too.
+
+This narrow example leaves structured values, separate logs and exception text unchecked.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+python -m pip install sentry-sdk==3.1.0 pydantic-ai-slim==2.80.0
+```
+
+In a clean Python 3.14 environment, save the following as `repro.py` and run `python repro.py`.
+
 ```python
 import os, re, sentry_sdk
 from pydantic_ai import Agent
@@ -33,28 +51,7 @@ with sentry_sdk.start_span(name="turn"):
     agent.run_sync("My email is jane@example.com")
 sentry_sdk.flush()
 ```
-It prints the masked prompt and reply that are sent:
-```
-[{"content": [{"text": "My email is [email]", "type": "text"}], "role": "user"}]
-I wrote to [email].
-```
-No sent span contains `jane@example.com`. The hook works only because it touches every `gen_ai.*` string; a hook that matched `gen_ai.input.messages` and `gen_ai.output.messages` would send both unmasked.
 
-## Expected
-One option, for example:
-```python
-sentry_sdk.init(..., data_collection={"gen_ai": {"mask": lambda text: EMAIL.sub("[email]", text)}})
-```
-called with each piece of text content (message parts, system instructions, tool arguments and results) before the integration sets it on a span, whatever the attribute's name.
+Compare the output with and without `before_send_span=mask_ai_content`. The example replaces the address with `[email]`. This demonstrates the existing hook.
 
-## Actual
-`_gen_ai_from_value` accepts only `inputs` and `outputs` ([`data_collection.py` L223-227](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/data_collection.py#L223-L227)). The app's hook must run on every span, match attribute names itself, and parse or regex over JSON-encoded message lists.
-
-## Cause
-Missing feature; no masking hook exists in `data_collection`.
-
-## Workaround
-The `before_send_span` above. It masks every `gen_ai.*` string, including model names and ids, and does not cover the same text when it appears in error reports or logs (for example a provider's error message quoting the email), which need `before_send` and `before_send_log` as well.
-
-## Who it affects
-Apps with personal data in prompts (support, sales, health, finance) that want AI content in Sentry. Today they either turn content off and lose the transcript, or maintain their own list of attribute names.
+</details>

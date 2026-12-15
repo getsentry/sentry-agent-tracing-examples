@@ -1,41 +1,51 @@
-# `laravel/ai` classifications get the deprecated `gen_ai.evaluate` span op instead of `gen_ai.decide`
+# Use gen_ai.decide for Laravel AI classifications
 
-**Target repo:** `getsentry/sentry-laravel`
-**Status:** draft (do not file without repo owner approval)
-**Kind:** bug
-**Versions:** sentry-laravel 4.31.0 (same code on `master` and in 5.0.0-beta1), sentry/sentry 4.40.0, laravel/ai 1.6.0; checked 2026-12-11
+> **Fix** · [getsentry/sentry-laravel](https://github.com/getsentry/sentry-laravel).
+> Small SDK change. Check the guard that prevents duplicate chat spans too.
 
-## Problem
-A `laravel/ai` `Classification` gets a span with op `gen_ai.evaluate`. sentry-conventions deprecated that op in favor of `gen_ai.decide` ([sentry-conventions#696](https://github.com/getsentry/sentry-conventions/pull/696)), which the JavaScript and Python SDKs use, so Laravel decisions don't line up with theirs in Sentry: a query or dashboard for `gen_ai.decide` misses every Laravel decision. No existing issue or PR found.
+---
 
-## Steps to reproduce
+All four classification spans we captured used `gen_ai.evaluate`, including the provider failure. A query for `gen_ai.decide` misses them.
+
+Update the op, `gen_ai.operation.name` and description to [the current decision convention](https://github.com/getsentry/sentry-conventions/pull/696). Update the [chat suppression check](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L269-L273) at the same time so each decision is counted once.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+export SENTRY_LARAVEL_DSN="$SENTRY_DSN"
+```
+
+Use PHP 8.4, `sentry/sentry-laravel` 4.31.0, `sentry/sentry` 4.40.0 and `laravel/ai` 1.6.0. Set `traces_sample_rate` to `1.0` and clear cached configuration before starting the app. Configure OpenRouter with a dummy key. The HTTP response is faked.
+
 ```php
 // config/sentry.php: 'traces_sample_rate' => 1.0
 // routes/web.php
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Classification;
 use Laravel\Ai\Classification\Boolean;
 
-Route::get('/triage', fn (Request $r) => [
-    'for_support' => Classification::of(['email' => $r->input('email')])
-        ->question('for_support', new Boolean('Is this a support request?'))
-        ->classify()['for_support']->isTrue(),
-]);
+Route::get('/triage', function (Request $r) {
+    Http::fake(['*' => Http::response(['error' => ['message' => 'Unavailable', 'code' => 500]], 500)]);
+    return [
+        'for_support' => Classification::of(['email' => $r->input('email')])
+            ->question('for_support', new Boolean('Is this a support request?'))
+            ->classify('openrouter')['for_support']->isTrue(),
+    ];
+});
 ```
-Call the route (`curl 'localhost:8000/triage?email=Where+is+my+refund'`) with a classification provider configured in `config/ai.php`, and open the transaction in Sentry.
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/classifier/laravel-ai-classify
 
-## Expected
-A span with op `gen_ai.decide`, `gen_ai.operation.name: "decide"` and description `decide <model>`.
+Request `/triage?email=Where+is+my+refund`. The app returns HTTP 500. Inspect the failed decision span. [The integration](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/ClassificationIntegration.php#L73-L88) emits `gen_ai.evaluate`, `evaluate` and `evaluate <model>`. Expect `gen_ai.decide`, `decide` and `decide <model>`.
 
-## Actual
-Op `gen_ai.evaluate`, `gen_ai.operation.name: "evaluate"`, description `evaluate <model>`.
-
-## Cause
-The op, operation name and description are hard-coded in `handleClassifyingForTracing` ([ClassificationIntegration.php#L73-L88](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/ClassificationIntegration.php#L73-L88)). `AiIntegration::handleHttpRequestSending` also checks for the `gen_ai.evaluate` op to keep a classification's HTTP request from starting a chat span ([AiIntegration.php#L269-L273](https://github.com/getsentry/sentry-laravel/blob/4.31.0/src/Sentry/Laravel/Features/AiIntegration.php#L269-L273)), so a fix has to change both.
-
-## Workaround
-None in config. Renaming the op in `before_send_transaction` is possible but changes data the SDK owns.
-
-## Who it affects
-Every Laravel app that uses `laravel/ai` classification with tracing on: every decision has the old op.
+</details>

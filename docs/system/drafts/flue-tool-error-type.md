@@ -1,16 +1,41 @@
-# A failed Flue tool call's span does not say what kind of error it was
+# Flue reports TypeError on the event but omits it from the tool span
 
-**Target repo:** `getsentry/sentry-javascript`
-**Status:** draft (do not file without repo owner approval)
-**Kind:** bug
-**Versions:** `@sentry/node` 11.24.0 (Flue code unchanged in 11.27.0), `@flue/runtime` and `@flue/cli` 2.3.1; checked 2026-12-11
+> **Evidence** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
+> Attach this to the tool error discussion only if the SDK team needs a JavaScript case.
 
-## Problem
-When a Flue tool throws, Sentry marks its `execute_tool` span as failed and captures an error event, but sets no `error.type` on the span. Sentry's own [manual instrumentation guide for AI agents](https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/manual-instrumentation/) asks for it: "If an operation fails, set the span status to `ERROR` and set `error.type` to a low-cardinality error code or exception class." Without it, failed tool calls can't be grouped or filtered by kind in span queries and dashboards. Flue's own OpenTelemetry tracing does set `error.type` on the same span. No existing issue or PR found.
+---
 
-## Steps to reproduce
+`post_review` throws `TypeError`. The event contains the exception class. The failed tool span lacks `error.type`.
+
+[Flue’s error handler](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/server-utils/src/ai/flue/utils.ts#L62-L81) already has a stable type for the event. The span could reuse it without copying the exception message.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+npm init -y
+npm pkg set type=module
+npm install @sentry/node@11.27.0 @flue/runtime@2.3.1 @flue/cli@2.3.1 @earendil-works/pi-ai@1.9.0 valibot@1.6.0
+mkdir -p src/agents
+export OPENROUTER_API_KEY=local
+```
+
+Use Node 24 in an empty directory. This fixture intercepts the model request. No provider key is needed.
+
+`src/agents/poster.ts`
+
 ```ts
-'use agent'; // src/agents/poster.ts, with an OpenRouter provider registered
+'use agent';
 import { instrument, useModel, useTool } from '@flue/runtime';
 import * as Sentry from '@sentry/node';
 Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1.0 });
@@ -32,32 +57,34 @@ export function Poster() {
   return 'You post reviews.';
 }
 ```
+
+`poster.mjs`
+
+```js
+let calls = 0;
+const send = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(input.url ?? input);
+  if (url.hostname !== 'openrouter.ai') return send(input, init);
+  const chunk = (delta, finish_reason = null) => ({
+    id: 'r1', object: 'chat.completion.chunk', model: 'x-ai/grok-4.5', created: 1,
+    choices: [{ index: 0, delta, finish_reason }]
+  });
+  const call = ++calls === 1;
+  const first = chunk(call ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call1',
+    type: 'function', function: { name: 'post_review', arguments: '{}' } }] }
+    : { role: 'assistant', content: 'Done.' });
+  const last = { ...chunk({}, call ? 'tool_calls' : 'stop'), usage: { prompt_tokens: 11, completion_tokens: 2, total_tokens: 13 } };
+  return Promise.resolve(new Response(
+    [first, last].map(c => 'data: '+JSON.stringify(c)+'\n\n').join('')+'data: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } }));
+};
+```
+
 ```sh
-NODE_OPTIONS='--import=@sentry/node/import' flue run src/agents/poster.ts --message 'Call post_review once.'
-```
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/background/js-flue (its tool throws a plain `Error` when GitHub answers 401, so there the value would be `Error`).
-
-## Expected
-The `execute_tool post_review` span has error status and `error.type: "TypeError"`.
-
-## Actual
-Captured from the run above: the span has error status and no `error.type`. The linked error event has type `TypeError`, so the SDK already knows the name.
-
-## Cause
-Flue keeps the thrown error's name: its `classifyError` (in `dist/errors-*.mjs` of `@flue/runtime` 2.3.1) turns this throw into `errorInfo: { type: 'TypeError', name: 'TypeError', message, stack }` on the `tool` observation. `endToolSpan` sets the status and calls `captureToolError`, which rebuilds the error with `errorInfo.name ?? errorInfo.type ?? 'Error'` for the event but never writes that name to the span ([flue/utils.ts#L62-L81](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/utils.ts#L62-L81), [#L143-L146](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/utils.ts#L143-L146)). Flue's own tracer (`dist/tracing-*.mjs`) sets `error.type` from `errorInfo.type` on failed tool spans.
-
-## Workaround
-Untested sketch using the integration's `onSpanEnd` hook, which gets Flue's `errorInfo` as `error` for a failed tool:
-```ts
-instrument(Sentry.createFlueInstrumentation({
-  onSpanEnd(span, call, { error }) {
-    if (call.operation === 'execute_tool' && error) {
-      const info = error as { name?: string; type?: string };
-      span.setAttribute('error.type', info.name ?? info.type ?? 'Error');
-    }
-  },
-}));
+node --import ./poster.mjs --import @sentry/node/import node_modules/@flue/cli/bin/flue.mjs run src/agents/poster.ts --message Hi
 ```
 
-## Who it affects
-Flue 2.x apps traced with `createFlueInstrumentation()`, on every failed tool call.
+Compare the `TypeError` event with the attributes on `execute_tool post_review`. The tool throws locally and contacts no external service.
+
+</details>
