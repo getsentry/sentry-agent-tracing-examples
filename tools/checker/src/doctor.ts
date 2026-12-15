@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadContracts } from "./contracts/schema.ts";
@@ -86,6 +87,17 @@ export function doctorInstall(
       detail: error instanceof Error ? error.message : String(error),
     });
     return { ok: false, checks };
+  }
+
+  if (manifest.row === "rag") {
+    const docker = spawnSync("docker", ["info"], { stdio: "ignore", timeout: 10_000 });
+    checks.push({
+      name: "docker-ready",
+      ok: docker.status === 0,
+      detail: docker.status === 0
+        ? "Docker is available for pgvector"
+        : "Start Docker and check that 'docker info' works before running this retrieval example.",
+    });
   }
 
   const contracts = loadContracts();

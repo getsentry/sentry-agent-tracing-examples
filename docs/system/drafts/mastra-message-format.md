@@ -1,7 +1,6 @@
 # Mastra exports AI messages in three incompatible shapes
 
-> **Fix** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
-> A single run shows all three shapes. Check the payload against the schemas.
+> [Proposed fix in sentry-javascript#27454](https://github.com/getsentry/sentry-javascript/pull/27454)
 
 ---
 

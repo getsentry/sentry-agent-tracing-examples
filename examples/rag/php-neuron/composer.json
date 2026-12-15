@@ -1,0 +1,11 @@
+{
+    "name": "getsentry/rag-php-neuron",
+    "description": "A helpdesk assistant with Neuron AI, pgvector and Sentry",
+    "type": "project",
+    "require": {
+        "php": "^8.4",
+        "ext-pdo_pgsql": "*",
+        "neuron-core/neuron-ai": "^4.1.31",
+        "sentry/sentry": "^4.39"
+    }
+}

@@ -59,10 +59,9 @@
 - id: function-id
   what: Sets telemetry.functionId to "shopping-assistant" on streamText.
   why: AI SDK 7 names the invoke_agent span from telemetry.functionId and emits gen_ai.function_id.
-  class: framework
-  owner: vercel/ai
-  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [agents-named]
   since: 2026-12-06
 
@@ -115,10 +114,9 @@
 - id: route-error-boundary
   what: Reports caught route errors inside app/error.tsx via Sentry.captureException.
   why: Next.js route error boundaries intercept React errors before they reach global handlers (@sentry/nextjs 11.23.0).
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/nextjs-error-boundary-capture.md
-  status: worked-around
+  class: app
+  owner: this-repo
+  status: app-choice
   checks: [errors-in-turn-trace]
   since: 2026-12-06
 

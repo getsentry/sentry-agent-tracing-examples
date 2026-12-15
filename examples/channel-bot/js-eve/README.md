@@ -67,7 +67,7 @@ http.server POST /eve/v1/slack                       Slack's event callback
 
 Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
 
-- **`per-channel-audience`:** `Sentry.eveInstrumentation()` asks eve for full content in every audience, which records Slack DMs. `agent/instrumentation/sentry.ts` puts back a `tracePolicy` that records content only for `public` audiences ([`eve-instrumentation-records-dms.md`](../../../docs/system/drafts/eve-instrumentation-records-dms.md)).
+- **Channel privacy.** With Eve 1.10 the Sentry integration requests content even in DMs. [Our audience policy](agent/instrumentation/sentry.ts) allows content only for public channels. HTTP request bodies are disabled separately.
 - **`no-request-bodies`:** `@sentry/node` 11.23.0 records incoming request bodies, and Slack's event body carries the DM text. `dataCollection: { httpBodies: [] }` turns bodies off everywhere.
 - **`nested-call-audience`** (app choice): eve applies its trace policy only to its own model calls, so `estimate_nutrition`'s own `generateText` sets `recordInputs`/`recordOutputs` from the conversation's audience, through the same `recordsContent()` in `agent/lib/audience.ts` as the trace policy. The restaurant card's log adds `meal.craving`, the person's own words, only in public conversations.
 - **`conversation-on-errors`, `conversation-on-logs`:** the conversation id stamps only `gen_ai` spans, so `agent/hooks/sentry.ts` copies it onto the scope as a tag and the `meal.*` logs pass it explicitly ([`conversation-id-on-errors-and-logs.md`](../../../docs/system/drafts/conversation-id-on-errors-and-logs.md)).
@@ -107,6 +107,10 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 Run `pnpm --dir tools/checker live examples/channel-bot/js-eve`. It fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). Slack stays on the checker's emulator, as in emulated runs, so no Slack credentials are read and nothing is posted to Slack.
 
 The spend cap is $1; a full run cost $0.65. Record the run here.
+
+## Slack installation status
+
+The automated checks use simulated Slack, including the signed event callbacks. They do not verify a real Slack installation. The earlier bot relay tested posting with an existing bot. A separate sandbox install of [the manifest](slack-app-manifest.yaml) has not been verified.
 
 ## Run it for real
 

@@ -22,7 +22,7 @@
   why: sentry-laravel 4.31.0 uses the name from before sentry-conventions renamed it to gen_ai.decide.
   class: sdk
   owner: sentry-laravel
-  tracking: draft:docs/system/drafts/laravel-decision-spans.md
+  tracking: https://github.com/getsentry/sentry-laravel/pull/1317
   status: visible
   checks: [decision-span]
   since: 2026-12-11

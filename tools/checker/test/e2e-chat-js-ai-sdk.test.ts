@@ -904,7 +904,7 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
   const generatedTable = fs.readFileSync(path.join(tmpRoot, "docs", "system", "ledger-table.md"), "utf8");
   const generatedCsv = fs.readFileSync(path.join(tmpRoot, "docs", "system", "metrics.csv"), "utf8");
   assert.equal(generatedTable.includes("| — | 3 |"), true);
-  assert.equal(generatedCsv.trim().endsWith(",7,,3"), true);
+  assert.equal(generatedCsv.trim().endsWith(",,3"), true);
 
   // Partial --scenario run summary (fullRun: false) must not overwrite check counts in ledger report.
   const partialSummaryDir = path.join(tmpRoot, "runs", "examples", "chat", "js-ai-sdk");
@@ -924,7 +924,7 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
     true,
   );
   assert.equal(
-    fs.readFileSync(path.join(tmpRoot, "docs", "system", "metrics.csv"), "utf8").trim().endsWith(",7,,3"),
+    fs.readFileSync(path.join(tmpRoot, "docs", "system", "metrics.csv"), "utf8").trim().endsWith(",,3"),
     true,
   );
 

@@ -1,48 +1,44 @@
 # Sentry Agent Tracing Examples
 
-Example AI-agent apps across agent types and languages that show how Sentry traces them with as little Sentry code as possible. Rules live in [`docs/system/`](docs/system/README.md); the matrix design and reasoning live in [`docs/examples-prd.md`](docs/examples-prd.md).
+Run an AI agent, inspect what its Sentry SDK captured and check the trace against the work the agent actually did. Each example is a standalone app with its own dependencies, scenarios and links to real traces. Start with a familiar stack or compare the same task across languages.
 
-## Matrix cells and manual instrumentation ledger
+## Choose an example
 
-See the generated summary in [`docs/system/ledger-table.md`](docs/system/ledger-table.md) and product questions in [`docs/system/decisions.md`](docs/system/decisions.md). For what each example gets from Sentry out of the box, across traces, errors, logs and metrics, and what it adds, see [`docs/sentry-coverage.md`](docs/sentry-coverage.md).
-
-| Cell | Framework | Status | Description |
+| What the agent does | JavaScript | Python | PHP and Laravel |
 | --- | --- | --- | --- |
-| [`examples/chat/js-ai-sdk/`](examples/chat/js-ai-sdk/) | Vercel AI SDK 7 + Next.js 16 | Migrated (Wave 0) | Acme Store shopping assistant with automatic Knex SQLite DB spans, tool failures, and `per-customer-opt-out` ZDR privacy pattern. |
-| [`examples/channel-bot/js-eve/`](examples/channel-bot/js-eve/) | eve 1.10 | Migrated (Wave 1), live run pending | Mealbot, a DoorDash ordering Slack bot: threads as conversations across restarts, and the `per-channel-audience` privacy pattern. |
-| [`examples/background/js-flue/`](examples/background/js-flue/) | Flue 2.3 | Migrated (Wave 1), live run pending | A pull request reviewer run by GitHub Actions: a lead agent and two subagents, one trace per run, delivered before the CLI exits. |
-| [`examples/chat/python-pydantic-ai/`](examples/chat/python-pydantic-ai/) | pydantic-ai + FastAPI | Added (Wave 2) | Acme Store support agent over SQLite. |
-| [`examples/classifier/python-typesafe/`](examples/classifier/python-typesafe/) | TypeSafe + pydantic-ai | Added (Wave 2) | An email inbox that decides, routes, answers and scores, and the `pii-redaction` privacy pattern. |
-| [`examples/multi-agent/python-openai-agents/`](examples/multi-agent/python-openai-agents/) | OpenAI Agents SDK | Added (Wave 2) | A travel desk of three agents with handoffs, and the `drop-opted-out` privacy pattern. |
-| [`examples/classifier/js-ai-sdk-decide/`](examples/classifier/js-ai-sdk-decide/) | Vercel AI SDK 7 + Fastify | Added (Wave 2) | An email inbox that decides, routes, answers and scores. |
-| [`examples/multi-agent/js-mastra/`](examples/multi-agent/js-mastra/) | Mastra + Fastify | Added (Wave 2) | An event planner that asks two other agents. |
-| [`examples/chat/laravel-ai/`](examples/chat/laravel-ai/) | `laravel/ai` | Added (Wave 2) | Acme Store support agent over SQLite, and the `per-customer-opt-out` privacy pattern. |
-| [`examples/classifier/laravel-ai-classify/`](examples/classifier/laravel-ai-classify/) | `laravel/ai` | Added (Wave 2) | An email inbox that decides, routes, answers and scores. |
+| Answer follow-up questions about a store order | [AI SDK and Next.js](examples/chat/js-ai-sdk/) | [Pydantic AI](examples/chat/python-pydantic-ai/) | [Laravel AI](examples/chat/laravel-ai/) |
+| Classify an email, route it and score the answer | [AI SDK Decide](examples/classifier/js-ai-sdk-decide/) | [TypeSafe](examples/classifier/python-typesafe/) | [Laravel AI Classify](examples/classifier/laravel-ai-classify/) |
+| Hand work to another agent | [Mastra](examples/multi-agent/js-mastra/) or [Vercel Board across processes](examples/multi-agent/js-board/) | [OpenAI Agents](examples/multi-agent/python-openai-agents/) | |
+| Find a repair policy in PostgreSQL with pgvector | [AI SDK](examples/rag/js-ai-sdk-rag/) | [LangChain](examples/rag/python-langchain/) | [Neuron AI](examples/rag/php-neuron/) |
+| Track a shipment through a local MCP server | [AI SDK and MCP SDK](examples/mcp/js-mcp-sdk/) | [OpenAI Agents and FastMCP](examples/mcp/python-fastmcp/) | |
+| Run a background job | [Flue code review](examples/background/js-flue/) | | [Laravel stock queue](examples/background/laravel-ai-queue/) or [plain PHP parcel audit](examples/background/php-openai/) |
+| Plan a meal in a Slack thread | [Eve](examples/channel-bot/js-eve/) | | |
 
-## Existing demos (being migrated into `examples/`)
+The [software factory](examples/coding-factory/js-pi-durable/) is a separate work in progress. It uses Sentry issues to start coding tasks. The [Mistral support agent](mistral-support/) accompanies the Mistral cookbook.
 
-| Directory | Framework | Status | Notes |
-| --- | --- | --- | --- |
-| [`storefront-commerce/`](storefront-commerce/) | — | Redirect stub | Moved to [`examples/chat/js-ai-sdk/`](examples/chat/js-ai-sdk/). |
-| [`slack-agent-eve/`](slack-agent-eve/) | — | Redirect stub | Moved to [`examples/channel-bot/js-eve/`](examples/channel-bot/js-eve/). |
-| [`github-harness-flue/`](github-harness-flue/) | — | Redirect stub | Moved to [`examples/background/js-flue/`](examples/background/js-flue/). |
-| [`slack-agent-eve-otel/`](slack-agent-eve-otel/) | Eve (OTel) | Retiring in Wave 1 | OTLP baseline moves to Go and Rust cells. |
-| [`mistral-support/`](mistral-support/) | `@mistralai/mistralai` | Stays at current path | Linked from the sentry.io Mistral cookbook page. |
+## Run a check without credentials
 
-## Checker and ledger tools
+With Node 24 and pnpm, run these commands from the repository root. The agent uses a real client and server on your machine. The model replies are scripted and the SDK sends its data to [Sentry Local](https://cli.sentry.dev/commands/local/).
 
-[`tools/checker/`](tools/checker/) runs every cell against [`emulate`](https://github.com/vercel-labs/emulate) in CI or live against OpenRouter and Sentry, captures envelopes and OTLP spans locally, evaluates [`docs/system/contracts.md`](docs/system/contracts.md) and [`docs/system/privacy.md`](docs/system/privacy.md), and lints the manual-instrumentation ledger:
-
-```bash
-pnpm --dir tools/checker install
-pnpm --dir tools/checker check examples/chat/js-ai-sdk --mode emulated
-pnpm --dir tools/checker ledger
+```sh
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir examples/mcp/js-mcp-sdk install --frozen-lockfile
+pnpm --dir tools/checker run check mcp/js-mcp-sdk
 ```
+
+Expect two passing scenarios. One tracks a parcel, the other handles a missing order. Open `runs/examples/mcp/js-mcp-sdk/summary.json` to see whether each tool call reached the server in the same trace, failures are marked and the private lookup key stayed out of the capture.
+
+## Read the results
+
+- **A pass can include known SDK gaps.** Each README lists expected failures and [the ledger](docs/system/ledger-table.md) explains where the app adds instrumentation. The [coverage notes](docs/sentry-coverage.md) distinguish automatic traces, errors and logs from app code.
+- **Privacy checks use synthetic data.** The [seven patterns](docs/system/privacy.md) include withholding private Slack messages, masking customer details, hiding retrieved documents and dropping telemetry for opted-out users.
+- **Live checks cost money.** They call OpenRouter and query hosted Sentry to confirm what was stored. Slack and GitHub stay simulated for the examples in the table. Retrieval needs Docker. Board runs by hand with its own local database. See [how the checks work](tools/checker/README.md).
+- **To add an example**, follow [the guide](docs/system/README.md#adding-a-cell). The [trace requirements](docs/system/contracts.md) describe each agent type and the [roadmap](docs/examples-prd.md) explains the choices.
 
 ## Dashboards
 
-[`dashboards/llm-spend-per-user.sh`](dashboards/llm-spend-per-user.sh) builds an LLM spend dashboard and two spend alerts with the [Sentry CLI](https://docs.sentry.io/cli/):
+[Build a spend dashboard and two alerts](dashboards/llm-spend-per-user.sh) with the [Sentry CLI](https://docs.sentry.io/cli/).
 
-```bash
+```sh
 ./dashboards/llm-spend-per-user.sh <org-slug> <project-slug>
 ```

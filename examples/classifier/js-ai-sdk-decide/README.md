@@ -42,7 +42,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Gaps
 
-- **No agent names** (`no-agent-name`, visible). The billing and technical agents both show as `invoke_agent`. [Draft issue](../../../docs/system/drafts/ai-sdk-agent-name.md).
+- **No agent names** (`no-agent-name`, visible). The billing and technical agents both show as `invoke_agent`. [Why the function ID is separate](../../../docs/system/drafts/ai-sdk-agent-name.md).
 
 ## Gotchas
 

@@ -41,8 +41,8 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 ## Gaps
 
 - **One chat span per agent, not per model call** (`one-chat-span-per-agent`, visible). Tools and subagents sit inside it. [Draft issue](../../../docs/system/drafts/mastra-model-call-spans.md).
-- **Messages are in Mastra's own format** (`message-format`, visible). [Draft issue](../../../docs/system/drafts/mastra-message-format.md).
-- **No agent name on tool spans** (`no-agent-name-on-tools`, visible). [Draft issue](../../../docs/system/drafts/mastra-tool-agent-name.md).
+- **Messages are in Mastra's own format** (`message-format`, visible). [Proposed fix](https://github.com/getsentry/sentry-javascript/pull/27454).
+- **No agent name on tool spans** (`no-agent-name-on-tools`, visible). [Proposed fix](https://github.com/getsentry/sentry-javascript/pull/27452).
 
 ## Gotchas
 

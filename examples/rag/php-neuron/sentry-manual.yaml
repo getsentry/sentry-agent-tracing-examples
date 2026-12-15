@@ -1,0 +1,45 @@
+- id: cli-trace
+  what: Starts a trace around the bike shop command.
+  why: A CLI has no incoming request to start the trace.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-14
+
+- id: conversation-id
+  what: Uses the Neuron thread ID as the Sentry conversation ID.
+  why: The lookup and the answer belong to the same rider question.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-14
+
+- id: opt-out
+  what: Disable Sentry delivery and sampling for opted-out riders. Use a SHA-256 digest for other riders.
+  why: The trace sampler only controls spans. Disabling delivery keeps errors and logs out as well.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [opted-out-sends-nothing, opted-in-sends, user-id-pseudonymous, seeded-values-absent]
+  since: 2026-12-14
+
+- id: database
+  what: Trace the PostgreSQL lookup inside the tool.
+  why: The shop owns the pgvector query and connection. A failed connection should appear in the tool trace.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [retrieval-traced, retrieval-before-answer]
+  since: 2026-12-14
+
+- id: neuron-spans
+  what: Trace the agent, Neuron inference and tool events, and embedding calls.
+  why: sentry/sentry 4.40.0 has no Neuron AI integration. The Neuron 4.1.33 events expose chat usage and tool results. The embedding provider only returns the vectors, so its HTTP client records token counts.
+  class: sdk
+  owner: sentry-php
+  tracking: draft:docs/system/drafts/php-neuron-tracing.md
+  status: worked-around
+  checks: [agents-named, agent-name-on-children, tools-under-agent, model-calls-complete, query-embedded, failed-tool-is-error]
+  since: 2026-12-14

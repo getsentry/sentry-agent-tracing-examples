@@ -1,6 +1,6 @@
 # Laravel drops the classification span when validation fails before HTTP
 
-> **Filed** · [getsentry/sentry-laravel#1314](https://github.com/getsentry/sentry-laravel/issues/1314)
+> **Filed** · [getsentry/sentry-laravel#1314](https://github.com/getsentry/sentry-laravel/issues/1314) · [Proposed fix in sentry-laravel#1315](https://github.com/getsentry/sentry-laravel/pull/1315)
 
 ---
 

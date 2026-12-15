@@ -152,13 +152,10 @@ function isMcpToolCallSpan(span: CapturedSpan): boolean {
       return false;
     }
   }
-  if (
+  return Boolean(
     asNonEmptyString(span.data["gen_ai.tool.name"]) ||
-    asNonEmptyString(span.data["mcp.tool.name"])
-  ) {
-    return true;
-  }
-  return true;
+    asNonEmptyString(span.data["mcp.tool.name"]),
+  );
 }
 
 function isRetrievalSpan(span: CapturedSpan): boolean {
@@ -1271,8 +1268,10 @@ export function evaluateRowChecks(
 
       case "server-in-client-trace": {
         const mcpServers = tree.spans.filter((s) => s.op === "mcp.server");
-        if (mcpServers.length === 0) {
-          results.push(makeResult(def, "fail", "No mcp.server spans captured."));
+        const toolRequests = mcpServers.filter(isMcpToolCallSpan);
+        const expected = scenarioName === "call-tools" ? 2 : 1;
+        if (toolRequests.length < expected) {
+          results.push(makeResult(def, "fail", `Expected at least ${expected} MCP server tool request(s), captured ${toolRequests.length}.`));
           break;
         }
         const isUnderMcpServer = (sp: CapturedSpan): boolean =>
@@ -1299,7 +1298,8 @@ export function evaluateRowChecks(
             continue;
           }
           const clientTools = sameRootSpans.filter((x) => isToolSpan(x) && !isUnderMcpServer(x));
-          if (clientTools.length > 0 && !ancestors.some((a) => clientTools.includes(a))) {
+          // Initialization and discovery happen before any tool is invoked.
+          if (isMcpToolCallSpan(s) && clientTools.length > 0 && !ancestors.some((a) => clientTools.includes(a))) {
             badServerIds.push(s.span_id);
           }
         }
@@ -1318,7 +1318,7 @@ export function evaluateRowChecks(
         }
         const mcpError = tree.spans.filter(
           (s) =>
-            s.op === "mcp.server" &&
+            isMcpToolCallSpan(s) &&
             isErrorStatus(s) &&
             s.data["error.type"] === "tool_error",
         );
