@@ -18,7 +18,7 @@ const Query = Schema.Struct({
 });
 const Reading = Schema.NullOr(Schema.Number);
 const Occurrence = Schema.Struct({
-  detectionTime: Schema.optional(Schema.String),
+  detectionTime: Schema.optional(Schema.Union([Schema.Number, Schema.String])),
   subtitle: Schema.optional(Schema.NullOr(Schema.String)),
   evidenceData: Schema.Struct({
     dataSources: Schema.Array(Schema.Struct({ queryObj: Schema.Struct({ snubaQuery: Query }) })),
@@ -33,7 +33,7 @@ export function monitorOf(event: Record<string, unknown>): MonitorEvidence | und
   const { detectionTime, subtitle, evidenceData } = decoded.value;
   const { conditions, dataSources, value } = evidenceData;
   const query = dataSources[0]?.queryObj.snubaQuery;
-  const time = Date.parse(detectionTime ?? String(event.dateCreated));
+  const time = typeof detectionTime === "number" ? detectionTime * 1000 : Date.parse(detectionTime ?? String(event.dateCreated));
   if (!query || !Number.isFinite(time)) return undefined;
   const signal = query.eventTypes.includes("trace_item_log") ? "logs"
     : query.eventTypes.includes("trace_item_metric") ? "metrics" : "spans";

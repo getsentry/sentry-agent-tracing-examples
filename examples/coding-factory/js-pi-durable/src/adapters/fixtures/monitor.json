@@ -1,0 +1,83 @@
+{
+  "period": {
+    "incidentId": "111",
+    "incidentIdentifier": "222",
+    "groupId": "987",
+    "openPeriodId": "333"
+  },
+  "occurrence": {
+    "type": 8001,
+    "detectionTime": 1797305804.518303,
+    "evidenceData": {
+      "conditions": [
+        {
+          "type": "gt",
+          "comparison": 100,
+          "conditionResult": 75
+        }
+      ],
+      "value": 121,
+      "dataSources": [
+        {
+          "type": "snuba_query_subscription",
+          "queryObj": {
+            "snubaQuery": {
+              "timeWindow": 3600,
+              "dataset": "events_analytics_platform",
+              "eventTypes": [
+                "trace_item_log"
+              ],
+              "aggregate": "count()",
+              "environment": "production",
+              "query": "transaction:catalog"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "trend": {
+    "timeSeries": [
+      {
+        "values": [
+          {
+            "timestamp": 1797282000000,
+            "incomplete": false,
+            "value": 0
+          },
+          {
+            "timestamp": 1797285600000,
+            "incomplete": false,
+            "value": 5
+          },
+          {
+            "timestamp": 1797289200000,
+            "incomplete": false,
+            "value": 10
+          },
+          {
+            "timestamp": 1797292800000,
+            "incomplete": false,
+            "value": 15
+          },
+          {
+            "timestamp": 1797296400000,
+            "incomplete": false,
+            "value": 20
+          },
+          {
+            "timestamp": 1797300000000,
+            "incomplete": false,
+            "value": 25
+          },
+          {
+            "timestamp": 1797303600000,
+            "incomplete": true,
+            "incompleteReason": "EXCEEDS_QUERY_RANGE",
+            "value": 30
+          }
+        ]
+      }
+    ]
+  }
+}

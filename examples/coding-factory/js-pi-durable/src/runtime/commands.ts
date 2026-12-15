@@ -301,14 +301,12 @@ function pullRequestText(context: CommandContext, title: string, summary: string
     return { title, body: `${summary}\n\n${issue}\n\nFixes ${context.ticketKey}` };
   }
   const unlinked = (text: string) => text.replaceAll(context.ticketKey, context.ticketKey.replaceAll("-", "\u2011"));
-  if (context.goal === "instrument") {
-    return {
-      title: unlinked(title),
-      body: `Instrumentation only. Merging this change leaves the issue open.\n\n${unlinked(summary)}\n\nIssue: [${unlinked(issueTitle)}](${evidence.issueUrl})`,
-    };
-  }
-  const rehearsal = `A rehearsal by the factory's preview stage \`${context.stage}\`; merging it leaves the issue open.`;
-  return { title: unlinked(title), body: `${unlinked(summary)}\n\n${issue}\n\n${rehearsal}` };
+  const preview = context.writesToSource ? "" : `A rehearsal by the factory's preview stage \`${context.stage}\`. `;
+  const note = context.goal === "instrument" ? "Instrumentation only. " : "";
+  return {
+    title: unlinked(title),
+    body: `${unlinked(summary)}\n\nIssue: [${unlinked(issueTitle)}](${evidence.issueUrl})\n\n${preview}${note}Merging this change leaves the issue open.`,
+  };
 }
 
 /** A settled run becomes its event, with what it cost; a run that ended without a result needs a person. */

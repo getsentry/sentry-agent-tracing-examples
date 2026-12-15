@@ -443,11 +443,12 @@ only issues, and a ticket key is always an issue short ID.
 For a span, log or metric monitor, `metric_alert` names an incident.
 The inbox resolves its identifier to an issue and checks the project and
 status. The latest event records the monitor reading, window and conditions.
-The factory also requests a short trend ending at the detection time.
+The factory asks for the six complete intervals before detection.
 A missing stack trace is normal. With no single supported fix the triager
 can `report` findings on the issue, or `instrument` when a specific trace
-or log would distinguish the causes. Merging instrumentation leaves the
-issue open for observation.
+or log would distinguish the causes. The instrumentation draft omits the
+automatic resolution instruction. The normal resolution rules in 6.1 still
+apply if Sentry resolves the issue before merge.
 
 ### 7.3 The factory's own telemetry
 

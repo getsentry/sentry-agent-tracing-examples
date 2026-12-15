@@ -130,18 +130,22 @@ export class SentryApi {
   }
 
   // sentry-manual: monitor-evidence
-  /** Compare the triggering window to the previous five, on this project only. */
+  /** Read six complete intervals before detection, on this project only. */
   getMonitorTrend(project: string, monitor: MonitorEvidence) {
     const { signal, detectedAt, windowSeconds } = monitor.reading;
+    const interval = windowSeconds * 1000;
+    const end = Math.floor(Date.parse(detectedAt) / interval) * interval;
+    const start = end - 6 * interval;
     const params = new URLSearchParams({
       project, dataset: signal === "metrics" ? "tracemetrics" : signal,
       query: monitor.query, yAxis: monitor.aggregate, interval: String(windowSeconds),
-      start: new Date(Date.parse(detectedAt) - 6 * windowSeconds * 1000).toISOString(), end: detectedAt,
+      start: new Date(start).toISOString(), end: new Date(end).toISOString(),
     });
     if (monitor.environment) params.set("environment", monitor.environment);
     const path = `/organizations/${this.#options.org}/events-timeseries/?${params}`;
     return this.#run(this.#json("GET", path, TrendBody).pipe(
-      Effect.map((body) => body.timeSeries[0]?.values.slice(-6) ?? []),
+      // Explore also returns a partial bucket that starts at the end of the requested range.
+      Effect.map((body) => body.timeSeries[0]?.values.filter(({ timestamp }) => timestamp >= start && timestamp < end) ?? []),
     ));
   }
   // sentry-manual-end

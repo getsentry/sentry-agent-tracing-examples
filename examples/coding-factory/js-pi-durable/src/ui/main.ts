@@ -437,7 +437,7 @@ function monitorDetails(h: H, ticket: TicketRow) {
   if (!m) return null;
   const signal = { spans: "Span", logs: "Log", metrics: "Metric" }[m.signal];
   const window = m.windowSeconds % 60 ? `${m.windowSeconds}s` : `${m.windowSeconds / 60} min`;
-  const comparisons: Record<string, string> = { greater: ">", less: "<", greater_or_equal: "≥", less_or_equal: "≤" };
+  const comparisons: Record<string, string> = { gt: ">", lt: "<", gte: "≥", lte: "≤", eq: "=" };
   const thresholds = m.conditions.map((c) => `${comparisons[c.type] ?? c.type} ${c.comparison}`);
   const observation = m.value === null ? "No reading" : m.aggregate === "count"
     ? `${m.value.toLocaleString()} matching ${m.signal}` : `${m.aggregate ?? "Observed"} ${m.value}`;

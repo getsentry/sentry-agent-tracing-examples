@@ -2,6 +2,9 @@ import { createHmac, generateKeyPairSync } from "node:crypto";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { beforeAll, expect, test, vi } from "vitest";
+// Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
+// and reading below. The signed alert envelope follows Sentry's workflow serializer.
+import monitor from "../adapters/fixtures/monitor.json" with { type: "json" };
 import type { RunInput } from "../agents/run.ts";
 import type { TicketView } from "./ticket-object.ts";
 
@@ -40,17 +43,14 @@ test.each([
   const prompts: string[] = [];
   const identifiers: string[] = [];
   const trends: URLSearchParams[] = [];
-  const privateFilter = "transaction:catalog";
-  const detectedAt = "2026-12-10T15:00:00.000Z";
-  const reading = {
-    detectionTime: detectedAt, evidenceData: {
-      value: upgrade ? { value } : value, conditions: [{ type: upgrade ? "less" : "greater", comparison: 100 }],
-      dataSources: [{ queryObj: { snubaQuery: {
-        aggregate: "count()", query: privateFilter, environment: "production", timeWindow: 300,
-        dataset: "events_analytics_platform", eventTypes: [eventType],
-      } } }],
-    },
-  };
+  const reading = structuredClone(monitor.occurrence);
+  const query = reading.evidenceData.dataSources[0]!.queryObj.snubaQuery;
+  query.eventTypes = [eventType];
+  const privateFilter = query.query;
+  const latest = { occurrence: {
+    ...reading,
+    evidenceData: { ...reading.evidenceData, value: upgrade ? { value } : value },
+  }, entries: [] };
   const instance = new Miniflare(convertV4MiniflareOptions({
     script, modules: true, cf: false, compatibilityDate: "2026-11-15", compatibilityFlags: ["nodejs_compat"],
     durableObjects: {
@@ -67,15 +67,15 @@ test.each([
       const { hostname, pathname, searchParams } = new URL(request.url);
       if (pathname.endsWith("/incident-groupopenperiod/")) {
         identifiers.push(searchParams.get("incident_identifier")!);
-        return Response.json({ groupId: issue.id });
+        return Response.json(monitor.period);
       }
       if (pathname.endsWith("/issues/987/")) return Response.json(issue);
       if (pathname.includes("/shortids/")) return Response.json({ group: issue });
-      if (pathname.endsWith("/events/latest/")) return Response.json({ occurrence: reading, entries: [] });
+      if (pathname.endsWith("/events/latest/")) return Response.json(latest);
       if (pathname.endsWith("/events-timeseries/")) {
         trends.push(searchParams);
         return value === null ? new Response(null, { status: 403 })
-          : Response.json({ timeSeries: [{ values: [{ timestamp: 1796914200000, value: 72 }] }] });
+          : Response.json(monitor.trend);
       }
       if (pathname.endsWith("/factory/")) return Response.json({ id: "2", slug: "factory" });
       if (request.method === "PUT") return Response.json(issue);
@@ -110,21 +110,23 @@ test.each([
     },
   }));
   const fetch = (path: string) => instance.dispatchFetch("https://factory.test" + path);
+  async function alert(action: "critical" | "resolved") {
+    const body = JSON.stringify({ action, data: { metric_alert: {
+      id: monitor.period.incidentId, identifier: monitor.period.incidentIdentifier, projects: [project], alert_rule: { name: "Catalog activity" },
+    } } });
+    const headers = {
+      "sentry-hook-signature": createHmac("sha256", "offline").update(body).digest("hex"),
+      "sentry-hook-resource": "metric_alert", "request-id": action,
+    };
+    const response = await instance.dispatchFetch("https://factory.test/api/webhooks/sentry", { method: "POST", body, headers });
+    expect(response.status).toBe(204);
+  }
   try {
     if (upgrade) {
       await fetch("/upgrade");
     } else {
-      const body = JSON.stringify({ action: "critical", data: { metric_alert: {
-        id: "111", identifier: "222", projects: [project], alert_rule: { name: "Catalog activity" },
-      } } });
-      const headers = {
-        "sentry-hook-signature": createHmac("sha256", "offline").update(body).digest("hex"),
-        "sentry-hook-resource": "metric_alert", "request-id": "breach",
-      };
-      for (let i = 0; i < 2; i++) {
-        const response = await instance.dispatchFetch("https://factory.test/api/webhooks/sentry", { method: "POST", body, headers });
-        expect(response.status).toBe(204);
-      }
+      await alert("critical");
+      await alert("critical"); // Repeat delivery.
     }
     const ticket = await vi.waitUntil(async () => {
       const view = await (await fetch("/view")).json() as TicketView;
@@ -132,16 +134,22 @@ test.each([
       return view.attempt && view.pendingCommands.length === 0 && view.state !== "waiting" ? view : undefined;
     }, { interval: 100, timeout: 35_000 });
     expect(ticket.state).toBe(instrument ? "pr_open" : "reported");
-    expect(ticket.meta.monitor).toMatchObject({ value, signal, windowSeconds: 300, detectedAt });
+    expect(ticket.meta.monitor).toMatchObject({
+      value, signal, windowSeconds: 3600, detectedAt: "2026-12-15T03:36:44.518Z",
+      conditions: [{ type: "gt", comparison: 100 }],
+    });
     expect(JSON.stringify(ticket)).not.toContain(privateFilter);
     expect(identifiers).toEqual(upgrade ? [] : ["222"]);
     expect(trends.map((params) => Object.fromEntries(params))).toMatchObject([{
       project, environment: "production", query: privateFilter, dataset: signal === "metrics" ? "tracemetrics" : signal,
-      start: "2026-12-10T14:30:00.000Z", end: detectedAt, interval: "300", yAxis: "count()",
+      start: "2026-12-14T21:00:00.000Z", end: "2026-12-15T03:00:00.000Z", interval: "3600", yAxis: "count()",
     }]);
     expect(prompts[0]).toContain(privateFilter);
     if (value === null) expect(ticket.meta.missing).toContain("trend");
-    else expect(prompts[0]).toContain("1796914200000");
+    else {
+      expect(prompts[0]).toContain("1797282000000"); // First of six full intervals.
+      expect(prompts[0]).not.toContain("1797303600000"); // Sentry also returns a point past the end.
+    }
     if (upgrade) {
       expect(ticket.budgetMicros).toBe(4200000);
       expect(await (await fetch("/oldest")).json()).toMatchObject({ entries: [{ at: 83 }, { at: 82 }, { at: 81 }] });
@@ -150,6 +158,8 @@ test.each([
     expect(prompts).toHaveLength(instrument ? 3 : 1);
     if (instrument) {
       expect(ticket.goal).toBe("instrument");
+      await alert("resolved");
+      expect(await (await fetch("/view")).json()).toMatchObject({ state: "pr_open", pendingCommands: [] });
       for (const prompt of prompts.slice(1)) expect(prompt).toContain("Instrumentation only");
       expect(drafts).toMatchObject([{ draft: true, body: expect.stringContaining("leaves the issue open") }]);
       expect(drafts[0]!.body).not.toContain("Fixes BOOKS-4");

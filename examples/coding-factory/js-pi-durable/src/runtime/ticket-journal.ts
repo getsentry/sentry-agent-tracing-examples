@@ -1,6 +1,7 @@
 import { replay, type JournalEntry, type TicketInput } from "../machines/ticket-history.ts";
 import type { TicketRecord } from "../machines/ticket-machine.ts";
 
+export const RECORD_KEY = "record";
 const BASE = "journal:base";
 const HEAD = "journal:head";
 const key = (index: number) => "journal:input:" + index.toString().padStart(12, "0");
@@ -14,7 +15,7 @@ export async function appendDecision(
   if (index === 1) await txn.put(BASE, before);
   await txn.put(key(index), { version: 1, input } satisfies JournalEntry);
   await txn.put(HEAD, index);
-  await txn.put("record", after);
+  await txn.put(RECORD_KEY, after);
 }
 
 // Diagnostic read only. Freeze the upper bound so a concurrent delivery cannot

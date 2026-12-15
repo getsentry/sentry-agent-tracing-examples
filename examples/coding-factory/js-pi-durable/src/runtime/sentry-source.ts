@@ -95,23 +95,21 @@ export class SentryTicketSource implements TicketSource {
     const traceId = traceIdOf(event);
     // sentry-manual: monitor-evidence
     const monitor = monitorOf(event);
-    // A missing optional signal is itself evidence. Even an unavailable trend must
-    // not prevent a report based on the reading captured when the detector fired.
-    const trend = monitor
-      ? await api.getMonitorTrend(issue.projectSlug, monitor).catch((error: unknown) => {
-          if (error instanceof SentryApiError) return null;
-          throw error;
-        })
-      : null;
+    const trend = monitor ? await this.#optional(() => api.getMonitorTrend(issue.projectSlug, monitor)) : null;
     // sentry-manual-end
 
-    const logs = traceId
-      ? await this.#call(() => api.getTraceLogs(traceId)).catch((error: unknown) => {
-          if (error instanceof SourceCallError && error.retry === "needs_you") return null;
-          throw error;
-        })
-      : null;
+    const logs = traceId ? await this.#optional(() => api.getTraceLogs(traceId)) : null;
     return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, monitor, trend, traceId, logs });
+  }
+
+  // Missing access to optional evidence needn't block triage. Transient errors still retry.
+  async #optional<T>(run: () => Promise<T>): Promise<T | null> {
+    try {
+      return await this.#call(run);
+    } catch (error) {
+      if (error instanceof SourceCallError && error.retry === "needs_you") return null;
+      throw error;
+    }
   }
 
   async #call<T>(run: () => Promise<T>): Promise<T> {

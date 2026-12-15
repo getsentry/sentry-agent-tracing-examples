@@ -49,15 +49,15 @@ In [the factory settings](factory.config.ts), put the exact names of existing Se
 
 For a monitor that produces one event when it crosses its threshold, use `only: { seenAtLeast: 1, within: "1 hour" }`. This applies to **every** monitor in that loop. To keep a different threshold for errors, leave the loop’s filter alone and point a separate Sentry alert on that project at the same integration.
 
-The [inbox](src/runtime/issue-inbox-object.ts) maps a signed `metric_alert` to its issue through Sentry’s [incident lookup](https://github.com/getsentry/sentry/blob/master/src/sentry/workflow_engine/endpoints/organization_incident_groupopenperiod_index.py). It checks the issue is still unresolved and belongs to the named project. A normal issue assignment or `event_alert` can also bring in a monitor issue. Resolution still comes from the issue webhook.
+The [inbox](src/runtime/issue-inbox-object.ts) maps a signed `metric_alert` to its issue through Sentry’s [incident lookup](https://github.com/getsentry/sentry/blob/master/src/sentry/workflow_engine/endpoints/organization_incident_groupopenperiod_index.py). It checks the issue is still unresolved and belongs to the named project. A normal issue assignment or `event_alert` can also bring in a monitor issue. A monitor recovery alert alone leaves the ticket running. Resolving the Sentry issue stops work and closes an unmerged draft, including an instrumentation draft.
 
-The [evidence reader](src/adapters/sentry-evidence.ts) uses the monitor snapshot on the latest event. It asks [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-timeseries-format/) for six intervals ending at detection, scoped to that project, filter and environment. An unavailable trend is recorded as missing. A measured zero stays zero. The board shows the trigger, reading and missing signals. Open **Issue** to inspect the evidence in Sentry. [See a sample monitor ticket](docs/monitor-ticket.png).
+The [evidence reader](src/adapters/sentry-evidence.ts) uses the monitor snapshot on the latest event. It asks [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-timeseries-format/) for the six complete intervals before detection, scoped to that project, filter and environment. Transient errors retry. If the integration lacks access, the trend is recorded as missing. A measured zero stays zero. The board shows the trigger, reading and missing signals. Open **Issue** to inspect the evidence in Sentry. [See a sample monitor ticket](docs/monitor-ticket.png).
 
 - **Report** posts findings to the issue in production without starting a sandbox.
 - **Instrument** asks the fixer and reviewer to add and test the missing trace or log while leaving application behavior alone. The draft omits the automatic resolution instruction so the issue stays open after merge.
 - **Fix** still requires evidence of a code cause. **Decline** remains available when there is no defect to address.
 
-[Offline monitor tests](src/runtime/monitors.test.ts) use signed alerts, workerd storage, the real triage tool and scripted model replies. They also load a [saved waiting ticket](src/runtime/fixtures/step-3-waiting.json) from the previous version.
+[Offline monitor tests](src/runtime/monitors.test.ts) use signed sample alerts, [redacted Sentry API responses](src/adapters/fixtures/monitor.json), workerd storage, the real triage tool and scripted model replies. They also load a [saved waiting ticket](src/runtime/fixtures/step-3-waiting.json) from the previous version.
 
 ### Choose the model accounts
 

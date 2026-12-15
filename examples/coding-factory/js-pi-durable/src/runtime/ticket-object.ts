@@ -10,7 +10,7 @@ import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import { decide, type TicketInput } from "../machines/ticket-history.ts";
-import { appendDecision, replayHistory } from "./ticket-journal.ts";
+import { appendDecision, RECORD_KEY, replayHistory } from "./ticket-journal.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import { intakeWebhook } from "../machines/intake.ts";
@@ -37,7 +37,6 @@ function stepFor(before: TicketRecord, input: Exclude<TicketInput, { kind: "disp
   return { ...decide(before, input), before, input };
 }
 
-const RECORD_KEY = "record";
 const META_KEY = "meta";
 const activityKey = (sequence: number) => "activity:" + sequence.toString().padStart(12, "0");
 const EVIDENCE_KEY = "evidence";
