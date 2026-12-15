@@ -41,8 +41,8 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 ## Gaps
 
 - **One chat span per agent, not per model call** (`one-chat-span-per-agent`, visible). Tools and subagents sit inside it. [Draft issue](../../../docs/system/drafts/mastra-model-call-spans.md).
-- **Messages are in Mastra's own format** (`message-format`, visible). [Proposed fix](https://github.com/getsentry/sentry-javascript/pull/27454).
-- **The SDK omits the caller on tool spans.** Hosted Sentry returned the correct caller on all six sampled tools (`no-agent-name-on-tools`, visible). [Proposed fix](https://github.com/getsentry/sentry-javascript/pull/27452).
+- **Messages are in Mastra's own format** (`message-format`, visible). Live checks compare the planner’s question and answer with the Conversations API. The optional [frontend replay](../../../tools/checker/README.md#check-a-conversation) found a blank answer in both scenarios. [Proposed fix](https://github.com/getsentry/sentry-javascript/pull/27454).
+- **The SDK omits the caller on tool spans.** Hosted Sentry returned the correct caller on all six sampled tools (`no-agent-name-on-tools`, visible). [Closed proposal](https://github.com/getsentry/sentry-javascript/pull/27452).
 
 ## Gotchas
 

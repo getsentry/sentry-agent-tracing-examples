@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { conversationTurn, replayConversation, type ExpectedTurn } from "./conversation.ts";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
 import { startPgvector } from "./pgvector.ts";
@@ -326,7 +327,7 @@ export async function verifyServerScrubbingReadback(
 }
 
 export interface LiveReadbackPart {
-  part: "spans" | "model-calls" | "conversations" | "errors";
+  part: "spans" | "model-calls" | "conversations" | "errors" | "conversation-api";
   ok: boolean;
   detail: string;
 }
@@ -347,8 +348,14 @@ export async function verifyLiveTracesInSentry(
     spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }>;
     events?: Array<{ event_id?: string; trace_id?: string }>;
   },
-  options: { apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean } = {},
-): Promise<{ ok: boolean; detail: string; parts: LiveReadbackPart[]; stored?: StoredSpans }> {
+  options: {
+    apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean;
+    turn?: ExpectedTurn; frontendDir?: string;
+  } = {},
+): Promise<{
+  ok: boolean; detail: string; parts: LiveReadbackPart[]; stored?: StoredSpans;
+  frontend?: ReturnType<typeof replayConversation>;
+}> {
   const token = process.env.SENTRY_AUTH_TOKEN;
   if (!token) {
     const detail = "Missing SENTRY_AUTH_TOKEN, so the checker can't confirm Sentry kept the forwarded spans.";
@@ -410,7 +417,7 @@ export async function verifyLiveTracesInSentry(
   }
 
   const stored: StoredSpans = new Map();
-  const readers: Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>> = {
+  const readers: Partial<Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>>> = {
     spans: async () => {
       stored.clear();
       const fields = options.checkTranscript ? [...outcomeFields, "gen_ai.input.messages"] : outcomeFields;
@@ -505,6 +512,31 @@ export async function verifyLiveTracesInSentry(
     },
   };
 
+  const turn = options.turn;
+  let frontend: ReturnType<typeof replayConversation> | undefined;
+  if (turn) {
+    readers["conversation-api"] = async () => {
+      const part = "conversation-api";
+      const params = new URLSearchParams({ project: parsed.projectId, statsPeriod: "1h" });
+      const res = await fetch(`${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/agents/conversations/${encodeURIComponent(turn.id)}/?${params}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (res.status === 401 || res.status === 403) denied = true;
+      if (!res.ok) return { part, ok: false, detail: `HTTP ${res.status}` };
+      const body = await res.json().catch(() => null);
+      const found = Array.isArray(body?.spans) && conversationTurn(spans, body.spans, turn);
+      if (!found) return { part, ok: false, detail: "Planner span missing from the conversation" };
+      if (found.prompt && found.reply && options.frontendDir) {
+        frontend = replayConversation(options.frontendDir, body.spans, turn);
+      }
+      return {
+        part, ok: found.prompt && found.reply,
+        detail: `prompt ${found.prompt ? "matches" : "differs"}, reply ${found.reply ? "matches" : "differs"}`,
+      };
+    };
+  }
+
   const results = new Map<LiveReadbackPart["part"], LiveReadbackPart>();
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await waitForIndex(attempt - 1, options.retryDelayMs);
@@ -524,7 +556,7 @@ export async function verifyLiveTracesInSentry(
     failed.length === 0
       ? `Sentry stored ${parts.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`
       : `Sentry readback failed: ${failed.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`;
-  return { ok: failed.length === 0, detail, parts, stored: results.get("spans")?.ok ? stored : undefined };
+  return { ok: failed.length === 0, detail, parts, frontend, stored: results.get("spans")?.ok ? stored : undefined };
 }
 
 export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
@@ -779,6 +811,10 @@ export async function checkCell(
       const extraCallsTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "checker-extra-calls-"));
       const extraCallsPath = path.join(extraCallsTmpDir, "extra-calls.json");
       childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
+      const checkTurn = options.mode === "live" && cellId === "multi-agent/js-mastra";
+      const turnPath = path.join(extraCallsTmpDir, "turn.json");
+      if (checkTurn) childEnv.CHECKER_TURN_FILE = turnPath;
+      let turn: ExpectedTurn | undefined;
       // The capture so far, one JSON line per item, for scenarios that assert on what was sent.
       childEnv.CHECKER_CAPTURE_FILE = capturePath;
 
@@ -804,6 +840,10 @@ export async function checkCell(
         execResult = await runShellCommand(scenario.run, cellDir, childEnv);
         capture = await receiver.finish();
         extraCalls = readExtraRecordedCalls(extraCallsPath);
+        if (checkTurn && execResult.exitCode === 0) {
+          turn = JSON.parse(fs.readFileSync(turnPath, "utf8"));
+          if (!turn?.id || !turn.prompt || !turn.reply) throw new Error("Missing expected conversation turn");
+        }
       } finally {
         fs.rmSync(extraCallsTmpDir, { recursive: true, force: true });
       }
@@ -874,6 +914,7 @@ export async function checkCell(
       let stored: StoredSpans | undefined;
       if (options.mode === "live" && liveDsnRaw && evaluation.didHappen && !sendsNothing) {
         const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture, {
+          turn, frontendDir: process.env.SENTRY_FRONTEND_DIR,
           checkTranscript: evaluation.checks.some(c => c.id === "transcript-has-user-message" && c.status !== "skipped"),
         });
         stored = readback.stored;
@@ -888,6 +929,24 @@ export async function checkCell(
         if (!readback.ok) {
           evaluation.unexpectedFailures.push("live-sentry-readback");
           evaluation.passed = false;
+        }
+        if (turn) {
+          const frontend = readback.frontend;
+          const id = "conversations-frontend";
+          const formatGap = manifest.expectedFailures.find(f => f.check === "transcript-has-user-message" && f.ledger === "message-format");
+          const expectedFailure = Boolean(formatGap && (frontend?.blankReply || frontend?.ok));
+          evaluation.checks.push({
+            id, hostedOnly: true, level: "required", expectedFailure,
+            ledgerId: expectedFailure ? formatGap?.ledger : undefined,
+            status: !frontend ? "skipped" : frontend.ok ? "pass" : "fail",
+            detail: frontend?.detail ?? "Requires a matching Conversations API response and SENTRY_FRONTEND_DIR.",
+            spanIds: [],
+          });
+          if (expectedFailure && frontend?.ok) evaluation.unexpectedPasses.push(id);
+          if (frontend && !frontend.ok && !expectedFailure) {
+            evaluation.unexpectedFailures.push(id);
+            evaluation.passed = false;
+          }
         }
       }
 
