@@ -38,10 +38,10 @@ This is a live-only example. It exercises the Board SDK's local backend and the 
 
 ## Last live run
 
-An independent run on 2026-12-15 UTC at [`e2fd7d8`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/e2fd7d8cfd2b7fc717542ed606f5c98df5022e96) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 34 captured spans. OpenRouter charged $0.001067.
+An independent run on 2026-12-15 UTC at [`8f585e4`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/8f585e40da0bc111ee64918a16e53d703e274fd1) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 34 captured spans. OpenRouter charged $0.001024.
 
-- [delegate](https://sentry-developer-experience.sentry.io/explore/traces/trace/fa73ec19d4324ae6a7230d4e72ed1019/) (17 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/61cf649d7cc746a3af58d737d53fa07d/) (17 spans)
+- [delegate](https://sentry-developer-experience.sentry.io/explore/traces/trace/b83d89e648be49cdad0e8a7f7379772c/) (17 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/228386600c9d482ebf382d35b36c906f/) (17 spans)
 
 ## Run it for real
 
