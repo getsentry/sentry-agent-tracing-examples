@@ -11,24 +11,9 @@ import type { Setup } from "./infra/sentry-setup.ts";
 // coding-factory-fixture-prod
 const projectId = "4512575495143424";
 export const setup = {
-  FixtureSources: {
-    projectId,
-    adopt: true,
-    remoteId: "1579718",
-    settings: {
-      kind: "mapping",
-      // getsentry/coding-factory-fixture
-      repositoryId: "8605349",
-      integrationId: "2933",
-      stackRoot: "",
-      sourceRoot: "",
-      defaultBranch: "main",
-    },
-  },
   IncorrectBookPages: {
     projectId,
     settings: {
-      kind: "monitor",
       name: "Incorrect book pages",
       enabled: true,
       event: "trace_item_span",

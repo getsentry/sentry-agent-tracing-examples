@@ -152,6 +152,30 @@ export class SentryApi {
     return SentryApi.#run(this.#json("GET", path, JsonObject));
   }
 
+  // sentry-manual: operator-evidence
+  /** Ask Sentry to resolve one application frame. Triage can continue if the lookup fails. */
+  sourceForFrame(project: string, file: string, platform: string) {
+    const query = new URLSearchParams({ file, platform });
+    const path = `/projects/${this.#options.org}/${encodeURIComponent(project)}/stacktrace-link/?${query.toString()}`;
+    return SentryApi.#run(
+      this.#json(
+        "GET",
+        path,
+        Schema.Struct({
+          config: Schema.NullOr(
+            Schema.Struct({
+              repoName: Schema.String,
+              provider: Schema.Struct({ key: Schema.String }),
+            })
+          ),
+          sourcePath: Schema.optional(Schema.NullOr(Schema.String)),
+          sourceUrl: Schema.NullOr(Schema.String),
+        })
+      )
+    );
+  }
+  // sentry-manual-end
+
   // sentry-manual: monitor-evidence
   /** Read six complete intervals before detection, on this project only. */
   getMonitorTrend(project: string, monitor: MonitorEvidence) {

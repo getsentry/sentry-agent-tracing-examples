@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
+import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 import { FactoryScreenSchema } from "../core/factory-screen.ts";
 import type { TicketRow } from "../core/factory-screen.ts";
 import { hasText } from "../core/text.ts";
@@ -139,7 +140,19 @@ test(
               });
             }
             if (issueAccess && pathname.endsWith("/events/latest/")) {
-              return Response.json({ title: "Missing book" });
+              return Response.json({
+                ...bookException,
+                title: "Missing book",
+                platform: "node",
+              });
+            }
+            if (pathname.endsWith("/stacktrace-link/")) {
+              return Response.json({
+                config: null,
+                sourceUrl: null,
+                integrations: [],
+                error: "no_code_mappings_for_project",
+              });
             }
             // A revoked permission on the issue stops the ticket at evidence gathering.
             return new Response("No issue access", { status: 403 });
@@ -280,6 +293,7 @@ test(
       expect(accepted.headers.get("location")).toBe(`/?ticket=${ticket}`);
       const next = await stopped(firstStop.revision);
       expect(agentRequest).toContain(resume.hint);
+      expect(next.sourceWarning).toMatch(/no .*mapping/iu);
       expect(next.attempt).toBe(firstStop.attempt);
       expect(next.activity).toContainEqual(
         expect.objectContaining({ event: "resume", attempt: firstStop.attempt })

@@ -56,6 +56,7 @@ export const TicketRowSchema = Schema.Struct({
   verification: Schema.optional(VerificationSchema),
   monitor: Schema.optional(MonitorReadingSchema),
   missing: Schema.optional(Schema.Array(Schema.String)),
+  sourceWarning: Schema.optional(Schema.String),
   goal: Schema.optional(Schema.Literals(["fix", "instrument"])),
   step: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),

@@ -144,9 +144,7 @@ const traceOf = Schema.decodeUnknownOption(
 );
 
 /** The parts of Sentry's latest-event body the agents read. */
-export const slimEvent = (
-  event: Record<string, unknown>
-): Record<string, unknown> => {
+export const slimEvent = (event: Record<string, unknown>) => {
   const entries = entriesOf(event.entries);
   const exceptions = entries
     .flatMap((entry) =>
@@ -201,7 +199,7 @@ export const evidenceBundle = (input: {
   readonly ticketKey: TicketKey;
   readonly title: string;
   readonly issueUrl: string;
-  readonly event: Record<string, unknown> | null;
+  readonly event: ReturnType<typeof slimEvent> | null;
   readonly traceId: string | undefined;
   readonly logs: readonly Record<string, unknown>[] | null;
   readonly monitor?: MonitorEvidence;
@@ -226,7 +224,7 @@ export const evidenceBundle = (input: {
     issueUrl: input.issueUrl,
     ...(input.monitor ? { monitor: input.monitor } : {}),
     trend: input.trend && input.trend.length > 0 ? input.trend : null,
-    latestEvent: input.event ? slimEvent(input.event) : null,
+    latestEvent: input.event,
     trace: hasText(input.traceId) ? { traceId: input.traceId } : null,
     logs: input.logs && input.logs.length > 0 ? input.logs : null,
     suspectRelease: null,

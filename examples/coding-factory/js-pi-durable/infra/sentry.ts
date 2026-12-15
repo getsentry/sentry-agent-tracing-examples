@@ -383,24 +383,23 @@ export const SentryIntegrationProvider = () =>
 
 // sentry-manual: monitor-evidence
 const DetectorSchema = z.object({ id: z.string(), name: z.string() });
-export const projectItems = <T>(
+export const projectDetectors = <T>(
   org: string,
   projectId: string,
-  collection: "detectors" | "code-mappings",
   schema: z.ZodType<T>
 ) =>
-  Effect.gen(function* listProjectItems() {
+  Effect.gen(function* listProjectDetectors() {
     const items: T[] = [];
     const params = new URLSearchParams({ project: projectId, per_page: "100" });
     for (;;) {
       const page = yield* request(
         z.array(schema),
         "GET",
-        `/organizations/${org}/${collection}/?${params.toString()}`
+        `/organizations/${org}/detectors/?${params.toString()}`
       );
       if (!page) {
         return yield* new SentryProviderError({
-          message: `Cannot list ${collection} for project ${projectId}`,
+          message: `Cannot list detectors for project ${projectId}`,
         });
       }
       items.push(...page.data);
@@ -432,12 +431,7 @@ export const resolveMonitors = (
       "GET",
       `/projects/${org}/${project}/`
     ).pipe(Effect.flatMap((found) => must(found, `project ${project}`)));
-    const detectors = yield* projectItems(
-      org,
-      projectId,
-      "detectors",
-      DetectorSchema
-    );
+    const detectors = yield* projectDetectors(org, projectId, DetectorSchema);
     const detectorIds: string[] = [];
     for (const name of names) {
       const matches = detectors.filter((detector) => detector.name === name);

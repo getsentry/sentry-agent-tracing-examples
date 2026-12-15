@@ -49,10 +49,10 @@ export interface SentrySourceConfig {
   };
 }
 
-/** Where a loop's code and PRs live. The repo is found from Sentry's code mappings unless listed. */
+/** Repositories this loop may change. A code mapping cannot grant access. */
 export interface GitHubForgeConfig {
   readonly kind: "github";
-  readonly repos?: readonly string[];
+  readonly repos: readonly string[];
 }
 
 /** Where a loop's code runs: pi-env's daemon in the stage's Cloudflare Container. */
@@ -88,12 +88,14 @@ export const sentry = (options: {
 };
 
 /** A loop's GitHub forge. */
-export const github = (
-  options: { readonly repos?: readonly string[] } = {}
-): GitHubForgeConfig => ({
-  kind: "github",
-  ...(options.repos ? { repos: options.repos } : {}),
-});
+export const github = ({
+  repos,
+}: Pick<GitHubForgeConfig, "repos">): GitHubForgeConfig => {
+  if (repos.length === 0) {
+    throw new Error("Invalid github() forge: list at least one repository");
+  }
+  return { kind: "github", repos };
+};
 
 /** A loop's Cloudflare Container sandbox. */
 export const cloudflareSandbox = (): CloudflareSandboxConfig => ({
@@ -111,6 +113,16 @@ export interface FactoryConfig {
   readonly loops: Readonly<Record<string, LoopConfig>>;
   readonly rules: FactoryRulesConfig;
 }
+
+/** Repositories served by the stage's GitHub App. */
+export const githubRepositories = (
+  config: FactoryConfig
+): ReadonlySet<string> =>
+  new Set(
+    Object.values(config.loops).flatMap((loop) =>
+      loop.forge.kind === "github" ? loop.forge.repos : []
+    )
+  );
 
 const USD_STRING_PATTERN = /^\$(?<dollars>\d+)(?:\.(?<fraction>\d{1,6}))?$/u;
 

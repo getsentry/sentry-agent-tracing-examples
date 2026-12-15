@@ -96,6 +96,7 @@ interface TicketMeta {
   readonly verification?: Verification;
   readonly monitor?: MonitorReading;
   readonly missing?: readonly string[];
+  readonly sourceWarning?: string;
   readonly activityCount?: number;
   readonly activity?: readonly TicketActivity[];
   readonly projectSlug?: string;
@@ -103,6 +104,14 @@ interface TicketMeta {
   readonly issueUrl?: string;
   readonly title?: string;
 }
+
+const evidenceSummary = (evidence: EvidenceBundle | undefined) => ({
+  monitor: evidence?.monitor?.reading,
+  missing: evidence?.missingSignals.filter((signal) =>
+    ["trace", "logs", "trend"].includes(signal)
+  ),
+  sourceWarning: evidence?.sourceWarning,
+});
 
 /** A ticket as the Factory UI and tests read it: stored state only, nothing is sent. */
 export interface TicketView {
@@ -612,12 +621,6 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
             : undefined;
         const reset =
           step.before.state.attempt !== step.record.state.attempt || !!evidence;
-        const monitor = reset ? evidence?.monitor?.reading : saved.monitor;
-        const missing = reset
-          ? evidence?.missingSignals.filter((s) =>
-              ["trace", "logs", "trend"].includes(s)
-            )
-          : saved.missing;
         const releaseCheck = async () => {
           let verification = reset ? undefined : saved.verification;
           const { input } = step;
@@ -683,8 +686,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           ...saved,
           activity: latest,
           activityCount,
-          monitor,
-          missing,
+          ...(reset ? evidenceSummary(evidence) : {}),
           verification: check,
         });
       }

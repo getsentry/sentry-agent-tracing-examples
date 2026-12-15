@@ -21,9 +21,7 @@ import type { Declaration, Props } from "./sentry-settings.ts";
 const outputSchema = z.object({ id: z.string(), created: z.boolean() });
 type Output = z.infer<typeof outputSchema>;
 type MonitorResource = Alchemy.Resource<"Factory.Monitor", Props, Output>;
-type Mapping = Alchemy.Resource<"Factory.CodeMapping", Props, Output>;
 const Monitor = Alchemy.Resource<MonitorResource>("Factory.Monitor");
-const CodeMapping = Alchemy.Resource<Mapping>("Factory.CodeMapping");
 
 const lifecycle = {
   read: ({ olds, output }) =>
@@ -62,17 +60,8 @@ const lifecycle = {
 const stackName = "CodingFactorySentry";
 export type Setup = Record<string, Declaration>;
 
-const binding = (p: Props) => {
-  const { resource } = p;
-  return {
-    identity: identity(p),
-    integrationId:
-      resource.settings.kind === "mapping"
-        ? resource.settings.integrationId
-        : undefined,
-    adoptedId: resource.adopt === true ? resource.remoteId : undefined,
-  };
-};
+const adoptedId = ({ resource }: Props) =>
+  resource.adopt === true ? resource.remoteId : undefined;
 
 const declare = (org: string, settings: Setup) =>
   Effect.gen(function* declareSettings() {
@@ -110,7 +99,10 @@ const declare = (org: string, settings: Setup) =>
           `Keep the existing logical name ${saved.logicalId} for ${identity(old)}`
         );
       }
-      if (next && !isDeepStrictEqual(binding(old), binding(next))) {
+      if (
+        next &&
+        (identity(old) !== identity(next) || adoptedId(old) !== adoptedId(next))
+      ) {
         throw new Error(
           `Cannot change identity or ownership of ${saved.logicalId} in place`
         );
@@ -121,9 +113,7 @@ const declare = (org: string, settings: Setup) =>
     }
     for (const [key, p] of resources) {
       const retention = Alchemy.RemovalPolicy.retain(p.resource.adopt === true);
-      yield* p.resource.settings.kind === "monitor"
-        ? Monitor(key, p).pipe(retention)
-        : CodeMapping(key, p).pipe(retention);
+      yield* Monitor(key, p).pipe(retention);
     }
     return {};
   }).pipe(Effect.orDie);
@@ -136,10 +126,7 @@ export const setupStack = (
   Alchemy.Stack(
     stackName,
     {
-      providers: Layer.merge(
-        Provider.succeed(Monitor, lifecycle),
-        Provider.succeed(CodeMapping, lifecycle)
-      ),
+      providers: Provider.succeed(Monitor, lifecycle),
       state: Layer.unwrap(
         Alchemy.Stage.pipe(
           Effect.map((stage) => {

@@ -5,7 +5,10 @@ import { GitHubApi } from "../adapters/github-api.ts";
 import { SentryApi } from "../adapters/sentry-api.ts";
 import type { WatchedProjects } from "../adapters/sentry-webhooks.ts";
 import type { ExtensionContext } from "../core/extensions.ts";
-import { parseUsdToMicros } from "../core/factory-config.ts";
+import {
+  githubRepositories,
+  parseUsdToMicros,
+} from "../core/factory-config.ts";
 import {
   DEFAULT_GITHUB_API_BASE_URL,
   DEFAULT_SENTRY_API_BASE_URL,
@@ -123,13 +126,7 @@ export const gitHubApiOf = (env: FactoryWorkerEnv): GitHubApi =>
     privateKey: nonEmpty(env.GITHUB_APP_PRIVATE_KEY),
   });
 
-/** Repositories served by the stage's GitHub App. */
-export const factoryRepos = (): ReadonlySet<string> =>
-  new Set(
-    Object.values(config.loops).flatMap((loop) =>
-      loop.forge.kind === "github" ? (loop.forge.repos ?? []) : []
-    )
-  );
+export const factoryRepos = githubRepositories(config);
 
 /**
  * A preview stage rehearses: real reads, but no writes to a ticket's source (PRD 2,

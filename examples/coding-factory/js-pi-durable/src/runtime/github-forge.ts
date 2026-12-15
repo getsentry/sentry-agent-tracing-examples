@@ -82,7 +82,7 @@ export class GitHubForge implements CodeForge {
     }
     const repo =
       decoded.route === "ticket" ? decoded.webhook.repo : decoded.feedback.repo;
-    if (!factoryRepos().has(repo)) {
+    if (!factoryRepos.has(repo)) {
       recordDrop(`github ${event}`, "wrong_repo");
       return new Response(null, { status: 204 });
     }
