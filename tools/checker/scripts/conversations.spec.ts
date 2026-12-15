@@ -1,16 +1,19 @@
 // Run with getsentry/sentry's Jest config so we exercise the same code as Conversations.
 import { messageMatches } from "../src/message-text";
-import { readFileSync } from "node:fs";
+import { text } from "node:stream/consumers";
 import { OrganizationFixture } from "sentry-fixture/organization";
 import { buildConversationNodes } from "sentry/views/explore/conversations/hooks/useConversation";
 import { extractMessagesFromNodes } from "sentry/views/explore/conversations/utils/conversationMessages";
 
-it("reconstructs each conversation in the order the app served it", () => {
-  const conversations = JSON.parse(readFileSync(0, "utf8"));
+it("reconstructs each conversation in the order the app served it", async () => {
+  const conversations = JSON.parse(await text(process.stdin));
   const prompts: string[] = [], replies: string[] = [];
   for (const { spans, turns } of conversations) {
     const { nodes } = buildConversationNodes(spans, { organization: OrganizationFixture(), markScrubbed: true });
-    const messages = extractMessagesFromNodes(nodes).filter(m => m.role === "user" || m.role === "assistant");
+    const transcript = extractMessagesFromNodes(nodes).filter(m => m.role === "user" || m.role === "assistant");
+    const messages = transcript.filter((m, i) =>
+      !(m.role === "assistant" && m.toolCalls?.length && transcript[i + 1]?.role === "assistant"));
+
     if (messages.length !== turns.length * 2) {
       prompts.push("different");
       replies.push("different");
@@ -19,7 +22,7 @@ it("reconstructs each conversation in the order the app served it", () => {
     const compare = (index: number, role: string, digest: string, block?: string) => {
       const message = messages[index];
       if (message.role !== role) return "different";
-      if (message.content === "") return "blank";
+      if (message.content === "") return transcript.length === 2 ? "blank" : "different";
       return messageMatches(message.content, digest, block) ? "match" : "different";
     };
     for (const [i, turn] of turns.entries()) {

@@ -6,6 +6,8 @@ The [chat driver](../../examples/chat/js-ai-sdk/scripts/scenario.mts) records th
 
 ## What the results mean
 
+The [shared contract](contracts/shared.yaml) lists the checks, when they apply and which results must also pass after ingestion. [Row contracts](contracts/rows/) add the requirements for each use case. Each example declares the actions and any known SDK gaps. The [generated reference](../../docs/system/contracts.md#application-evidence) brings those rules together.
+
 | Question | Evidence | What must match |
 | --- | --- | --- |
 | Did the action happen? | Scenario exit status, proxy calls and [app records](src/evidence.ts) | Successful driver, observed model request and one valid record per declared turn. An empty capture alone cannot prove an opt-out. |
@@ -32,7 +34,7 @@ The [chat driver](../../examples/chat/js-ai-sdk/scripts/scenario.mts) records th
 | `private` | Only `kind`. Selected by a content-off or opt-out policy. No ID, prompt, reply or digest. | Direct message, production job, opted-out customer |
 | `error` | Only `kind`. Used when the provider failed, including when content is also off. | Provider-error scenarios |
 
-Use `routing: { choice: department, gate: { field: for_support, minimum: 0.5 } }` to interpret the first decision. Omit `gate` for unconditional routing. The driver records the department the app returned. The checker applies the declared rule independently to both recorded decisions.
+In the example manifest, use `routing: { choice: department, gate: { field: for_support, minimum: 0.5 } }` to interpret the first decision. Omit `gate` for unconditional routing. The driver records the department the app returned. The checker applies the declared rule independently to both recorded decisions.
 
 When a driver observes tool calls, declare `tools: all` for the whole sequence or `tools: subset` for the calls visible to the driver. Each task or turn then needs a `tools` array of `{name, failed}` pairs. Each pair must match a separate span. The [MCP client](../../examples/mcp/js-mcp-sdk/client.ts) checks order, [Board](../../examples/multi-agent/js-board/worker.ts) checks ownership across processes and [Flue](../../examples/background/js-flue/scripts/scenario.mts) observes the result of posting a review. Other examples use their existing scenario and tool-span checks.
 
@@ -42,7 +44,7 @@ For example, a declined classification writes `{"kind":"decision","choice":null,
 
 - **SDK output** comes from Sentry Local in emulated runs and the forwarding receiver in live runs. The checker takes the first top-level agent's input and the final top-level agent's output. Where the agent omits a field, it uses that agent's own first or last model call. The [JS chat](../../examples/chat/js-ai-sdk/components/assistant/chat.tsx) displays text before and after tool calls separately. Conversation checks compare the last text step because that is the final answer. Earlier progress messages stay in the app history. This check makes no claim about the completeness of intermediate text or tool cards.
 - **Hosted Sentry** receives the live envelopes through normal ingestion, including Relay. The checker reads back the trace and span IDs and requests each eligible conversation once per attempt. A missing indexed span can be retried. A different answer on the requested span fails. Private, error, decision and background records never trigger a transcript lookup.
-- **Product reader** is optional. The [replay](scripts/conversations.spec.ts) asks a trusted Sentry checkout to extract messages from those same responses. It checks roles, order, count and text. A skipped replay says nothing about the deployed page. The other results concern API queries, with no browser test implied.
+- **Product reader** is optional. The [replay](scripts/conversations.spec.ts) asks a trusted Sentry checkout to extract messages from those same responses. It checks roles, order, turn count and text. A tool call followed by another assistant message is an intermediate step. The last response before the next user prompt is the answer. A skipped replay says nothing about the deployed page. The other results concern API queries, with no browser test implied.
 - **Application code** lists workarounds and choices from the [ledger](../../docs/system/ledger.md). A green run can depend on those extra lines.
 
 An expected SDK omission may still work after ingestion. Use `hosted: required` on the corresponding expected failure once verified. A regression then fails the live run. The [Mastra entry](../../examples/multi-agent/js-mastra/example.yaml) also specifies `frontend: blank-reply`. Only one matching prompt with one blank answer qualifies. A crash, a different answer or a missing message fails. A matching answer signals recovery. See the [earlier hosted review](outcomes.md) for the evidence behind the exceptions.
