@@ -3,8 +3,7 @@
 // tool hands its result to the agent object, never the model's free text.
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
 import type { Context } from "@earendil-works/chord/context";
-import type { JsonValue } from "@earendil-works/chord/json";
-import { defineExtension, defineTool, GenerationTask, hook, section, type Extension } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, GenerationTask, hook, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { getOrThrow, type ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type {
@@ -61,88 +60,98 @@ Call submit_review once: "passed" with a pull request title and summary, or "sen
 
 export const roleInstructions = { triager: TRIAGER_INSTRUCTIONS, fixer: FIXER_INSTRUCTIONS, reviewer: REVIEWER_INSTRUCTIONS };
 
-const submitTriage = defineTool({
-  name: SUBMIT_TOOL.triager,
-  description: "Submit the triage decision for the issue. Ends your work.",
-  parameters: obj({
-    verdict: oneOf(["fix", "instrument", "report", "decline"] as const),
-    summary: str({ description: "One or two sentences: what is wrong and why you decided this." }),
-    targetRepo: opt(str({ description: "owner/name of the repository to change; required for fix and instrument." })),
-    rootCauseHypothesis: opt(str({ description: "For fix: the cause the fixer should confirm." })),
-    missingSignal: opt(oneOf(["trace", "logs"] as const)),
-    findings: opt(str({ description: "For report: what a person needs to know and do." })),
-    reason: opt(str({ description: "For decline: why the factory should not act." })),
-  }),
-  execute: async (args) => {
-    const result = toTriagerResult(args);
-    return { output: [{ type: "text", text: `Recorded: ${result.verdict}.` }], details: asJsonDetails(result), control: { terminate: true } };
-  },
-});
+type SubmissionTools = {
+  [Role in AgentRole]: (onSubmit: (result: AgentResultByRole[Role]) => Promise<void>) => ToolRegistration;
+};
 
-const submitFix = defineTool({
-  name: SUBMIT_TOOL.fixer,
-  description: "Submit your fix after committing it, or say why you can't. Ends your work.",
-  parameters: obj({
-    outcome: oneOf(["change_submitted", "needs_you"] as const),
-    summary: str({ description: "What you changed and how it meets the requested goal." }),
-    testCommand: opt(str({ description: "The test command you ran, for change_submitted." })),
-    reason: opt(str({ description: "For needs_you: what stops you." })),
+const submissionTools: SubmissionTools = {
+  triager: (onSubmit) => defineTool({
+    name: SUBMIT_TOOL.triager,
+    description: "Submit the triage decision for the issue. Ends your work.",
+    parameters: obj({
+      verdict: oneOf(["fix", "instrument", "report", "decline"] as const),
+      summary: str({ description: "One or two sentences: what is wrong and why you decided this." }),
+      targetRepo: opt(str({ description: "owner/name of the repository to change; required for fix and instrument." })),
+      rootCauseHypothesis: opt(str({ description: "For fix: the cause the fixer should confirm." })),
+      missingSignal: opt(oneOf(["trace", "logs"] as const)),
+      findings: opt(str({ description: "For report: what a person needs to know and do." })),
+      reason: opt(str({ description: "For decline: why the factory should not act." })),
+    }),
+    execute: async (args) => {
+      const result = toTriagerResult(args);
+      await onSubmit(result);
+      return { output: [{ type: "text", text: `Recorded: ${result.verdict}.` }], details: result.verdict === "instrument" ? { ...result, missingSignals: [...result.missingSignals] } : result, control: { terminate: true } };
+    },
   }),
-  execute: async (args, api, context) => {
-    if (args.outcome === "needs_you") {
-      const result: FixerResult = { outcome: "needs_you", summary: args.summary, reason: args.reason ?? args.summary };
-      return { output: [{ type: "text", text: "Recorded." }], details: asJsonDetails(result), control: { terminate: true } };
-    }
-    // The commit is read from git, not from the model, so the reviewer and push get the real one.
-    const env = api.env;
-    if (!env) throw new Error("No sandbox is attached to this run");
-    const dirty = await shell(env, `git -C ${REPO_DIR} status --porcelain`, context);
-    if (dirty.trim()) {
-      throw new Error(`Uncommitted changes remain; commit them first:\n${dirty}`);
-    }
-    const commitSha = (await shell(env, `git -C ${REPO_DIR} rev-parse HEAD`, context)).trim();
-    // A commit already on the default branch means nothing was committed.
-    // `--is-ancestor` exits 0 when HEAD is already on the default branch (nothing committed),
-    // 1 when it isn't, and anything else when git can't tell.
-    const check = await shell(
-      env,
-      `git -C ${REPO_DIR} merge-base --is-ancestor ${commitSha} origin/HEAD; echo "status=$?"`,
-      context,
-    );
-    const status = /status=(\d+)\s*$/.exec(check)?.[1];
-    if (status === "0") {
-      throw new Error("HEAD is the default branch's commit; commit your change first");
-    }
-    if (status !== "1") {
-      throw new Error(`Couldn't check the commit against the default branch: ${check}`);
-    }
-    const result: FixerResult = {
-      outcome: "change_submitted",
-      commitSha,
-      summary: args.summary,
-      testCommand: args.testCommand ?? "",
-    };
-    return { output: [{ type: "text", text: `Recorded commit ${commitSha}.` }], details: asJsonDetails(result), control: { terminate: true } };
-  },
-});
 
-const submitReview = defineTool({
-  name: SUBMIT_TOOL.reviewer,
-  description: "Submit your review of the commit. Ends your work.",
-  parameters: obj({
-    decision: oneOf(["passed", "sent_back"] as const),
-    summary: str({ description: "For passed: what the change does, for the pull request body." }),
-    prTitle: opt(str({ description: "For passed: the pull request title, under 70 characters." })),
-    review: opt(str({ description: "For sent_back: what the fixer must change, specifically." })),
+  fixer: (onSubmit) => defineTool({
+    name: SUBMIT_TOOL.fixer,
+    description: "Submit your fix after committing it, or say why you can't. Ends your work.",
+    parameters: obj({
+      outcome: oneOf(["change_submitted", "needs_you"] as const),
+      summary: str({ description: "What you changed and how it meets the requested goal." }),
+      testCommand: opt(str({ description: "The test command you ran, for change_submitted." })),
+      reason: opt(str({ description: "For needs_you: what stops you." })),
+    }),
+    execute: async (args, api, context) => {
+      if (args.outcome === "needs_you") {
+        const result: FixerResult = { outcome: "needs_you", summary: args.summary, reason: args.reason ?? args.summary };
+        await onSubmit(result);
+        return { output: [{ type: "text", text: "Recorded." }], details: result, control: { terminate: true } };
+      }
+      // The commit is read from git, not from the model, so the reviewer and push get the real one.
+      const env = api.env;
+      if (!env) throw new Error("No sandbox is attached to this run");
+      const dirty = await shell(env, `git -C ${REPO_DIR} status --porcelain`, context);
+      if (dirty.trim()) {
+        throw new Error(`Uncommitted changes remain; commit them first:\n${dirty}`);
+      }
+      const commitSha = (await shell(env, `git -C ${REPO_DIR} rev-parse HEAD`, context)).trim();
+      // A commit already on the default branch means nothing was committed.
+      // `--is-ancestor` exits 0 when HEAD is already on the default branch (nothing committed),
+      // 1 when it isn't, and anything else when git can't tell.
+      const check = await shell(
+        env,
+        `git -C ${REPO_DIR} merge-base --is-ancestor ${commitSha} origin/HEAD; echo "status=$?"`,
+        context,
+      );
+      const status = /status=(\d+)\s*$/.exec(check)?.[1];
+      if (status === "0") {
+        throw new Error("HEAD is the default branch's commit; commit your change first");
+      }
+      if (status !== "1") {
+        throw new Error(`Couldn't check the commit against the default branch: ${check}`);
+      }
+      const result: FixerResult = {
+        outcome: "change_submitted",
+        commitSha,
+        summary: args.summary,
+        testCommand: args.testCommand ?? "",
+      };
+      await onSubmit(result);
+      return { output: [{ type: "text", text: `Recorded commit ${commitSha}.` }], details: result, control: { terminate: true } };
+    },
   }),
-  execute: async (args) => {
-    const result: ReviewerResult =
-      args.decision === "passed"
-        ? { decision: "passed", summary: args.summary, prTitle: args.prTitle ?? args.summary.slice(0, 70), prSummary: args.summary }
-        : { decision: "sent_back", review: args.review ?? args.summary };
-    return { output: [{ type: "text", text: `Recorded: ${result.decision}.` }], details: asJsonDetails(result), control: { terminate: true } };
-  },
-});
+
+  reviewer: (onSubmit) => defineTool({
+    name: SUBMIT_TOOL.reviewer,
+    description: "Submit your review of the commit. Ends your work.",
+    parameters: obj({
+      decision: oneOf(["passed", "sent_back"] as const),
+      summary: str({ description: "For passed: what the change does, for the pull request body." }),
+      prTitle: opt(str({ description: "For passed: the pull request title, under 70 characters." })),
+      review: opt(str({ description: "For sent_back: what the fixer must change, specifically." })),
+    }),
+    execute: async (args) => {
+      const result: ReviewerResult =
+        args.decision === "passed"
+          ? { decision: "passed", summary: args.summary, prTitle: args.prTitle ?? args.summary.slice(0, 70), prSummary: args.summary }
+          : { decision: "sent_back", review: args.review ?? args.summary };
+      await onSubmit(result);
+      return { output: [{ type: "text", text: `Recorded: ${result.decision}.` }], details: result, control: { terminate: true } };
+    },
+  }),
+};
 
 function toTriagerResult(args: {
   readonly verdict: TriagerResult["verdict"];
@@ -169,11 +178,6 @@ function toTriagerResult(args: {
   }
 }
 
-/** A result type is plain JSON; its readonly arrays just don't satisfy JsonValue's mutable ones. */
-function asJsonDetails(result: TriagerResult | FixerResult | ReviewerResult): JsonValue {
-  return result as unknown as JsonValue;
-}
-
 async function shell(env: ExecutionEnv, command: string, context: Context): Promise<string> {
   let output = "";
   const result = getOrThrow(await env.exec(command, { onOutput: (text) => (output += text) }, context));
@@ -189,7 +193,6 @@ export function roleExtension<R extends AgentRole>(
   role: R,
   onSubmit: (result: AgentResultByRole[R]) => Promise<void>,
 ): Extension {
-  const tool = { triager: submitTriage, fixer: submitFix, reviewer: submitReview }[role] as typeof submitTriage;
   return defineExtension({
     name: role,
     // A text-only triage reply has no typed decision. Enforce the single submission
@@ -204,18 +207,7 @@ export function roleExtension<R extends AgentRole>(
       },
     })] : [],
     sections: [section("role", () => roleInstructions[role], { tag: false })],
-    tools: [
-      defineTool({
-        ...tool,
-        execute: async (args, api, context) => {
-          const result = await tool.execute(args, api, context);
-          if (!("kind" in result && result.kind) && !result.isError && result.details) {
-            await onSubmit(result.details as unknown as AgentResultByRole[R]);
-          }
-          return result;
-        },
-      }),
-    ],
+    tools: [submissionTools[role](onSubmit)],
   });
 }
 

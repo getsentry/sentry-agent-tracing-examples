@@ -52,8 +52,8 @@ export function extensionContext(env: FactoryWorkerEnv): ExtensionContext {
   return {
     stage: stageOf(env),
     secret(name) {
-      const value = Reflect.get(env, `FACTORY_EXT_${name}`);
-      if (!config.extensionSecrets?.includes(name) || !value || typeof value !== "string") {
+      const value = env[`FACTORY_EXT_${name}`];
+      if (!config.extensionSecrets?.includes(name) || !value) {
         throw new Error(`Missing factory extension secret: ${name}`);
       }
       return value;

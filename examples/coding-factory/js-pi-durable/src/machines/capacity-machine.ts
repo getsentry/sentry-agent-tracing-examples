@@ -139,8 +139,8 @@ function isGrantStillActive(state: CapacityState, grant: CapacityGrant): boolean
 function drainCapacityQueue(
   initialState: CapacityState,
 ): MachineTransition<CapacityState, CapacityCommand> {
-  let activeSlots: Record<string, HeldReviewSlot> = { ...initialState.activeSlots };
-  let openReservations: Record<string, OpenSpendReservation> = {
+  const activeSlots: Record<string, HeldReviewSlot> = { ...initialState.activeSlots };
+  const openReservations: Record<string, OpenSpendReservation> = {
     ...initialState.openReservations,
   };
   const activeGrants: Record<string, CapacityGrant> = { ...initialState.activeGrants };
@@ -161,24 +161,18 @@ function drainCapacityQueue(
     }
 
     if (request.needsSlot) {
-      activeSlots = {
-        ...activeSlots,
-        [request.requestId]: {
-          ticketKey: request.ticketKey,
-          requestId: request.requestId,
-        },
+      activeSlots[request.requestId] = {
+        ticketKey: request.ticketKey,
+        requestId: request.requestId,
       };
     }
 
     if (request.estimatedMicros > 0) {
-      openReservations = {
-        ...openReservations,
-        [request.requestId]: {
-          ticketKey: request.ticketKey,
-          requestId: request.requestId,
-          estimatedMicros: request.estimatedMicros,
-          dayKey: initialState.dayKey,
-        },
+      openReservations[request.requestId] = {
+        ticketKey: request.ticketKey,
+        requestId: request.requestId,
+        estimatedMicros: request.estimatedMicros,
+        dayKey: initialState.dayKey,
       };
     }
 

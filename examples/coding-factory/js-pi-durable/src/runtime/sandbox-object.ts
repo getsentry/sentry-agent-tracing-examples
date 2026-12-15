@@ -5,7 +5,7 @@
 import type { PrepareSandboxInput } from "../seams/sandbox-runner.ts";
 import { DurableObject } from "cloudflare:workers";
 import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
-import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgress, type SandboxEgressProps } from "./sandbox-egress.ts";
+import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgressProps } from "./sandbox-egress.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PI_ENV = "/usr/local/bin/pi-env";
@@ -178,10 +178,7 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       if (!target) {
         throw new Error("The sandbox has no repository yet; prepare it first");
       }
-      const { SandboxEgress: egress } = this.ctx.exports as unknown as {
-        SandboxEgress: (options: { props: SandboxEgressProps }) => Fetcher & SandboxEgress;
-      };
-      const route = egress({ props: target });
+      const route = this.ctx.exports.SandboxEgress({ props: target });
       await container.interceptOutboundHttp(GIT_PROXY_HOST, route);
       await container.interceptOutboundHttps(NPM_REGISTRY_HOST, route);
       // No internet: only those two hosts, through sandbox-egress.ts.
