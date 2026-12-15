@@ -94,6 +94,8 @@ Deploying the Worker never applies this stack. To send the new monitor's issues 
 
 ### Choose the model accounts
 
+The [role table](src/agents/models.ts) sets each agent's model and prices. To upgrade an older configuration, remove `provider: openrouter()`, the `openrouter` import, `agents` overrides and `rules.review`. The factory always runs its reviewer before handing you a draft. Use `MODEL_BASE_URL` for the OpenRouter endpoint.
+
 The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.
 
 To use subscription API grants on a deployed stage, first check the receiving organizations in [Claude billing](https://platform.claude.com/spending/billing) and [OpenAI credit grants](https://platform.openai.com/settings/organization/billing/credit-grants). Create a dedicated Claude workspace and OpenAI project there. Set spend limits on each. Other apps can spend the same credits and usage after expiry or exhaustion can cost money.
@@ -123,6 +125,8 @@ For a preview, set the deploy variables in [.env.example](.env.example). Before 
 Once health reports `ready`, assign an issue in `coding-factory-fixture-prod` to `factory-pr-<N>` or let its hand-off alert fire. Previews can open draft PRs and spend the model budget. Only production claims issues or posts notes in Sentry.
 
 The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next. **Needs you** holds paused tickets and pull requests ready for review. **In progress** includes queued work and drafts still opening on GitHub. **Finished** includes merged, resolved, reported, declined and abandoned tickets. Search and project filters apply to this page. Spend and review slots cover the whole stage.
+
+[Capacity](src/runtime/capacity-object.ts) saves the ticket list and totals when they change. The board and weekly review read that list in order of the latest request or cancellation for each ticket. Older stages import waiting, granted and cancelled requests once.
 
 ![The project board with seven example tickets, including a paused fix and a pull request ready for review](docs/factory-ui.png)
 
@@ -204,13 +208,15 @@ Extensions are trusted Worker code. Keep secrets out of the config, tool results
 
 ## Verify a production fix
 
+Set `releaseCheck` on a loop to check a specific Sentry project and repository after production fixes. Omit it to skip this step. If you remove a check during a rollout, the next scheduled observation stops monitoring and the board shows **Release check removed** with the last reading. The [fixture configuration](factory.config.ts) selects span fields, explains how to probe the release in the draft PR and turns grouped counts into a result and a short summary for the board. The [factory](src/core/production.ts) schedules observations and handles missing traffic, failures and acknowledgment.
+
 A Sentry issue can resolve when a release is registered. That says nothing about which requests succeeded. The [fixture change](https://github.com/getsentry/coding-factory-fixture/pull/6) adds two independent checks. The server records whether it returned the expected IDs, and a client can probe the HTTP response.
 
 1. Deploy the instrumented fixture with the fixture project's DSN. Set `SENTRY_ENVIRONMENT=production` and `SENTRY_RELEASE` to the full GitHub merge SHA. Run the service with Node 24.2 or newer after `npm ci`. Keep rehearsal traffic on `coding-factory-fixture-check` with a separate environment.
 2. Run `npm run probe -- https://your-fixture.example` from the fixture checkout. The first page is a control. The last request needs the two remaining books. A successful empty response is a failure.
 3. Open the merged ticket on the board. Every new **fix** merge in the production fixture gets the same [pagination check](factory.config.ts), even if the ticket was about another bug. It answers whether this release still serves books correctly. Check the original issue separately. The Ticket alarm queries the exact release, project, environment and span operation in [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-table-format/). The first check runs after two minutes, then every ten minutes for the first hour and hourly until a day after merge. A later deployment or a release named differently needs a separate check.
 
-[Verification](src/core/production.ts) requires a correct first page and a correct oversized page with no observed failures. This is a smoke check for the fixture. It does not establish a production error rate or latency improvement. A crash or a wrong answer opens **Needs you**, even after an earlier success. No traffic stays pending and missing evidence after a day needs attention. An unavailable query keeps the last verified reading and its time if one exists. Otherwise the board shows that the query failed.
+The [fixture check](factory.config.ts) requires a correct first page and a correct oversized page with no observed failures. This is a smoke check for the fixture. It does not establish a production error rate or latency improvement. A crash or a wrong answer opens **Needs you**, even after an earlier success. No traffic stays pending and missing evidence after a day needs attention. An unavailable query keeps the last verified reading and its time if one exists. Otherwise the board shows that the query failed.
 
 After investigating a failed or inconclusive result, choose **Acknowledge and move to Finished**. The ticket keeps the original result and acknowledgment time. This action cannot deploy, roll back, resolve an issue or grant a budget.
 
@@ -218,7 +224,7 @@ After investigating a failed or inconclusive result, choose **Acknowledge and mo
 
 ## Improve an agent
 
-Capacity updates **Agent runs** at its daily UTC rollover using seven days of saved activity. It inspects up to 30 tickets in the stage's queue and grant index, reports coverage and groups recorded runs by role and version. Time is the mean per run. Cost is estimated from model usage. Runs that failed or explicitly asked for help link to an example conversation. A reviewer asking for changes is a normal outcome. Empty coverage does not mean every run succeeded.
+Capacity updates **Agent runs** at its daily UTC rollover using seven days of saved activity. It inspects up to 30 tickets from the saved ticket list, reports coverage and groups recorded runs by role and version. Time is the mean per run. Cost is estimated from model usage. Runs that failed or explicitly asked for help link to an example conversation. A reviewer asking for changes is a normal outcome. Empty coverage does not mean every run succeeded.
 
 The [operator guide](../../../.factory/README.md) shows how to inspect the full conversation and the model cost by role through the signed-in CLI. No operator credentials enter a checkout. Changing a prompt, model, tool set or turn limit changes the recorded version. The first improvement addresses a [triager that answered without submitting a decision](https://sentry-developer-experience.sentry.io/explore/traces/trace/57ccb3970cd345b8bae706428110fbe1/). Both model routes now request the triage tool by name. Changes to the factory still require review.
 

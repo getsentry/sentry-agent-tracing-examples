@@ -112,6 +112,7 @@ const forge = defineForge({
     async decode(request) {
       return {
         kind: "pr_merged",
+        mergeCommitSha: clean,
         branch: await request.text(),
         prNumber: 7,
         repo,

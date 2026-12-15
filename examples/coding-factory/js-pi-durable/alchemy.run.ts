@@ -66,7 +66,7 @@ export const Factory = Effect.gen(function* deployFactory() {
       )
     );
   }
-  const route = directStage ? "direct" : config.provider.kind;
+  const route = directStage ? "direct" : "openrouter";
 
   const modelBindings: Record<string, string | Redacted.Redacted> =
     route === "direct"

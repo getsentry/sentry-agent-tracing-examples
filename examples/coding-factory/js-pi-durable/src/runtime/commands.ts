@@ -1,6 +1,5 @@
 // Runs one ticket command and turns the outcome into a result for the ticket machine
 // (PRD 6.7). Every command here is safe to send twice.
-import { pagination } from "../../factory.config.ts";
 import { fixerPrompt, reviewerPrompt, triagerPrompt } from "../agents/roles.ts";
 import type { FinishedRun } from "../agents/run.ts";
 import type { Step, TicketContext } from "../core/extensions.ts";
@@ -40,6 +39,7 @@ export interface TicketNotes {
 
 export interface CommandContext extends TicketContext {
   readonly afterFix: readonly Step[];
+  readonly releaseInstructions?: string;
   readonly capacity: DurableObjectStub<CapacityObject>;
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
@@ -390,7 +390,7 @@ const runCapacity = async (
       return { kind: "ack" };
     }
     case "cancel_capacity_request": {
-      await context.capacity.cancel(command.requestId);
+      await context.capacity.cancel(command.requestId, context.ticketKey);
       return { kind: "ack" };
     }
     case "collect_capacity": {
@@ -541,8 +541,8 @@ const pullRequestText = (
     context.goal !== "instrument"
   ) {
     const check =
-      context.targetRepo === pagination.repo && context.goal === "fix"
-        ? "\n\nEvery fixture fix gets a pagination check. After deployment, probe the first and last book pages on the merge SHA. Both must return the expected books. An empty page with HTTP 200 also fails."
+      context.goal === "fix" && hasText(context.releaseInstructions)
+        ? `\n\n${context.releaseInstructions}`
         : "";
     return {
       title,

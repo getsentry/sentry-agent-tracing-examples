@@ -6,6 +6,7 @@ import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
+import { pagination } from "../../factory.config.ts";
 // Recorded fixture stack and tags with a missing source line and tag value added.
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 // Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
@@ -142,6 +143,8 @@ test.each([
           const { hostname, pathname, searchParams } = new URL(request.url);
           const pageCounts = (): Response => {
             if (
+              searchParams.getAll("field").join(",") !==
+                "books.page,books.outcome,count()" ||
               searchParams.get("start") !== mergedAt ||
               searchParams.get("project") !== project ||
               searchParams.get("environment") !== "production" ||
@@ -413,6 +416,11 @@ test.each([
       }
       if (upgrade) {
         expect(ticket.budgetMicros).toBe(4_200_000);
+        const board = await fetch("/tickets");
+        expect(await board.json()).toMatchObject([
+          { total: 4, ticketKeys: ["BOOKS-4", "BOOKS-3"], waiting: 1 },
+          { total: 4, ticketKeys: ["BOOKS-1", "linear:ENG-2"] },
+        ]);
         const oldest = await fetch("/oldest");
         expect(await oldest.json()).toMatchObject({
           entries: [{ at: 83 }, { at: 82 }, { at: 81 }],
@@ -422,6 +430,7 @@ test.each([
       expect(await replay.json()).toBe(true);
       expect(prompts).toHaveLength(instrument || fixing ? 3 : 1);
       if (fixing) {
+        expect(required(drafts[0]).body).toContain(pagination.instructions);
         const repository = { full_name: repo };
         const body = JSON.stringify({
           action: "closed",
@@ -473,8 +482,8 @@ test.each([
         expect(verified.checkedAt).toBeTypeOf("number");
         expect(verified).toMatchObject({
           status: "verified",
-          first: 1,
-          last: 1,
+          label: "GET /books",
+          failures: 0,
         });
         observations = undefined;
         expect(await observe()).toMatchObject({

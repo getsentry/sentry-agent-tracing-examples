@@ -144,6 +144,7 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
     });
     const merged = await settled("merged");
     expect(merged.ticketKey).toBe("linear:ENG-12");
+    expect(merged.meta.verification).toBeUndefined();
     await vi.waitUntil(() => notifications.length === 2, { timeout: 15_000 });
     expect(notifications[1]).toBe(notifications[0]);
   } finally {

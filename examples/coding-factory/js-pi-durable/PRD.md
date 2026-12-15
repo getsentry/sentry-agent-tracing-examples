@@ -80,9 +80,9 @@ It exists for four reasons:
 | **Limits are about cost and your time**: review slots, a daily spending cap, a budget per attempt, all granted by one capacity object. | Those are what you actually care about, and one owner is the only way to keep shared limits. |
 | **Running out of budget pauses, never discards.** | You never pay twice for the same work. |
 | **Code does every side effect; agents only think.** Agents return typed results; factory code claims, notes, pushes and opens PRs. | Side effects can be made safe to repeat; no tokens in the agents' sandbox. |
-| **Agents are written in Standard Agents' shapes and run on pi-durable.** | Portable agent files; pi-durable has Sentry's tracing integration. Their runtime is licensed for their hosting only, so we don't use it. |
+| **Agents run on pi-durable.** | Each [role](src/agents/roles.ts) has its own tools and submits a typed result. Sentry traces the pi-durable runtime. |
 | **Three agents, `triager`, `fixer`, `reviewer`, used by both loops.** | Loop 2 is the same work on a different repo; one fewer agent to build, tune and trace. |
-| **Each agent has its own model**, overridable by name in config; no factory-wide model. | A prompt is tuned to its model; agents need different strengths and costs. |
+| **Each role has a [model and prices](src/agents/models.ts).** | Review model changes alongside the role's prompt and cost. |
 | **Sentry internal integration, created by hand once.** | Sentry's API to create one is private. It is one form to fill. |
 
 ## 4. Tools, and what each is for
@@ -477,10 +477,7 @@ never required outside.
 ```ts
 // factory.config.ts
 export default defineFactory({
-  provider: openrouter(),                        // the model account, not a model
-  agents: {
-    fixer: { model: "anthropic/claude-opus-5.5" }, // optional, by agent name
-  },
+  sentryOrg: "your-org",
 
   loops: {
     apps: {                                      // loop 1: your apps
@@ -506,7 +503,6 @@ export default defineFactory({
     reviewSlots: 3,       // PRs waiting for you, at most
     dailySpend: "$20",    // models and sandboxes, all tickets
     ticketBudget: "$5",   // per attempt, before it asks you
-    review: "ai-then-me",
   },
 })
 ```
@@ -553,22 +549,15 @@ is Effect-only; the template owns it and reads your config.
 
 ### Agents and models
 
-Agent files use `defineAgent`, `definePrompt` and `defineModel` from
-`@standardagents/spec` (MIT, pinned to 0.45.14), re-exported by the factory.
-Our runtime runs them on pi-durable. It supports prompts, models, tools, hooks
-and stop rules. It does not support their threads API, users, effects or code
-execution, and we don't claim conformance. Each agent ends by calling a
-`submit_*` tool whose args are its result, so results are typed data, not text
-to parse.
+The [pi-durable runtime](src/runtime/agent-object.ts) runs each role with
+its own [instructions and submission tool](src/agents/roles.ts). The tool
+arguments give the ticket a typed result.
 
-**Models belong to agents.** Each agent file sets its model and a fallback
-with `defineModel`, chosen and tested with its prompt. `triager` uses a cheap,
-fast model because it runs on every candidate; `fixer` the strongest;
-`reviewer` a model from a different maker than `fixer`'s, so they don't share
-blind spots. `agents` in the config overrides a model by agent name, so
-trying another model never means editing an agent file. Spans carry agent
-name and model, so loop 2 can suggest a change for one agent with numbers
-behind it.
+The [model table](src/agents/models.ts) selects Haiku for triage, Sonnet
+for fixes and GPT for independent review. To change a model, update its
+identifiers and prices together. The [deployment](README.md#choose-the-model-accounts)
+chooses OpenRouter or direct billing for the stage. A failed request stays
+on that route. Spans record the role and model so we can compare changes.
 
 ## 9. Pseudo code
 
@@ -882,8 +871,11 @@ Each step stops for your review before the next.
    `SKILL-STUDIO-API-2`. Shipped as PRs 3a to 3e (section 22).
 4. **Issues from span, log and metric monitors.** Evidence without a stack
    trace, and the `report` and `instrument` decisions.
-5. **Production verification and agent evaluation.** Start with one path in
-   the fixture. Measure correct responses on the merged release. Review the
+5. **Production verification and agent evaluation.** A loop can specify a
+   [release check](factory.config.ts) for one project and repository. The
+   application defines which spans to read, how to judge responses, and
+   what to show on the board and in the draft. The factory schedules checks
+   for production fixes and records the result. Review the
    previous seven days of agent runs by version, investigate one failed trace
    and replay the failure with an improvement (test 7). A person reviews
    changes to the factory. The automatic self-repair loop described in 7.3
@@ -980,8 +972,8 @@ Skipped as rare (overrule if you disagree):
 - **pi-durable is experimental.** Pinned to 1.8.0. Writing its session id
   (section 14) is not documented use; fallback: rewrite the attribute in
   `beforeSendSpan`.
-- **The Standard Agents spec is at 0.2.0.** We pin the package and use only
-  the shapes; if it changes, our agent files change, not our runtime.
+- **The Standard Agents spec informed the design.** The factory uses
+  pi-durable's tool registrations directly and has no dependency on the spec.
 - **New Monitors and Alerts is in beta** in Sentry. Prototype P1 checks its
   API; the fallback is the older, documented alert rules API, whose metric
   alerts also create issues.
@@ -1212,8 +1204,9 @@ What 3d decided and found:
   on issues have different credentials and lifetimes.
 - **Live state.** Every five seconds the UI asks Capacity for limits and a
   page of ticket names, then reads the corresponding Ticket objects. Capacity
-  already retains the waiting queue, grants and cancelled request IDs for
-  deduplication. This includes tickets from before the UI was deployed.
+  saves one row per ticket in a list alongside the current counters, in the
+  same transaction as each change. Older stages import the queue, grants
+  and cancelled request IDs once. Repeated deliveries keep their place.
 - **Project board.** The Effect UI board groups each page by who acts next.
   Paused tickets and pull requests with a confirmed GitHub number need the
   operator. A draft still being created stays in progress. Each Ticket saves

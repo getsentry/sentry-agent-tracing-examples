@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 
 import type { MonitorEvidence } from "../core/monitor.ts";
 import { observationWindow } from "../core/production.ts";
-import type { CriticalPath } from "../core/production.ts";
+import type { ReleaseCheck } from "../core/production.ts";
 import { hasText } from "../core/text.ts";
 import { SentryApiError } from "./sentry-api-error.ts";
 
@@ -211,7 +211,7 @@ export class SentryApi {
   // sentry-manual-end
 
   // sentry-manual: operator-evidence
-  pageCounts(path: CriticalPath, release: string, since: number) {
+  releaseCounts(path: ReleaseCheck, release: string, since: number) {
     const params = new URLSearchParams({
       project: path.project,
       environment: path.environment,
@@ -222,21 +222,12 @@ export class SentryApi {
         Math.min(Date.now(), since + observationWindow)
       ).toISOString(),
     });
-    for (const key of ["books.page", "books.outcome", "count()"]) {
+    for (const key of [...path.fields, "count()"]) {
       params.append("field", key);
     }
-    const response = Schema.Struct({
-      data: Schema.Array(
-        Schema.Struct({
-          "books.page": Schema.NullOr(Schema.String),
-          "books.outcome": Schema.NullOr(Schema.String),
-          "count()": Schema.Number,
-        })
-      ),
-    });
     const url = `/organizations/${this.#options.org}/events/?${params.toString()}`;
     return SentryApi.#run(
-      this.#json("GET", url, response).pipe(Effect.map((body) => body.data))
+      this.#json("GET", url, EventsBody).pipe(Effect.map((body) => body.data))
     );
   }
   // sentry-manual-end

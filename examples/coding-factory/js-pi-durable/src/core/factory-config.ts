@@ -8,27 +8,14 @@ import type {
   Tool,
 } from "./extensions.ts";
 import { MICROS_PER_USD, asUsdMicros } from "./factory-types.ts";
-import type { AgentRole, UsdAmountString, UsdMicros } from "./factory-types.ts";
-
-/** Model account configuration (separate from individual agent model selection). */
-export interface ModelProviderConfig {
-  readonly kind: "openrouter";
-  readonly baseUrlEnv: string;
-  readonly dataCollection: "deny";
-}
-
-/** Optional per-agent model override in factory.config.ts. */
-export interface AgentOverrideConfig {
-  readonly model?: string;
-  readonly fallbackModel?: string;
-}
+import type { UsdAmountString, UsdMicros } from "./factory-types.ts";
+import type { ReleaseCheck } from "./production.ts";
 
 /** Cost, concurrency, and review limits enforced by the factory Capacity object. */
 export interface FactoryRulesConfig {
   readonly reviewSlots: number;
   readonly dailySpend: UsdAmountString;
   readonly ticketBudget: UsdAmountString;
-  readonly review: "ai-then-me";
 }
 
 /**
@@ -66,6 +53,7 @@ export interface LoopConfig {
   readonly forge: GitHubForgeConfig | ReturnType<typeof defineForge>;
   readonly runner: CloudflareSandboxConfig | ReturnType<typeof defineRunner>;
   readonly runtime?: ReturnType<typeof defineAgentRuntime>;
+  readonly releaseCheck?: ReleaseCheck;
   readonly afterFix?: readonly Step[];
   readonly reactions?: readonly Reaction[];
 }
@@ -106,10 +94,8 @@ export const cloudflareSandbox = (): CloudflareSandboxConfig => ({
 export interface FactoryConfig {
   /** The Sentry organization for built-in sources, sign-in and factory telemetry. */
   readonly sentryOrg: string;
-  readonly provider: ModelProviderConfig;
   readonly extensionSecrets?: readonly string[];
   readonly tools?: readonly Tool[];
-  readonly agents?: Partial<Record<AgentRole, AgentOverrideConfig>>;
   readonly loops: Readonly<Record<string, LoopConfig>>;
   readonly rules: FactoryRulesConfig;
 }
@@ -153,15 +139,6 @@ export const formatMicrosToUsd = (micros: UsdMicros): string => {
   const paddedToTwo = trimmed.length < 2 ? trimmed.padEnd(2, "0") : trimmed;
   return `$${whole}.${paddedToTwo}`;
 };
-
-/** Creates the default OpenRouter model provider configuration with data_collection set to deny. */
-export const openrouter = (options?: {
-  readonly baseUrlEnv?: string;
-}): ModelProviderConfig => ({
-  kind: "openrouter",
-  baseUrlEnv: options?.baseUrlEnv ?? "MODEL_BASE_URL",
-  dataCollection: "deny",
-});
 
 const validateLimits = (config: FactoryConfig) => {
   if (

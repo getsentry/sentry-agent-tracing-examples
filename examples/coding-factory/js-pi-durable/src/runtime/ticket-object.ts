@@ -7,7 +7,6 @@ import { isDeepStrictEqual } from "node:util";
 import { DurableObject } from "cloudflare:workers";
 import { range } from "effect/Iterable";
 
-import { pagination } from "../../factory.config.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey } from "../core/factory-types.ts";
@@ -18,7 +17,7 @@ import {
   verify,
   watchRelease,
 } from "../core/production.ts";
-import type { Verification } from "../core/production.ts";
+import type { ReleaseCheck, Verification } from "../core/production.ts";
 import { inOrder } from "../core/sequence.ts";
 import { hasText } from "../core/text.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
@@ -104,6 +103,21 @@ interface TicketMeta {
   readonly issueUrl?: string;
   readonly title?: string;
 }
+
+const releaseCheckFor = (meta: TicketMeta, repo?: string) => {
+  // Tickets opened before custom sources only stored a Sentry project.
+  const name =
+    meta.loop ??
+    (hasText(meta.projectSlug) ? loopOfProject(meta.projectSlug) : undefined);
+  const loop = hasText(name) ? factoryConfig.loops[name] : undefined;
+  const check = loop?.releaseCheck;
+  return check &&
+    loop.source.kind === "sentry" &&
+    meta.projectSlug === check.project &&
+    repo === check.repo
+    ? check
+    : undefined;
+};
 
 const evidenceSummary = (evidence: EvidenceBundle | undefined) => ({
   monitor: evidence?.monitor?.reading,
@@ -635,13 +649,13 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           };
           const merge = mergedPull();
           const sha = merge?.mergeCommitSha;
+          const path = releaseCheckFor(saved, step.before.state.targetRepo);
           if (
             hasText(sha) &&
             /^[a-f0-9]{40}$/u.test(sha) &&
             step.before.state.triageVerdict === "fix" &&
             !verification &&
-            saved.projectSlug === pagination.project &&
-            step.before.state.targetRepo === pagination.repo &&
+            path &&
             stageOf(this.env) === "prod" &&
             transition &&
             ["merged", "resolved"].includes(transition.to)
@@ -650,7 +664,8 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
             const mergedAt = Date.parse(merge?.mergedAt ?? "");
             verification = watchRelease(
               sha,
-              Number.isFinite(mergedAt) ? mergedAt : at
+              Number.isFinite(mergedAt) ? mergedAt : at,
+              path.label
             );
             if (
               !step.record.pendingCommands.length &&
@@ -714,7 +729,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   async #observeRelease() {
     const details = await this.ctx.storage.get<TicketMeta>(META_KEY);
     const saved = details?.verification;
-    if (saved?.nextCheck === undefined) {
+    if (!details || saved?.nextCheck === undefined) {
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -722,16 +737,20 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.ctx.storage.setAlarm(saved.nextCheck);
       return;
     }
-    const api = sentryApiOf(await configuredStage(this.env));
-    const readCounts = async () => {
-      try {
-        return await api.pageCounts(pagination, saved.release, saved.startedAt);
-      } catch {
-        return null;
-      }
+    const ticket = await this.#load();
+    const path = releaseCheckFor(details, ticket.state.targetRepo);
+    const readResult = async (check: ReleaseCheck) => {
+      const api = sentryApiOf(await configuredStage(this.env));
+      const rows = await api.releaseCounts(
+        check,
+        saved.release,
+        saved.startedAt
+      );
+      return check.evaluate(rows);
     };
-    const rows = await readCounts();
-    const check = verify(saved, rows ?? undefined, Date.now());
+    const check: Verification = path
+      ? verify(saved, await readResult(path).catch(() => null), Date.now())
+      : { ...saved, status: "removed", nextCheck: undefined };
     await this.ctx.storage.transaction(async (txn) => {
       const meta = await txn.get<TicketMeta>(META_KEY);
       // A regression can start another attempt while Explore is responding.
@@ -785,6 +804,8 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     return {
       ...context,
       afterFix: loop?.afterFix ?? [],
+      releaseInstructions: releaseCheckFor(meta, record.state.targetRepo)
+        ?.instructions,
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(env, key),
       writesToSource: writesToSource(this.env),

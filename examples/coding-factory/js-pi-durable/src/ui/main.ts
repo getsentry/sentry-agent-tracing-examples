@@ -445,11 +445,12 @@ const paused: Record<string, string> = {
 };
 
 const verificationLabels = {
-  verified: "Pagination verified",
-  regressed: "Pagination failed",
+  verified: "Release verified",
+  regressed: "Release check failed",
   waiting: "Waiting for traffic",
   insufficient: "Missing release evidence",
   unavailable: "Couldn’t check release",
+  removed: "Release check removed",
 };
 
 const status = (t: TicketRow) => {
@@ -904,23 +905,23 @@ const releaseResult = (
   offline: boolean
 ) =>
   h.section.class("reading").children(
-    h.b("GET /books · "),
+    hasText(v.label) && h.b(v.label, " · "),
     external(
       h,
       `${sentry}/releases/${encodeURIComponent(v.release)}/`
     ).children(`Release ${v.release.slice(0, 8)}`, icon(h, "external")),
-    v.checkedAt !== undefined &&
-      h.p(`First page ${v.first} correct · Last page ${v.last} correct`),
+    hasText(v.summary) && h.p(v.summary),
     h.p.class("fine").children(
       {
-        regressed: `${v.failures} ${v.failures === 1 ? "request failed" : "requests failed"} or returned the wrong books. Inspect the release in Sentry.`,
+        regressed: `${v.failures} ${v.failures === 1 ? "request failed" : "requests failed"} the release check. Inspect the release in Sentry.`,
         unavailable:
           "Sentry could not return the release data. Check project access.",
         insufficient:
-          "The 24-hour window closed without both pages. Check the deployed release and run the probe manually.",
-        verified: "Both requests returned the expected books.",
-        waiting:
-          "Both the first and last page need a correct response on this release.",
+          "The 24-hour window closed without enough evidence. Check the deployed release.",
+        verified: "The release passed the configured check.",
+        removed:
+          "This check is no longer configured for this release. Monitoring stopped.",
+        waiting: "Waiting for enough traffic to verify this release.",
       }[v.status],
       v.checkedAt === undefined
         ? ""
