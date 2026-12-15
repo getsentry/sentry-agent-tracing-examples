@@ -1,0 +1,28 @@
+run:
+  rules:
+    - id: lookup-p1042
+      times: 1
+      match: { textContains: "parcel P1042", hasToolResult: false }
+      reply: [{ type: tool_call, name: checkParcel, arguments: { parcel: "P1042" } }]
+    - id: report-p1042
+      times: 1
+      match: { textContains: "parcel P1042", hasToolResult: true }
+      reply: [{ type: text, text: "Delivered.\n\nClose the shipment." }]
+    - id: lookup-p1093
+      times: 1
+      match: { textContains: "parcel P1093", hasToolResult: false }
+      reply: [{ type: tool_call, name: checkParcel, arguments: { parcel: "P1093" } }]
+    - id: report-p1093
+      times: 1
+      match: { textContains: "parcel P1093", hasToolResult: true }
+      reply: [{ type: text, text: "Delayed. Contact the carrier." }]
+tool-failure:
+  rules:
+    - id: lookup-p9999
+      times: 1
+      match: { textContains: "parcel P9999", hasToolResult: false }
+      reply: [{ type: tool_call, name: checkParcel, arguments: { parcel: "P9999" } }]
+    - id: report-p9999
+      times: 1
+      match: { textContains: "parcel P9999", hasToolResult: true }
+      reply: [{ type: text, text: "Parcel not found. Confirm the tracking number." }]

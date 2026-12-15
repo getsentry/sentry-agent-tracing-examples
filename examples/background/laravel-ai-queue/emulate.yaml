@@ -1,0 +1,42 @@
+run:
+  rules:
+    - id: lookup-cup
+      times: 1
+      match: { textContains: "SKU CUP", hasToolResult: false }
+      reply: [{ type: tool_call, name: CheckStock, arguments: { sku: "CUP" } }]
+    - id: report-cup
+      times: 1
+      match: { textContains: "SKU CUP", hasToolResult: true }
+      reply: [{ type: text, text: "42 units left. No restock needed." }]
+    - id: lookup-mug
+      times: 1
+      match: { textContains: "SKU MUG", hasToolResult: false }
+      reply: [{ type: tool_call, name: CheckStock, arguments: { sku: "MUG" } }]
+    - id: report-mug
+      times: 1
+      match: { textContains: "SKU MUG", hasToolResult: true }
+      reply: [{ type: text, text: "7 units left. Restock." }]
+tool-failure:
+  rules:
+    - id: lookup-mug
+      times: 1
+      match: { textContains: "SKU MUG", hasToolResult: false }
+      reply: [{ type: tool_call, name: CheckStock, arguments: { sku: "MUG" } }]
+    - id: lookup-bowl
+      times: 1
+      match: { textContains: "SKU BOWL", hasToolResult: true }
+      reply: [{ type: tool_call, name: CheckStock, arguments: { sku: "BOWL" } }]
+    - id: report-bowl
+      times: 1
+      match: { textContains: "SKU BOWL", hasToolResult: true }
+      reply: [{ type: text, text: "MUG has 7 units. BOWL is UNAVAILABLE." }]
+production:
+  rules:
+    - id: lookup-cup
+      times: 1
+      match: { textContains: "SKU CUP", hasToolResult: false }
+      reply: [{ type: tool_call, name: CheckStock, arguments: { sku: "CUP" } }]
+    - id: report-cup
+      times: 1
+      match: { textContains: "SKU CUP", hasToolResult: true }
+      reply: [{ type: text, text: "42 units left. No restock needed." }]
