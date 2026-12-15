@@ -33,12 +33,14 @@ const issue = {
       ? "AbortError: caller closed the connection during a normal cancellation"
       : "TypeError reading id past the last book (GET /books?offset=3&limit=5)",
 };
+const localOrigins = new Set<string>();
 const local = (name: string) => {
   const url = process.env[name];
   assert.ok(
     hasText(url) && new URL(url).hostname === "127.0.0.1",
     `Run with the checker to supply ${name}`
   );
+  localOrigins.add(new URL(url).origin);
   return url;
 };
 const sentry = local("SENTRY_API_BASE_URL");
@@ -158,12 +160,7 @@ const start = () =>
       serviceBindings: { DOCKER: (request) => sandbox.handle(request) },
       async outboundService(request) {
         const url = new URL(request.url);
-        assert.ok(
-          [sentry, github, models, dsn].some(
-            (api) => new URL(api).origin === url.origin
-          ),
-          url.origin
-        );
+        assert.ok(localOrigins.has(url.origin), url.origin);
         if (url.origin === github && url.pathname.endsWith("/installation")) {
           return Response.json({ id: 2 });
         }

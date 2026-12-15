@@ -16,7 +16,7 @@ import { TriagerAgent as TriagerAgentBase } from "./runtime/triager-agent.ts";
 import type { FactoryWorkerEnv } from "./runtime/worker-env.ts";
 import {
   instrumentFactoryDurableObject,
-  withFactorySentry,
+  instrumentWorker,
 } from "./sentry/worker.ts";
 
 export { SetupObject } from "./runtime/setup-object.ts";
@@ -33,7 +33,7 @@ export const ReviewerAgent = instrumentFactoryDurableObject(ReviewerAgentBase);
 
 const WEBHOOK = /^\/api\/webhooks\/(?<sender>[a-z][a-z0-9-]*)$/u;
 
-const traced = withFactorySentry<FactoryWorkerEnv>({
+const traced = instrumentWorker<FactoryWorkerEnv>({
   async fetch(request, env) {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;

@@ -20,6 +20,33 @@ The [checker](../../../docs/system/checker.md) supplies the local endpoints and 
 - **`decline`** (`pnpm scenario decline`, 1 turn): `triager` declines an unactionable issue and posts the reason without error status.
 - **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn): A sandbox command fails inside `fixer` and records the tool error telemetry.
 
+## Run the factory without tracing
+
+Use this copy to evaluate whether an agent can add Sentry tracing to a working factory. The factory still takes Sentry issues as input. The [generator](scripts/strip-sentry.ts) leaves out the SDK, Vite plugin, telemetry destination and deployment files. It connects the existing observation hooks to [functions that emit nothing](scripts/uninstrumented.ts).
+
+From the repository root, with the same prerequisites as the scenarios, run the [fixture test](eval/fixture.test.ts).
+
+```bash
+cell=examples/coding-factory/js-pi-durable
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir "$cell" install --frozen-lockfile
+pnpm --dir "$cell" test:fixture
+```
+
+The test installs a fresh copy in a temporary directory, checks for any installed `@sentry/*` packages and type-checks the app. Local emulators supply a signed hand-off, GitHub and scripted model replies. The Worker runs all three agents. In Docker, [the sandbox](scenarios/docker.ts) runs the proposed test on the fix, then restores the original pagination code and requires the test to fail. The scenario also exercises a simulated merge, resolution and regression. No credentials or deployed stage are needed.
+
+To keep a copy for evaluation, choose a new directory and run the generator yourself. It reads tracked files from the current checkout. Commit or stage new source files before generating.
+
+```bash
+cell=examples/coding-factory/js-pi-durable
+out="$(mktemp -d)/factory"
+pnpm --dir "$cell" fixture "$out"
+pnpm --dir "$out" install --frozen-lockfile
+pnpm --dir "$out" test
+```
+
+The copy's tests exercise the application. The full ticket scenario uses the emulators hosted by the parent repository's fixture test.
+
 ## Entry points
 
 - **`POST /api/webhooks/<source>`** ([src/worker.ts](src/worker.ts)): each ticket source's webhooks go to that source ([src/seams/ticket-source.ts](src/seams/ticket-source.ts)), which checks, decodes and hands them to the ticket. Sentry is the only source so far, at `/api/webhooks/sentry` ([src/runtime/sentry-source.ts](src/runtime/sentry-source.ts)). It checks `Sentry-Hook-Signature` on at most 256 KB of body, uses the `request-id` header as the delivery id, and decodes the delivery ([src/adapters/sentry-webhooks.ts](src/adapters/sentry-webhooks.ts)). Issue created, assigned (to the stage's team), resolved, ignored and reopened go straight to the issue's Ticket object. A hand-off alert (`event_alert`) or a comment names the issue only by number, so it goes to that issue's Issue Inbox object, which looks up the short ID (the ticket key) and passes it on. Issues from projects the stage doesn't watch are dropped. Past the source, nothing knows where a ticket came from: claiming, notes and status reads go back through the ticket's source, found from its key.
