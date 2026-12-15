@@ -1,0 +1,35 @@
+{
+  "kind": "capacity",
+  "config": {
+    "dailySpendMicros": 20000000,
+    "reviewSlots": 3
+  },
+  "dayKey": "2026-12-14",
+  "spentTodayMicros": 24000,
+  "activeSlots": {},
+  "openReservations": {},
+  "waitingQueue": [
+    {
+      "ticketKey": "BOOKS-3",
+      "requestId": "BOOKS-3:a1:capacity_triage:1",
+      "estimatedMicros": 22000000,
+      "needsSlot": false
+    }
+  ],
+  "activeGrants": {
+    "BOOKS-1:a1:capacity_triage:1": {
+      "requestId": "BOOKS-1:a1:capacity_triage:1",
+      "ticketKey": "BOOKS-1",
+      "reservationId": "BOOKS-1:a1:capacity_triage:1",
+      "reservedMicros": 100000
+    }
+  },
+  "closedReservationIds": {
+    "BOOKS-1:a1:capacity_triage:1": true,
+    "linear:ENG-2:a1:capacity_triage:1": true
+  },
+  "releasedSlotIds": {},
+  "cancelledRequestIds": {
+    "linear:ENG-2:a1:capacity_triage:1": true
+  }
+}

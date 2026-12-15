@@ -4,15 +4,14 @@
 import worker from "../../worker.ts";
 import { TicketObject } from "../ticket-object.ts";
 import type { FactoryWorkerEnv } from "../worker-env.ts";
+import type { CapacityObject } from "./legacy-capacity.ts";
 import waiting from "./step-3-waiting.json" with { type: "json" };
 
 export { Checkout } from "./checkout.ts";
 
-export {
-  CapacityObject,
-  IssueInboxObject,
-  TriagerAgent,
-} from "../../worker.ts";
+export { IssueInboxObject, TriagerAgent } from "../../worker.ts";
+
+export { CapacityObject } from "./legacy-capacity.ts";
 
 export class InspectableTicket extends TicketObject {
   // Advance the observation alarm without holding a test open for a whole rollout.
@@ -50,8 +49,13 @@ export default {
     const { pathname } = new URL(request.url);
     const ticket = env.TICKET.getByName(waiting.state.ticketKey);
     if (pathname === "/upgrade") {
+      await env.CAPACITY.getByName("capacity").loadOldQueue();
       await ticket.loadOldTicket();
       return new Response();
+    }
+    if (pathname === "/tickets") {
+      const board = env.CAPACITY.getByName("capacity");
+      return Response.json([await board.view(0, 2), await board.view(1, 2)]);
     }
     if (pathname === "/acknowledge") {
       const { ticketKey, revision } = await ticket.view();
@@ -83,7 +87,8 @@ export default {
     return await worker.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<
-  Omit<FactoryWorkerEnv, "TICKET"> & {
+  Omit<FactoryWorkerEnv, "TICKET" | "CAPACITY"> & {
     TICKET: DurableObjectNamespace<InspectableTicket>;
+    CAPACITY: DurableObjectNamespace<CapacityObject>;
   }
 >;

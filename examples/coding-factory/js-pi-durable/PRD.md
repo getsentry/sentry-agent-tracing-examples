@@ -1201,8 +1201,9 @@ What 3d decided and found:
   on issues have different credentials and lifetimes.
 - **Live state.** Every five seconds the UI asks Capacity for limits and a
   page of ticket names, then reads the corresponding Ticket objects. Capacity
-  already retains the waiting queue, grants and cancelled request IDs for
-  deduplication. This includes tickets from before the UI was deployed.
+  saves one row per ticket in a list alongside the current counters, in the
+  same transaction as each change. Older stages import the queue, grants
+  and cancelled request IDs once. Repeated deliveries keep their place.
 - **Project board.** The Effect UI board groups each page by who acts next.
   Paused tickets and pull requests with a confirmed GitHub number need the
   operator. A draft still being created stays in progress. Each Ticket saves

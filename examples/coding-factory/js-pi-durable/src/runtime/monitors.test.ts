@@ -413,6 +413,11 @@ test.each([
       }
       if (upgrade) {
         expect(ticket.budgetMicros).toBe(4_200_000);
+        const board = await fetch("/tickets");
+        expect(await board.json()).toMatchObject([
+          { total: 4, ticketKeys: ["BOOKS-4", "BOOKS-3"], waiting: 1 },
+          { total: 4, ticketKeys: ["BOOKS-1", "linear:ENG-2"] },
+        ]);
         const oldest = await fetch("/oldest");
         expect(await oldest.json()).toMatchObject({
           entries: [{ at: 83 }, { at: 82 }, { at: 81 }],

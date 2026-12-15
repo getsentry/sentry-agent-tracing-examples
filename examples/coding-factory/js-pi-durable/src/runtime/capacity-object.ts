@@ -24,6 +24,7 @@ import { capacityLimits } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const STATE_KEY = "state";
+const BOARD_KEY = "board";
 const OUTBOX_KEY = "outbox";
 /** The last UTC day the rollover monitor checked in. */
 const CHECKED_IN_KEY = "rollover_checked_in";
@@ -56,9 +57,42 @@ const nextUtcMidnight = (now: number): number => {
   );
 };
 
+// One-time import for stages that predate the ticket list. A cancelled request
+// may have left only its ID, including the source prefix in a key like linear:ENG-2.
+const legacyTicketKeys = (state: CapacityState) => {
+  const keys = new Set<string>();
+  for (const request of state.waitingQueue.toReversed()) {
+    keys.add(request.ticketKey);
+  }
+  for (const grant of Object.values(state.activeGrants).toReversed()) {
+    keys.add(grant.ticketKey);
+  }
+  for (const id of Object.keys(state.cancelledRequestIds)) {
+    const key = /^(?<ticket>.+):a\d+:capacity_\w+:\d+$/u.exec(id)?.groups
+      ?.ticket;
+    if (hasText(key)) {
+      keys.add(key);
+    }
+  }
+  return [...keys];
+};
+
+const boardFor = (state: CapacityState, ticketKeys: readonly string[]) => ({
+  ticketKeys,
+  dayKey: state.dayKey,
+  slotsHeld: Object.keys(state.activeSlots).length,
+  spentTodayMicros: state.spentTodayMicros,
+  reservedMicros: sumOpenReservationsMicros(state),
+  waiting: state.waitingQueue.length,
+});
+type Board = ReturnType<typeof boardFor>;
+
 export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
   async request(request: CapacityRequest): Promise<void> {
-    await this.#apply({ kind: "request", request });
+    await this.#apply(
+      { kind: "request", request },
+      { ticketKey: request.ticketKey }
+    );
   }
 
   async settle(
@@ -76,42 +110,25 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     await this.#apply({ kind: "release_slot", slotGrantId });
   }
 
-  async cancel(requestId: CapacityRequestId): Promise<void> {
-    await this.#apply({ kind: "cancel", requestId });
+  async cancel(requestId: CapacityRequestId, ticketKey: string): Promise<void> {
+    await this.#apply({ kind: "cancel", requestId }, { ticketKey });
   }
 
   async view(page = 0, size = 20): Promise<CapacityView> {
-    const state = await this.#load();
-    const outbox =
-      (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
-    // Settling spend and releasing slots preserve grants for deduplication. Only
-    // cancellation removes a grant, leaving its formatCapacityRequestId instead.
-    const keys = new Set<string>();
-    for (const request of state.waitingQueue.toReversed()) {
-      keys.add(request.ticketKey);
+    let board = await this.ctx.storage.get<Board>(BOARD_KEY);
+    if (!board) {
+      const state = await this.#load();
+      board = boardFor(state, legacyTicketKeys(state));
+      await this.ctx.storage.put(BOARD_KEY, board);
     }
-    for (const grant of Object.values(state.activeGrants).toReversed()) {
-      keys.add(grant.ticketKey);
-    }
-    for (const id of Object.keys(state.cancelledRequestIds)) {
-      const key = /^(?<ticket>.+):a\d+:capacity_\w+:\d+$/u.exec(id)?.groups
-        ?.ticket;
-      if (hasText(key)) {
-        keys.add(key);
-      }
-    }
+    const outbox = await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY);
     return {
+      ...capacityLimits(),
+      ...board,
       evaluation: await this.ctx.storage.get<Evaluation>("evaluation"),
-      ticketKeys: [...keys].slice(page * size, (page + 1) * size),
-      total: keys.size,
-      dayKey: state.dayKey,
-      reviewSlots: state.config.reviewSlots,
-      slotsHeld: Object.keys(state.activeSlots).length,
-      dailySpendMicros: state.config.dailySpendMicros,
-      spentTodayMicros: state.spentTodayMicros,
-      reservedMicros: sumOpenReservationsMicros(state),
-      waiting: state.waitingQueue.length,
-      undeliveredGrants: outbox.length,
+      ticketKeys: board.ticketKeys.slice(page * size, (page + 1) * size),
+      total: board.ticketKeys.length,
+      undeliveredGrants: outbox?.length ?? 0,
     };
   }
 
@@ -215,7 +232,7 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
   /** Applies one event and saves the state, the grants it made and the alarm in one transaction. */
   async #apply(
     event: CapacityEvent,
-    options: { readonly schedule?: boolean } = {}
+    options: { readonly schedule?: boolean; readonly ticketKey?: string } = {}
   ): Promise<void> {
     let state = await this.#load();
     const today = utcDay(Date.now());
@@ -232,7 +249,17 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     grants.push(...transition.commands.map((command) => command.grant));
 
     await this.ctx.storage.transaction(async (txn) => {
-      await txn.put(STATE_KEY, transition.next);
+      const previous = await txn.get<Board>(BOARD_KEY);
+      const keys = previous?.ticketKeys ?? legacyTicketKeys(state);
+      const key = options.ticketKey;
+      const ticketKeys =
+        hasText(key) && transition.next !== state && key !== keys[0]
+          ? [key, ...keys.filter((id) => id !== key)]
+          : keys;
+      await txn.put({
+        [STATE_KEY]: transition.next,
+        [BOARD_KEY]: boardFor(transition.next, ticketKeys),
+      });
       const outbox = (await txn.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
       const queued = new Set(outbox.map((grant) => grant.requestId));
       await txn.put(OUTBOX_KEY, [

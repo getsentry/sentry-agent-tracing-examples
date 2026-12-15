@@ -126,6 +126,8 @@ Once health reports `ready`, assign an issue in `coding-factory-fixture-prod` to
 
 The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next. **Needs you** holds paused tickets and pull requests ready for review. **In progress** includes queued work and drafts still opening on GitHub. **Finished** includes merged, resolved, reported, declined and abandoned tickets. Search and project filters apply to this page. Spend and review slots cover the whole stage.
 
+[Capacity](src/runtime/capacity-object.ts) saves the ticket list and totals when they change. The board and weekly review read that list in order of the latest capacity requests. Older stages import waiting, granted and cancelled requests once.
+
 ![The project board with seven example tickets, including a paused fix and a pull request ready for review](docs/factory-ui.png)
 
 Open a card for recent activity, budget and links to the issue, agent conversation and any pull request. Use the arrow keys to move between cards and Escape to return to the board. Draft hints stay in this tab while switching tickets.
@@ -220,7 +222,7 @@ After investigating a failed or inconclusive result, choose **Acknowledge and mo
 
 ## Improve an agent
 
-Capacity updates **Agent runs** at its daily UTC rollover using seven days of saved activity. It inspects up to 30 tickets in the stage's queue and grant index, reports coverage and groups recorded runs by role and version. Time is the mean per run. Cost is estimated from model usage. Runs that failed or explicitly asked for help link to an example conversation. A reviewer asking for changes is a normal outcome. Empty coverage does not mean every run succeeded.
+Capacity updates **Agent runs** at its daily UTC rollover using seven days of saved activity. It inspects up to 30 tickets from the saved ticket list, reports coverage and groups recorded runs by role and version. Time is the mean per run. Cost is estimated from model usage. Runs that failed or explicitly asked for help link to an example conversation. A reviewer asking for changes is a normal outcome. Empty coverage does not mean every run succeeded.
 
 The [operator guide](../../../.factory/README.md) shows how to inspect the full conversation and the model cost by role through the signed-in CLI. No operator credentials enter a checkout. Changing a prompt, model, tool set or turn limit changes the recorded version. The first improvement addresses a [triager that answered without submitting a decision](https://sentry-developer-experience.sentry.io/explore/traces/trace/57ccb3970cd345b8bae706428110fbe1/). Both model routes now request the triage tool by name. Changes to the factory still require review.
 

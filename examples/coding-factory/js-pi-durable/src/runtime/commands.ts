@@ -390,7 +390,7 @@ const runCapacity = async (
       return { kind: "ack" };
     }
     case "cancel_capacity_request": {
-      await context.capacity.cancel(command.requestId);
+      await context.capacity.cancel(command.requestId, context.ticketKey);
       return { kind: "ack" };
     }
     case "collect_capacity": {
