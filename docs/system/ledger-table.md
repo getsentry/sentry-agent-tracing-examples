@@ -20,7 +20,7 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`mcp/python-fastmcp`](../../examples/mcp/python-fastmcp/) | `sentry-sdk` | `3.1.0` | no | 10 | 15 | 6 (4 / 2 / 0 / 0) | 18 | 1 |
 | [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.27.0` | no | 32 | 4 | 5 (2 / 1 / 1 / 1) | 16 | 0 |
 | [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 12 | 3 |
-| [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 15 | 2 |
+| [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 16 | 2 |
 | [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.27.0` | no | 0 | 15 | 6 (4 / 1 / 0 / 1) | 17 | 3 |
 | [`rag/php-neuron`](../../examples/rag/php-neuron/) | `sentry/sentry` | `4.40.0` | no | 102 | 24 | 5 (4 / 1 / 0 / 0) | 20 | 0 |
 | [`rag/python-langchain`](../../examples/rag/python-langchain/) | `sentry-sdk` | `3.1.0` | no | 17 | 14 | 7 (4 / 3 / 0 / 0) | 18 | 2 |
