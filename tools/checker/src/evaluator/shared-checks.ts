@@ -51,8 +51,11 @@ function parseJsonMaybe(val: unknown): unknown {
   }
 }
 
-export function hasUserRoleMessage(raw: unknown): boolean {
-  const parsed = parseJsonMaybe(raw);
+export function hasUserRoleMessage(raw: unknown, shape: "sdk" | "hosted"): boolean {
+  let parsed = parseJsonMaybe(raw);
+  if (shape === "hosted" && parsed && typeof parsed === "object" && "messages" in parsed) {
+    parsed = parseJsonMaybe(parsed.messages);
+  }
   if (!Array.isArray(parsed)) return false;
   return parsed.some(
     (msg) =>
@@ -588,14 +591,14 @@ export function evaluateSharedChecks(
         const checkedIds: string[] = [];
         for (const first of firstByConv.values()) {
           checkedIds.push(first.span_id);
-          if (!hasUserRoleMessage(first.data["gen_ai.input.messages"])) {
+          if (!hasUserRoleMessage(first.data["gen_ai.input.messages"], "sdk")) {
             bad.push(first.span_id);
           }
         }
         results.push(
           bad.length === 0
-            ? makeResult(def, "pass", `First model call in all ${firstByConv.size} conversation(s) contains role:"user" in gen_ai.input.messages.`, checkedIds)
-            : makeResult(def, "fail", `${bad.length} conversation(s) missing role:"user" in gen_ai.input.messages.`, bad),
+            ? makeResult(def, "pass", `First call in all ${firstByConv.size} conversation(s) sent a gen_ai.input.messages array with a user role.`, checkedIds)
+            : makeResult(def, "fail", `First call in ${bad.length} conversation(s) did not send a gen_ai.input.messages array with a user role.`, bad),
         );
         break;
       }

@@ -22,6 +22,20 @@ The [outcomes guide](outcomes.md) explains the SDK, hosted Sentry and applicatio
 
 Start with `pnpm --dir tools/checker run doctor chat/js-ai-sdk` to check local setup. Use `pnpm --dir tools/checker ledger watch` for the read-only upstream release report.
 
+## Check a conversation
+
+For the [Mastra planner](../../examples/multi-agent/js-mastra/), the checks follow one synthetic question through to the answer.
+
+1. **SDK output.** Sentry Local captures the outgoing spans in emulated mode. The first model call should send a message array with a user role. Mastra wraps the array, so the SDK shape check still reports an expected failure.
+2. **Hosted Sentry.** Every live run also looks up that role in span search. It asks the Conversations API for the planner’s conversation and checks the original trace and span IDs. Both the question and final answer must match what the app received and returned. The scenario passes temporary SHA-256 digests to the checker. Neither text nor digests enter the report.
+3. **Conversations reader.** To check the frontend, point the live run at a trusted [Sentry checkout](https://github.com/getsentry/sentry) with its JavaScript dependencies installed.
+
+```sh
+SENTRY_FRONTEND_DIR=/absolute/path/to/sentry pnpm --dir tools/checker live multi-agent/js-mastra --max-cost 0.03
+```
+
+The checker passes the hosted response to [Sentry’s own conversation parser](scripts/conversations.spec.ts) through standard input. Only a matching prompt followed by one blank reply is an expected failure while Mastra lists the message format gap. A different answer, a missing prompt or a broken replay fails the run. A matching answer flags a possible recovery. With the pinned SDK both answers were blank in [the reader we tested](https://github.com/getsentry/sentry/blob/c1b125d288205fa8408668d096ebe6b1c3210898/static/app/views/explore/conversations/utils/conversationMessages.ts). This tests the selected checkout’s message extraction. It does not open a browser or establish which revision is deployed. Without the checkout, including in weekly CI, the frontend row says `skipped`.
+
 ## Inspect one SDK locally
 
 Use synthetic data and a free loopback port. With the Sentry CLI installed, start the receiver in one terminal.

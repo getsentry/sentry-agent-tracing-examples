@@ -1,0 +1,55 @@
+{
+  "projectId": "4512584132526083",
+  "capture": {
+    "spans": [
+      {
+        "trace_id": "44dcf4bf347140fd83abd7a750f0b59c",
+        "span_id": "91a82728a25522ac",
+        "op": "gen_ai.invoke_agent",
+        "data": {
+          "gen_ai.conversation.id": "event-1231f30e"
+        }
+      }
+    ]
+  },
+  "responses": [
+    {
+      "dataset": "spans",
+      "query": "trace:44dcf4bf347140fd83abd7a750f0b59c id:[91a82728a25522ac]",
+      "data": [
+        {
+          "id": "91a82728a25522ac",
+          "trace": "44dcf4bf347140fd83abd7a750f0b59c",
+          "gen_ai.conversation.id": "event-1231f30e"
+        }
+      ]
+    },
+    {
+      "dataset": "spans",
+      "query": "trace:44dcf4bf347140fd83abd7a750f0b59c has:gen_ai.conversation.id",
+      "data": [
+        {
+          "trace": "44dcf4bf347140fd83abd7a750f0b59c",
+          "gen_ai.conversation.id": "event-1231f30e"
+        }
+      ]
+    }
+  ],
+  "conversation": {
+    "turn": {
+      "id": "event-1231f30e",
+      "prompt": "830136e5facfced6ae200416076b000a182d8aeb6a2b792d74255501791e345b",
+      "reply": "3e10c91c6efb3de4f02733d129e8f6e293c7faaa349183f47d692b20d40bc586"
+    },
+    "url": "/api/0/organizations/sentry-developer-experience/agents/conversations/event-1231f30e/?project=4512584132526083&statsPeriod=1h",
+    "spans": [
+      {
+        "id": "91a82728a25522ac",
+        "trace": "44dcf4bf347140fd83abd7a750f0b59c",
+        "gen_ai.conversation.id": "event-1231f30e",
+        "gen_ai.input.messages": "Plan a party for 40 guests on Dec 18: I need a venue and food.",
+        "gen_ai.output.messages": "{\"text\":\"I found Harbour Hall, which holds 40 guests at $900 a night, but I couldn't confirm it's free on December 18. Acme Kitchen can serve 40 guests at $30 per head (about $1,200), but its availability for that date and its menu options are also unconfirmed, so both bookings need checking directly with each provider.\",\"files\":[]}"
+      }
+    ]
+  }
+}

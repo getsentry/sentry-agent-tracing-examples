@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import type { ExpectedTurn } from "../src/conversation.ts";
 import { spanKey } from "../src/evaluator/tree.ts";
 import { verifyLiveTracesInSentry } from "../src/runner.ts";
 import { checkerFixturesDir } from "./fixture-loader.ts";
@@ -11,11 +12,12 @@ interface Recording {
   projectId: string;
   capture: Parameters<typeof verifyLiveTracesInSentry>[1];
   responses: Array<{ dataset: string; query: string; data: Array<Record<string, unknown>> }>;
+  conversation?: { turn: ExpectedTurn; url: string; spans: Record<string, string>[] };
 }
 
 // Sentry's per-trace responses on Dec 15 for the Dec 10 chat/js-ai-sdk two-turns run.
-function loadRecording(): Recording {
-  const file = path.join(checkerFixturesDir(), "live-readback", "chat-js-ai-sdk-two-turns.json");
+function loadRecording(name = "chat-js-ai-sdk-two-turns"): Recording {
+  const file = path.join(checkerFixturesDir(), "live-readback", `${name}.json`);
   return JSON.parse(fs.readFileSync(file, "utf8")) as Recording;
 }
 
@@ -23,6 +25,9 @@ async function replay(recording: Recording, indexedAt?: number) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
+    if (recording.conversation?.url === url.pathname + url.search) {
+      return Response.json({ spans: recording.conversation.spans });
+    }
     const hit = recording.responses.find(
       (r) => r.dataset === url.searchParams.get("dataset") && r.query === url.searchParams.get("query"),
     );
@@ -33,19 +38,45 @@ async function replay(recording: Recording, indexedAt?: number) {
     return new Response(JSON.stringify({ data }), { headers: { "content-type": "application/json" } });
   }) as typeof fetch;
   const savedToken = process.env.SENTRY_AUTH_TOKEN;
+  const savedOrg = process.env.SENTRY_ORG;
+  process.env.SENTRY_ORG = "sentry-developer-experience";
   process.env.SENTRY_AUTH_TOKEN = "recorded";
   try {
     return await verifyLiveTracesInSentry(
       `https://public@o1.ingest.us.sentry.io/${recording.projectId}`,
       recording.capture,
-      indexedAt === undefined ? { attempts: 1 } : {},
+      indexedAt === undefined ? { attempts: 1, turn: recording.conversation?.turn } : {},
     );
   } finally {
     globalThis.fetch = realFetch;
+    if (savedOrg === undefined) delete process.env.SENTRY_ORG;
+    else process.env.SENTRY_ORG = savedOrg;
     if (savedToken === undefined) delete process.env.SENTRY_AUTH_TOKEN;
     else process.env.SENTRY_AUTH_TOKEN = savedToken;
   }
 }
+
+test("the Conversations API must return the planner's own question and final answer", async () => {
+  // Reduced to the planner span from the Dec 15 Mastra delegation run.
+  const recording = loadRecording("mastra-planner");
+  const rows = recording.conversation!.spans;
+  const planner = rows[0];
+  const passed = await replay(recording);
+  assert.equal(passed.ok, true, passed.detail);
+  assert.doesNotMatch(JSON.stringify(passed), /Harbour Hall|Plan a party/);
+
+  rows.unshift({ ...planner, id: "delegate" });
+  planner["gen_ai.output.messages"] = '{"text":"different"}';
+  const changed = await replay(recording);
+  assert.equal(changed.ok, false);
+  assert.equal(changed.parts.find(p => p.part === "conversation-api")?.ok, false);
+
+  const text = JSON.parse(rows[0]["gen_ai.output.messages"]).text;
+  planner["gen_ai.output.messages"] = JSON.stringify([{ role: "assistant", parts: [{ type: "text", content: text }] }]);
+  assert.equal((await replay(recording)).ok, true);
+  planner.trace = "different";
+  assert.equal((await replay(recording)).ok, false);
+});
 
 test("a live trace that becomes searchable after six minutes still passes without another model run", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"] });

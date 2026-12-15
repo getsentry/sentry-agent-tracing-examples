@@ -1,8 +1,9 @@
 /** Starts the app, plays one scenario through POST /events, and stops the app. */
 
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -42,8 +43,15 @@ try {
     body: JSON.stringify({ eventId, message }),
   });
   const { reply } = await response.json();
-  console.log(`${eventId}: ${response.status} ${reply}`);
-  if (response.status !== 200 || !reply) throw new Error("Expected HTTP 200 and a reply.");
+  if (response.status !== 200 || typeof reply !== "string" || !reply.trim()) throw new Error("Expected HTTP 200 and a reply.");
+  if (process.env.CHECKER_TURN_FILE) {
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    writeFileSync(process.env.CHECKER_TURN_FILE, JSON.stringify({
+      id: eventId, prompt: hash(message), reply: hash(reply),
+    }));
+  } else {
+    console.log(`${eventId}: ${response.status} ${reply}`);
+  }
 } finally {
   app.kill();
   await once(app, "exit");

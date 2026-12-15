@@ -35,7 +35,7 @@ export function storedSpan(row: Record<string, unknown>, source: CapturedSpan) {
       "gen_ai.conversation.id": text(row["gen_ai.conversation.id"]),
       "gen_ai.tool.name": text(row["gen_ai.tool.name"]),
       "error.type": text(row["error.type"]),
-      hasUser: hasUserRoleMessage(row["gen_ai.input.messages"]),
+      hasUser: hasUserRoleMessage(row["gen_ai.input.messages"], "hosted"),
     },
   } satisfies CapturedSpan;
 }
@@ -97,7 +97,7 @@ function measure(
     if (!first.has(key)) first.set(key, s);
   }
   results.set("transcript-has-user-message", count([...first.values()].filter(s => lookup(s).data.hasUser).length,
-    first.size, "first calls with a user message"));
+    first.size, "first calls with a stored user role"));
   const decisions = ai.filter(isDecideSpan);
   results.set("decision-span", count(decisions.map(lookup).filter(s =>
     s.op === "gen_ai.decide" && s.data["gen_ai.operation.name"] === "decide"
@@ -124,7 +124,7 @@ const protectedOutcomes = new Map([
   ["chat/js-ai-sdk", ["agents-named"]],
   ["channel-bot/js-eve", ["agents-named"]],
   ["rag/python-langchain", ["agent-name-on-children"]],
-  ["multi-agent/js-mastra", ["agent-name-on-children"]],
+  ["multi-agent/js-mastra", ["agent-name-on-children", "transcript-has-user-message"]],
   ["mcp/python-fastmcp", ["transcript-has-user-message"]],
   ["multi-agent/python-openai-agents", ["transcript-has-user-message"]],
   ["chat/python-pydantic-ai", ["transcript-has-user-message"]],

@@ -108,6 +108,25 @@ test("a missing hosted function ID fails the run even when the SDK omission is e
   assert.deepEqual(broken.unexpectedFailures, ["hosted/agents-named"]);
 });
 
+test("a Mastra messages wrapper fails the SDK array contract but preserves the hosted user role", () => {
+  const { manifest, capture, calls } = loadJsSpanV2Fixture("two-turns");
+  const first = capture.spans.filter(isModelCallSpan).sort((a, b) => a.start_timestamp - b.start_timestamp)[0];
+  const run = (role: string) => {
+    first.data["gen_ai.input.messages"] = JSON.stringify({ messages: [{ role, content: "synthetic prompt" }] });
+    const stored = new Map(capture.spans.map(s => [
+      spanKey(s.trace_id, s.span_id), storedSpan({ ...s.data, id: s.span_id, trace: s.trace_id }, s),
+    ]));
+    const evaluation = evalFixture(manifest, "two-turns", capture, calls, { mode: "live" });
+    attachOutcomes(evaluation, manifest, capture.spans, [], stored);
+    assert.doesNotMatch(JSON.stringify([...stored.values()]), /synthetic prompt/);
+    return checkStatus(evaluation, "transcript-has-user-message");
+  };
+  const wrapped = run("user");
+  assert.equal(wrapped.status, "fail");
+  assert.equal(wrapped.hosted?.status, "pass");
+  assert.equal(run("assistant").hosted?.status, "gap");
+});
+
 test("expected failure that now passes yields passed:true and populates unexpectedPasses", () => {
   const fx = loadJsSpanV2Fixture("two-turns");
   for (const s of fx.capture.spans) {
