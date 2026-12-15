@@ -7,6 +7,7 @@ agents: [review-lead, correctness-reviewer, style-reviewer]
 entry: cli
 baseline: [src/instrument.ts, package.json]
 evidence: task
+tools: subset
 scenarios:
   run:
     run: pnpm scenario run

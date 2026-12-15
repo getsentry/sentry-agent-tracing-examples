@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadContracts } from "./contracts/schema.ts";
 import { bindTurns, compareTurns, replayConversation } from "./conversation.ts";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
@@ -21,6 +22,7 @@ import {
   loadEmulateSeeds,
   loadEmulateYaml,
   loadExampleManifest,
+  type Routing,
   repoRootDir,
   resolveCellDir,
 } from "./manifest.ts";
@@ -351,7 +353,7 @@ export async function verifyLiveTracesInSentry(
     events?: Array<{ event_id?: string; trace_id?: string }>;
   },
   options: {
-    apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean; checkDecision?: boolean;
+    apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean; routing?: Routing; turnJoinAttribute?: string;
     usage?: ReturnType<typeof providerUsage>; turns?: Turn[]; frontendDir?: string;
   } = {},
 ): Promise<{
@@ -426,12 +428,12 @@ export async function verifyLiveTracesInSentry(
       stored.clear();
       const fields = [...outcomeFields];
       if (options.checkTranscript) fields.push("gen_ai.input.messages");
-      if (options.checkDecision) fields.push("gen_ai.output.messages");
+      if (options.routing) fields.push("gen_ai.output.messages");
       for (const search of spanQueries(expectedSpans.values())) {
         for (const row of await query("spans", fields, search)) {
           const key = spanKey(String(row.trace), String(row.id));
           const source = expectedSpans.get(key);
-          if (source) stored.set(key, storedSpan(row, source));
+          if (source) stored.set(key, storedSpan(row, source, options.routing));
         }
       }
       const missing = [...expectedSpans].filter(([key]) => !stored.has(key)).map(([, s]) => s.span_id);
@@ -524,7 +526,7 @@ export async function verifyLiveTracesInSentry(
   let frontend: ReturnType<typeof replayConversation> | undefined;
   let compared = false;
   if (options.turns?.length) {
-    const groups = bindTurns(buildSpanTree(spans, [], []), options.turns);
+    const groups = bindTurns(buildSpanTree(spans, [], [], { turnJoinAttribute: options.turnJoinAttribute }), options.turns);
     readers["conversation-api"] = async () => {
       const part = "conversation-api";
       if (!groups) {
@@ -931,17 +933,14 @@ export async function checkCell(
         const turns = evidence.records.filter(r => r.kind === "turn");
         const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture, {
           usage: providerUsage(recordedCalls), turns, frontendDir: process.env.SENTRY_FRONTEND_DIR,
-          checkDecision: evidence.records.some(r => r.kind === "decision"),
+          routing: evidence.records.some(r => r.kind === "decision") ? manifest.routing : undefined,
+          turnJoinAttribute: loadContracts().rowsById.get(manifest.row)?.turnJoinAttribute,
           checkTranscript: evaluation.checks.some(c => c.id === "transcript-has-user-message" && c.status !== "skipped"),
         });
         stored = readback.stored;
         const usage = evaluation.checks.find(c => c.id === "provider-usage");
         if (usage && readback.usage) {
           usage.hosted = { status: readback.usage.ok ? "pass" : "gap", detail: readback.usage.detail };
-          if (!readback.usage.ok) {
-            evaluation.unexpectedFailures.push("hosted/provider-usage");
-            evaluation.passed = false;
-          }
         }
         const conversation = readback.parts.find(p => p.part === "conversation-api");
         const text = evaluation.checks.find(c => c.id === "conversation-text");

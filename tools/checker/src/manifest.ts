@@ -35,6 +35,8 @@ export interface ExpectedFailureSpec {
   missing?: string[];
 }
 
+export type Routing = { choice: string; gate?: { field: string; minimum: number } };
+
 export interface ExampleManifest {
   row: string;
   column: string;
@@ -45,6 +47,8 @@ export interface ExampleManifest {
   baseline: string[];
   evidence: "turn" | "decision" | "task";
   delegation?: "cross-process";
+  routing?: Routing;
+  tools?: "all" | "subset";
   scenarios: Record<string, ScenarioSpec>;
   ci: "emulated" | "live-only";
   emulate: string[];
@@ -194,6 +198,20 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
   if (delegation !== undefined && (delegation !== "cross-process" || evidence !== "task")) {
     throw new Error("Cross-process delegation requires task evidence");
   }
+  let routing: Routing | undefined;
+  if (evidence === "decision") {
+    const rule = raw.routing as Routing | undefined;
+    routing = { choice: asNonEmptyString(rule?.choice, "routing.choice") };
+    if (rule?.gate !== undefined) {
+      const { field, minimum } = rule.gate;
+      if (!Number.isFinite(minimum) || minimum < 0 || minimum > 1) throw new Error("Invalid routing.gate.minimum");
+      routing.gate = { field: asNonEmptyString(field, "routing.gate.field"), minimum };
+    }
+  }
+  const tools = raw.tools;
+  if (tools !== undefined && (evidence === "decision" || (tools !== "all" && tools !== "subset"))) {
+    throw new Error("Use tools: all or subset on a turn or task");
+  }
   const ciRaw = raw.ci ?? "emulated";
   if (ciRaw !== "emulated" && ciRaw !== "live-only") {
     throw new Error(`Invalid ci "${String(ciRaw)}" in ${manifestPath}`);
@@ -210,6 +228,8 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     scenarios,
     evidence,
     delegation,
+    routing,
+    tools,
     ci: ciRaw,
     emulate: Array.isArray(raw.emulate) ? raw.emulate.map(String) : ["ai"],
     upstreams,

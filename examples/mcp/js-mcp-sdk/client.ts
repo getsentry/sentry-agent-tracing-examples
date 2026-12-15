@@ -71,7 +71,8 @@ async function run() {
     console.log(result.text);
     if (process.env.CHECKER_EVIDENCE_FILE) {
       const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-      const turn = { kind: "turn", prompt: hash(prompt), reply: hash(result.text), id: conversationId };
+      const tools = results.map(({ toolName, output }) => ({ name: toolName, failed: isToolError(output) }));
+      const turn = { kind: "turn", tools, prompt: hash(prompt), reply: hash(result.text), id: conversationId };
       appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify(turn)}\n`);
     }
   } finally {

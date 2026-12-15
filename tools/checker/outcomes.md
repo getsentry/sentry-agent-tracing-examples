@@ -8,6 +8,8 @@ An expected failure records a specific omission in the example's outgoing data. 
 
 For example, [Mastra](../../examples/multi-agent/js-mastra/README.md) omitted the caller on tool spans. A hosted search still returned all six tools with the right caller. We [closed the SDK proposal](https://github.com/getsentry/sentry-javascript/pull/27452) because the hosted filter worked. [Sentry’s span processor](https://github.com/getsentry/sentry/blob/6a4b7c8a7e1431b5f5bdd1e4df7db949ce676bd7/src/sentry/spans/consumers/process_segments/enrichment.py#L147-L192) can fill the caller from an ancestor. Use this code to explain a difference and the live check to catch changes.
 
+The [app evidence guide](evidence.md) describes the checks added since this review. In particular, [Flue](../../examples/background/js-flue/example.yaml) now requires each reviewer to appear under its own name. This makes a previously documented omission an explicit expected failure.
+
 ## Review of the examples on 15 December 2026
 
 The [18 examples in the original review](https://github.com/getsentry/sentry-agent-tracing-examples/tree/25d27fd8a066fd1cb08c3ed5b531a6e2bd71aeb5/examples) declared 31 expected failures. The [coding factory](../../examples/coding-factory/js-pi-durable/example.yaml) adds one more. Each count below is a pair of one example and one check. Several pairs can share one cause. The review used the trace links in each example’s README at that revision. Check the manifests for the current inventory.

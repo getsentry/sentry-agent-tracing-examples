@@ -13,12 +13,16 @@ test("a worker can resume the planner's trace when baggage exceeds Board's label
   try {
     const team = board({ backend });
     const sentryTrace = "a".repeat(32) + "-" + "b".repeat(16) + "-1";
-    const baggage = "sentry-release=" + "a".repeat(240) + ",sentry-sampled=true";
-    const labels = traceLabels({ "sentry-trace": sentryTrace, baggage });
-    await team.tasks.create("meetup", { text: "Check capacity", labels });
-    const claim = await team.tasks.claim({ channel: "meetup" });
-    assert.ok(claim);
-    assert.deepEqual(traceContext(claim.task.labels), { sentryTrace, baggage });
+    for (const size of [80, 256, 271, 520]) {
+      const suffix = ",sentry-sampled=true";
+      const baggage = "sentry-release=".padEnd(size - suffix.length, "a") + suffix;
+      const labels = traceLabels({ "sentry-trace": sentryTrace, baggage });
+      await team.tasks.create("meetup", { text: "Check capacity", labels });
+      const claim = await team.tasks.claim({ channel: "meetup" });
+      assert.ok(claim);
+      assert.deepEqual(traceContext(claim.task.labels), { sentryTrace, baggage });
+      await claim.complete("Available");
+    }
   } finally {
     await backend.close();
     await rm(dir, { recursive: true, force: true });

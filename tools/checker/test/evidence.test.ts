@@ -46,7 +46,7 @@ test("chat evidence binds the app's answer to the right thread and turn without 
 
 test("a missing reviewer name is a known gap, a missing reviewer run is a regression", () => {
   const { manifest, capture } = loadJsFlueRunCapture();
-  const records: Observation[] = [1, 2].map(() => ({ kind: "task", agents: manifest.agents }));
+  const records: Observation[] = [1, 2].map(() => ({ kind: "task", agents: manifest.agents, tools: [{ name: "post_review", failed: false }] }));
   const run = () => evaluateScenario({
     cell: "background/js-flue", manifest, capture, scenarioName: "run", mode: "emulated",
     recordedCalls: [], evidence: { records },
@@ -62,6 +62,10 @@ test("a missing reviewer name is a known gap, a missing reviewer run is a regres
   assert.equal(names?.expectedFailure, true);
   assert.equal(names?.hosted?.status, "gap");
   assert.equal(result.checks.find(c => c.id === "task-runs")?.status, "pass");
+  assert.equal(result.checks.find(c => c.id === "observed-tools")?.hosted?.status, "pass");
+  const post = capture.spans.find(s => s.data["gen_ai.tool.name"] === "post_review")!;
+  post.status = "internal_error";
+  assert.ok(run().unexpectedFailures.includes("observed-tools"));
   const agent = capture.spans.find(isAgentSpan)!;
   capture.spans = capture.spans.filter(s => s.span_id !== agent.span_id);
   assert.ok(run().unexpectedFailures.includes("task-runs"));

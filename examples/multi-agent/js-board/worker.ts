@@ -39,7 +39,7 @@ try {
   const { labels, text } = claim.task;
   Sentry.setConversationId(labels.conversation); // sentry-manual: conversation-id
   // sentry-manual: task-context, cli-trace
-  await Sentry.continueTrace(traceContext(labels), () =>
+  const tool = await Sentry.continueTrace(traceContext(labels), () =>
     Sentry.startSpan({ op: "cli", name: role }, async () => {
       const result = await desk.generate({ prompt: text });
       const failure = result.steps[0].content.find(part => part.type === "tool-error");
@@ -49,11 +49,12 @@ try {
         if (typeof answer !== "string") throw new Error("Expected a capacity check");
         await claim.complete(answer);
       }
+      return { name: result.steps[0].toolCalls[0].toolName, failed: !!failure };
     }),
   );
 
   if (process.env.CHECKER_EVIDENCE_FILE) {
-    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: [role], id: labels.conversation })}\n`);
+    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: [role], tools: [tool], id: labels.conversation })}\n`);
   }
 } finally {
   await backend.close();

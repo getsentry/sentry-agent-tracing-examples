@@ -21,7 +21,10 @@ function loadRecording(name = "chat-js-ai-sdk-two-turns"): Recording {
   return JSON.parse(fs.readFileSync(file, "utf8")) as Recording;
 }
 
-async function replay(recording: Recording, indexedAt?: number) {
+async function replay(recording: Recording, { indexedAt, usage }: {
+  indexedAt?: number;
+  usage?: { input: number; output: number };
+} = {}) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(String(input));
@@ -45,7 +48,7 @@ async function replay(recording: Recording, indexedAt?: number) {
     return await verifyLiveTracesInSentry(
       `https://public@o1.ingest.us.sentry.io/${recording.projectId}`,
       recording.capture,
-      indexedAt === undefined ? { attempts: 1, turns: recording.conversation && [{ kind: "turn", ...recording.conversation.turn }] } : {},
+      indexedAt === undefined ? { attempts: 1, usage, turns: recording.conversation && [{ kind: "turn", ...recording.conversation.turn }] } : {},
     );
   } finally {
     globalThis.fetch = realFetch;
@@ -81,7 +84,7 @@ test("the Conversations API must return the planner's own question and final ans
 test("a live trace that becomes searchable after six minutes still passes without another model run", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
   let settled = false;
-  const result = replay(loadRecording(), Date.now() + 360_000).finally(() => { settled = true; });
+  const result = replay(loadRecording(), { indexedAt: Date.now() + 360_000 }).finally(() => { settled = true; });
   for (let i = 0; !settled && i < 60; i++) {
     await setImmediate();
     t.mock.timers.tick(10_000);
@@ -93,8 +96,12 @@ test("a live trace that becomes searchable after six minutes still passes withou
 
 test("live readback finds all three traces and still fails on a missing provider or span", async () => {
   const recording = loadRecording();
-  const passed = await replay(recording);
+  const usage = { input: 8789, output: 353 };
+  const passed = await replay(recording, { usage });
   assert.equal(passed.ok, true, passed.detail);
+  assert.equal(passed.usage?.ok, true);
+  const overcount = await replay(recording, { usage: { ...usage, output: usage.output - 1 } });
+  assert.equal(overcount.usage?.ok, false);
   assert.match(passed.detail, /all 142 captured span\(s\) of 3 AI trace\(s\)/);
 
   const agent = recording.capture.spans.find((s) => s.op === "gen_ai.invoke_agent")!;

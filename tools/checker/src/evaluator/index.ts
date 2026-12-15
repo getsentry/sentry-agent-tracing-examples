@@ -70,7 +70,7 @@ export function evaluateScenario(
     checks = [...sharedResults, ...rowResults, ...privacyResults, ...requestRuleResults];
   }
 
-  if (ctx.evidence) checkObservations(fullCtx, ctx.evidence, checks);
+  if (ctx.evidence) checkObservations(fullCtx, ctx.evidence, checks, contracts.shared.observations);
 
   const unexpectedFailures: string[] = [];
   const unexpectedPasses: string[] = [];

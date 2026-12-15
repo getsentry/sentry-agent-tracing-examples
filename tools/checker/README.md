@@ -12,7 +12,7 @@ For a small SDK reproduction, use [Sentry Local](https://cli.sentry.dev/commands
 
 The [CI workflow](../../.github/workflows/cells.yml) runs affected examples on pull requests and pushes to main. Shared checker changes select all emulated examples. The checker test job includes the chat and MCP tests. New examples start advisory. [Monday’s dependency check](../../.github/workflows/latest.yml) uses emulators. On Wednesdays at 09:17 UTC the workflow checks the versions pinned in the repo against real OpenRouter and Sentry. Only examples that emulate external services run on the schedule. The coding factory emulates its external services. Board is live-only and requires an explicit example ID.
 
-Scheduled and manual live runs stop sending new model requests after the checker observes spending of $1.00 for Eve, $0.12 each for Next.js and Flue, or $0.03 per other example. A request already in progress can exceed that threshold. A manual run can set one cap that applies to each selected example. The hosted job uploads only its summary. Raw local captures can include prompts and replies.
+Scheduled and manual live runs stop sending new model requests after the checker observes spending of $1.00 for Eve, $0.25 for the coding factory, $0.12 each for Next.js and Flue, or $0.03 per other example. A request already in progress can exceed that threshold. A manual run can set one cap that applies to each selected example. The hosted job uploads only its summary. Raw local captures can include prompts and replies.
 
 Retrieval scenarios need Docker. The checker starts one PostgreSQL container with pgvector per scenario, bound to a random loopback port. It overrides `DATABASE_URL` for the child process and removes the database on exit.
 
@@ -24,11 +24,9 @@ Start with `pnpm --dir tools/checker run doctor chat/js-ai-sdk` to check local s
 
 ## Check a conversation
 
-For the [Mastra planner](../../examples/multi-agent/js-mastra/), the checks follow one synthetic question through to the answer.
+Every example declares an [app evidence record](evidence.md). Conversation checks compare the actual prompts and replies with the SDK output and, on live runs, the Conversations API. Classifiers compare the chosen route. Jobs compare the agents that participated. Content-off scenarios report only that the action occurred.
 
-1. **SDK output.** Sentry Local captures the outgoing spans in emulated mode. The first model call should send a message array with a user role. Mastra wraps the array, so the SDK shape check still reports an expected failure.
-2. **Hosted Sentry.** Every live run also looks up that role in span search. It asks the Conversations API for the planner’s conversation and checks the original trace and span IDs. Both the question and final answer must match what the app received and returned. The scenario passes temporary SHA-256 digests to the checker. Neither text nor digests enter the report.
-3. **Conversations reader.** To check the frontend, point the live run at a trusted [Sentry checkout](https://github.com/getsentry/sentry) with its JavaScript dependencies installed.
+To replay a conversation, point a live run at a trusted [Sentry checkout](https://github.com/getsentry/sentry) with its JavaScript dependencies installed.
 
 ```sh
 SENTRY_FRONTEND_DIR=/absolute/path/to/sentry pnpm --dir tools/checker live multi-agent/js-mastra --max-cost 0.03

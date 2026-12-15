@@ -9,6 +9,7 @@ export interface ContractCheckDef {
   id: string;
   level: CheckLevel;
   passesWhen: string;
+  hosted?: "required" | "required-for-tasks";
 }
 
 export interface TermDef {
@@ -28,6 +29,7 @@ export interface SharedContract {
   terms: TermDef[];
   results: LabelMeaningDef[];
   levels: LabelMeaningDef[];
+  observations: ContractCheckDef[];
   checks: ContractCheckDef[];
 }
 
@@ -93,7 +95,12 @@ function parseChecks(raw: unknown, context: string): ContractCheckDef[] {
       throw new Error(`Invalid ${context}.checks[${idx}]`);
     }
     const obj = item as Record<string, unknown>;
+    const { hosted } = obj;
+    if (hosted !== undefined && hosted !== "required" && hosted !== "required-for-tasks") {
+      throw new Error(`Invalid hosted policy for ${context}.checks[${idx}]`);
+    }
     return {
+      hosted,
       id: assertNonEmptyString(obj.id, `${context}.checks[${idx}].id`),
       level: assertNonEmptyString(obj.level, `${context}.checks[${idx}].level`),
       passesWhen: assertNonEmptyString(obj.passesWhen, `${context}.checks[${idx}].passesWhen`),
@@ -121,6 +128,7 @@ export function loadContracts(rootDir = checkerRootDir()): LoadedContracts {
     results: (rawShared.results as LabelMeaningDef[]) ?? [],
     levels: (rawShared.levels as LabelMeaningDef[]) ?? [],
     checks: parseChecks(rawShared.checks, "shared"),
+    observations: parseChecks(rawShared.observations, "observations"),
   };
 
   const rowsDir = path.join(contractsDir, "rows");
@@ -173,7 +181,7 @@ export function loadContracts(rootDir = checkerRootDir()): LoadedContracts {
   }
 
   const allCheckIds = new Set<string>();
-  for (const c of shared.checks) allCheckIds.add(c.id);
+  for (const c of [...shared.checks, ...shared.observations]) allCheckIds.add(c.id);
   for (const r of rows) {
     for (const c of r.checks) allCheckIds.add(c.id);
   }

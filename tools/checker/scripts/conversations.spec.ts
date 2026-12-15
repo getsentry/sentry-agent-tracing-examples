@@ -1,5 +1,5 @@
 // Run with getsentry/sentry's Jest config so we exercise the same code as Conversations.
-import { createHash } from "node:crypto";
+import { messageMatches } from "../src/message-text";
 import { readFileSync } from "node:fs";
 import { OrganizationFixture } from "sentry-fixture/organization";
 import { buildConversationNodes } from "sentry/views/explore/conversations/hooks/useConversation";
@@ -11,15 +11,19 @@ it("reconstructs each conversation in the order the app served it", () => {
   for (const { spans, turns } of conversations) {
     const { nodes } = buildConversationNodes(spans, { organization: OrganizationFixture(), markScrubbed: true });
     const messages = extractMessagesFromNodes(nodes).filter(m => m.role === "user" || m.role === "assistant");
-    expect(messages).toHaveLength(turns.length * 2);
-    const compare = (index: number, role: string, digest: string) => {
+    if (messages.length !== turns.length * 2) {
+      prompts.push("different");
+      replies.push("different");
+      continue;
+    }
+    const compare = (index: number, role: string, digest: string, block?: string) => {
       const message = messages[index];
       if (message.role !== role) return "different";
       if (message.content === "") return "blank";
-      return createHash("sha256").update(message.content).digest("hex") === digest ? "match" : "different";
+      return messageMatches(message.content, digest, block) ? "match" : "different";
     };
     for (const [i, turn] of turns.entries()) {
-      prompts.push(compare(2 * i, "user", turn.prompt));
+      prompts.push(compare(2 * i, "user", turn.prompt, turn.block));
       replies.push(compare(2 * i + 1, "assistant", turn.reply));
     }
   }

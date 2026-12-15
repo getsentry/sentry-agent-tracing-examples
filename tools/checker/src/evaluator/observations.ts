@@ -1,20 +1,53 @@
+import { normalizeCheckLevel, type ContractCheckDef } from "../contracts/schema.ts";
 import { bindTurns, compareTurns } from "../conversation.ts";
-import type { Evidence, Task } from "../evidence.ts";
+import type { Routing } from "../manifest.ts";
+import type { Evidence, Observation, Task } from "../evidence.ts";
 import type { CapturedSpan, RecordedHttpCall } from "../receiver/types.ts";
 import { extractAnswersContainer } from "./row-checks.ts";
 import { isModelInferenceCall } from "./request-rules.ts";
-import { isAgentSpan, isDecideSpan, isModelCallSpan, type SpanTree } from "./tree.ts";
+import { isAgentSpan, isDecideSpan, isErrorStatus, isModelCallSpan, isToolSpan, nearestAncestor, type SpanTree } from "./tree.ts";
 import type { CheckResult, EvaluationContext } from "./types.ts";
 
-export function route(raw: unknown): string | null | undefined {
+export function route(raw: unknown, rule: Routing): string | null | undefined {
   const answers = extractAnswersContainer(raw);
   if (!answers) return;
-  const items = answers.kind === "keyed" ? Object.values(answers.map) : answers.list;
-  const fields = items.filter((a): a is Record<string, unknown> => !!a && typeof a === "object");
-  const gate = fields.find(a => typeof a.probability === "number" || typeof a.noul === "number");
-  const choice = fields.find(a => typeof a.choice === "string")?.choice;
-  if (!gate || typeof choice !== "string") return;
-  return Number(gate.probability ?? gate.noul) < 0.5 ? null : choice;
+  const field = (name: string) => {
+    const value = answers.kind === "keyed" ? answers.map[name] : answers.list.find(item =>
+      item && typeof item === "object" && "id" in item && item.id === name);
+    return value as Record<string, unknown> | undefined;
+  };
+  if (rule.gate) {
+    const gate = field(rule.gate.field);
+    const score = gate?.probability ?? gate?.noul;
+    if (typeof score !== "number") return;
+    if (score < rule.gate.minimum) return null;
+  }
+  const choice = field(rule.choice)?.choice;
+  return typeof choice === "string" ? choice : undefined;
+}
+
+export function toolsMatch(
+  tree: SpanTree, records: Observation[], mode: "all" | "subset", shared: boolean,
+): boolean {
+  const available = tree.turns.map(turn => turn.spans.filter(isToolSpan));
+  if (shared && available.length !== 1) return false;
+  for (const [i, record] of records.entries()) {
+    const spans = available[shared ? 0 : i];
+    if (!spans || !("tools" in record) || !record.tools) return false;
+    for (const call of record.tools) {
+      const index = spans.findIndex(tool => {
+        if (tool.data["gen_ai.tool.name"] !== call.name || isErrorStatus(tool) !== call.failed) return false;
+        if (!shared || record.kind !== "task") return true;
+        const agent = nearestAncestor(tool, tree.byKey, isAgentSpan);
+        if (!agent) return false;
+        const { data } = agent;
+        return record.agents.includes(String(data["gen_ai.agent.name"] ?? data["gen_ai.function_id"]));
+      });
+      if (index < 0 || (!shared && mode === "all" && index !== 0)) return false;
+      spans.splice(index, 1);
+    }
+  }
+  return mode !== "all" || available.every(spans => spans.length === 0);
 }
 
 export function taskGroups(tree: SpanTree, tasks: Task[], crossProcess: boolean) {
@@ -54,11 +87,13 @@ export function compareUsage(usage: { input: number; output: number }, rows: Rec
   };
 }
 
-export function checkObservations(ctx: EvaluationContext, evidence: Evidence, checks: CheckResult[]) {
+export function checkObservations(ctx: EvaluationContext, evidence: Evidence, checks: CheckResult[], rules: ContractCheckDef[]) {
   const { records, problem } = evidence;
   const { tree, manifest } = ctx;
   const add = (id: string, ok: boolean, detail: string) => {
-    checks.push({ id, observation: true, status: ok ? "pass" : "fail", level: "required", detail, spanIds: [], expectedFailure: false });
+    const rule = rules.find(r => r.id === id);
+    if (!rule) throw new Error(`Missing application evidence contract for ${id}`);
+    checks.push({ id, observation: true, status: ok ? "pass" : "fail", level: normalizeCheckLevel(rule.level), detail, spanIds: [], expectedFailure: false });
   };
   add("app-evidence", !problem, problem ?? `${records.length} app action(s) (${records[0].kind})`);
   if (problem) return;
@@ -67,6 +102,10 @@ export function checkObservations(ctx: EvaluationContext, evidence: Evidence, ch
   if (usage && models.length) {
     const result = compareUsage(usage, models.map(s => s.data));
     add("provider-usage", result.ok, result.detail);
+  }
+  if (manifest.tools && records.some(r => r.kind === "task" || r.kind === "turn")) {
+    const ok = toolsMatch(tree, records, manifest.tools, manifest.delegation === "cross-process");
+    add("observed-tools", ok, ok ? "Tool calls and failures match the app." : "Tool call, order, caller or failure differs from the app.");
   }
   const turns = records.filter(r => r.kind === "turn");
   if (turns.length) {
@@ -78,7 +117,7 @@ export function checkObservations(ctx: EvaluationContext, evidence: Evidence, ch
   if (decisions.length) {
     const match = decisions.length === tree.turns.length && decisions.every((d, i) => {
       const span = tree.turns[i].spans.find(isDecideSpan);
-      return !!span && (!d.id || d.id === span.data["gen_ai.conversation.id"]) && route(span.data["gen_ai.output.messages"]) === d.choice;
+      return !!span && (!d.id || d.id === span.data["gen_ai.conversation.id"]) && route(span.data["gen_ai.output.messages"], manifest.routing!) === d.choice;
     });
     add("routing-result", match, match ? "The recorded route matches the app." : "Wrong or missing route or conversation ID.");
   }

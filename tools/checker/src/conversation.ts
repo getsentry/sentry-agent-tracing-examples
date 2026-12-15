@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { messageMatches } from "./message-text.ts";
 import path from "node:path";
 import type { Turn } from "./evidence.ts";
 import type { CapturedSpan } from "./receiver/types.ts";
@@ -57,11 +57,7 @@ export function compareTurns(turns: BoundTurn[], rows?: Row[]) {
 }
 
 function matches(raw: unknown, role: string, digest: string, block?: string) {
-  const same = (value: unknown) => {
-    if (typeof value !== "string") return false;
-    const content = block ? value.split(`<${block}>\n`)[1]?.split(`\n</${block}>`)[0] : value;
-    return !!content && createHash("sha256").update(content).digest("hex") === digest;
-  };
+  const same = (value: unknown) => messageMatches(value, digest, block);
   if (same(raw)) return true;
   let value = raw;
   if (typeof raw === "string") {

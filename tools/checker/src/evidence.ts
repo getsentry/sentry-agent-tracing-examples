@@ -2,9 +2,10 @@ import fs from "node:fs";
 import type { ExampleManifest, ScenarioSpec } from "./manifest.ts";
 import { isProviderErrorScenario } from "./evaluator/tree.ts";
 
-export type Turn = { kind: "turn"; id?: string; group?: string; block?: string; prompt: string; reply: string };
+type ToolCall = { name: string; failed: boolean };
+export type Turn = { kind: "turn"; tools?: ToolCall[]; id?: string; group?: string; block?: string; prompt: string; reply: string };
 export type Decision = { kind: "decision"; id?: string; choice: string | null };
-export type Task = { kind: "task"; id?: string; agents: string[] };
+export type Task = { kind: "task"; tools?: ToolCall[]; id?: string; agents: string[] };
 export type Observation = Turn | Decision | Task | { kind: "private" } | { kind: "error" };
 
 export function contentDisabled(manifest: ExampleManifest, scenario: string) {
@@ -18,9 +19,9 @@ export function evidenceKind(manifest: ExampleManifest, scenario: string): Obser
 }
 
 const fields = {
-  turn: ["prompt", "reply", "id", "group", "block"],
+  turn: ["prompt", "reply", "id", "group", "block", "tools"],
   decision: ["choice", "id"],
-  task: ["agents", "id"],
+  task: ["agents", "id", "tools"],
   private: [],
   error: [],
 } satisfies Record<Observation["kind"], string[]>;
@@ -31,6 +32,12 @@ function valid(row: Record<string, unknown>, kind: Observation["kind"], manifest
   const allowed: string[] = fields[kind];
   if (!row || row.kind !== kind || Object.keys(row).some(k => k !== "kind" && !allowed.includes(k))) return false;
   if (row.id !== undefined && !key(row.id)) return false;
+  if (kind === "task" || kind === "turn") {
+    if (manifest.tools) {
+      if (!Array.isArray(row.tools) || !row.tools.length || !row.tools.every(call =>
+        key(call?.name) && typeof call.failed === "boolean" && Object.keys(call).length === 2)) return false;
+    } else if (row.tools !== undefined) return false;
+  }
   switch (kind) {
     case "turn": return digest(row.prompt) && digest(row.reply) &&
       (row.block === undefined || (typeof row.block === "string" && /^[a-z_]+$/.test(row.block))) && (row.group === undefined || key(row.group));

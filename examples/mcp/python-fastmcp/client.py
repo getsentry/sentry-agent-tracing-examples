@@ -72,7 +72,8 @@ async def track(scenario: str, url: str, conversation_id: str) -> None:
     print(result.final_output)
     if evidence := os.environ.get("CHECKER_EVIDENCE_FILE"):
         prompt_hash, reply_hash = (hashlib.sha256(text.encode()).hexdigest() for text in (prompt, result.final_output))
-        turn = {"kind": "turn", "prompt": prompt_hash, "reply": reply_hash, "id": conversation_id}
+        tools_seen = [{"name": name, "failed": failed} for name, failed in calls]
+        turn = {"kind": "turn", "tools": tools_seen, "prompt": prompt_hash, "reply": reply_hash, "id": conversation_id}
         with open(evidence, "a", encoding="utf-8") as file:
             file.write(json.dumps(turn) + "\n")
 

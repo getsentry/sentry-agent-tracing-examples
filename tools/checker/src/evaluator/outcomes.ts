@@ -1,7 +1,7 @@
 import { isRetrievalSpan } from "./row-checks.ts";
 import { loadContracts } from "../contracts/schema.ts";
 import type { Observation } from "../evidence.ts";
-import { missingParticipants, route, taskGroups } from "./observations.ts";
+import { missingParticipants, route, taskGroups, toolsMatch } from "./observations.ts";
 import type { LedgerEntry } from "../ledger/lint.ts";
 import type { ExampleManifest } from "../manifest.ts";
 import type { CapturedSpan } from "../receiver/types.ts";
@@ -22,7 +22,7 @@ function text(value: unknown) {
 }
 
 // Only the role check survives this boundary. Never copy a hosted message into a report.
-export function storedSpan(row: Record<string, unknown>, source: CapturedSpan) {
+export function storedSpan(row: Record<string, unknown>, source: CapturedSpan, routing?: ExampleManifest["routing"]) {
   return {
     trace_id: String(row.trace),
     span_id: String(row.id),
@@ -39,7 +39,7 @@ export function storedSpan(row: Record<string, unknown>, source: CapturedSpan) {
       "gen_ai.conversation.id": text(row["gen_ai.conversation.id"]),
       "gen_ai.tool.name": text(row["gen_ai.tool.name"]),
       "error.type": text(row["error.type"]),
-      ...(isDecideSpan(source) ? { route: route(row["gen_ai.output.messages"]) } : {}),
+      ...(routing && isDecideSpan(source) ? { route: route(row["gen_ai.output.messages"], routing) } : {}),
       hasUser: hasUserRoleMessage(row["gen_ai.input.messages"], "hosted"),
     },
   } satisfies CapturedSpan;
@@ -53,11 +53,10 @@ function count(found: number, total: number, label: string): Outcome {
 }
 
 function measure(
-  evaluation: ScenarioEvaluation, manifest: ExampleManifest, sent: CapturedSpan[], stored: StoredSpans, records: Observation[],
+  evaluation: ScenarioEvaluation, manifest: ExampleManifest, sent: CapturedSpan[], stored: StoredSpans, records: Observation[], turnJoinAttribute?: string,
 ): Map<string, Outcome> {
   const tasks = records.filter(r => r.kind === "task");
   const decisions = records.filter(r => r.kind === "decision");
-  const turnJoinAttribute = tasks.length ? loadContracts().rowsById.get(manifest.row)?.turnJoinAttribute : undefined;
   const source = buildSpanTree(sent, [], [], { turnJoinAttribute });
   const hosted = buildSpanTree([...stored.values()], [], []);
   const lookup = (span: CapturedSpan) => stored.get(spanKey(span.trace_id, span.span_id))!;
@@ -83,6 +82,11 @@ function measure(
       tool.data["gen_ai.tool.name"] === s.data["gen_ai.tool.name"] && isErrorStatus(tool) === isErrorStatus(s);
   }).length, tools.length, "named tools under agents"));
 
+  if (manifest.tools && records.length) {
+    const ok = toolsMatch(hosted, records, manifest.tools, manifest.delegation === "cross-process");
+    results.set("observed-tools", { status: ok ? "pass" : "gap", detail: ok
+      ? "Stored tools match the app." : "Stored tools differ from the app." });
+  }
   if (tasks.length) {
     const groups = taskGroups(source, tasks, manifest.delegation === "cross-process");
     if (missingParticipants(groups, lookup)) {
@@ -150,7 +154,10 @@ export function attachOutcomes(
   evaluation: ScenarioEvaluation, manifest: ExampleManifest, sent: CapturedSpan[],
   ledger: LedgerEntry[], stored?: StoredSpans, records: Observation[] = [],
 ) {
-  const measured = stored ? measure(evaluation, manifest, sent, stored, records) : undefined;
+  const contracts = loadContracts();
+  const row = contracts.rowsById.get(manifest.row);
+  const rules = [...contracts.shared.checks, ...contracts.shared.observations, ...(row?.checks ?? [])];
+  const measured = stored ? measure(evaluation, manifest, sent, stored, records, row?.turnJoinAttribute) : undefined;
   for (const check of evaluation.checks) {
     const entries = ledger.filter(e => e.checks.includes(check.id));
     check.app = entries.filter(e => e.status === "app-choice").map(e => e.id);
@@ -160,13 +167,13 @@ export function attachOutcomes(
       continue;
     }
     if (check.status === "skipped") continue;
-    const result = measured?.get(check.id);
+    const result = check.hosted ?? measured?.get(check.id);
     if (result) {
       check.hosted = result;
-      const required = check.id === "routing-result" || check.id === "task-runs" ||
-        check.id === "query-embedded" || check.id === "retrieval-traced" ||
-        (check.id === "agents-named" && !check.expectedFailure && records.some(r => r.kind === "task")) ||
-        manifest.expectedFailures.some(f => f.check === check.id && f.hosted === "required");
+      const policy = rules.find(rule => rule.id === check.id)?.hosted;
+      const required = check.expectedFailure
+        ? manifest.expectedFailures.some(f => f.check === check.id && f.hosted === "required")
+        : policy === "required" || (policy === "required-for-tasks" && manifest.evidence === "task");
       if (result.status !== "pass" && required) {
         evaluation.unexpectedFailures.push("hosted/" + check.id);
         evaluation.passed = false;

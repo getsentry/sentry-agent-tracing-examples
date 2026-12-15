@@ -71,7 +71,7 @@ try {
     }
     console.log(replies, result.text);
     if (process.env.CHECKER_EVIDENCE_FILE) {
-      appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: ["event-planner"], id: conversation })}\n`);
+      appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: ["event-planner"], tools: [{ name: consult.toolName, failed: false }], id: conversation })}\n`);
     }
   });
 } finally {
