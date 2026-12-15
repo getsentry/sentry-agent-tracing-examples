@@ -172,6 +172,8 @@ dialog header button { margin-right: -10px; }
 .activity li::before { content: ""; border-radius: 50%; width: 7px; height: 7px; position: absolute; left: 0; top: 6px; background: #b3b7c1; }
 .activity li:first-child::before { background: var(--blue); }
 .activity li:not(:last-child)::after { content: ""; position: absolute; width: 1px; background: var(--line); top: 15px; bottom: -4px; left: 3px; }
+.activity details { overflow-wrap: anywhere; }
+.activity summary { cursor: pointer; padding-block: 5px; color: var(--blue); }
 .activity time { color: var(--secondary); font-size: 12px; min-width: 115px; }
 .empty { text-align: center; max-width: 480px; margin: 10vh auto; padding: 0 18px; }
 .empty h2 { font-size: 22px; }

@@ -1577,6 +1577,7 @@ export function evaluateRowChecks(
         const pushWriteCount = succeededWrites.filter(
           (c) =>
             c.upstream === "github" &&
+            c.method !== "DELETE" &&
             /\/git-receive-pack\b|\/git\/refs(?:\/|$)|\/contents\//.test(c.path),
         ).length;
         const sentryNoteCount = succeededWrites.filter(

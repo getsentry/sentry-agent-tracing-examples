@@ -22,7 +22,7 @@ function attributes(ticket: TicketAttributes): Record<string, string | number> {
     "factory.ticket_spend": ticket.spendMicros / 1_000_000,
     ...(ticket.loop ? { "factory.loop": ticket.loop } : {}),
     ...(ticket.repo ? { "factory.repo": ticket.repo } : {}),
-    ...(ticket.deliveryId ? { "factory.delivery_id": ticket.deliveryId } : {}),
+    ...(ticket.deliveryId ? { "factory.trigger_delivery_id": ticket.deliveryId } : {}),
   };
 }
 
@@ -32,6 +32,10 @@ export function markDelivery(deliveryId: string, resource: string): void {
   const span = Sentry.getActiveSpan();
   const root = span ? Sentry.getRootSpan(span) : undefined;
   root?.setAttributes({ "factory.delivery_id": deliveryId, "factory.webhook_resource": resource });
+}
+
+export function markNote(commandId: string): void {
+  Sentry.getActiveSpan()?.setAttribute("factory.command_id", commandId); // sentry-manual: ticket-attributes
 }
 
 /** Tags the current span with where the ticket is. */
@@ -45,6 +49,7 @@ export function recordTransition(ticket: TicketAttributes, from: string, reason:
   // sentry-manual: transition-logs
   Sentry.logger.info(Sentry.logger.fmt`ticket ${ticket.ticketKey} ${from} -> ${ticket.state} (${reason})`, {
     ...attributes(ticket),
+    "gen_ai.conversation.id": ticket.ticketKey,
     "factory.from_state": from,
     "factory.reason": reason,
   });
@@ -60,6 +65,7 @@ export function recordDrop(what: string, reason: string, extra: Record<string, s
     "factory.dropped": what,
     "factory.reason": reason,
     ...extra,
+    ...(extra["factory.ticket_key"] ? { "gen_ai.conversation.id": extra["factory.ticket_key"] } : {}),
   });
 }
 

@@ -2,6 +2,7 @@ row: coding-factory
 column: js
 framework: pi-durable
 sdk: "@sentry/cloudflare"
+sentry-project: coding-factory-js-pi-durable
 agents: [triager, fixer, reviewer]
 entry: webhook
 baseline: [src/sentry/baseline.ts, src/sentry/worker.ts, vite.config.ts]
@@ -11,10 +12,13 @@ scenarios:
   stuck: { run: pnpm scenario stuck, turns: 2 }
   decline: { run: pnpm scenario decline, turns: 1 }
   tool-failure: { run: pnpm scenario tool-failure, turns: 1 }
-# Step 1 scaffold: switch to emulated once Step 3 adds emulate.yaml and scenario scripts.
-ci: live-only
-emulate: [ai, github]
+ci: emulated
+emulate: [ai, github, sentry]
 upstreams:
   openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
   github: { env: GITHUB_API_BASE_URL, url: https://api.github.com }
-  sentry-api: { env: SENTRY_API_BASE_URL, url: https://sentry.io/api/0 }
+  sentry: { env: SENTRY_API_BASE_URL, url: https://sentry.io/api/0 }
+expected-failures:
+  - check: failed-tool-is-error
+    ledger: missing-tool-error-type
+    missing: error.type

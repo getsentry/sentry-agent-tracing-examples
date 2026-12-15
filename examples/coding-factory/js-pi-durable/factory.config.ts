@@ -30,3 +30,11 @@ export default defineFactory({
     review: "ai-then-me",
   },
 });
+
+// Step 3 checks the input to the "factory: too many stuck" monitor before loop 2 enables it.
+// sentry-manual: transition-logs
+export const stuckTicketQuery = {
+  dataset: "logs",
+  query: "factory.ticket_state:stuck",
+  groupBy: "factory.ticket_key",
+} as const;

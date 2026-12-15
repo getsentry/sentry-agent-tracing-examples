@@ -233,7 +233,9 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         : result.kind === "ack" && result.prOpened ? "draft_opened"
         : result.kind === "ack" && entry.command.kind === "gather_evidence" ? "evidence_gathered"
         : "transition";
-      await this.#commit(step, event, undefined, { reason: `${entry.command.kind}: ${result.kind}${why}` });
+      await this.#commit(step, event, undefined, {
+        reason: `${entry.command.kind}: ${result.kind}${why}`, run: result.run,
+      });
       if (entry.command.kind === "open_pr" && result.kind === "ack") {
         await this.#deliverEarlyCi();
       }
@@ -288,7 +290,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     step: TicketControllerStepResult,
     event: TicketEvent["kind"] | "draft_opened" | "resume" | "ignore" | "transition",
     deliveryId?: string,
-    alarm?: { readonly reason: string },
+    alarm?: { readonly reason: string; readonly run?: TicketActivity["run"] },
   ): Promise<void> {
     const transition = step.transition?.from !== step.transition?.to ? step.transition : undefined;
     const meta = await this.ctx.storage.transaction(async (txn) => {
@@ -297,16 +299,27 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         await txn.setAlarm(alarm ? nextRetryAt(step.record) : Date.now());
       }
       const saved = (await txn.get<TicketMeta>(META_KEY)) ?? {};
-      // Keep only event names. Command errors, agent output and hints never enter the timeline.
-      if (step.applied && (transition || (alarm && event !== "transition"))) {
+      // Keep only the event and public run fields. Agent text, command errors and hints stay private.
+      if (step.applied && (transition || alarm?.run || (alarm && event !== "transition"))) {
+        const run = alarm?.run;
         const entry: TicketActivity = {
+          ...(run ? { run: {
+            id: run.id, role: run.role, model: run.model, provider: run.provider, version: run.version,
+            outcome: run.outcome, costMicros: run.costMicros, round: run.round, startedAt: run.startedAt,
+            finishedAt: run.finishedAt, startCommit: run.startCommit, commit: run.commit,
+          } } : {}),
           at: Date.now(),
           attempt: step.record.state.attempt,
           event,
           state: step.record.state.kind,
           spendMicros: step.record.totalSpendMicros,
         };
-        await txn.put(META_KEY, { ...saved, activity: [entry, ...(saved.activity ?? [])].slice(0, 20) });
+        // A flurry of capacity events should not evict the runs that explain the spend.
+        // Older settlements remain on the agent, outside the board's polling response.
+        const history = [entry, ...(saved.activity ?? [])];
+        let runs = 0;
+        const activity = history.filter((item, index) => item.run ? ++runs <= 20 : index < 20);
+        await txn.put(META_KEY, { ...saved, activity });
       }
       return saved;
     });

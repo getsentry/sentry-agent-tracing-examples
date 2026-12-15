@@ -375,14 +375,24 @@ const activityTime = new Intl.DateTimeFormat("en-US", {
 });
 
 function activity(h: H, ticket: TicketRow) {
+  const listed = ticket.activity.reduce((sum, entry) => sum + (entry.run?.costMicros ?? 0), 0);
   return h.section.class("activity").children(
     h.h2("Recent activity"),
     ticket.activity.length === 0 ? h.p.class("fine").children("New changes will appear here.") :
       h.ol(ticket.activity.map((entry) => h.li(
         h.time.attr("datetime", new Date(entry.at).toISOString()).children(activityTime.format(entry.at), " UTC"),
         h.div(h.b(events[entry.event] ?? states[entry.state] ?? entry.state),
-          h.p.class("fine").children(`Attempt ${entry.attempt} · ${money(entry.spendMicros)} total`)),
+          h.p.class("fine").children(`Attempt ${entry.attempt} · ${money(entry.spendMicros)} total`),
+          entry.run ? h.details.class("fine").children(
+            h.summary(`${entry.run.role} · ${entry.run.model} · ${money(entry.run.costMicros)}`),
+            h.p(`${entry.run.provider} · version ${entry.run.version.slice(0, 8)} · ${entry.run.outcome.replaceAll("_", " ")}`),
+            h.p("Run ", h.code(entry.run.id)),
+            entry.run.commit ? h.p("Commit ", h.code(entry.run.commit.slice(0, 10))) : null,
+          ) : null),
       ))),
+    ticket.spendMicros > listed
+      ? h.p.class("fine").children(`${money(ticket.spendMicros - listed)} of total spend is outside this activity list.`)
+      : null,
   );
 }
 
