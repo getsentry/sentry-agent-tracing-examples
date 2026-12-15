@@ -121,3 +121,13 @@ if ($scenario === 'tool-failure') {
     throw new RuntimeException('The answer must come from the repair note.');
 }
 echo $answer.PHP_EOL;
+$evidence = getenv('CHECKER_EVIDENCE_FILE');
+if ($evidence !== false && $evidence !== '') {
+    $record = $scenario === 'opted-out' ? ['kind' => 'private'] : [
+        'kind' => 'turn',
+        'prompt' => hash('sha256', $question),
+        'reply' => hash('sha256', $answer),
+        'id' => $agent->getThreadId(),
+    ];
+    file_put_contents($evidence, json_encode($record, JSON_THROW_ON_ERROR)."\n", FILE_APPEND);
+}

@@ -20,7 +20,7 @@
 
 - id: subagents-named-as-lead
   what: Leaves each subagent's invoke_agent span named "invoke_agent review-lead", with gen_ai.agent.name review-lead.
-  why: "@sentry/node 11.24.0 names a task session's agent span from ctx.agentName and observation.agentName, which are the top-level agent's; the subagent's name (correctness-reviewer, style-reviewer) is only on Flue's task_start observation. agents-named still passes, because review-lead is a declared agent; no contract check catches a subagent reported under its parent's name."
+  why: "@sentry/node 11.24.0 names a task session's agent span from ctx.agentName and observation.agentName, which are the top-level agent's; the subagent's name (correctness-reviewer, style-reviewer) is only on Flue's task_start observation. The checker compares each review with the three names its driver expects."
   class: sdk
   owner: sentry-javascript
   tracking: https://github.com/getsentry/sentry-javascript/pull/27453

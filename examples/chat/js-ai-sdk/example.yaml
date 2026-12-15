@@ -12,10 +12,12 @@ baseline:
   - instrumentation-client.ts
   - next.config.ts
   - app/global-error.tsx
+evidence: turn
 scenarios:
   two-turns:
     run: pnpm scenario two-turns
     turns: 3
+    conversations: [a, a, b]
   tool-failure:
     run: pnpm scenario tool-failure
     turns: 1
@@ -50,6 +52,7 @@ privacy:
     seeded: ["jane.doe@example.com"]
 expected-failures:
   - check: agents-named
+    hosted: required
     ledger: no-agent-name
   - check: agent-name-on-children
     ledger: no-agent-name

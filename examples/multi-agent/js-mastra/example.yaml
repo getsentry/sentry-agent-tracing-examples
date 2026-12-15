@@ -6,6 +6,7 @@ sentry-project: multi-agent-js-mastra
 agents: [event-planner, venue-agent, catering-agent]
 entry: http
 baseline: [instrument.mjs]
+evidence: turn
 scenarios:
   delegate:
     run: pnpm scenario delegate
@@ -23,7 +24,10 @@ expected-failures:
   - check: one-span-per-model-call
     ledger: one-chat-span-per-agent
   - check: transcript-has-user-message
+    hosted: required
     ledger: message-format
+    frontend: blank-reply
   - check: agent-name-on-children
+    hosted: required
     ledger: no-agent-name-on-tools
     missing: gen_ai.agent.name

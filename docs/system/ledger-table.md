@@ -5,7 +5,7 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 
 | Cell | SDK | Version | Framework hook | Gap lines | App lines | Items (app / sdk / framework / product) | Checks passed | Expected failures |
 | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
-| [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 12 | 3 |
+| [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 12 | 4 |
 | [`background/laravel-ai-queue`](../../examples/background/laravel-ai-queue/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 17 | 15 | 4 (3 / 1 / 0 / 0) | 19 | 0 |
 | [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `4.40.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 15 | 0 |
 | [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 7 | 76 | 13 (8 / 4 / 0 / 1) | 12 | 4 |
@@ -18,7 +18,7 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 39 | 896 | 13 (8 / 4 / 0 / 1) | 14 | 1 |
 | [`mcp/js-mcp-sdk`](../../examples/mcp/js-mcp-sdk/) | `@sentry/node` | `11.27.0` | no | 12 | 8 | 6 (4 / 1 / 0 / 1) | 17 | 2 |
 | [`mcp/python-fastmcp`](../../examples/mcp/python-fastmcp/) | `sentry-sdk` | `3.1.0` | no | 10 | 15 | 6 (4 / 2 / 0 / 0) | 18 | 1 |
-| [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.27.0` | no | 32 | 4 | 5 (2 / 1 / 1 / 1) | 16 | 0 |
+| [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.27.0` | no | 29 | 6 | 5 (2 / 1 / 1 / 1) | 16 | 0 |
 | [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 12 | 3 |
 | [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 16 | 2 |
 | [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.27.0` | no | 0 | 15 | 6 (4 / 1 / 0 / 1) | 17 | 3 |

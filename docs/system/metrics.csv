@@ -4,7 +4,7 @@ date,cell,sdk,sdk_version,framework_hook,items_total,items_app,items_sdk,items_f
 2026-12-09,channel-bot/js-eve,@sentry/node,11.23.0,yes,13,6,5,1,1,62,21,12,4
 2026-12-10,channel-bot/js-eve,@sentry/node,11.24.0,yes,13,8,4,0,1,76,7,12,4
 2026-12-10,chat/js-ai-sdk,@sentry/nextjs,11.24.0,yes,15,10,4,0,1,72,4,15,3
-2026-12-10,background/js-flue,@sentry/node,11.24.0,yes,6,0,6,0,0,0,8,12,3
+2026-12-10,background/js-flue,@sentry/node,11.24.0,yes,6,0,6,0,0,0,8,12,4
 2026-12-11,chat/python-pydantic-ai,sentry-sdk,3.1.0,no,3,0,3,0,0,0,2,13,2
 2026-12-11,classifier/python-typesafe,sentry-sdk,3.1.0,no,6,4,2,0,0,19,6,18,1
 2026-12-11,multi-agent/python-openai-agents,sentry-sdk,3.1.0,no,9,5,4,0,0,22,7,16,2
@@ -17,7 +17,7 @@ date,cell,sdk,sdk_version,framework_hook,items_total,items_app,items_sdk,items_f
 2026-12-15,background/php-openai,sentry/sentry,4.40.0,no,5,4,1,0,0,52,43,15,0
 2026-12-15,mcp/js-mcp-sdk,@sentry/node,11.27.0,no,6,4,1,0,1,8,12,17,2
 2026-12-15,mcp/python-fastmcp,sentry-sdk,3.1.0,no,6,4,2,0,0,15,10,18,1
-2026-12-15,multi-agent/js-board,@sentry/node,11.27.0,no,5,2,1,1,1,4,32,16,0
+2026-12-15,multi-agent/js-board,@sentry/node,11.27.0,no,5,2,1,1,1,6,29,16,0
 2026-12-15,rag/js-ai-sdk-rag,@sentry/node,11.27.0,no,6,4,1,0,1,15,0,17,3
 2026-12-15,rag/php-neuron,sentry/sentry,4.40.0,no,5,4,1,0,0,24,102,20,0
 2026-12-15,rag/python-langchain,sentry-sdk,3.1.0,no,7,4,3,0,0,14,17,18,2

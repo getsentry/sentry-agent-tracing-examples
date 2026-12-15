@@ -5,6 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "scenario": "node --import ./instrument.mjs planner.ts",
+    "test:scenario": "node --test trace-labels.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint"
   },

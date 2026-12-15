@@ -6,6 +6,9 @@ sentry-project: multi-agent-js-board
 agents: [event-planner, venue, catering]
 entry: cli
 baseline: [instrument.mjs]
+evidence: task
+tools: all
+delegation: cross-process
 scenarios:
   delegate: { run: pnpm scenario delegate, turns: 3 }
   tool-failure: { run: pnpm scenario tool-failure, turns: 3 }

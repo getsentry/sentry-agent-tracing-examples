@@ -30,7 +30,7 @@ Expect two passing scenarios. In Sentry, open **Explore → Traces** and follow 
 
 ## Gaps
 
-Board does not carry trace context for us. We copy `sentry-trace` and `baggage` into task labels and continue the trace on claim. The SDK hooks add agent names and the failed tool's exception type. See the [manual instrumentation ledger](sentry-manual.yaml). No required check is expected to fail. The exception appears on the right trace, but its event lacks the conversation tag. That check is advisory.
+Board does not carry trace context for us. We copy `sentry-trace` and `baggage` into task labels and continue the trace on claim. Board limits each label to 256 characters, so the planner splits baggage across numbered labels and the worker joins them. The SDK hooks add agent names and the failed tool's exception type. See the [manual instrumentation ledger](sentry-manual.yaml). No required check is expected to fail. The exception appears on the right trace, but its event lacks the conversation tag. That check is advisory.
 
 ## Gotchas
 
@@ -38,10 +38,10 @@ This is a live-only example. It exercises the Board SDK's local backend and the 
 
 ## Last live run
 
-An independent run on 2026-12-15 UTC at [`8f585e4`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/8f585e40da0bc111ee64918a16e53d703e274fd1) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 34 captured spans. OpenRouter charged $0.001024.
+The [live check on December 15, 2026](https://github.com/getsentry/sentry-agent-tracing-examples/actions/runs/49655196200/job/152938633351) passed both scenarios with `@sentry/node` 11.27.0. Sentry stored all 34 spans. Both workers continued the planner's trace in each scenario. The checker recorded $0.001127 in model costs.
 
-- [delegate](https://sentry-developer-experience.sentry.io/explore/traces/trace/b83d89e648be49cdad0e8a7f7379772c/) (17 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/228386600c9d482ebf382d35b36c906f/) (17 spans)
+- [delegate](https://sentry-developer-experience.sentry.io/explore/traces/trace/3ab953bd70564a99997d812f187b8857/) (17 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/f67eb4b47a4c4dcf969b18308534880a/) (17 spans)
 
 ## Run it for real
 

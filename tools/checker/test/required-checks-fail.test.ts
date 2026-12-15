@@ -89,6 +89,9 @@ test("a missing hosted function ID fails the run even when the SDK omission is e
       "gen_ai.input.messages": '[{"role":"user","content":"private example"}]',
     }, span),
   ]));
+  capture.spans.push({
+    ...capture.spans[0], trace_id: "session-setup", op: "db", data: { "db.system.name": "sqlite" },
+  });
   const run = () => {
     const result = evalFixture(manifest, "two-turns", capture, calls, { mode: "live" });
     attachOutcomes(result, manifest, capture.spans, [], stored);
@@ -1379,7 +1382,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     unlinkedWorker.parent_span_id = undefined;
     unlinkedWorker.links = [];
     const boardFail = evalFixture(
-      { ...multiManifest, framework: "board" },
+      { ...multiManifest, delegation: "cross-process" },
       "handoff",
       { spans: [unlinkedWorker], ...emptyExtras },
       base.calls.slice(0, 1),
@@ -1394,7 +1397,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
         spans.push(workerCli, { ...nestedWorker, span_id: `9876543210abcde${index}`, parent_span_id: workerCli.span_id });
       }
       return evalFixture(
-        { ...multiManifest, entry: "cli", framework: "board",
+        { ...multiManifest, entry: "cli", delegation: "cross-process",
           scenarios: { delegate: { name: "delegate", run: "", turns: 3 } } },
         "delegate",
         { spans, ...emptyExtras },
@@ -1420,7 +1423,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     workerLocalChild.links = [];
 
     const boardLocalParentFail = evalFixture(
-      { ...multiManifest, framework: "board" },
+      { ...multiManifest, delegation: "cross-process" },
       "handoff",
       { spans: [root1, leadAgent, unrelatedLocalRoot, workerLocalChild], ...emptyExtras },
       base.calls.slice(0, 1),
@@ -1433,7 +1436,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     linkedWorker.parent_span_id = undefined;
     linkedWorker.links = [{ trace_id: leadAgent.trace_id, span_id: leadAgent.span_id }];
     const boardPartialFail = evalFixture(
-      { ...multiManifest, framework: "board" },
+      { ...multiManifest, delegation: "cross-process" },
       "handoff",
       { spans: [root1, leadAgent, linkedWorker, unrelatedLocalRoot, workerLocalChild], ...emptyExtras },
       base.calls.slice(0, 1),
@@ -1441,7 +1444,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(boardPartialFail, "cross-process-link").status, "fail");
 
     const boardLinkedPass = evalFixture(
-      { ...multiManifest, framework: "board" },
+      { ...multiManifest, delegation: "cross-process" },
       "handoff",
       { spans: [root1, leadAgent, linkedWorker], ...emptyExtras },
       base.calls.slice(0, 1),
@@ -1450,7 +1453,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
 
     // Listing a worker name first in manifest.agents must not misidentify the worker as the lead.
     const boardSwappedAgentsPass = evalFixture(
-      { ...multiManifest, framework: "board", agents: ["researcher", "orchestrator"] },
+      { ...multiManifest, delegation: "cross-process", agents: ["researcher", "orchestrator"] },
       "handoff",
       { spans: [root1, leadAgent, linkedWorker], ...emptyExtras },
       base.calls.slice(0, 1),
@@ -1461,7 +1464,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     const wrongSpanLinkedWorker = structuredClone(linkedWorker);
     wrongSpanLinkedWorker.links = [{ trace_id: root1.trace_id, span_id: root1.span_id }];
     const boardWrongLinkFail = evalFixture(
-      { ...multiManifest, framework: "board" },
+      { ...multiManifest, delegation: "cross-process" },
       "handoff",
       { spans: [root1, leadAgent, wrongSpanLinkedWorker], ...emptyExtras },
       base.calls.slice(0, 1),

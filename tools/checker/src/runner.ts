@@ -2,16 +2,19 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { conversationTurn, replayConversation, type ExpectedTurn } from "./conversation.ts";
+import { loadContracts } from "./contracts/schema.ts";
+import { bindTurns, compareTurns, replayConversation } from "./conversation.ts";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
 import { startPgvector } from "./pgvector.ts";
 import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, storedSpan, type StoredSpans } from "./evaluator/outcomes.ts";
 import { loadSentryManualYaml } from "./ledger/lint.ts";
+import { providerUsage, compareUsage } from "./evaluator/observations.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
-import { isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan, spanKey } from "./evaluator/tree.ts";
+import { readEvidence, type Evidence, type Turn } from "./evidence.ts";
+import { buildSpanTree, isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan, spanKey } from "./evaluator/tree.ts";
 import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
@@ -19,6 +22,7 @@ import {
   loadEmulateSeeds,
   loadEmulateYaml,
   loadExampleManifest,
+  type Routing,
   repoRootDir,
   resolveCellDir,
 } from "./manifest.ts";
@@ -349,12 +353,13 @@ export async function verifyLiveTracesInSentry(
     events?: Array<{ event_id?: string; trace_id?: string }>;
   },
   options: {
-    apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean;
-    turn?: ExpectedTurn; frontendDir?: string;
+    apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean; routing?: Routing; turnJoinAttribute?: string;
+    usage?: ReturnType<typeof providerUsage>; turns?: Turn[]; frontendDir?: string;
   } = {},
 ): Promise<{
   ok: boolean; detail: string; parts: LiveReadbackPart[]; stored?: StoredSpans;
   frontend?: ReturnType<typeof replayConversation>;
+  usage?: ReturnType<typeof compareUsage>;
 }> {
   const token = process.env.SENTRY_AUTH_TOKEN;
   if (!token) {
@@ -417,15 +422,18 @@ export async function verifyLiveTracesInSentry(
   }
 
   const stored: StoredSpans = new Map();
+  let usage: ReturnType<typeof compareUsage> | undefined;
   const readers: Partial<Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>>> = {
     spans: async () => {
       stored.clear();
-      const fields = options.checkTranscript ? [...outcomeFields, "gen_ai.input.messages"] : outcomeFields;
+      const fields = [...outcomeFields];
+      if (options.checkTranscript) fields.push("gen_ai.input.messages");
+      if (options.routing) fields.push("gen_ai.output.messages");
       for (const search of spanQueries(expectedSpans.values())) {
         for (const row of await query("spans", fields, search)) {
           const key = spanKey(String(row.trace), String(row.id));
           const source = expectedSpans.get(key);
-          if (source) stored.set(key, storedSpan(row, source));
+          if (source) stored.set(key, storedSpan(row, source, options.routing));
         }
       }
       const missing = [...expectedSpans].filter(([key]) => !stored.has(key)).map(([, s]) => s.span_id);
@@ -471,8 +479,11 @@ export async function verifyLiveTracesInSentry(
         }
         if (missing.length > 0) problems.push(`${id} has no ${missing.join(", ")}`);
       }
+      const values = [...rows.values()];
+      const cost = values.reduce((sum, r) => sum + Number(r["gen_ai.cost.total_tokens"] ?? 0), 0);
+      if (options.usage && problems.length === 0) usage = compareUsage(options.usage, values);
       return problems.length === 0
-        ? { part: "model-calls", ok: true, detail: `${modelCalls.size} model call(s) with model, tokens and cost` }
+        ? { part: "model-calls", ok: true, detail: `${modelCalls.size} model call(s) with model, tokens and cost ($${cost.toFixed(6)})` }
         : { part: "model-calls", ok: false, detail: problems.join(", ") };
     },
     conversations: async () => {
@@ -512,28 +523,38 @@ export async function verifyLiveTracesInSentry(
     },
   };
 
-  const turn = options.turn;
   let frontend: ReturnType<typeof replayConversation> | undefined;
-  if (turn) {
+  let compared = false;
+  if (options.turns?.length) {
+    const groups = bindTurns(buildSpanTree(spans, [], [], { turnJoinAttribute: options.turnJoinAttribute }), options.turns);
     readers["conversation-api"] = async () => {
       const part = "conversation-api";
-      const params = new URLSearchParams({ project: parsed.projectId, statsPeriod: "1h" });
-      const res = await fetch(`${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/agents/conversations/${encodeURIComponent(turn.id)}/?${params}`, {
-        headers: { authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (res.status === 401 || res.status === 403) denied = true;
-      if (!res.ok) return { part, ok: false, detail: `HTTP ${res.status}` };
-      const body = await res.json().catch(() => null);
-      const found = Array.isArray(body?.spans) && conversationTurn(spans, body.spans, turn);
-      if (!found) return { part, ok: false, detail: "Planner span missing from the conversation" };
-      if (found.prompt && found.reply && options.frontendDir) {
-        frontend = replayConversation(options.frontendDir, body.spans, turn);
+      if (!groups) {
+        compared = true;
+        return { part, ok: false, detail: "Cannot bind app turns to captured conversations" };
       }
-      return {
-        part, ok: found.prompt && found.reply,
-        detail: `prompt ${found.prompt ? "matches" : "differs"}, reply ${found.reply ? "matches" : "differs"}`,
-      };
+      const params = new URLSearchParams({ project: parsed.projectId, statsPeriod: "1h" });
+      const batch = [];
+      const details = [];
+      for (const [id, turns] of groups) {
+        const res = await fetch(`${apiOrigin}/api/0/organizations/${encodeURIComponent(org)}/agents/conversations/${encodeURIComponent(id)}/?${params}`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (res.status === 401 || res.status === 403) denied = true;
+        if (!res.ok) return { part, ok: false, detail: `HTTP ${res.status}` };
+        const body = await res.json().catch(() => null);
+        const found = Array.isArray(body?.spans) && compareTurns(turns, body.spans);
+        if (!found) return { part, ok: false, detail: "Missing turn in the conversation" };
+        if (!found.ok) {
+          compared = true;
+          return { part, ok: false, detail: found.detail };
+        }
+        details.push(found.detail);
+        batch.push({ spans: body.spans, turns: turns.map(t => t.expected) });
+      }
+      if (options.frontendDir) frontend = replayConversation(options.frontendDir, batch);
+      return { part, ok: true, detail: details.join(", ") };
     };
   }
 
@@ -541,14 +562,14 @@ export async function verifyLiveTracesInSentry(
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await waitForIndex(attempt - 1, options.retryDelayMs);
     for (const [name, read] of Object.entries(readers) as Array<[LiveReadbackPart["part"], () => Promise<LiveReadbackPart>]>) {
-      if (results.get(name)?.ok) continue;
+      if (results.get(name)?.ok || (name === "conversation-api" && compared)) continue;
       try {
         results.set(name, await read());
       } catch (err) {
         results.set(name, { part: name, ok: false, detail: err instanceof Error ? err.message : String(err) });
       }
     }
-    if (denied || [...results.values()].every((r) => r.ok)) break;
+    if (denied || [...results.values()].every(r => r.ok || (r.part === "conversation-api" && compared))) break;
   }
   const parts = [...results.values()];
   const failed = parts.filter((p) => !p.ok);
@@ -556,7 +577,7 @@ export async function verifyLiveTracesInSentry(
     failed.length === 0
       ? `Sentry stored ${parts.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`
       : `Sentry readback failed: ${failed.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`;
-  return { ok: failed.length === 0, detail, parts, frontend, stored: results.get("spans")?.ok ? stored : undefined };
+  return { ok: failed.length === 0, detail, parts, frontend, usage, stored: results.get("spans")?.ok ? stored : undefined };
 }
 
 export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
@@ -811,10 +832,9 @@ export async function checkCell(
       const extraCallsTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "checker-extra-calls-"));
       const extraCallsPath = path.join(extraCallsTmpDir, "extra-calls.json");
       childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
-      const checkTurn = options.mode === "live" && cellId === "multi-agent/js-mastra";
-      const turnPath = path.join(extraCallsTmpDir, "turn.json");
-      if (checkTurn) childEnv.CHECKER_TURN_FILE = turnPath;
-      let turn: ExpectedTurn | undefined;
+      const evidencePath = path.join(extraCallsTmpDir, "evidence.ndjson");
+      childEnv.CHECKER_EVIDENCE_FILE = evidencePath;
+      let evidence: Evidence;
       // The capture so far, one JSON line per item, for scenarios that assert on what was sent.
       childEnv.CHECKER_CAPTURE_FILE = capturePath;
 
@@ -840,10 +860,7 @@ export async function checkCell(
         execResult = await runShellCommand(scenario.run, cellDir, childEnv);
         capture = await receiver.finish();
         extraCalls = readExtraRecordedCalls(extraCallsPath);
-        if (checkTurn && execResult.exitCode === 0) {
-          turn = JSON.parse(fs.readFileSync(turnPath, "utf8"));
-          if (!turn?.id || !turn.prompt || !turn.reply) throw new Error("Missing expected conversation turn");
-        }
+        evidence = readEvidence(evidencePath, manifest, scenario);
       } finally {
         fs.rmSync(extraCallsTmpDir, { recursive: true, force: true });
       }
@@ -875,10 +892,9 @@ export async function checkCell(
       const didHappen = execResult.exitCode === 0 && inferenceCalls.length > 0;
 
       let serverScrubReadback: ServerScrubReadback | undefined;
-      if (options.mode === "live" && scenario.name === "scrub-probe" && liveDsnRaw) {
-        const seededValues = manifest.privacy
-          .filter((p) => p.pattern === "pii-redaction")
-          .flatMap((p) => p.seeded ?? []);
+      const probes = manifest.privacy.filter(p => p.pattern === "pii-redaction" && p.on === scenario.name);
+      if (options.mode === "live" && probes.length && liveDsnRaw) {
+        const seededValues = probes.flatMap(p => p.seeded ?? []);
         serverScrubReadback = await verifyServerScrubbingReadback(
           liveDsnRaw,
           capture,
@@ -895,6 +911,7 @@ export async function checkCell(
           mode: options.mode,
           capture,
           recordedCalls,
+          evidence,
           ...(serverScrubReadback ? { serverScrubReadback } : {}),
         },
         {
@@ -913,11 +930,21 @@ export async function checkCell(
       );
       let stored: StoredSpans | undefined;
       if (options.mode === "live" && liveDsnRaw && evaluation.didHappen && !sendsNothing) {
+        const turns = evidence.records.filter(r => r.kind === "turn");
         const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture, {
-          turn, frontendDir: process.env.SENTRY_FRONTEND_DIR,
+          usage: providerUsage(recordedCalls), turns, frontendDir: process.env.SENTRY_FRONTEND_DIR,
+          routing: evidence.records.some(r => r.kind === "decision") ? manifest.routing : undefined,
+          turnJoinAttribute: loadContracts().rowsById.get(manifest.row)?.turnJoinAttribute,
           checkTranscript: evaluation.checks.some(c => c.id === "transcript-has-user-message" && c.status !== "skipped"),
         });
         stored = readback.stored;
+        const usage = evaluation.checks.find(c => c.id === "provider-usage");
+        if (usage && readback.usage) {
+          usage.hosted = { status: readback.usage.ok ? "pass" : "gap", detail: readback.usage.detail };
+        }
+        const conversation = readback.parts.find(p => p.part === "conversation-api");
+        const text = evaluation.checks.find(c => c.id === "conversation-text");
+        if (conversation && text) text.hosted = { status: conversation.ok ? "pass" : "gap", detail: conversation.detail };
         evaluation.checks.push({
           id: "live-sentry-readback",
           level: "required",
@@ -930,10 +957,10 @@ export async function checkCell(
           evaluation.unexpectedFailures.push("live-sentry-readback");
           evaluation.passed = false;
         }
-        if (turn) {
+        if (turns.length) {
           const frontend = readback.frontend;
           const id = "conversations-frontend";
-          const formatGap = manifest.expectedFailures.find(f => f.check === "transcript-has-user-message" && f.ledger === "message-format");
+          const formatGap = manifest.expectedFailures.find(f => f.frontend === "blank-reply");
           const expectedFailure = Boolean(formatGap && (frontend?.blankReply || frontend?.ok));
           evaluation.checks.push({
             id, hostedOnly: true, level: "required", expectedFailure,
@@ -950,7 +977,7 @@ export async function checkCell(
         }
       }
 
-      attachOutcomes(evaluation, manifest, capture.spans, ledger, stored);
+      attachOutcomes(evaluation, manifest, capture.spans, ledger, stored, evidence.records);
       fs.writeFileSync(resultsPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8");
       evaluations.push(evaluation);
 

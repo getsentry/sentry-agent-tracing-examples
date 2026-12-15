@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { appendFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -54,6 +55,10 @@ try {
     if (!reply.reply) throw new Error("Expected a reply.");
     const scored = Number.isFinite(reply.score);
     if (scored !== (scenario.department !== null)) throw new Error("Expected a score for an agent's reply only.");
+  }
+  if (process.env.CHECKER_EVIDENCE_FILE) {
+    const evidence = response.ok ? { kind: "decision", choice: reply.department, id: ticketId } : { kind: "error" };
+    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify(evidence)}\n`);
   }
 } finally {
   app.kill();

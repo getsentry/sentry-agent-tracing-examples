@@ -6,6 +6,7 @@ sentry-project: rag-js-ai-sdk-rag
 agents: [bike-support]
 entry: cli
 baseline: [instrument.mjs]
+evidence: turn
 scenarios:
   answer: { run: pnpm scenario answer, turns: 1 }
   tool-failure: { run: pnpm scenario tool-failure, turns: 1 }

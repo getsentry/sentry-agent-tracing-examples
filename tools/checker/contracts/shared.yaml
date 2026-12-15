@@ -88,6 +88,7 @@ checks:
       tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and
       Mastra put the sum on the agent span, while Python 3.x does not.
   - id: agents-named
+    hosted: required-for-tasks
     level: required
     passesWhen: >-
       Every agent span has `gen_ai.agent.name`, and the name is listed under `agents` in
@@ -157,3 +158,40 @@ checks:
     level: advice
     passesWhen: >-
       No attribute the conventions mark deprecated is sent without its replacement.
+
+observations:
+  - id: app-evidence
+    level: required
+    passesWhen: >-
+      The scenario completes and supplies one valid record per action. Private actions and
+      provider errors contain only their kind. Missing evidence fails even for an opt-out.
+  - id: conversation-text
+    level: required
+    hosted: required
+    passesWhen: >-
+      For content-enabled turns, each prompt and final answer matches the app in order,
+      on its own trace and conversation. Hosted checks use the Conversations API.
+  - id: routing-result
+    level: required
+    hosted: required
+    passesWhen: >-
+      The first classification for the ticket, interpreted with the example's routing rule,
+      gives the department or refusal the app returned.
+  - id: task-runs
+    level: required
+    hosted: required
+    passesWhen: >-
+      Each job has the expected agent runs and conversation ID when supplied. Worker
+      processes that continue the same trace count towards one shared job.
+  - id: observed-tools
+    level: required
+    hosted: required
+    passesWhen: >-
+      Tool calls observed by the driver have matching names and failure states on the same
+      turn. A full list must also match the call count.
+  - id: provider-usage
+    level: required
+    hosted: required
+    passesWhen: >-
+      When successful provider requests supply usage and model spans are recorded,
+      total input and output tokens match the provider totals.

@@ -79,6 +79,10 @@ try {
             throw new RuntimeException("Missing or incorrect stock report for $sku.");
         }
         echo $report.PHP_EOL;
+        if ($evidence = getenv('CHECKER_EVIDENCE_FILE')) {
+            $record = $scenario === 'production' ? ['kind' => 'private'] : ['kind' => 'task', 'agents' => ['StockBriefing']];
+            file_put_contents($evidence, json_encode($record).PHP_EOL, FILE_APPEND);
+        }
     }
 } finally {
     unlink($database);

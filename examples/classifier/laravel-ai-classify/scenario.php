@@ -38,6 +38,10 @@ try {
     if ($status === 200 && (! $response->json('reply') || is_numeric($response->json('score')) !== ($department !== null))) {
         throw new RuntimeException("Expected a reply, with a score if an agent wrote it.");
     }
+    if ($evidence = getenv('CHECKER_EVIDENCE_FILE')) {
+        $record = $status === 200 ? ['kind' => 'decision', 'choice' => $response->json('department'), 'id' => $ticket] : ['kind' => 'error'];
+        file_put_contents($evidence, json_encode($record).PHP_EOL, FILE_APPEND);
+    }
 } finally {
     $app->stop();
 }

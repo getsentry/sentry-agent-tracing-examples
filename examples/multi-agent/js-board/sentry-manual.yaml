@@ -17,7 +17,7 @@
   since: 2026-12-14
 
 - id: task-context
-  what: Copies sentry-trace and baggage into Board task labels and continues the trace on claim.
+  what: Copies sentry-trace and splits baggage across Board labels of at most 256 characters and continues the trace on claim.
   why: "@vercel/board 0.80.1 stores task labels but provides no automatic trace propagation across processes."
   class: framework
   owner: vercel/board

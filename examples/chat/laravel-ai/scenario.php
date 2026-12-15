@@ -46,6 +46,19 @@ try {
         if ($message === 'How much is it?' && ! str_contains($response->json('reply'), '$50')) {
             throw new RuntimeException('Expected the price of the hoodie.');
         }
+        if ($evidence = getenv('CHECKER_EVIDENCE_FILE')) {
+            $record = match (true) {
+                $status === 500 => ['kind' => 'error'],
+                $argv[1] === 'zdr-tenant' => ['kind' => 'private'],
+                default => [
+                    'kind' => 'turn',
+                    'prompt' => hash('sha256', $message),
+                    'reply' => hash('sha256', $response->json('reply')),
+                    'id' => (string) $chats[$chat],
+                ],
+            };
+            file_put_contents($evidence, json_encode($record).PHP_EOL, FILE_APPEND);
+        }
     }
 } finally {
     $app->stop();

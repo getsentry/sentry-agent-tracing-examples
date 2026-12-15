@@ -11,7 +11,8 @@ function renderCheckTable(checks: ContractCheckDef[]): string {
   const lines = ["| Id | Level | Passes when |", "| --- | --- | --- |"];
   for (const check of checks) {
     const escaped = check.passesWhen.replaceAll("|", "\\|");
-    lines.push(`| \`${check.id}\` | ${check.level} | ${escaped} |`);
+    const hosted = check.hosted === "required-for-tasks" ? ", hosted for jobs" : check.hosted ? ", hosted" : "";
+    lines.push(`| \`${check.id}\` | ${check.level}${hosted} | ${escaped} |`);
   }
   return lines.join("\n");
 }
@@ -87,6 +88,12 @@ export function renderContractsMarkdown(rootDir = checkerRootDir()): string {
   lines.push("Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/shared.yaml).");
   lines.push("");
   lines.push(renderCheckTable(shared.checks));
+  lines.push("");
+  lines.push("## Application evidence");
+  lines.push("");
+  lines.push("The [record format](../../tools/checker/evidence.md) defines when each check applies. Hosted checks must also pass on live runs. A listed SDK gap only requires a hosted pass when its entry says `hosted: required`.");
+  lines.push("");
+  lines.push(renderCheckTable(shared.observations));
   lines.push("");
   lines.push("## Privacy checks");
   lines.push("");

@@ -7,19 +7,23 @@ sentry-project: channel-bot-js-eve
 agents: [mealbot, nutrition-estimator]
 entry: webhook
 baseline: [agent/instrumentation/sentry.ts]
+evidence: turn
 scenarios:
   thread:
     run: pnpm scenario thread
     turns: 3
+    conversations: [a, a, b]
   tool-failure:
     run: pnpm scenario tool-failure
     turns: 1
   dm:
     run: pnpm scenario dm
     turns: 2
+    conversations: [a, a]
   public-channel:
     run: pnpm scenario public-channel
     turns: 2
+    conversations: [a, a]
 ci: emulated
 emulate: [ai, slack]
 upstreams:
@@ -33,6 +37,7 @@ privacy:
     seeded: ["jane.doe@example.com", "no peanuts"]
 expected-failures:
   - check: agents-named
+    hosted: required
     ledger: no-agent-name
   - check: agent-name-on-children
     ledger: no-agent-name

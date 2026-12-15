@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import * as Sentry from "@sentry/node"; // sentry-manual: cli-trace, conversation-id, flush-on-exit
 import { embed, embedMany, stepCountIs, tool, ToolLoopAgent } from "ai";
@@ -45,7 +46,8 @@ async function nearestNote() {
 }
 
 async function answer() {
-  Sentry.setConversationId(randomUUID()); // sentry-manual: conversation-id
+  const conversationId = randomUUID();
+  Sentry.setConversationId(conversationId); // sentry-manual: conversation-id
   const agent = new ToolLoopAgent({
     id: "bike-support",
     model: router("openai/gpt-4o-mini"),
@@ -75,6 +77,11 @@ async function answer() {
   const expected = scenario === "tool-failure" ? /unavailable/i : publicGuide ? /\b10\b/ : /\b17\b/;
   if (!expected.test(result.text) || result.text.includes("RG-9173")) throw new Error("Unexpected shop answer.");
   console.log(result.text);
+  if (process.env.CHECKER_EVIDENCE_FILE) {
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    const turn = { kind: "turn", prompt: hash(question), reply: hash(result.text), id: conversationId };
+    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify(turn)}\n`);
+  }
 }
 
 try {

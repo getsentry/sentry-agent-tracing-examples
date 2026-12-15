@@ -1,6 +1,8 @@
 """Run the bike shop assistant with a repair record or the public guide."""
 
 import instrument  # noqa: F401  (load Sentry before LangChain)
+import hashlib
+import json
 import os
 import re
 import sys
@@ -95,7 +97,8 @@ agent = create_agent(
     name="bike-support",
     system_prompt="Use the lookup to answer briefly with digits. Omit work order IDs. If lookup fails, say records are unavailable and do not guess.",
 )
-sentry_sdk.ai.set_conversation_id(str(uuid4()))  # sentry-manual: conversation-id
+conversation_id = str(uuid4())
+sentry_sdk.ai.set_conversation_id(conversation_id)  # sentry-manual: conversation-id
 with sentry_sdk.start_span(name="Bike shop support", attributes={"sentry.op": "cli"}):  # sentry-manual: cli-trace
     result = agent.invoke({"messages": [{"role": "user", "content": question}]}, config={"recursion_limit": 8})
 
@@ -113,3 +116,8 @@ else:
 if not re.search(expected, answer.text, re.I) or "RG-9173" in answer.text:
     raise RuntimeError("Unexpected shop answer.")
 print(answer.text)
+if evidence := os.environ.get("CHECKER_EVIDENCE_FILE"):
+    prompt_hash, reply_hash = (hashlib.sha256(text.encode()).hexdigest() for text in (question, answer.text))
+    turn = {"kind": "turn", "prompt": prompt_hash, "reply": reply_hash, "id": conversation_id}
+    with open(evidence, "a", encoding="utf-8") as file:
+        file.write(json.dumps(turn) + "\n")

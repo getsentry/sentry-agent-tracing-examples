@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { local } from "@vercel/board/backend-local";
 import { stepCountIs, tool, ToolLoopAgent } from "ai";
 import { z } from "zod";
 import { model } from "./model.ts";
+import { traceLabels } from "./trace-labels.ts";
 
 const scenario = process.argv[2];
 if (scenario !== "delegate" && scenario !== "tool-failure") throw new Error("Use delegate or tool-failure");
@@ -27,7 +29,7 @@ const planner = new ToolLoopAgent({
       description: "Ask the venue and catering desks to check availability.",
       inputSchema: z.object({ venue: z.string(), catering: z.string() }),
       async execute(questions) {
-        const headers = Sentry.getTraceData(); // sentry-manual: task-context
+        const headers = traceLabels({ ...Sentry.getTraceData() }); // sentry-manual: task-context
         for (const [role, text] of Object.entries(questions)) {
           await team.tasks.create("meetup", {
             text,
@@ -68,6 +70,9 @@ try {
       throw new Error("Expected a reply from both desks and a summary", { cause: result.steps[0].content.find(part => part.type === "tool-error")?.error });
     }
     console.log(replies, result.text);
+    if (process.env.CHECKER_EVIDENCE_FILE) {
+      appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: ["event-planner"], tools: [{ name: consult.toolName, failed: false }], id: conversation })}\n`);
+    }
   });
 } finally {
   await backend.close();

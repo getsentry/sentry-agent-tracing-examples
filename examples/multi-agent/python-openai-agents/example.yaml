@@ -6,6 +6,7 @@ sentry-project: multi-agent-python-openai-agents
 agents: [trip-planner, flight-agent, hotel-agent]
 entry: http
 baseline: [instrument.py]
+evidence: turn
 scenarios:
   delegate:
     run: uv run --no-sync python scenario.py delegate
@@ -35,6 +36,7 @@ privacy:
     off: opted-out-error
 expected-failures:
   - check: transcript-has-user-message
+    hosted: required
     ledger: no-input-messages
   - check: failed-tool-is-error
     ledger: no-tool-error-type

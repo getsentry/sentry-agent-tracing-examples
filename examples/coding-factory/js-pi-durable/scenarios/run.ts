@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import paths from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -107,7 +107,7 @@ const bundle = await build({
 assert.ok("output" in bundle);
 const [chunk] = bundle.output;
 assert.ok(chunk.type === "chunk");
-const sandbox = new Docker(github);
+const sandbox = new Docker(github, scenario === "tool-failure");
 const storage = mkdtempSync(paths.join(tmpdir(), "factory-"));
 const interrupted = Promise.withResolvers<true>();
 const release = Promise.withResolvers<true>();
@@ -294,6 +294,47 @@ const waitFor = async (state: string) => {
   return await check("");
 };
 
+const readRuns = async (current: ReturnType<typeof readTicket>) => {
+  const history = [...(current.meta.activity ?? [])];
+  const earlier = async (remaining: number): Promise<void> => {
+    if (remaining <= 0) {
+      return;
+    }
+    const response = await mf.dispatchFetch(
+      `${origin}/activity/${ticket}?before=${remaining + 1}`
+    );
+    const page = Schema.decodeUnknownSync(ActivityPageSchema)(
+      await response.json()
+    );
+    assert.ok(page.entries.length > 0);
+    history.push(...page.entries);
+    await earlier(remaining - page.entries.length);
+  };
+  await earlier((current.meta.activityCount ?? 0) - history.length);
+  return history
+    .flatMap((entry) => (entry.run ? [entry.run] : []))
+    .toReversed();
+};
+
+const evidenceFile = process.env.CHECKER_EVIDENCE_FILE;
+const recordedRuns = new Set<string>();
+const recordJob = async () => {
+  if (!hasText(evidenceFile)) {
+    return;
+  }
+  const current = await view();
+  const runs = await readRuns(current);
+  const added = runs.filter((run) => !recordedRuns.has(run.id));
+  for (const run of added) {
+    recordedRuns.add(run.id);
+  }
+  const agents = [...new Set(added.map((run) => run.role))];
+  appendFileSync(
+    evidenceFile,
+    `${JSON.stringify({ kind: "task", agents, id: current.ticketKey })}\n`
+  );
+};
+
 const issueUrl = `${sentry}/organizations/sentry-developer-experience/issues/${ticket}/`;
 const issueEvent = async (action: string, extra = {}) => {
   const updated = {
@@ -361,6 +402,7 @@ const scenarioRun = async () => {
   if (scenario === "decline") {
     await waitFor("declined");
     await oneNote(":note_decline:");
+    await recordJob();
     return;
   }
   if (scenario === "stuck") {
@@ -368,6 +410,7 @@ const scenarioRun = async () => {
     assert.ok(stuck.budgetSpentMicros >= stuck.budgetMicros);
     assert.equal(sandbox.pushes.length, 1);
     await oneNote(":note_stuck:");
+    await recordJob();
     await issueEvent("assigned", {
       assignedTo: { type: "team", name: "factory" },
     });
@@ -378,25 +421,7 @@ const scenarioRun = async () => {
   assert.ok(Boolean(draft.prNumber));
   const replay = await mf.dispatchFetch(`${origin}/replay/${ticket}`);
   assert.equal(await replay.json(), true);
-  const history = [...(draft.meta.activity ?? [])];
-  const earlier = async (remaining: number): Promise<void> => {
-    if (remaining <= 0) {
-      return;
-    }
-    const response = await mf.dispatchFetch(
-      `${origin}/activity/${ticket}?before=${remaining + 1}`
-    );
-    const page = Schema.decodeUnknownSync(ActivityPageSchema)(
-      await response.json()
-    );
-    assert.ok(page.entries.length > 0);
-    history.push(...page.entries);
-    await earlier(remaining - page.entries.length);
-  };
-  await earlier((draft.meta.activityCount ?? 0) - history.length);
-  const runs = history
-    .flatMap((entry) => (entry.run ? [entry.run] : []))
-    .toReversed();
+  const runs = await readRuns(draft);
   assert.ok(sandbox.pushes.length > 0);
   assert.deepEqual(
     runs.map((run) => run.role),
@@ -434,6 +459,7 @@ const scenarioRun = async () => {
   assert.equal(pr.state, "open");
   assert.equal(pr.draft, true);
   sandbox.checkFix();
+  await recordJob();
 
   const repository = { full_name: repo };
   if (scenario === "ticket-restart") {
@@ -494,6 +520,7 @@ const scenarioRun = async () => {
   await issueEvent("unresolved", { substatus: "regressed" });
   const regressed = await waitFor("reported");
   assert.equal(regressed.attempt, draft.attempt + 1);
+  await recordJob();
   await issueEvent("ignored");
   await waitFor("abandoned");
   const capacity = await mf.dispatchFetch(`${origin}/capacity`);

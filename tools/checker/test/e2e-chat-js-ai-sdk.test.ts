@@ -698,6 +698,7 @@ test("doctorInstall enforces JS lockfiles, required row scenarios, and Python/La
   fs.writeFileSync(
     path.join(pyDir, "example.yaml"),
     `row: background
+evidence: task
 column: python
 framework: pydantic-ai
 sdk: "sentry-sdk"
@@ -731,6 +732,7 @@ upstreams:
   fs.writeFileSync(
     path.join(phpDir, "example.yaml"),
     `row: chat
+evidence: turn
 column: laravel
 framework: laravel-ai
 sdk: "sentry/sentry-laravel"
@@ -799,6 +801,7 @@ upstreams:
   fs.writeFileSync(
     path.join(scrubProbeModeDir, "example.yaml"),
     `row: background
+evidence: task
 column: python
 framework: pydantic-ai
 sdk: "sentry-sdk"
@@ -829,6 +832,7 @@ privacy:
   fs.writeFileSync(
     path.join(missingProbeDir, "example.yaml"),
     `row: background
+evidence: task
 column: python
 framework: pydantic-ai
 sdk: "sentry-sdk"
@@ -857,6 +861,7 @@ privacy:
   fs.writeFileSync(
     path.join(rustDir, "example.yaml"),
     `row: background
+evidence: task
 column: rust
 framework: custom
 sdk: "sentry"

@@ -1,9 +1,11 @@
+import { appendFileSync } from "node:fs";
 import * as Sentry from "@sentry/node"; // sentry-manual: cli-trace, conversation-id, task-context
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
 import { stepCountIs, tool, ToolLoopAgent } from "ai";
 import { z } from "zod";
 import { model } from "./model.ts";
+import { traceContext } from "./trace-labels.ts";
 
 const dir = process.argv[2];
 const role = process.env.MEETUP_DESK;
@@ -36,9 +38,8 @@ try {
   if (!claim) throw new Error(`No ready task for ${role}`);
   const { labels, text } = claim.task;
   Sentry.setConversationId(labels.conversation); // sentry-manual: conversation-id
-  // sentry-manual: task-context, cli-trace
-  await Sentry.continueTrace({ sentryTrace: labels["sentry-trace"], baggage: labels.baggage }, () =>
-    Sentry.startSpan({ op: "cli", name: role }, async () => {
+  const tool = await Sentry.continueTrace(traceContext(labels), () => // sentry-manual: task-context
+    Sentry.startSpan({ op: "cli", name: role }, async () => { // sentry-manual: cli-trace
       const result = await desk.generate({ prompt: text });
       const failure = result.steps[0].content.find(part => part.type === "tool-error");
       if (failure) await claim.fail(String(failure.error));
@@ -47,8 +48,13 @@ try {
         if (typeof answer !== "string") throw new Error("Expected a capacity check");
         await claim.complete(answer);
       }
+      return { name: result.steps[0].toolCalls[0].toolName, failed: !!failure };
     }),
   );
+
+  if (process.env.CHECKER_EVIDENCE_FILE) {
+    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: [role], tools: [tool], id: labels.conversation })}\n`);
+  }
 } finally {
   await backend.close();
   await Sentry.close(5000); // sentry-manual: cli-trace

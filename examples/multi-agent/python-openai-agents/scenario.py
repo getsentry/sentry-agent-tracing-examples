@@ -1,5 +1,7 @@
 """Starts the app, plays one scenario through POST /trips, and stops the app."""
 
+import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -25,6 +27,16 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def record_evidence(evidence: str, scenario: str, trip_id: str, message: str, response: httpx.Response) -> None:
+    if scenario.startswith("opted-out"):
+        record = {"kind": "private"}
+    else:
+        prompt, reply = (hashlib.sha256(text.encode()).hexdigest() for text in (message, response.json()["reply"]))
+        record = {"kind": "turn", "prompt": prompt, "reply": reply, "id": trip_id}
+    with open(evidence, "a", encoding="utf-8") as file:
+        file.write(json.dumps(record) + "\n")
 
 
 def main() -> None:
@@ -54,11 +66,13 @@ def main() -> None:
             if agent is None:
                 if response.status_code != 500:
                     sys.exit("Expected HTTP 500.")
-                return
-            if not response.is_success:
-                sys.exit("Expected HTTP 200.")
-            if response.json()["agent"] != agent:
-                sys.exit(f"Expected {agent} to answer.")
+            else:
+                if not response.is_success:
+                    sys.exit("Expected HTTP 200.")
+                if response.json()["agent"] != agent:
+                    sys.exit(f"Expected {agent} to answer.")
+            if evidence := os.environ.get("CHECKER_EVIDENCE_FILE"):
+                record_evidence(evidence, sys.argv[1], trip_id, message, response)
     finally:
         server.terminate()
         server.wait(timeout=15)

@@ -6,6 +6,8 @@ sentry-project: classifier-laravel-ai-classify
 agents: [BillingAgent, TechnicalAgent]
 entry: http
 baseline: [config/sentry.php, bootstrap/app.php]
+evidence: decision
+routing: { choice: department, gate: { field: for_support, minimum: 0.5 } }
 scenarios:
   route:
     run: php scenario.php route

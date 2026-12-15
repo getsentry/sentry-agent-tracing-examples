@@ -158,7 +158,7 @@ function isMcpToolCallSpan(span: CapturedSpan): boolean {
   );
 }
 
-function isRetrievalSpan(span: CapturedSpan): boolean {
+export function isRetrievalSpan(span: CapturedSpan): boolean {
   if (span.op === "gen_ai.memory.client" || getOperationName(span) === "search_memory") {
     return Boolean(asNonEmptyString(span.data["gen_ai.memory.store.id"]));
   }
@@ -446,7 +446,7 @@ function extractQuestionsContainer(
   return undefined;
 }
 
-function extractAnswersContainer(
+export function extractAnswersContainer(
   raw: unknown,
 ):
   | { kind: "keyed"; map: Record<string, unknown> }
@@ -747,8 +747,8 @@ export function evaluateRowChecks(
       }
 
       case "subagent-nested": {
-        if (manifest.framework === "board") {
-          results.push(makeResult(def, "skipped", "Board workers run in separate processes (checked by cross-process-link)."));
+        if (manifest.delegation === "cross-process") {
+          results.push(makeResult(def, "skipped", "Workers run in separate processes (checked by cross-process-link)."));
           break;
         }
         const agents = tree.spans.filter(isAgentSpan);
@@ -955,8 +955,8 @@ export function evaluateRowChecks(
       }
 
       case "cross-process-link": {
-        if (manifest.framework !== "board") {
-          results.push(makeResult(def, "skipped", "Applies only to the Board cell."));
+        if (manifest.delegation !== "cross-process") {
+          results.push(makeResult(def, "skipped", "Applies only to cross-process delegation."));
           break;
         }
         const agents = tree.spans

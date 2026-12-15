@@ -14,4 +14,7 @@ foreach ($expected as $parcel => $status) {
         throw new RuntimeException("Incorrect or missing report for $parcel.");
     }
     echo $report.PHP_EOL;
+    if ($evidence = getenv('CHECKER_EVIDENCE_FILE')) {
+        file_put_contents($evidence, json_encode(['kind' => 'task', 'agents' => ['parcel-auditor']]).PHP_EOL, FILE_APPEND);
+    }
 }

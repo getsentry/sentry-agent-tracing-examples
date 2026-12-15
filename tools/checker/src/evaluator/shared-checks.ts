@@ -1,3 +1,4 @@
+import { contentDisabled } from "../evidence.ts";
 import { loadConventions } from "../conventions/load.ts";
 import type { ContractCheckDef } from "../contracts/schema.ts";
 import { normalizeCheckLevel } from "../contracts/schema.ts";
@@ -62,16 +63,6 @@ export function hasUserRoleMessage(raw: unknown, shape: "sdk" | "hosted"): boole
       Boolean(msg) &&
       typeof msg === "object" &&
       (msg as Record<string, unknown>).role === "user",
-  );
-}
-
-function isContentTurnedOffInScenario(ctx: EvaluationContext): boolean {
-  return ctx.manifest.privacy.some(
-    (p) =>
-      p.off === ctx.scenarioName &&
-      p.pattern !== "secrets-in-mcp-arguments" &&
-      p.pattern !== "pii-redaction" &&
-      p.pattern !== "redact-retrieved-records",
   );
 }
 
@@ -519,28 +510,11 @@ export function evaluateSharedChecks(
 
         let boundaryOk = true;
         let detail = "";
-        if (
-          manifest.row === "chat" ||
-          manifest.row === "rag" ||
-          manifest.row === "channel-bot" ||
-          manifest.row === "classifier"
-        ) {
-          if (scenarioName === "two-turns" || scenarioName === "thread") {
-            if (perTurnIds.length < 3) {
-              boundaryOk = false;
-              detail = `Expected 3 turns, got ${perTurnIds.length}`;
-            } else if (perTurnIds[0] !== perTurnIds[1]) {
-              boundaryOk = false;
-              detail = `Turn 1 (${perTurnIds[0]}) and turn 2 (${perTurnIds[1]}) must share gen_ai.conversation.id`;
-            } else if (perTurnIds[2] === perTurnIds[0]) {
-              boundaryOk = false;
-              detail = `Turn 3 (${perTurnIds[2]}) must differ from turns 1-2`;
-            } else {
-              detail = `Turns 1-2 share ${perTurnIds[0]}; turn 3 has ${perTurnIds[2]}.`;
-            }
-          } else {
-            detail = `Conversation ids verified across ${perTurnIds.length} turn(s).`;
-          }
+        const labels = manifest.scenarios[scenarioName]?.conversations;
+        if (labels) {
+          const pattern = (values: string[]) => values.map(value => values.indexOf(value)).join(",");
+          boundaryOk = pattern(labels) === pattern(perTurnIds);
+          detail = boundaryOk ? "Turns share conversations as declared." : "Turns split or share a conversation contrary to the scenario.";
         } else if (manifest.row === "background") {
           const shared = turnIdSets.flatMap((ids, i) =>
             [...ids].filter((id) => turnIdSets.some((other, j) => j !== i && other.has(id))),
@@ -564,7 +538,7 @@ export function evaluateSharedChecks(
       }
 
       case "transcript-has-user-message": {
-        if (isContentTurnedOffInScenario(ctx)) {
+        if (contentDisabled(manifest, scenarioName)) {
           results.push(makeResult(def, "skipped", "Content capture is turned off by privacy pattern."));
           break;
         }
@@ -613,10 +587,8 @@ export function evaluateSharedChecks(
         const issues: string[] = [];
         const rootIds: string[] = [];
 
-        // Each Board worker runs its own CLI turn. A continued trace shares the
-        // lead's root, while a worker connected by a link already has its own.
         const continuedWorkers = new Set<CapturedSpan>();
-        if (manifest.framework === "board") {
+        if (manifest.delegation === "cross-process") {
           for (const agent of agentSpans) {
             const cli = nearestAncestor(agent, tree.byKey, (span) => span.op === "cli");
             if (cli && nearestAncestor(cli, tree.byKey, isAgentSpan)) continuedWorkers.add(cli);

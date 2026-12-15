@@ -19,6 +19,7 @@ export interface CheckResult {
   workarounds?: string[];
   hosted?: HostedOutcome;
   hostedOnly?: boolean;
+  observation?: boolean;
   detail: string;
   spanIds: string[];
   /** On a fail: the attributes or signals the check found missing, for `missing:` on expected-failures. */
@@ -58,5 +59,6 @@ export interface EvaluationContext {
   tree: SpanTree;
   recordedCalls: RecordedHttpCall[];
   emulateCalls?: unknown[];
+  evidence?: import("../evidence.ts").Evidence;
   serverScrubReadback?: ServerScrubReadback;
 }

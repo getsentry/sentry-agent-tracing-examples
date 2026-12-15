@@ -12,18 +12,20 @@ export const repo = "getsentry/coding-factory-fixture";
 const docker = (...args: string[]) =>
   execFileSync("docker", args, { encoding: "utf-8" }).trim();
 
-// A volume holds only the bare remote. The checkout dies with the container.
+// A volume preserves the bare remote and any test hooks. The checkout dies with the container.
 // No host filesystem, network, provider credentials or Docker socket inside it.
 export class Docker {
   readonly name = `factory-${randomUUID()}`;
   readonly github: string;
+  readonly rejectFirstCommit: boolean;
   running = false;
   initialized = false;
   volume = false;
   pushes: string[] = [];
 
-  constructor(github: string) {
+  constructor(github: string, rejectFirstCommit: boolean) {
     this.github = `${github}/repos/${repo}`;
+    this.rejectFirstCommit = rejectFirstCommit;
   }
 
   start() {
@@ -68,6 +70,19 @@ export class Docker {
         git tag baseline
         git clone -q --bare . /remote/${repo}.git`
       );
+      if (this.rejectFirstCommit) {
+        docker(
+          "exec",
+          this.name,
+          "sh",
+          "-ec",
+          `
+          mkdir /remote/hooks
+          git config --global core.hooksPath /remote/hooks
+          printf '%s\\n' '#!/bin/sh' 'mv "$0" "$0.rejected"' 'echo "Pre-commit check unavailable. Retry the commit." >&2' 'exit 1' > /remote/hooks/pre-commit
+          chmod +x /remote/hooks/pre-commit`
+        );
+      }
       this.initialized = true;
     }
   }
@@ -107,6 +122,15 @@ export class Docker {
   // Run the proposed tests against both versions, independently of the model's verdict.
   checkFix() {
     this.start();
+    if (this.rejectFirstCommit) {
+      docker(
+        "exec",
+        this.name,
+        "sh",
+        "-ec",
+        'test -f /remote/hooks/pre-commit.rejected || { echo "The first commit was never rejected" >&2; exit 1; }'
+      );
+    }
     const head = this.pushes.at(-1);
     assert.ok(hasText(head));
     docker(

@@ -9,6 +9,7 @@ export interface ScenarioSpec {
   name: string;
   run: string;
   turns: number;
+  conversations?: string[];
   modes?: Array<"emulated" | "live">;
 }
 
@@ -28,9 +29,13 @@ export interface PrivacyPatternSpec {
 export interface ExpectedFailureSpec {
   check: string;
   ledger: string;
+  hosted?: "required";
+  frontend?: "blank-reply";
   /** When set, the failure is expected only if the check reports exactly these as missing, or a subset. */
   missing?: string[];
 }
+
+export type Routing = { choice: string; gate?: { field: string; minimum: number } };
 
 export interface ExampleManifest {
   row: string;
@@ -40,6 +45,10 @@ export interface ExampleManifest {
   agents: string[];
   entry: string;
   baseline: string[];
+  evidence: "turn" | "decision" | "task";
+  delegation?: "cross-process";
+  routing?: Routing;
+  tools?: "all" | "subset";
   scenarios: Record<string, ScenarioSpec>;
   ci: "emulated" | "live-only";
   emulate: string[];
@@ -125,7 +134,13 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
         return m;
       });
     }
+    const conversations = obj.conversations === undefined ? undefined :
+      asStringArray(obj.conversations, `scenarios.${name}.conversations`);
+    if (conversations && conversations.length !== turns) {
+      throw new Error(`Expected one conversation label per turn in ${name}`);
+    }
     scenarios[name] = {
+      conversations,
       name,
       run: asNonEmptyString(obj.run, `scenarios.${name}.run`),
       turns,
@@ -163,15 +178,40 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     : [];
   const expectedFailures: ExpectedFailureSpec[] = rawExpectedFailures.map((item, idx) => {
     const obj = item as Record<string, unknown>;
+    if (obj.hosted !== undefined && obj.hosted !== "required") throw new Error("Expected hosted: required");
+    if (obj.frontend !== undefined && obj.frontend !== "blank-reply") throw new Error("Expected frontend: blank-reply");
     const missing =
       typeof obj.missing === "string" ? [obj.missing] : Array.isArray(obj.missing) ? obj.missing.map(String) : undefined;
     return {
       check: asNonEmptyString(obj.check, `expected-failures[${idx}].check`),
       ledger: asNonEmptyString(obj.ledger, `expected-failures[${idx}].ledger`),
+      ...(obj.hosted ? { hosted: obj.hosted } : {}),
+      ...(obj.frontend ? { frontend: obj.frontend } : {}),
       ...(missing ? { missing } : {}),
     };
   });
 
+  const { evidence, delegation } = raw;
+  if (evidence !== "turn" && evidence !== "task" && evidence !== "decision") {
+    throw new Error(`Expected evidence: turn, task or decision in ${manifestPath}`);
+  }
+  if (delegation !== undefined && (delegation !== "cross-process" || evidence !== "task")) {
+    throw new Error("Cross-process delegation requires task evidence");
+  }
+  let routing: Routing | undefined;
+  if (evidence === "decision") {
+    const rule = raw.routing as Routing | undefined;
+    routing = { choice: asNonEmptyString(rule?.choice, "routing.choice") };
+    if (rule?.gate !== undefined) {
+      const { field, minimum } = rule.gate;
+      if (!Number.isFinite(minimum) || minimum < 0 || minimum > 1) throw new Error("Invalid routing.gate.minimum");
+      routing.gate = { field: asNonEmptyString(field, "routing.gate.field"), minimum };
+    }
+  }
+  const tools = raw.tools;
+  if (tools !== undefined && (evidence === "decision" || (tools !== "all" && tools !== "subset"))) {
+    throw new Error("Use tools: all or subset on a turn or task");
+  }
   const ciRaw = raw.ci ?? "emulated";
   if (ciRaw !== "emulated" && ciRaw !== "live-only") {
     throw new Error(`Invalid ci "${String(ciRaw)}" in ${manifestPath}`);
@@ -186,6 +226,10 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     entry: asNonEmptyString(raw.entry, "entry"),
     baseline: asStringArray(raw.baseline ?? [], "baseline"),
     scenarios,
+    evidence,
+    delegation,
+    routing,
+    tools,
     ci: ciRaw,
     emulate: Array.isArray(raw.emulate) ? raw.emulate.map(String) : ["ai"],
     upstreams,

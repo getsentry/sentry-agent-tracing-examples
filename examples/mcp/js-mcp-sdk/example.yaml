@@ -6,6 +6,8 @@ sentry-project: mcp-js-mcp-sdk
 agents: [order-tracker]
 entry: cli
 baseline: [instrument.mjs]
+evidence: turn
+tools: all
 scenarios:
   call-tools:
     run: pnpm scenario call-tools

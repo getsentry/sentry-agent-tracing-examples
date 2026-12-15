@@ -6,6 +6,8 @@ sentry-project: classifier-js-ai-sdk-decide
 agents: [billing-agent, technical-agent]
 entry: http
 baseline: [instrument.mjs]
+evidence: decision
+routing: { choice: department, gate: { field: forSupport, minimum: 0.5 } }
 scenarios:
   route:
     run: pnpm scenario route

@@ -40,7 +40,7 @@ Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/sh
 | `token-math` | required | On each span: `cache_read.input_tokens` ≤ `input_tokens`, `reasoning.output_tokens` ≤ `output_tokens`, and `total_tokens` = input + output when `total_tokens` is present. These come from the conventions' "part of" notes. |
 | `one-span-per-model-call` | required | No model-call span has another model-call span as an ancestor. This catches two emitters reporting the same call, which counts every token twice. |
 | `agent-usage-adds-up` | advice | If an agent span carries token usage, it equals the sum over the model-call spans below it that belong to the same agent. The conventions allow usage on both levels and tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and Mastra put the sum on the agent span, while Python 3.x does not. |
-| `agents-named` | required | Every agent span has `gen_ai.agent.name`, and the name is listed under `agents` in `example.yaml`. |
+| `agents-named` | required, hosted for jobs | Every agent span has `gen_ai.agent.name`, and the name is listed under `agents` in `example.yaml`. |
 | `agent-name-on-children` | required | Every model-call and tool span with an agent-span ancestor carries that agent's `gen_ai.agent.name`. The docs say "should". |
 | `tools-under-agent` | required | Every tool span has `gen_ai.tool.name` and an agent-span ancestor in the same trace. |
 | `failed-tool-is-error` | required | In the `tool-failure` scenario, the failing tool's span has error status and `error.type`. Per the docs, this fills the Tool Errors widget. |
@@ -53,6 +53,19 @@ Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/sh
 | `logs-delivered` | pending | In `provider-error`, where the app logs the failure, at least one log reaches the receiver. Without it, a log filter (`before_send_log`) passes the privacy checks by sending nothing, and a lost shutdown flush goes unnoticed. |
 | `logs-carry-conversation` | pending | Every log captured during a turn carries the turn's conversation id. Proposed key: attribute `gen_ai.conversation.id`. |
 | `no-deprecated-attributes` | advice | No attribute the conventions mark deprecated is sent without its replacement. |
+
+## Application evidence
+
+The [record format](../../tools/checker/evidence.md) defines when each check applies. Hosted checks must also pass on live runs. A listed SDK gap only requires a hosted pass when its entry says `hosted: required`.
+
+| Id | Level | Passes when |
+| --- | --- | --- |
+| `app-evidence` | required | The scenario completes and supplies one valid record per action. Private actions and provider errors contain only their kind. Missing evidence fails even for an opt-out. |
+| `conversation-text` | required, hosted | For content-enabled turns, each prompt and final answer matches the app in order, on its own trace and conversation. Hosted checks use the Conversations API. |
+| `routing-result` | required, hosted | The first classification for the ticket, interpreted with the example's routing rule, gives the department or refusal the app returned. |
+| `task-runs` | required, hosted | Each job has the expected agent runs and conversation ID when supplied. Worker processes that continue the same trace count towards one shared job. |
+| `observed-tools` | required, hosted | Tool calls observed by the driver have matching names and failure states on the same turn. A full list must also match the call count. |
+| `provider-usage` | required, hosted | When successful provider requests supply usage and model spans are recorded, total input and output tokens match the provider totals. |
 
 ## Privacy checks
 
@@ -135,8 +148,8 @@ Source: [`tools/checker/contracts/rows/rag.yaml`](../../tools/checker/contracts/
 
 | Id | Level | Passes when |
 | --- | --- | --- |
-| `query-embedded` | required | An `embeddings` model-call span for the user's query is in the turn's trace. |
-| `retrieval-traced` | required | A retrieval span is in the trace: preferably a memory span (op `gen_ai.memory.client`, `gen_ai.operation.name = search_memory`, `gen_ai.memory.store.id` set). Otherwise a database span with `db.system.name`. The conventions have no retrieval or vector-database span (decision P6). |
+| `query-embedded` | required, hosted | An `embeddings` model-call span for the user's query is in the turn's trace. |
+| `retrieval-traced` | required, hosted | A retrieval span is in the trace: preferably a memory span (op `gen_ai.memory.client`, `gen_ai.operation.name = search_memory`, `gen_ai.memory.store.id` set). Otherwise a database span with `db.system.name`. The conventions have no retrieval or vector-database span (decision P6). |
 | `retrieval-before-answer` | required | The retrieval span ends before the model call that uses its results starts. |
 
 ### `mcp`: an agent calling its own MCP server

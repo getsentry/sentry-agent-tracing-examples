@@ -1,5 +1,7 @@
 """Starts the app, plays one scenario through POST /chat, and stops the app."""
 
+import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -21,6 +23,10 @@ SCENARIOS = {
     "tool-failure": [(f"chat-refund-{run}", "Please refund order 1029.")],
     "provider-error": [(f"chat-error-{run}", "Find me a hoodie.")],
 }
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def free_port() -> int:
@@ -53,6 +59,15 @@ def main() -> None:
                 print(f"> {message}\n{response.status_code} {response.text}", flush=True)
                 if response.status_code != want:
                     sys.exit(f"Expected HTTP {want}.")
+                if evidence := os.environ.get("CHECKER_EVIDENCE_FILE"):
+                    record = {"kind": "error"} if want == 500 else {
+                        "kind": "turn",
+                        "prompt": sha256(message),
+                        "reply": sha256(response.json()["reply"]),
+                        "id": chat_id,
+                    }
+                    with open(evidence, "a", encoding="utf-8") as file:
+                        file.write(json.dumps(record) + "\n")
     finally:
         server.terminate()
         server.wait(timeout=15)

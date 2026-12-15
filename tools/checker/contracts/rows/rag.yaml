@@ -10,9 +10,11 @@ scenarios:
 conversationBoundary: "as `chat`."
 checks:
   - id: query-embedded
+    hosted: required
     level: required
     passesWhen: "An `embeddings` model-call span for the user's query is in the turn's trace."
   - id: retrieval-traced
+    hosted: required
     level: required
     passesWhen: >-
       A retrieval span is in the trace: preferably a memory span (op `gen_ai.memory.client`,

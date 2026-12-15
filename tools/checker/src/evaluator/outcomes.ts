@@ -1,9 +1,13 @@
+import { isRetrievalSpan } from "./row-checks.ts";
+import { loadContracts } from "../contracts/schema.ts";
+import type { Observation } from "../evidence.ts";
+import { missingParticipants, route, taskGroups, toolsMatch } from "./observations.ts";
 import type { LedgerEntry } from "../ledger/lint.ts";
 import type { ExampleManifest } from "../manifest.ts";
 import type { CapturedSpan } from "../receiver/types.ts";
 import { hasUserRoleMessage } from "./shared-checks.ts";
 import {
-  buildSpanTree, isAgentSpan, isAiSpan, isDecideSpan, isErrorStatus, isModelCallSpan,
+  buildSpanTree, isAgentSpan, isAiSpan, isDecideSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan,
   isToolSpan, nearestAncestor, spanKey,
 } from "./tree.ts";
 import type { CheckResult, HostedOutcome as Outcome, ScenarioEvaluation } from "./types.ts";
@@ -18,7 +22,7 @@ function text(value: unknown) {
 }
 
 // Only the role check survives this boundary. Never copy a hosted message into a report.
-export function storedSpan(row: Record<string, unknown>, source: CapturedSpan) {
+export function storedSpan(row: Record<string, unknown>, source: CapturedSpan, routing?: ExampleManifest["routing"]) {
   return {
     trace_id: String(row.trace),
     span_id: String(row.id),
@@ -35,6 +39,7 @@ export function storedSpan(row: Record<string, unknown>, source: CapturedSpan) {
       "gen_ai.conversation.id": text(row["gen_ai.conversation.id"]),
       "gen_ai.tool.name": text(row["gen_ai.tool.name"]),
       "error.type": text(row["error.type"]),
+      ...(routing && isDecideSpan(source) ? { route: route(row["gen_ai.output.messages"], routing) } : {}),
       hasUser: hasUserRoleMessage(row["gen_ai.input.messages"], "hosted"),
     },
   } satisfies CapturedSpan;
@@ -48,9 +53,11 @@ function count(found: number, total: number, label: string): Outcome {
 }
 
 function measure(
-  evaluation: ScenarioEvaluation, manifest: ExampleManifest, sent: CapturedSpan[], stored: StoredSpans,
+  evaluation: ScenarioEvaluation, manifest: ExampleManifest, sent: CapturedSpan[], stored: StoredSpans, records: Observation[], turnJoinAttribute?: string,
 ): Map<string, Outcome> {
-  const source = buildSpanTree(sent, [], []);
+  const tasks = records.filter(r => r.kind === "task");
+  const decisions = records.filter(r => r.kind === "decision");
+  const source = buildSpanTree(sent, [], [], { turnJoinAttribute });
   const hosted = buildSpanTree([...stored.values()], [], []);
   const lookup = (span: CapturedSpan) => stored.get(spanKey(span.trace_id, span.span_id))!;
   const ai = source.spans.filter(isAiSpan);
@@ -59,20 +66,11 @@ function measure(
   const models = ai.filter(isModelCallSpan);
   const name = (s: CapturedSpan) => text(s.data["gen_ai.agent.name"]) ?? text(s.data["gen_ai.function_id"]);
   const named = (s: CapturedSpan) => manifest.agents.includes(name(s) ?? "");
-  // Every Flue review delegates to both reviewers. All three being named after the lead hides their costs.
-  const missingReviewers = evaluation.cell === "background/js-flue" && [...source.aiTraces.values()].some(spans => {
-    const names = new Set(spans.filter(isAgentSpan).map(s => name(lookup(s))));
-    return manifest.agents.some(agent => !names.has(agent));
-  });
   const caller = (s: CapturedSpan) => nearestAncestor(s, hosted.byKey, isAgentSpan);
   const children = [...models, ...tools].filter(s => nearestAncestor(s, source.byKey, isAgentSpan));
   const results = new Map<string, Outcome>();
-  results.set("agents-named", missingReviewers
-    ? { status: "gap", detail: "Missing distinct names for the lead and both reviewers" }
-    : count(agents.filter(s => named(lookup(s))).length, agents.length, "declared agent names or function IDs"));
-  results.set("agent-name-on-children", missingReviewers
-    ? { status: "gap", detail: "Calls cannot be separated by reviewer" }
-    : count(children.filter(s => {
+  results.set("agents-named", count(agents.filter(s => named(lookup(s))).length, agents.length, "declared agent names or function IDs"));
+  results.set("agent-name-on-children", count(children.filter(s => {
       const child = lookup(s);
       const parent = caller(child);
       const sentParent = nearestAncestor(s, source.byKey, isAgentSpan);
@@ -80,9 +78,42 @@ function measure(
     }).length, children.length, "calls attributed to the parent agent"));
   results.set("tools-under-agent", count(tools.filter(s => {
     const tool = lookup(s);
-    return caller(tool) && tool.data["gen_ai.tool.name"];
+    return caller(tool) && tool.data["gen_ai.tool.name"] &&
+      tool.data["gen_ai.tool.name"] === s.data["gen_ai.tool.name"] && isErrorStatus(tool) === isErrorStatus(s);
   }).length, tools.length, "named tools under agents"));
 
+  if (manifest.tools && records.length) {
+    const ok = toolsMatch(hosted, records, manifest.tools, manifest.delegation === "cross-process");
+    results.set("observed-tools", { status: ok ? "pass" : "gap", detail: ok
+      ? "Stored tools match the app." : "Stored tools differ from the app." });
+  }
+  if (tasks.length) {
+    const groups = taskGroups(source, tasks, manifest.delegation === "cross-process");
+    if (missingParticipants(groups, lookup)) {
+      const gap = { status: "gap", detail: "A participant in the app's job has no distinct agent name." } as const;
+      results.set("agents-named", gap);
+      results.set("agent-name-on-children", gap);
+    }
+    const matching = groups.filter(group => group.tasks.length && group.spans.length &&
+      group.spans.every(s => isAgentSpan(lookup(s)) && group.tasks.every(t =>
+        !t.id || lookup(s).data["gen_ai.conversation.id"] === t.id)));
+    results.set("task-runs", count(matching.length, groups.length, "jobs with the same agent runs and IDs"));
+  }
+  if (decisions.length) {
+    results.set("routing-result", count(decisions.filter((d, i) => {
+      const first = source.turns[i]?.spans.find(isDecideSpan);
+      if (!first) return false;
+      const span = lookup(first);
+      return isDecideSpan(span) && span.data.route === d.choice && (!d.id || span.data["gen_ai.conversation.id"] === d.id);
+    }).length, decisions.length, "routes matching the app"));
+  }
+
+  const embeddings = ai.filter(isEmbeddingsSpan);
+  const retrievals = source.spans.filter(s => source.aiTraces.has(s.trace_id) && isRetrievalSpan(s));
+  results.set("query-embedded", count(embeddings.map(lookup).filter(isEmbeddingsSpan).length,
+    embeddings.length, "embedding calls"));
+  results.set("retrieval-traced", count(retrievals.filter(s => lookup(s).op === s.op).length,
+    retrievals.length, "lookups with the original operation"));
   const failed = tools.filter(isErrorStatus);
   const errors = failed.map(lookup).filter(isErrorStatus);
   const typed = errors.filter(s => s.data["error.type"]);
@@ -98,10 +129,10 @@ function measure(
   }
   results.set("transcript-has-user-message", count([...first.values()].filter(s => lookup(s).data.hasUser).length,
     first.size, "first calls with a stored user role"));
-  const decisions = ai.filter(isDecideSpan);
-  results.set("decision-span", count(decisions.map(lookup).filter(s =>
+  const classifiers = ai.filter(isDecideSpan);
+  results.set("decision-span", count(classifiers.map(lookup).filter(s =>
     s.op === "gen_ai.decide" && s.data["gen_ai.operation.name"] === "decide"
-  ).length, decisions.length, "classifications under gen_ai.decide"));
+  ).length, classifiers.length, "classifications under gen_ai.decide"));
   const modelCount = models.map(lookup).filter(isModelCallSpan).length;
   results.set("one-span-per-model-call", {
     status: modelCount === evaluation.recordedModelCalls ? "pass" : "gap",
@@ -119,23 +150,14 @@ function measure(
   return results;
 }
 
-// These SDK omissions are filled in by hosted Sentry. Losing that behavior is a regression.
-const protectedOutcomes = new Map([
-  ["chat/js-ai-sdk", ["agents-named"]],
-  ["channel-bot/js-eve", ["agents-named"]],
-  ["rag/python-langchain", ["agent-name-on-children"]],
-  ["multi-agent/js-mastra", ["agent-name-on-children", "transcript-has-user-message"]],
-  ["mcp/python-fastmcp", ["transcript-has-user-message"]],
-  ["multi-agent/python-openai-agents", ["transcript-has-user-message"]],
-  ["chat/python-pydantic-ai", ["transcript-has-user-message"]],
-  ["classifier/python-typesafe", ["transcript-has-user-message"]],
-]);
-
 export function attachOutcomes(
   evaluation: ScenarioEvaluation, manifest: ExampleManifest, sent: CapturedSpan[],
-  ledger: LedgerEntry[], stored?: StoredSpans,
+  ledger: LedgerEntry[], stored?: StoredSpans, records: Observation[] = [],
 ) {
-  const measured = stored ? measure(evaluation, manifest, sent, stored) : undefined;
+  const contracts = loadContracts();
+  const row = contracts.rowsById.get(manifest.row);
+  const rules = [...contracts.shared.checks, ...contracts.shared.observations, ...(row?.checks ?? [])];
+  const measured = stored ? measure(evaluation, manifest, sent, stored, records, row?.turnJoinAttribute) : undefined;
   for (const check of evaluation.checks) {
     const entries = ledger.filter(e => e.checks.includes(check.id));
     check.app = entries.filter(e => e.status === "app-choice").map(e => e.id);
@@ -145,10 +167,14 @@ export function attachOutcomes(
       continue;
     }
     if (check.status === "skipped") continue;
-    const result = measured?.get(check.id);
+    const result = check.hosted ?? measured?.get(check.id);
     if (result) {
       check.hosted = result;
-      if (result.status !== "pass" && protectedOutcomes.get(evaluation.cell)?.includes(check.id)) {
+      const policy = rules.find(rule => rule.id === check.id)?.hosted;
+      const required = check.expectedFailure
+        ? manifest.expectedFailures.some(f => f.check === check.id && f.hosted === "required")
+        : policy === "required" || (policy === "required-for-tasks" && manifest.evidence === "task");
+      if (result.status !== "pass" && required) {
         evaluation.unexpectedFailures.push("hosted/" + check.id);
         evaluation.passed = false;
       }
