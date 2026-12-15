@@ -136,7 +136,7 @@ jobs:
           if (fs.existsSync(summaryPath)) {
             const summary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
             passed = summary.passed;
-            unexpectedPasses = [...new Set(summary.scenarios.flatMap((s) => s.unexpectedPasses || []))];
+            unexpectedPasses = summary.recoveredChecks ?? [];
           }
           fs.mkdirSync("/tmp/latest-notices", { recursive: true });
           const outPath = path.join("/tmp/latest-notices", `notice-${process.env.JOB_INDEX}.json`);
@@ -231,7 +231,7 @@ jobs:
             if (!raw.passed) reasons.push("contract or build check failed against latest dependencies");
             if (unexpectedPasses.length > 0) {
               reasons.push(
-                `expected failure(s) now pass (${unexpectedPasses.join(", ")}) — workaround/expected-failure may be removable`,
+                `expected failure(s) now pass (${unexpectedPasses.join(", ")}) — verify the released SDK without workarounds`,
               );
             }
             const body = `Cell \`${raw.cellId}\`: ${reasons.join("; ")}.\n\nRun: ${process.env.RUN_URL}`;

@@ -4,12 +4,21 @@ import type { SpanTree } from "./tree.ts";
 
 export type CheckOutcomeStatus = "pass" | "fail" | "skipped" | "inconclusive";
 
+export interface HostedOutcome {
+  status: "pass" | "gap" | "inconclusive";
+  detail: string;
+}
+
 export interface CheckResult {
   id: string;
   level: "required" | "pending" | "advice";
   status: CheckOutcomeStatus;
   expectedFailure: boolean;
   ledgerId?: string;
+  app?: string[];
+  workarounds?: string[];
+  hosted?: HostedOutcome;
+  hostedOnly?: boolean;
   detail: string;
   spanIds: string[];
   /** On a fail: the attributes or signals the check found missing, for `missing:` on expected-failures. */

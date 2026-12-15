@@ -74,11 +74,14 @@ test("end-to-end checkCell runs examples/chat/js-ai-sdk in isolated runsDir and 
     assert.equal(byId.get("request-openrouter-data-collection-deny")?.status, "pass");
     assert.equal(byId.get("turn-is-one-trace")?.status, "pass");
 
+    assert.equal(byId.get("agents-named")?.hosted, undefined);
+    assert.deepEqual(byId.get("agents-named")?.app, ["function-id"]);
     if (scenarioName === "tool-failure") {
       assert.equal(byId.get("errors-in-turn-trace")?.status, "pass");
     }
     if (scenarioName === "provider-error") {
       assert.equal(byId.get("provider-error-is-issue")?.status, "pass");
+      assert.deepEqual(byId.get("provider-error-is-issue")?.workarounds, ["streamtext-on-error"]);
       assert.equal(byId.get("errors-in-turn-trace")?.status, "pass");
     }
     if (scenarioName === "zdr-tenant") {

@@ -7,7 +7,7 @@ import YAML from "yaml";
 import { runLedgerLint } from "../src/ledger/lint.ts";
 import { parseManualMarkers } from "../src/ledger/markers.ts";
 import { scanFileSentryPatterns } from "../src/ledger/patterns.ts";
-import { runLedgerWatch } from "../src/ledger/watch.ts";
+import { buildUpstreamReport, runLedgerWatch } from "../src/ledger/watch.ts";
 
 test("ledger marker and pattern scanners handle block comments, inner trailing markers, multiline withSentryConfig, and Laravel env rates", () => {
   const markedCode = [
@@ -204,142 +204,124 @@ test("ledger marker and pattern scanners handle block comments, inner trailing m
   assert.equal(phpBaselineNonInitHits[0].pattern, "Sentry PHP call outside baseline init");
 });
 
-test("runLedgerWatch updates worked-around entries cleanly for ledger lint, skips visible entries, and fails on lookup errors", () => {
-  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-watch-test-"));
+function writeDemoRepo(tmpRepo: string): string {
+  const cellDir = path.join(tmpRepo, "examples", "chat", "demo");
+  fs.mkdirSync(cellDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(cellDir, "example.yaml"),
+    [
+      "row: chat",
+      "column: js",
+      "framework: ai-sdk",
+      'sdk: "@sentry/nextjs"',
+      "entry: http",
+      "expected-failures:",
+      "  - check: agents-named",
+      "    ledger: visible-gap",
+      "scenarios:",
+      "  one:",
+      '    run: "true"',
+      "    turns: 1",
+    ].join("\n") + "\n",
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(cellDir, "app.ts"),
+    ["export class Tracker {", "  #client = Sentry.getClient(); // sentry-manual: pr-merged", "}"].join("\n") + "\n",
+    "utf8",
+  );
+  const entry = (id: string, status: string, tracking?: string) => ({
+    id,
+    what: id,
+    why: "test",
+    class: "sdk",
+    owner: "sentry-javascript",
+    ...(tracking ? { tracking } : {}),
+    status,
+    checks: ["agents-named"],
+    since: "2026-12-07",
+  });
+  fs.writeFileSync(
+    path.join(cellDir, "sentry-manual.yaml"),
+    YAML.stringify([
+      entry("pr-merged", "worked-around", "https://github.com/getsentry/sentry-javascript/pull/101"),
+      entry("visible-gap", "visible", "https://github.com/getsentry/sentry-javascript/pull/102"),
+      entry("wip-todo-gap", "todo"),
+    ]),
+    "utf8",
+  );
+  return cellDir;
+}
+
+test("ledger lint accepts the demo cell, warns on todo entries, and fails on an unknown marker", () => {
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-lint-test-"));
   try {
-    const cellDir = path.join(tmpRepo, "examples", "chat", "demo");
-    fs.mkdirSync(cellDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(cellDir, "example.yaml"),
-      [
-        "row: chat",
-        "column: js",
-        "framework: ai-sdk",
-        'sdk: "@sentry/nextjs"',
-        "entry: http",
-        "expected-failures:",
-        "  - check: agents-named",
-        "    ledger: visible-gap",
-        "scenarios:",
-        "  one:",
-        '    run: "true"',
-        "    turns: 1",
-      ].join("\n") + "\n",
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(cellDir, "app.ts"),
-      [
-        "export class Tracker {",
-        "  #client = Sentry.getClient(); // sentry-manual: pr-unmerged",
-        "  run() { Sentry.setTag('a', 'b'); } // sentry-manual: pr-merged",
-        "}",
-      ].join("\n") + "\n",
-      "utf8",
-    );
-    const ledgerPath = path.join(cellDir, "sentry-manual.yaml");
-    fs.writeFileSync(
-      ledgerPath,
-      YAML.stringify([
-        {
-          id: "pr-unmerged",
-          what: "closed PR not merged",
-          why: "test",
-          class: "sdk",
-          owner: "sentry-javascript",
-          tracking: "https://github.com/getsentry/sentry-javascript/pull/100",
-          status: "worked-around",
-          checks: ["agents-named"],
-          since: "2026-12-07",
-        },
-        {
-          id: "pr-merged",
-          what: "merged PR",
-          why: "test",
-          class: "sdk",
-          owner: "sentry-javascript",
-          tracking: "https://github.com/getsentry/sentry-javascript/pull/101",
-          status: "worked-around",
-          checks: ["agents-named"],
-          since: "2026-12-07",
-        },
-        {
-          id: "visible-gap",
-          what: "visible gap stays visible",
-          why: "test",
-          class: "sdk",
-          owner: "sentry-javascript",
-          tracking: "https://github.com/getsentry/sentry-javascript/issues/102",
-          status: "visible",
-          checks: ["agents-named"],
-          since: "2026-12-07",
-        },
-        {
-          id: "wip-todo-gap",
-          what: "in-progress todo entry without markers",
-          why: "test",
-          class: "sdk",
-          owner: "sentry-javascript",
-          status: "todo",
-          checks: ["agents-named"],
-          since: "2026-12-07",
-        },
-      ]),
-      "utf8",
-    );
+    const cellDir = writeDemoRepo(tmpRepo);
+    const lint = runLedgerLint({ repoRoot: tmpRepo });
+    assert.equal(lint.ok, true);
+    assert.equal(lint.results[0].warnings.some((w) => w.includes("wip-todo-gap")), true);
 
-    const changes = runLedgerWatch({
-      repoRoot: tmpRepo,
-      queryItem: (ref) => ({
-        ok: true,
-        state: "closed",
-        merged: ref.number === "101",
-      }),
-    });
-    assert.equal(changes.length, 2);
-    assert.equal(changes[0].newStatus, "declined");
-    assert.equal(changes[1].newStatus, "fixed-upstream");
-    const afterLint = runLedgerLint({ repoRoot: tmpRepo });
-    assert.equal(afterLint.ok, true);
-    assert.equal(
-      afterLint.results[0].warnings.some((w) => w.includes("wip-todo-gap")),
-      true,
-    );
-
-    // Standalone marker with zero covered lines naming an unknown id must fail lint Rule 2.
     fs.appendFileSync(path.join(cellDir, "app.ts"), "// sentry-manual: unknown-empty\n", "utf8");
     const badMarkerLint = runLedgerLint({ repoRoot: tmpRepo });
     assert.equal(badMarkerLint.ok, false);
-    assert.equal(
-      badMarkerLint.results[0].errors.some((e) => e.includes("unknown-empty")),
-      true,
-    );
+    assert.equal(badMarkerLint.results[0].errors.some((e) => e.includes("unknown-empty")), true);
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+  }
+});
 
+test("upstream watch reports each fix once by release ancestry, gives retest steps, and never edits ledgers", async () => {
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-watch-test-"));
+  try {
+    const cellDir = writeDemoRepo(tmpRepo);
+    fs.mkdirSync(path.join(tmpRepo, "tools", "checker", "ledger"), { recursive: true });
     fs.writeFileSync(
-      ledgerPath,
+      path.join(tmpRepo, "tools", "checker", "ledger", "upstream.yaml"),
       YAML.stringify([
-        {
-          id: "err-item",
-          what: "lookup fails",
-          why: "test",
-          class: "sdk",
-          owner: "sentry-javascript",
-          tracking: "https://github.com/getsentry/sentry-javascript/issues/202",
-          status: "worked-around",
-          checks: ["agents-named"],
-          since: "2026-12-07",
-        },
+        { tracking: "https://github.com/getsentry/sentry-javascript/pull/101", what: "same fix", retest: "Run the upstream test at {tag}." },
+        { tracking: "https://github.com/getsentry/sentry-javascript/pull/103", what: "open fix", retest: "n/a" },
+        { tracking: "https://github.com/getsentry/sentry-python/issues/202", what: "unreadable", retest: "n/a" },
       ]),
       "utf8",
     );
-    assert.throws(
-      () =>
-        runLedgerWatch({
-          repoRoot: tmpRepo,
-          queryItem: () => ({ ok: false, error: "HTTP 500" }),
-        }),
-      /upstream-watch failed to check 1 tracking item/,
-    );
+    const ledgerBefore = fs.readFileSync(path.join(cellDir, "sentry-manual.yaml"), "utf8");
+    const js = "repos/getsentry/sentry-javascript";
+    const responses: Record<string, unknown> = {
+      [`${js}/pulls/101`]: { title: "Fix A", state: "closed", merged: true, merge_commit_sha: "m101", head: { sha: "h101" } },
+      [`${js}/pulls/102`]: { title: "Fix B", state: "closed", merged: true, merge_commit_sha: "m102", head: { sha: "h102" } },
+      [`${js}/pulls/103`]: { title: "Fix C", state: "open", merged: false, merge_commit_sha: null, head: { sha: "h103" } },
+      [`${js}/releases?per_page=50`]: [
+        { tag_name: "9.47.0", draft: false, prerelease: false },
+        { tag_name: "10.5.0-beta.1", draft: false, prerelease: true },
+        { tag_name: "10.4.0", draft: false, prerelease: false },
+      ],
+      [`${js}/compare/m101...10.4.0?per_page=1`]: { status: "ahead" },
+      [`${js}/compare/m102...10.4.0?per_page=1`]: { status: "behind" },
+    };
+    const github = async (apiPath: string) => {
+      if (!(apiPath in responses)) throw new Error(`fetch failed for ${apiPath}`);
+      return responses[apiPath];
+    };
+
+    const report = await buildUpstreamReport({ repoRoot: tmpRepo, github });
+    const byNumber = new Map(report.fixes.map((f) => [f.ref.number, f]));
+    assert.deepEqual([...byNumber.keys()].sort(), ["101", "102", "103", "202"]);
+
+    const released = byNumber.get("101");
+    assert.equal(released?.state, "released-needs-verification");
+    assert.equal(released?.latestStable, "10.4.0");
+    assert.match(released?.retest?.[0] ?? "", /pnpm --dir examples\/chat\/demo add @sentry\/nextjs@10\.4\.0/);
+    assert.match(released?.retest?.[0] ?? "", /sentry-manual: pr-merged/);
+    assert.equal(released?.retest?.[1], "Run the upstream test at 10.4.0.");
+
+    assert.equal(byNumber.get("102")?.state, "merged-awaiting-release");
+    assert.equal(byNumber.get("102")?.retest, undefined);
+    assert.equal(byNumber.get("103")?.state, "open");
+    assert.equal(byNumber.get("202")?.state, "lookup-failed");
+    assert.equal(report.failures.length, 1);
+
+    await assert.rejects(runLedgerWatch({ repoRoot: tmpRepo, github }), /could not read 1 item/);
+    assert.equal(fs.readFileSync(path.join(cellDir, "sentry-manual.yaml"), "utf8"), ledgerBefore);
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }

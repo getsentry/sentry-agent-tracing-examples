@@ -5,10 +5,12 @@ import path from "node:path";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
 import { startPgvector } from "./pgvector.ts";
+import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, storedSpan, type StoredSpans } from "./evaluator/outcomes.ts";
+import { loadSentryManualYaml } from "./ledger/lint.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
-import { isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan } from "./evaluator/tree.ts";
+import { isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan, spanKey } from "./evaluator/tree.ts";
 import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
@@ -43,6 +45,7 @@ export interface CellRunSummary {
   totalCostUsd: number;
   blocked: boolean;
   scenarios: ScenarioEvaluation[];
+  recoveredChecks: string[];
 }
 
 function runShellCommand(
@@ -78,8 +81,8 @@ function runShellCommand(
 }
 
 function formatResultsTable(evalResult: ScenarioEvaluation): string {
-  const header = `| Check | Level | Result | Spans / Detail |`;
-  const sep = `| --- | --- | --- | --- |`;
+  const header = `| Check | Level | Result | Hosted Sentry | Application code | Spans / Detail |`;
+  const sep = `| --- | --- | --- | --- | --- | --- |`;
   const rows = evalResult.checks.map((c) => {
     const statusLabel = c.expectedFailure
       ? c.status === "fail"
@@ -90,7 +93,9 @@ function formatResultsTable(evalResult: ScenarioEvaluation): string {
       : c.status;
     const spansPart =
       c.spanIds.length > 0 ? `[${c.spanIds.slice(0, 4).join(",")}${c.spanIds.length > 4 ? ",..." : ""}] ` : "";
-    return `| ${c.id} | ${c.level} | ${statusLabel} | ${spansPart}${c.detail} |`;
+    if (c.hostedOnly) return `| ${c.id} | ${c.level} | — | ${statusLabel} | ${applicationCode(c)} | ${c.detail} |`;
+    const hosted = c.hosted ? `${c.hosted.status} (${c.hosted.detail})` : "Not checked";
+    return `| ${c.id} | ${c.level} | ${statusLabel} | ${hosted} | ${applicationCode(c)} | ${spansPart}${c.detail} |`;
   });
   return [header, sep, ...rows].join("\n");
 }
@@ -342,8 +347,8 @@ export async function verifyLiveTracesInSentry(
     spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }>;
     events?: Array<{ event_id?: string; trace_id?: string }>;
   },
-  options: { apiBaseUrl?: string; retryDelayMs?: number; attempts?: number } = {},
-): Promise<{ ok: boolean; detail: string; parts: LiveReadbackPart[] }> {
+  options: { apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean } = {},
+): Promise<{ ok: boolean; detail: string; parts: LiveReadbackPart[]; stored?: StoredSpans }> {
   const token = process.env.SENTRY_AUTH_TOKEN;
   if (!token) {
     const detail = "Missing SENTRY_AUTH_TOKEN, so the checker can't confirm Sentry kept the forwarded spans.";
@@ -356,7 +361,7 @@ export async function verifyLiveTracesInSentry(
     return { ok: false, detail: "No AI traces captured to read back from Sentry.", parts: [] };
   }
   const expectedSpans = new Map<string, Span>();
-  for (const s of spans) if (aiTraces.has(s.trace_id)) expectedSpans.set(s.span_id, s);
+  for (const s of spans) if (aiTraces.has(s.trace_id)) expectedSpans.set(spanKey(s.trace_id, s.span_id), s);
   const modelCalls = new Map<string, Span>();
   for (const s of spans) if (isModelCallSpan(s)) modelCalls.set(s.span_id, s);
   // conversation-on-ai-spans requires the id on AI spans only, so ids on other spans aren't expected.
@@ -404,15 +409,19 @@ export async function verifyLiveTracesInSentry(
     }
   }
 
+  const stored: StoredSpans = new Map();
   const readers: Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>> = {
     spans: async () => {
-      const stored = new Map<string, string>();
+      stored.clear();
+      const fields = options.checkTranscript ? [...outcomeFields, "gen_ai.input.messages"] : outcomeFields;
       for (const search of spanQueries(expectedSpans.values())) {
-        for (const r of await query("spans", ["id", "trace"], search)) {
-          stored.set(String(r.id), String(r.trace ?? ""));
+        for (const row of await query("spans", fields, search)) {
+          const key = spanKey(String(row.trace), String(row.id));
+          const source = expectedSpans.get(key);
+          if (source) stored.set(key, storedSpan(row, source));
         }
       }
-      const missing = [...expectedSpans].filter(([id, span]) => stored.get(id) !== span.trace_id).map(([id]) => id);
+      const missing = [...expectedSpans].filter(([key]) => !stored.has(key)).map(([, s]) => s.span_id);
       return missing.length === 0
         ? { part: "spans", ok: true, detail: `all ${expectedSpans.size} captured span(s) of ${aiTraces.size} AI trace(s)` }
         : {
@@ -515,7 +524,7 @@ export async function verifyLiveTracesInSentry(
     failed.length === 0
       ? `Sentry stored ${parts.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`
       : `Sentry readback failed: ${failed.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`;
-  return { ok: failed.length === 0, detail, parts };
+  return { ok: failed.length === 0, detail, parts, stored: results.get("spans")?.ok ? stored : undefined };
 }
 
 export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
@@ -594,6 +603,7 @@ export async function checkCell(
   }
 
   const manifest = loadExampleManifest(cellDir);
+  const ledger = fs.existsSync(path.join(cellDir, "sentry-manual.yaml")) ? loadSentryManualYaml(cellDir) : [];
   if (options.mode === "emulated" && manifest.ci === "live-only") {
     throw new Error(`${cellRel} is marked ci: live-only and cannot run in emulated mode.`);
   }
@@ -861,8 +871,12 @@ export async function checkCell(
       const sendsNothing = manifest.privacy.some(
         (p) => p.pattern === "drop-opted-out" && p.off === scenario.name,
       );
+      let stored: StoredSpans | undefined;
       if (options.mode === "live" && liveDsnRaw && evaluation.didHappen && !sendsNothing) {
-        const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture);
+        const readback = await verifyLiveTracesInSentry(liveDsnRaw, capture, {
+          checkTranscript: evaluation.checks.some(c => c.id === "transcript-has-user-message" && c.status !== "skipped"),
+        });
+        stored = readback.stored;
         evaluation.checks.push({
           id: "live-sentry-readback",
           level: "required",
@@ -877,6 +891,7 @@ export async function checkCell(
         }
       }
 
+      attachOutcomes(evaluation, manifest, capture.spans, ledger, stored);
       fs.writeFileSync(resultsPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8");
       evaluations.push(evaluation);
 
@@ -887,11 +902,6 @@ export async function checkCell(
       }
 
       console.log(formatResultsTable(evaluation));
-      if (evaluation.unexpectedPasses.length > 0) {
-        console.log(
-          `NOTICE: expected-failure check(s) now PASS (${evaluation.unexpectedPasses.join(", ")}) — consider removing the workaround/expected-failure.`,
-        );
-      }
 
       if (!evaluation.didHappen || !evaluation.passed) {
         console.log("Re-running doctor (run) after failure/inconclusive:");
@@ -940,6 +950,7 @@ export async function checkCell(
     totalCostUsd: Number(totalCostUsd.toFixed(6)),
     blocked: anyBlocked,
     scenarios: evaluations,
+    recoveredChecks: options.scenario || options.mode === "live" ? [] : recoveredChecks(evaluations),
   };
 
   const summaryPath = path.join(options.runsDir ?? path.join(repoRoot, "runs"), cellRel, "summary.json");

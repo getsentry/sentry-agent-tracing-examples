@@ -44,7 +44,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Gaps
 
-- **`user_info: False` drops the app's own user from spans** (`user-on-spans`, worked around). [Draft issue](../../../docs/system/drafts/python-user-info-drops-set-user.md).
+- **Explicit user IDs can still reach events.** With `user_info: False`, Python SDK 3.1.0 omitted the ID from spans, logs and metrics but retained it on a message event. The app hashes IDs before calling `set_user`, drops opted-out events and logs, and sets the hash on allowed spans (`user-on-spans`). [SDK discussion](https://github.com/getsentry/sentry-python/discussions/8526).
 - **No `gen_ai.input.messages`** (`no-input-messages`, visible). [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
 - **No `error.type` on a failed tool** (`no-tool-error-type`, visible). [Draft issue](../../../docs/system/drafts/python-tool-error-type.md).
 

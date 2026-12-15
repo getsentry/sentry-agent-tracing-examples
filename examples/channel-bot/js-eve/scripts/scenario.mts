@@ -319,6 +319,13 @@ async function say(
   text: string,
   threadTs?: string,
 ): Promise<{ ts: string; threadTs: string; reply: string }> {
+  // Slack shows the reply before Eve finishes the turn. An immediate follow-up
+  // can resume that workflow and put both messages in the same trace.
+  if (threadTs && emulated) {
+    await expectCaptured("completed first Eve turn", ({ spans }) =>
+      spans.find((s) => s.op === "http.server" && s.data["url.path"] === "/.well-known/workflow/v1/flow"),
+    );
+  }
   const posted = await slack<{ ts: string }>("chat.postMessage", relay ? botToken : userToken, {
     channel,
     text: relay ? `${RELAY_LABEL} <@${actingUserId}>: ${text}` : text,
@@ -344,6 +351,7 @@ async function say(
 }
 
 interface CapturedSpan {
+  op: string;
   description?: string;
   data: Record<string, unknown>;
 }

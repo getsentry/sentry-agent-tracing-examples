@@ -1,6 +1,6 @@
 # Flue reports TypeError on the event but omits it from the tool span
 
-> **Evidence** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
+> Evidence for the [tool error discussion](https://github.com/getsentry/sentry-javascript/discussions/27457).
 > Attach this to the tool error discussion only if the SDK team needs a JavaScript case.
 
 ---

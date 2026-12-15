@@ -1,10 +1,10 @@
 # OpenAI embedding calls inside a LangChain tool lose the agent name
 
-> **Proposal** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python). Keep as a draft.
+> **Drop.** A hosted filter for `bike-support` returned all six sampled embeddings and their costs. No report needed.
 
 Should an embedding span inherit the agent name from the active tool span?
 
-With sentry-sdk 3.1.0 and LangChain 1.7.0, the agent, tool and both chat spans say `bike-support`. Neither child embedding span has `gen_ai.agent.name`. Filtering by agent omits the retrieval cost.
+With sentry-sdk 3.1.0 and LangChain 1.7.0, the agent, tool and both chat spans say `bike-support`. Neither child embedding span has `gen_ai.agent.name`. This omission is visible in the outgoing envelopes. Hosted Sentry supplies the caller.
 
 <details>
 <summary>Reproduce with Sentry Local</summary>

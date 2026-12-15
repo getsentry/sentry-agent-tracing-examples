@@ -1,6 +1,6 @@
 # Should failed AI tool spans include the exception type?
 
-> **Proposal** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python).
+> [Discussed across SDKs](https://github.com/getsentry/sentry-javascript/discussions/27457).
 > One conventions discussion covers Python, Flue and the Vercel AI SDK. Keep the JavaScript cases as evidence.
 
 ---

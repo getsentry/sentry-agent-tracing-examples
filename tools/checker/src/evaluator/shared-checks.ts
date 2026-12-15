@@ -51,7 +51,7 @@ function parseJsonMaybe(val: unknown): unknown {
   }
 }
 
-function hasUserRoleMessage(raw: unknown): boolean {
+export function hasUserRoleMessage(raw: unknown): boolean {
   const parsed = parseJsonMaybe(raw);
   if (!Array.isArray(parsed)) return false;
   return parsed.some(

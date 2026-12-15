@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { spanKey } from "../src/evaluator/tree.ts";
 import { verifyLiveTracesInSentry } from "../src/runner.ts";
 import { checkerFixturesDir } from "./fixture-loader.ts";
 
@@ -60,9 +61,15 @@ test("a live trace that becomes searchable after six minutes still passes withou
 });
 
 test("live readback finds all three traces and still fails on a missing provider or span", async () => {
-  const passed = await replay(loadRecording());
+  const recording = loadRecording();
+  const passed = await replay(recording);
   assert.equal(passed.ok, true, passed.detail);
   assert.match(passed.detail, /all 142 captured span\(s\) of 3 AI trace\(s\)/);
+
+  const agent = recording.capture.spans.find((s) => s.op === "gen_ai.invoke_agent")!;
+  const stored = passed.stored?.get(spanKey(agent.trace_id, agent.span_id));
+  assert.equal(stored?.data["gen_ai.function_id"], "shopping-assistant");
+  assert.equal(stored?.data["gen_ai.agent.name"], undefined);
 
   const noProvider = loadRecording();
   const modelRow = noProvider.responses.flatMap((r) => r.data).find((row) => "gen_ai.provider.name" in row)!;

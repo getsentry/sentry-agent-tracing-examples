@@ -1288,7 +1288,11 @@
     {
      "id": "b4d537197e36502c",
      "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "81838039386dd80d",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.generate_content"
     },
     {
      "id": "83020e505bc4aa39",
@@ -1765,7 +1769,11 @@
     {
      "id": "81838039386dd80d",
      "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "9c358dde391a1616",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": "shopping-assistant",
+     "span.op": "gen_ai.invoke_agent"
     },
     {
      "id": "b804cee625bcc47d",
@@ -1790,7 +1798,11 @@
     {
      "id": "9e1f519eee27f1bc",
      "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "81838039386dd80d",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.generate_content"
     },
     {
      "id": "9fe74c5c8787496b",
@@ -1810,7 +1822,11 @@
     {
      "id": "ab2c7a0bea74d559",
      "trace": "05aeea5a8f1449e88c4c7463e6ad53e2",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "81838039386dd80d",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.execute_tool"
     },
     {
      "id": "af92a9458824764f",
@@ -1881,12 +1897,20 @@
     {
      "id": "bee7038c80968bb6",
      "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "bfaf07f3239131bb",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.generate_content"
     },
     {
      "id": "bfaf07f3239131bb",
      "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "80221692db9ef8e0",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": "shopping-assistant",
+     "span.op": "gen_ai.invoke_agent"
     },
     {
      "id": "8b4c66026b354028",
@@ -1896,7 +1920,11 @@
     {
      "id": "8fc637ac9a450c84",
      "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "bfaf07f3239131bb",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.generate_content"
     },
     {
      "id": "9432cc06d2d0b283",
@@ -1906,7 +1934,11 @@
     {
      "id": "b2516b7ad513fbe5",
      "trace": "b00192d49b2e4007913dac16b0aec6e3",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "bfaf07f3239131bb",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.execute_tool"
     }
    ]
   },
@@ -1927,12 +1959,20 @@
     {
      "id": "8d279a8f0514f250",
      "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "b71d277d9cfd4376",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": "shopping-assistant",
+     "span.op": "gen_ai.invoke_agent"
     },
     {
      "id": "9280308bd0ab0013",
      "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "8d279a8f0514f250",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.generate_content"
     },
     {
      "id": "94eacd76b5a1eb70",
@@ -1972,12 +2012,20 @@
     {
      "id": "aaf5b1b59488764f",
      "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "8d279a8f0514f250",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.execute_tool"
     },
     {
      "id": "ad8b41851812cee1",
      "trace": "a440a8e2e7104377b4bfebc987782c8c",
-     "project.name": "storefront-commerce"
+     "project.name": "storefront-commerce",
+     "parent_span": "8d279a8f0514f250",
+     "gen_ai.agent.name": null,
+     "gen_ai.function_id": null,
+     "span.op": "gen_ai.generate_content"
     },
     {
      "id": "bdd6255b9004060c",

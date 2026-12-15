@@ -97,7 +97,7 @@ async function main(): Promise<void> {
         const repOk = runLedgerReport({ check });
         if (!repOk) process.exit(1);
       } else if (sub === "watch") {
-        runLedgerWatch();
+        await runLedgerWatch();
       } else {
         throw new Error(`Unknown ledger subcommand "${sub}"`);
       }

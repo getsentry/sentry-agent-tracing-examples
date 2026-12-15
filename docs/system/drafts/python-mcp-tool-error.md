@@ -1,6 +1,6 @@
 # MCP server marks failed tool results as successful
 
-> **Draft** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python)
+> [Already reported in sentry-python#7890](https://github.com/getsentry/sentry-python/issues/7890). Keep this reproduction with the existing report.
 
 ---
 

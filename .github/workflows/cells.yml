@@ -305,9 +305,21 @@ jobs:
               `| \`${s.scenario}\` | ${s.passed} | ${s.unexpectedFailures.join(", ") || "—"} | ${s.unexpectedPasses.join(", ") || "—"} | ${s.inconclusiveChecks.join(", ") || "—"} |`,
             );
           }
-          const allUnexpectedPasses = summary.scenarios.flatMap((s) => s.unexpectedPasses);
+          const rows = summary.scenarios.flatMap(s => s.checks
+            .filter(c => c.status !== "skipped" && (c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length))
+            .map(c => {
+              const code = [...(c.workarounds ?? []).map(id => "Workaround " + id), ...(c.app ?? []).map(id => "App choice " + id)];
+              const hosted = c.hostedOnly ? c.status : c.hosted ? c.hosted.status + " (" + c.hosted.detail + ")" : "Not checked";
+              const sdk = c.hostedOnly ? "—" : c.expectedFailure && c.status === "fail" ? "Expected omission" : c.status;
+              return `| ${s.scenario} | ${c.id} | ${sdk} | ${hosted} | ${code.join(", ") || "No extra code listed"} |`;
+            }));
+          if (rows.length) {
+            lines.push("", "### Evidence", "", "| Scenario | Check | SDK with app code | Hosted Sentry | Application code |",
+              "| --- | --- | --- | --- | --- |", ...rows);
+          }
+          const allUnexpectedPasses = summary.recoveredChecks;
           if (allUnexpectedPasses.length > 0) {
-            lines.push("", `> **Notice:** expected-failure check(s) now pass (${[...new Set(allUnexpectedPasses)].join(", ")}). Remove the workaround and expected-failure entry.`);
+            lines.push("", `> **Notice:** expected-failure check(s) now pass (${[...new Set(allUnexpectedPasses)].join(", ")}). Retest the released SDK without the workaround before removing any entry.`);
           }
           fs.appendFileSync(stepSummary, lines.join("\n") + "\n\n");
           EOF
