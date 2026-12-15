@@ -48,6 +48,7 @@ const event = {
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const bundle = await build({
   logLevel: "error",
+  define: { WITH_EXTENSIONS: JSON.stringify(scenario === "ticket-restart") },
   ssr: { noExternal: true, target: "webworker", resolve: { conditions: ["workerd", "worker", "browser", "module"] } },
   build: {
     ssr: "scenarios/worker.ts", write: false, target: "esnext",
@@ -63,6 +64,7 @@ const interrupted = Promise.withResolvers<void>();
 const release = Promise.withResolvers<void>();
 const restarted = Promise.withResolvers<void>();
 let blocked = false;
+let flagRead = false;
 function start() {
   return new Miniflare(convertV4MiniflareOptions({
     unsafeHandleRuntimeRestart: () => restarted.resolve(),
@@ -88,6 +90,10 @@ function start() {
       if (url.origin === github && url.pathname.endsWith("/installation")) return Response.json({ id: 2 });
       if (url.origin === github && url.pathname.endsWith("/access_tokens")) {
         return Response.json({ token: "ghp_factory", expires_at: "2030-01-01" });
+      }
+      if (scenario === "ticket-restart" && !flagRead && url.origin === models) {
+        const { messages } = await request.clone().json() as { messages: { role: string; content: string }[] };
+        flagRead = messages.some((message) => message.role === "tool" && message.content === "enabled");
       }
       if (scenario === "ticket-restart" && !blocked && url.origin === models && sandbox.pushes.length === 1 &&
           (await request.clone().json() as { model: string }).model.includes("sonnet")) {
@@ -212,6 +218,7 @@ async function scenarioRun() {
   const fixes = runs.filter((run) => run.role === "fixer");
   assert.deepEqual(fixes.map((run) => run.commit), sandbox.pushes);
   if (interruptedId) {
+    assert(flagRead, "the fixer did not read the pagination flag through pi");
     assert.equal(sandbox.pushes.length, 2);
     assert.equal(fixes[1]!.id, interruptedId);
     assert.equal(fixes[1]!.startCommit, fixes[0]!.commit);

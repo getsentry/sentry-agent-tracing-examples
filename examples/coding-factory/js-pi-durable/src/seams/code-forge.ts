@@ -1,5 +1,4 @@
-// Where the code lives and changes are reviewed (PRD 8, `defineForge`). GitHub is the only
-// forge today (src/runtime/github-forge.ts).
+// Where the code lives and changes are reviewed (PRD 8, `defineForge`). GitHub is built in (src/runtime/github-forge.ts).
 import type { DeliveryId, PullRequestStatus } from "../core/factory-types.ts";
 
 /** Verified pull request or CI webhook decoded by a CodeForge implementation. */
@@ -52,12 +51,15 @@ export interface ForgePullRequestSnapshot {
 
 /** A failed call to a forge: `retryable` may pass later; `needs_you` won't until a person acts. */
 export class ForgeCallError extends Error {
-  constructor(
-    readonly retry: "retryable" | "needs_you",
-    readonly reason: string,
-    readonly status?: number,
-  ) {
+  readonly retry: "retryable" | "needs_you";
+  readonly reason: string;
+  readonly status?: number;
+
+  constructor(retry: "retryable" | "needs_you", reason: string, status?: number) {
     super(reason);
+    this.retry = retry;
+    this.reason = reason;
+    this.status = status;
     this.name = "ForgeCallError";
   }
 }

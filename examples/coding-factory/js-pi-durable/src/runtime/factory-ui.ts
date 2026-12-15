@@ -19,13 +19,16 @@ function row(view: TicketView): TicketRow {
   const pull = view.targetRepo && view.prNumber
     ? { repo: view.targetRepo, number: view.prNumber }
     : closed && repo && Number(number) ? { repo, number: Number(number), previous: true } : undefined;
+  const loop = view.meta.loop ? factoryConfig.loops[view.meta.loop] : undefined;
+  const forge = loop?.forge;
+  const project = view.meta.projectSlug;
   const remaining = (view.meta.activityCount ?? 0) - (view.meta.activity?.length ?? 0);
   return {
     key: view.ticketKey,
     before: remaining > 0 ? remaining + 1 : undefined,
     verification: view.meta.verification,
     missing: view.meta.missing,
-    project: view.meta.projectSlug,
+    project: project && loop?.source.kind === "custom" ? `${loop.source.name}/${project}` : project,
     activity: view.meta.activity ?? [],
     issueUrl: view.meta.issueUrl,
     title: view.meta.title ?? view.ticketKey,
@@ -40,7 +43,7 @@ function row(view: TicketView): TicketRow {
     goal: view.goal,
     step: view.step,
     reason: view.stuckReason,
-    pull,
+    pull: pull && forge?.kind === "custom" ? { ...pull, url: forge.pullUrl(pull.repo, pull.number) } : pull,
   };
 }
 
@@ -62,11 +65,15 @@ async function screen(env: FactoryWorkerEnv, state: string, page: number): Promi
     return { ...base, step: "github", state, manifest: JSON.stringify(githubManifest(env.FACTORY_ORIGIN, GITHUB_CALLBACK)) };
   }
 
+  const otherProjects = Object.values(factoryConfig.loops).flatMap(({ source }) =>
+    source.kind === "custom" ? source.projects.map((project) => `${source.name}/${project}`) : [],
+  );
   const capacity = env.CAPACITY.getByName("capacity");
   const { ticketKeys, total, ...limits } = await capacity.view(page, PAGE_SIZE);
   const tickets = await Promise.all(ticketKeys.map(async (key) => row(await env.TICKET.getByName(key).view())));
   return {
     _tag: "Floor", ...stage, modelRoute: env.FACTORY_MODEL_ROUTE ?? "openrouter", capacity: limits, tickets,
+    projects: [...stage.projects, ...otherProjects],
     total, page, pages: Math.ceil(total / PAGE_SIZE),
   };
 }

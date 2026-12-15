@@ -3,17 +3,19 @@
 // so a resent command finds its run instead of starting another. The ticket polls `start`
 // until the run settles; the run itself goes on in this object, through restarts.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
 import { CodingTools, createBashTool, createReadTool } from "@earendil-works/pi-durable/tools";
+import { unsafe } from "@earendil-works/pi-schema";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
 import { activeRun } from "../sentry/worker.ts"; // sentry-manual: agent-name-per-role
-import { describeRun, finishRun, type Run, type FinishedRun, type RunInput } from "../agents/run.ts";
+import { describeRun, finishRun, type Run, type RunInput } from "../agents/run.ts";
 import { agentModels } from "../agents/models.ts";
 import { MAX_TURNS, REPO_DIR, REVIEW_DIR, roleExtension } from "../agents/roles.ts";
 import {
+  asTicketKey,
   asUsdMicros,
   MICROS_PER_USD,
   type AgentResultByRole,
@@ -21,15 +23,11 @@ import {
   type CommandId,
   type UsdMicros,
 } from "../core/factory-types.ts";
+import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
 import { sandboxTransport } from "./sandbox-transport.ts";
+import { extensionContext, factoryConfig } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
-
-/** Where a run is: still going, settled with the agent's submission, or settled without one. */
-export type AgentRunState<R extends AgentRole> = { readonly run?: FinishedRun } & (
-  | { readonly status: "running" }
-  | { readonly status: "done"; readonly result: AgentResultByRole[R]; readonly costMicros: UsdMicros }
-  | { readonly status: "failed"; readonly reason: string; readonly costMicros: UsdMicros });
 
 /** Saved when a command's run is first submitted: what the agent had spent and submitted before it. */
 interface RunStart {
@@ -60,6 +58,24 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
     } else if (role === "reviewer") {
       // The reviewer reads and runs tests in its own clone; it has no tools to edit files.
       registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
+    }
+    if (role !== "triager") {
+      for (const tool of factoryConfig.tools ?? []) {
+        if (!tool.roles.includes(role)) continue;
+        registry.install(defineExtension({
+          name: "factory-" + tool.name,
+          tools: [defineTool({
+            name: tool.name,
+            description: tool.description,
+            // Pi consumes JSON Schema. defineTool validates the input with the original Zod schema.
+            parameters: unsafe(tool.args.toJSONSchema({ io: "input", target: "draft-7" })),
+            execute: async (args) => {
+              const text = await tool.execute(args, { ...extensionContext(env), ticketKey: asTicketKey(this.#ticketKey()) });
+              return { output: [{ type: "text", text }] };
+            },
+          })],
+        }));
+      }
     }
     registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
     this.#tools = registry.snapshot().tools().map(({ tool }) => tool.name);
@@ -171,7 +187,21 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
 
   /** The ticket's sandbox as pi-durable's execution environment, over one daemon connection. */
   #sandboxEnv(): RemoteExecutionEnv {
-    this.#connection ??= new Connection({ transport: sandboxTransport(this.env.SANDBOX.getByName(this.#ticketKey())) });
+    const key = asTicketKey(this.#ticketKey());
+    this.#connection ??= new Connection({
+      transport: async (token, events) => {
+        if (Object.values(factoryConfig.loops).some((loop) => loop.runner.kind === "custom")) {
+          const { meta } = await this.env.TICKET.getByName(key).view();
+          const runner = meta.loop ? factoryConfig.loops[meta.loop]?.runner : undefined;
+          if (runner?.kind === "custom") {
+            const sandbox = runner.open({ ...extensionContext(this.env), ticketKey: key });
+            if (!sandbox.connect) throw new Error("The pi agents need a runner with a pi-env transport");
+            return sandbox.connect(token, events);
+          }
+        }
+        return sandboxTransport(this.env.SANDBOX.getByName(key))(token, events);
+      },
+    });
     return new RemoteExecutionEnv({
       connection: this.#connection,
       id: `sandbox:${this.#ticketKey()}`,

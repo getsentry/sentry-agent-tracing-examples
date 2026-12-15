@@ -21,10 +21,10 @@ const WORKERS_DEV_SUBDOMAIN = "sentry-internal";
 const PROD_DOMAIN = "factory.sentry.new";
 
 /** Every Sentry project any loop watches. */
-const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.projects))];
+const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.kind === "sentry" ? loop.source.projects : []))];
 
-/** Every repository any loop may change. */
-const factoryRepos = [...new Set(Object.values(config.loops).flatMap((loop) => loop.forge.repos ?? []))];
+/** Only repositories served by the stage's GitHub App. */
+const factoryRepos = [...new Set(Object.values(config.loops).flatMap((loop) => loop.forge.kind === "github" ? loop.forge.repos ?? [] : []))];
 
 /** The ticket sandbox: git, Node and pi-env's daemon (container/Dockerfile), one per Sandbox object. */
 export const SandboxImage = Cloudflare.Container("SandboxImage", {
@@ -86,6 +86,7 @@ export const Factory = Effect.gen(function* () {
 
   const projectIds: { readonly slug: string; readonly id: Output.Output<string> }[] = [];
   for (const [loopName, loop] of Object.entries(config.loops)) {
+    if (loop.source.kind !== "sentry") continue;
     for (const project of loop.source.projects) {
       // sentry-manual: monitor-evidence
       const monitors = yield* resolveMonitors(config.sentryOrg, project, loop.source.takeIssuesFrom).pipe(Effect.orDie);
@@ -101,6 +102,12 @@ export const Factory = Effect.gen(function* () {
       });
       projectIds.push({ slug: project, id: alert.projectId });
     }
+  }
+
+  const extensionBindings: Record<string, Redacted.Redacted<string>> = {};
+  for (const name of config.extensionSecrets ?? []) {
+    const binding = `FACTORY_EXT_${name}`;
+    extensionBindings[binding] = yield* Config.Redacted(binding);
   }
 
   const website = yield* Cloudflare.Website.EffectUI("Factory", {
@@ -127,6 +134,7 @@ export const Factory = Effect.gen(function* () {
       SANDBOX: Cloudflare.DurableObject("SandboxObject", { containers: [SandboxImage] }),
       FACTORY_MODEL_ROUTE: route,
       ...modelBindings,
+      ...extensionBindings,
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
       // Deployment credentials take precedence over the wizard, so previews can share a read token.

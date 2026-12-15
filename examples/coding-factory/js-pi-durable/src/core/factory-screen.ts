@@ -58,7 +58,7 @@ export const TicketRow = Schema.Struct({
   goal: Schema.optional(Schema.Literals(["fix", "instrument"])),
   step: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
-  pull: Schema.optional(Schema.Struct({ repo: Schema.String, number: Schema.Number, previous: Schema.optional(Schema.Boolean) })),
+  pull: Schema.optional(Schema.Struct({ url: Schema.optional(Schema.String), repo: Schema.String, number: Schema.Number, previous: Schema.optional(Schema.Boolean) })),
 });
 
 const stage = {

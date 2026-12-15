@@ -8,8 +8,6 @@ import {
   type AgentRole,
   type CommandId,
   type EvidenceBundle,
-  type FactoryStage,
-  type TicketKey,
 } from "../core/factory-types.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
@@ -17,9 +15,10 @@ import type { CommandExecutionResult, TicketCommand, TicketEvent } from "../mach
 import { ForgeCallError, type CodeForge, type TicketBranch } from "../seams/code-forge.ts";
 import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
 import { markNote, recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
-import type { AgentRunState, FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts";
+import type { AgentRunState, AgentRuntime } from "../seams/agent-runtime.ts";
+import type { Step, TicketContext } from "../core/extensions.ts";
 import type { CapacityObject } from "./capacity-object.ts";
-import type { SandboxObject } from "./sandbox-object.ts";
+import type { SandboxRunner } from "../seams/sandbox-runner.ts";
 
 /** What the ticket keeps between commands for its agents to read. */
 export interface TicketNotes {
@@ -29,9 +28,8 @@ export interface TicketNotes {
   saveTriage(summary: string): Promise<void>;
 }
 
-export interface CommandContext {
-  readonly ticketKey: TicketKey;
-  readonly stage: FactoryStage;
+export interface CommandContext extends TicketContext {
+  readonly afterFix: readonly Step[];
   readonly capacity: DurableObjectStub<CapacityObject>;
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
@@ -48,12 +46,8 @@ export interface CommandContext {
   /** The fixer's last submitted commit, which a new round must move past. */
   readonly lastCommitSha?: string;
   readonly notes: TicketNotes;
-  readonly agents: {
-    readonly triager: DurableObjectStub<TriagerAgent>;
-    readonly fixer: DurableObjectStub<FixerAgent>;
-    readonly reviewer: DurableObjectStub<ReviewerAgent>;
-  };
-  readonly sandbox: DurableObjectStub<SandboxObject>;
+  readonly agents: AgentRuntime;
+  readonly sandbox: SandboxRunner;
 }
 
 /**
@@ -237,6 +231,25 @@ async function run(command: TicketCommand, context: CommandContext): Promise<Com
           costMicros: state.costMicros, run: state.run,
         };
       }
+      // A rejected commit never enters ticket state. Resume reruns the fixer with the
+      // operator's hint, and the completed run still settles its original reservation.
+      if (state.status === "done" && state.result.outcome === "change_submitted") {
+        const { commitSha } = state.result;
+        let patch: Promise<string> | undefined;
+        for (const step of context.afterFix) {
+          const result = await step.run({
+            ticketKey: context.ticketKey, stage: context.stage, secret: context.secret,
+            commandId: `${context.stage}:${command.commandId}:step:${step.name}`, commitSha,
+            patch: () => patch ??= context.sandbox.patch(commitSha),
+          });
+          if (!result.pass) {
+            return {
+              kind: "needs_you_error", reason: `${step.name}: ${result.reason}`,
+              costMicros: state.costMicros, run: state.run,
+            };
+          }
+        }
+      }
       return settle<"fixer">(state, async (result) => ({
         kind: "change_submitted",
         commitSha: result.outcome === "change_submitted" ? result.commitSha : "",
@@ -298,7 +311,7 @@ function ticketBranch(context: CommandContext, repo: string): TicketBranch {
 function pullRequestText(context: CommandContext, title: string, summary: string, evidence: EvidenceBundle) {
   const issueTitle = evidence.issueTitle.replace(/[[\]]/g, "");
   const issue = `Issue: [${issueTitle}](${evidence.issueUrl})`;
-  if (context.writesToSource && context.goal !== "instrument") {
+  if (context.writesToSource && context.source.name === "sentry" && context.goal !== "instrument") {
     const check = context.targetRepo === pagination.repo && context.goal === "fix"
       ? "\n\nEvery fixture fix gets a pagination check. After deployment, probe the first and last book pages on the merge SHA. Both must return the expected books. An empty page with HTTP 200 also fails."
       : "";

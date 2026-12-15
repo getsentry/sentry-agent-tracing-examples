@@ -82,6 +82,13 @@ stuck:
 ticket-restart:
   rules:
     - *triage
+    - id: read-flag
+      times: 1
+      match: { model: anthropic/claude-sonnet-5.5 }
+      reply:
+        - type: tool_call
+          name: read_feature_flag
+          arguments: { name: pagination }
     - *fix
     - *submit
     - id: request-change

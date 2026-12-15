@@ -1,63 +1,21 @@
-import type { CommandId, TicketKey, UsdMicros } from "../core/factory-types.ts";
+import type { Transport, TransportEvents } from "@earendil-works/pi-env";
 
-/** Handle pointing to an active sandbox environment for a single ticket. */
-export interface SandboxHandle {
-  readonly sandboxId: string;
-  readonly ticketKey: TicketKey;
-  readonly branch: string;
-  readonly repo: string;
-}
-
-/** Parameters for starting or resuming a ticket sandbox from the default or ticket branch. */
-export interface EnsureSandboxInput {
-  readonly ticketKey: TicketKey;
+export interface PrepareSandboxInput {
   readonly repo: string;
   readonly branch: string;
-  readonly baseBranch: string;
-  readonly cloneFrom: "default" | "ticket_branch";
-  readonly commandId: CommandId;
+  readonly resumeBranch: boolean;
 }
 
-/** Execution options passed when running a shell command inside a sandbox. */
-export interface SandboxExecOptions {
-  readonly cwd?: string;
-  readonly timeoutMs?: number;
-  readonly env?: Readonly<Record<string, string>>;
-}
-
-/** Captured exit code and output from running a command inside a sandbox. */
-export interface SandboxExecResult {
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-/** Parameters for pushing a verified commit from a sandbox to the ticket branch. */
-export interface PushBranchInput {
-  readonly sandboxId: string;
-  readonly repo: string;
-  readonly branch: string;
-  readonly commitSha: string;
-  readonly commandId: CommandId;
-}
-
-/** Final cost status polled by Capacity collect commands after a sandbox start is retired or times out. */
-export interface CollectedSandboxCost {
-  readonly commandId: CommandId;
-  readonly finished: boolean;
-  readonly costMicros: UsdMicros;
-}
-
-/** Seam interface for isolated code execution environments (default: @cloudflare/sandbox). */
+/** One isolated checkout per ticket. Reopening it must preserve unpushed work. */
 export interface SandboxRunner {
-  readonly name: string;
-  ensureSandbox(input: EnsureSandboxInput): Promise<SandboxHandle>;
-  execCommand(
-    sandboxId: string,
-    command: string,
-    options?: SandboxExecOptions,
-  ): Promise<SandboxExecResult>;
-  pushBranch(input: PushBranchInput): Promise<void>;
-  stopSandbox(ticketKey: TicketKey, commandId: CommandId): Promise<void>;
-  collectSandboxCost(commandId: CommandId): Promise<CollectedSandboxCost>;
+  prepare(input: PrepareSandboxInput): Promise<string>;
+  prepareReview(commitSha: string): Promise<void>;
+  patch(commitSha: string): Promise<string>;
+  push(commitSha: string): Promise<boolean>;
+  stop(): Promise<void>;
+}
+
+/** Supply the pi-env daemon transport when using the built-in agents. */
+export interface CustomSandbox extends SandboxRunner {
+  connect?(token: string, events: TransportEvents): Promise<Transport>;
 }

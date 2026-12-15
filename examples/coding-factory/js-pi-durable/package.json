@@ -24,7 +24,8 @@
     "@fontsource-variable/geist": "5.2.8",
     "@sentry/cloudflare": "11.26.0",
     "agents": "0.35.1",
-    "effect": "4.2.1"
+    "effect": "4.2.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",

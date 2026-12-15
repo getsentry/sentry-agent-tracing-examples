@@ -17,7 +17,7 @@ import {
   type CapacityState,
 } from "./capacity-machine.ts";
 import { replay, type JournalEntry } from "./ticket-history.ts";
-import { ticketKeyToBranchName } from "./command-id.ts";
+import { parseFactoryBranchName, ticketKeyToBranchName } from "./command-id.ts";
 import { fixLoopMachine, type FixLoopState } from "./fix-loop-machine.ts";
 import { intakeWebhook, type IntakeInput } from "./intake.ts";
 import { INITIAL_SANDBOX_STATE, sandboxMachine, type SandboxState } from "./sandbox-machine.ts";
@@ -755,6 +755,18 @@ function executeScenario(
 }
 
 describe("Test 4: State machine properties (PRD section 16)", () => {
+  it("routes each source's branch back to the same ticket and stage", () => {
+    fc.assert(fc.property(
+      fc.constantFrom("prod", "pr-17"),
+      fc.option(fc.stringMatching(/^[a-z][a-z0-9-]{0,15}$/)),
+      fc.stringMatching(/^[A-Z0-9_-]{1,48}$/),
+      (stage, source, item) => {
+        const key = asTicketKey(source ? `${source}:${item}` : item);
+        expect(parseFactoryBranchName(ticketKeyToBranchName(stage, key))).toEqual({ stage, branchKey: key });
+      },
+    ));
+  });
+
   it("matches clean in-order final state and recorded side effects under duplicates, lost results, retries, budget limits, and out-of-order webhooks", () => {
     fc.assert(
       fc.property(scenarioSpecArbitrary, chaosFaultsArbitrary, (spec, chaos) => {
