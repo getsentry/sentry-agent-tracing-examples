@@ -603,7 +603,7 @@ export async function checkCell(
   }
 
   const manifest = loadExampleManifest(cellDir);
-  const ledger = loadSentryManualYaml(cellDir);
+  const ledger = fs.existsSync(path.join(cellDir, "sentry-manual.yaml")) ? loadSentryManualYaml(cellDir) : [];
   if (options.mode === "emulated" && manifest.ci === "live-only") {
     throw new Error(`${cellRel} is marked ci: live-only and cannot run in emulated mode.`);
   }

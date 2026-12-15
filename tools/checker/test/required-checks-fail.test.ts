@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { attachOutcomes, recoveredChecks, storedSpan } from "../src/evaluator/outcomes.ts";
-import { spanKey } from "../src/evaluator/tree.ts";
 import { evaluateScenario } from "../src/evaluator/index.ts";
 import { CONTENT_ATTRIBUTES } from "../src/evaluator/privacy-checks.ts";
 import type { EvaluationContext, ServerScrubReadback } from "../src/evaluator/types.ts";
-import { buildSpanTree, isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan } from "../src/evaluator/tree.ts";
+import { buildSpanTree, isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan, spanKey } from "../src/evaluator/tree.ts";
 import type { ScenarioEvaluation } from "../src/evaluator/types.ts";
 import type { ExampleManifest } from "../src/manifest.ts";
 import { loadJsFlueRunCapture, loadJsSpanV2Fixture } from "./fixture-loader.ts";
@@ -103,7 +102,7 @@ test("a missing hosted function ID fails the run even when the SDK omission is e
   assert.equal(checkStatus(ok, "transcript-has-user-message").hosted?.status, "pass");
   assert.doesNotMatch(JSON.stringify([...stored.values()]), /private example/);
   const agent = [...stored.values()].find(isAgentSpan)!;
-  agent.data["gen_ai.agent.name"] = undefined;
+  agent.data["gen_ai.function_id"] = undefined;
   const broken = run();
   assert.equal(broken.passed, false);
   assert.deepEqual(broken.unexpectedFailures, ["hosted/agents-named"]);

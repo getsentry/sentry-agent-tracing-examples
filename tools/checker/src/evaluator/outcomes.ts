@@ -30,7 +30,8 @@ export function storedSpan(row: Record<string, unknown>, source: CapturedSpan) {
     source: source.source,
     data: {
       "gen_ai.operation.name": text(row["gen_ai.operation.name"]),
-      "gen_ai.agent.name": text(row["gen_ai.agent.name"]) ?? text(row["gen_ai.function_id"]),
+      "gen_ai.agent.name": text(row["gen_ai.agent.name"]),
+      "gen_ai.function_id": text(row["gen_ai.function_id"]),
       "gen_ai.conversation.id": text(row["gen_ai.conversation.id"]),
       "gen_ai.tool.name": text(row["gen_ai.tool.name"]),
       "error.type": text(row["error.type"]),
@@ -56,7 +57,7 @@ function measure(
   const agents = ai.filter(isAgentSpan);
   const tools = ai.filter(isToolSpan);
   const models = ai.filter(isModelCallSpan);
-  const name = (s: CapturedSpan) => text(s.data["gen_ai.agent.name"]);
+  const name = (s: CapturedSpan) => text(s.data["gen_ai.agent.name"]) ?? text(s.data["gen_ai.function_id"]);
   const named = (s: CapturedSpan) => manifest.agents.includes(name(s) ?? "");
   // Every Flue review delegates to both reviewers. All three being named after the lead hides their costs.
   const missingReviewers = evaluation.cell === "background/js-flue" && [...source.aiTraces.values()].some(spans => {
