@@ -1,6 +1,6 @@
 # Pydantic AI repeats system instructions from previous requests
 
-> **Filed** · [getsentry/sentry-python#8520](https://github.com/getsentry/sentry-python/issues/8520)
+> **Filed** · [getsentry/sentry-python#8520](https://github.com/getsentry/sentry-python/issues/8520) · [Proposed fix in sentry-python#8522](https://github.com/getsentry/sentry-python/pull/8522)
 
 ---
 

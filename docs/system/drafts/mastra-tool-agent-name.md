@@ -1,7 +1,6 @@
 # Set the calling agent’s name on Mastra tool spans
 
-> **Fix** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
-> The SDK already has the calling agent on the parent span.
+> [Proposed fix in sentry-javascript#27452](https://github.com/getsentry/sentry-javascript/pull/27452)
 
 ---
 

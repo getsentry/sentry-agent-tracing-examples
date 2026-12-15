@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
+import { startPgvector } from "./pgvector.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
@@ -354,8 +355,8 @@ export async function verifyLiveTracesInSentry(
   if (aiTraces.size === 0) {
     return { ok: false, detail: "No AI traces captured to read back from Sentry.", parts: [] };
   }
-  const expectedSpans = new Map<string, string>();
-  for (const s of spans) if (aiTraces.has(s.trace_id)) expectedSpans.set(s.span_id, s.trace_id);
+  const expectedSpans = new Map<string, Span>();
+  for (const s of spans) if (aiTraces.has(s.trace_id)) expectedSpans.set(s.span_id, s);
   const modelCalls = new Map<string, Span>();
   for (const s of spans) if (isModelCallSpan(s)) modelCalls.set(s.span_id, s);
   // conversation-on-ai-spans requires the id on AI spans only, so ids on other spans aren't expected.
@@ -395,15 +396,23 @@ export async function verifyLiveTracesInSentry(
     return out;
   };
 
+  // Discover returned only 5 of 32 spans with id:[...] or trace:[...].
+  // An exact trace filter found all 32. Keep the ID batches for traces larger than one page.
+  function* spanQueries(items: Iterable<Span>) {
+    for (const [trace, group] of Map.groupBy(items, (s) => s.trace_id)) {
+      for (const batch of chunks(group)) yield `trace:${trace} id:${searchList(batch.map((s) => s.span_id))}`;
+    }
+  }
+
   const readers: Record<LiveReadbackPart["part"], () => Promise<LiveReadbackPart>> = {
     spans: async () => {
       const stored = new Map<string, string>();
-      for (const ids of chunks([...expectedSpans.keys()])) {
-        for (const r of await query("spans", ["id", "trace"], `id:${searchList(ids)}`)) {
+      for (const search of spanQueries(expectedSpans.values())) {
+        for (const r of await query("spans", ["id", "trace"], search)) {
           stored.set(String(r.id), String(r.trace ?? ""));
         }
       }
-      const missing = [...expectedSpans].filter(([id, trace]) => stored.get(id) !== trace).map(([id]) => id);
+      const missing = [...expectedSpans].filter(([id, span]) => stored.get(id) !== span.trace_id).map(([id]) => id);
       return missing.length === 0
         ? { part: "spans", ok: true, detail: `all ${expectedSpans.size} captured span(s) of ${aiTraces.size} AI trace(s)` }
         : {
@@ -423,8 +432,8 @@ export async function verifyLiveTracesInSentry(
         "gen_ai.cost.total_tokens",
       ];
       const rows = new Map<string, Record<string, unknown>>();
-      for (const ids of chunks([...modelCalls.keys()])) {
-        for (const r of await query("spans", fields, `id:${searchList(ids)}`)) rows.set(String(r.id), r);
+      for (const search of spanQueries(modelCalls.values())) {
+        for (const r of await query("spans", fields, search)) rows.set(String(r.id), r);
       }
       const positive = (v: unknown) => isStoredNumber(v) && (v as number) > 0;
       // The same rules as model-calls-complete (contracts.md), on what Sentry stored, plus Sentry's cost.
@@ -452,11 +461,11 @@ export async function verifyLiveTracesInSentry(
     },
     conversations: async () => {
       const found = new Set<string>();
-      for (const traces of chunks([...new Set([...conversationPairs.values()].map((p) => p.trace))])) {
+      for (const trace of new Set([...conversationPairs.values()].map((p) => p.trace))) {
         const rows = await query(
           "spans",
           ["trace", "gen_ai.conversation.id", "count()"],
-          `trace:${searchList(traces)} has:gen_ai.conversation.id`,
+          `trace:${trace} has:gen_ai.conversation.id`,
         );
         for (const r of rows) found.add(`${String(r.trace ?? "")} ${String(r["gen_ai.conversation.id"] ?? "")}`);
       }
@@ -721,6 +730,7 @@ export async function checkCell(
       childEnv.SENTRY_DSN = dsn;
       childEnv.NEXT_PUBLIC_SENTRY_DSN = dsn;
       childEnv.SENTRY_LARAVEL_DSN = dsn;
+      if (manifest.row === "rag") childEnv.DATABASE_URL = await startPgvector(resources);
       if ("otlpEndpoint" in receiver) {
         childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = receiver.otlpEndpoint;
         childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders;

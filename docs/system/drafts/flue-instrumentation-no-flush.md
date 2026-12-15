@@ -1,6 +1,6 @@
 # Flue CLI exits before the SDK sends the trace
 
-> **Filed** · [getsentry/sentry-javascript#27448](https://github.com/getsentry/sentry-javascript/issues/27448)
+> **Filed** · [getsentry/sentry-javascript#27448](https://github.com/getsentry/sentry-javascript/issues/27448) · [Proposed fix in sentry-javascript#27449](https://github.com/getsentry/sentry-javascript/pull/27449)
 
 ---
 

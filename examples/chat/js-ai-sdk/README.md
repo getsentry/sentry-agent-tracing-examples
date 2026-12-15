@@ -46,11 +46,11 @@ Expected capture per `POST /api/chat` turn:
 
 ## Gaps
 
-- **`agents-named` and `agent-name-on-children` (`no-agent-name`, visible gap):** `@sentry/nextjs` 11.23.0 populates `gen_ai.function_id` from AI SDK `telemetry.functionId` (`shopping-assistant`) and does not populate `gen_ai.agent.name` (`getsentry/sentry-javascript#20041` closed as not planned; draft [`docs/system/drafts/ai-sdk-agent-name.md`](../../../docs/system/drafts/ai-sdk-agent-name.md)). Listed in `example.yaml` under `expected-failures`.
+- **Agent names are missing** (`no-agent-name`). Sentry records `shopping-assistant` in `gen_ai.function_id`. The [function ID change](../../../docs/system/drafts/ai-sdk-agent-name.md) leaves `gen_ai.agent.name` empty on both the agent and its children.
 - **`failed-tool-is-error` (`no-tool-error-type`, visible gap):** `@sentry/nextjs` 11.23.0 `captureToolError` sets error status on failed `execute_tool` spans and captures the exception event, but does not set `error.type` on the span (`docs/system/drafts/vercel-ai-tool-error-type.md`). Listed in `example.yaml` under `expected-failures`.
 - **`conversation-on-errors` and `conversation-on-logs` (worked around):** `Sentry.setConversationId` stamps `gen_ai.*` spans only; `app/api/chat/route.ts` copies `gen_ai.conversation.id` onto the isolation scope tag and `lib/ai/tools.ts` attaches it to `Sentry.logger.info` (`docs/system/drafts/conversation-id-on-errors-and-logs.md`).
 - **`streamtext-on-error` (worked around):** `streamText` resolves rather than throwing when the upstream model returns 5xx, so `app/api/chat/route.ts` wires `onError` to `Sentry.captureException` (`docs/system/drafts/streamtext-provider-error-not-captured.md`).
-- **`route-error-boundary` (worked around):** Next.js `app/error.tsx` intercepts React errors before global handlers (`docs/system/drafts/nextjs-error-boundary-capture.md`).
+- **Route errors.** The [Next.js boundary](app/error.tsx) reports errors it handles with `Sentry.captureException`.
 
 ## Gotchas
 

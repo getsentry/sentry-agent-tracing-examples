@@ -46,8 +46,8 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Gaps
 
-- **TypeSafe tracing is opt-in** (`typesafe-integration`, worked around). [Draft issue](../../../docs/system/drafts/python-decision-spans.md).
-- **No way to mask AI content** (`pii-redaction`, worked around): the app masks it in `before_send_span`. [Draft issue](../../../docs/system/drafts/ai-content-masking.md).
+- **TypeSafe tracing is opt-in.** We enable `TypeSafeIntegration()` as shown in the [setup guide](https://docs.sentry.io/platforms/python/agent-tracing/typesafe/).
+- **Masking is an app policy.** The app filters personal details in spans, error reports and logs. The check searches all three for the original values.
 - **No `gen_ai.input.messages`** on the agents' spans (`no-input-messages`, visible). [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
 - **Sentry's default scrubbers leave phone numbers.** The Sentry project needs its own rule for them (see Gotchas).
 
@@ -58,7 +58,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
   - Method: Replace, with `[phone]`
   - Data type: Regex, `(\+1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b`
   - Source: `attributes.'gen_ai.input.messages'.value || attributes.'gen_ai.request.messages'.value`
-- Don't name a module `agents.py` (here it is `team.py`). Sentry's OpenAI Agents integration imports it during `init`, which builds your agents too early and loses their spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519).
+- Don't name a module `agents.py` (here it is `team.py`). Sentry's OpenAI Agents integration imports it during `init`, which builds your agents too early and loses their spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Proposed fix](https://github.com/getsentry/sentry-python/pull/8521).
 
 ## Last live run
 

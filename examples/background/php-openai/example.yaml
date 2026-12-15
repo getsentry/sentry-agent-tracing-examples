@@ -1,0 +1,21 @@
+row: background
+column: php
+framework: openai
+sdk: sentry/sentry
+sentry-project: background-php-openai
+agents: [parcel-auditor]
+entry: cli
+baseline: [instrument.php]
+scenarios:
+  run:
+    run: php scenario.php run
+    turns: 2
+  tool-failure:
+    run: php scenario.php tool-failure
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1

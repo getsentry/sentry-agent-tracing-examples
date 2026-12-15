@@ -1,7 +1,6 @@
 # Pending logs are lost on Uvicorn SIGTERM shutdown
 
-> **Fix** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python).
-> Start with the shutdown recipe. The SDK team should decide where an automatic flush belongs.
+> [Proposed fix in sentry-python#8524](https://github.com/getsentry/sentry-python/pull/8524)
 
 ---
 

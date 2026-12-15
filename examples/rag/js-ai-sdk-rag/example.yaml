@@ -1,0 +1,25 @@
+row: rag
+column: js
+framework: ai-sdk-rag
+sdk: "@sentry/node"
+sentry-project: rag-js-ai-sdk-rag
+agents: [bike-support]
+entry: cli
+baseline: [instrument.mjs]
+scenarios:
+  answer: { run: pnpm scenario answer, turns: 1 }
+  tool-failure: { run: pnpm scenario tool-failure, turns: 1 }
+  public-article: { run: pnpm scenario public-article, turns: 1 }
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
+privacy:
+  - pattern: redact-retrieved-records
+    off: answer
+    on: public-article
+    seeded: ["RG-9173"]
+expected-failures:
+  - { check: agents-named, ledger: no-agent-name }
+  - { check: agent-name-on-children, ledger: no-agent-name }
+  - { check: failed-tool-is-error, ledger: no-tool-error-type, missing: error.type }

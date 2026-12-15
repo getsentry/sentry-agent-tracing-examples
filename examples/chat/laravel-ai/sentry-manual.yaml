@@ -42,7 +42,7 @@
   why: sentry-laravel 4.31.0 adds the prompt only after the agent succeeds.
   class: sdk
   owner: sentry-laravel
-  tracking: draft:docs/system/drafts/laravel-failed-model-call.md
+  tracking: https://github.com/getsentry/sentry-laravel/pull/1316
   status: visible
   checks: [transcript-has-user-message]
   since: 2026-12-11
