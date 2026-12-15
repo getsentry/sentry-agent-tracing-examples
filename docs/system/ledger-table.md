@@ -8,8 +8,8 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 12 | 3 |
 | [`background/laravel-ai-queue`](../../examples/background/laravel-ai-queue/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 17 | 15 | 4 (3 / 1 / 0 / 0) | 19 | 0 |
 | [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `4.40.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 15 | 0 |
-| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 12 | 71 | 13 (7 / 4 / 1 / 1) | 12 | 4 |
-| [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.24.0` | yes (`withSentryConfig`) | 5 | 71 | 15 (9 / 4 / 1 / 1) | 15 | 3 |
+| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 7 | 76 | 13 (8 / 4 / 0 / 1) | 12 | 4 |
+| [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.24.0` | yes (`withSentryConfig`) | 4 | 72 | 15 (10 / 4 / 0 / 1) | 15 | 3 |
 | [`chat/laravel-ai`](../../examples/chat/laravel-ai/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 30 | 0 | 5 (1 / 4 / 0 / 0) | 16 | 2 |
 | [`chat/python-pydantic-ai`](../../examples/chat/python-pydantic-ai/) | `sentry-sdk` | `3.1.0` | no | 2 | 0 | 3 (0 / 3 / 0 / 0) | 13 | 2 |
 | [`classifier/js-ai-sdk-decide`](../../examples/classifier/js-ai-sdk-decide/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 3 (2 / 0 / 0 / 1) | 16 | 2 |
