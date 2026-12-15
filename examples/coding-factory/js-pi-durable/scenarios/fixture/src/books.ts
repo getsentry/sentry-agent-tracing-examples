@@ -12,11 +12,11 @@ export const BOOKS = [
 export function listBooks({ offset = 0, limit = 10 } = {}, books = BOOKS) {
   const page = [];
   for (let i = offset; i < offset + limit; i++) {
-    page.push(summarize(books[i]));
+    page.push(summarize(books[i]!));
   }
   return { total: books.length, offset, items: page };
 }
 
-function summarize(book) {
+function summarize(book: (typeof BOOKS)[number]) {
   return { id: book.id, title: book.title, byline: `${book.author}, ${book.year}` };
 }

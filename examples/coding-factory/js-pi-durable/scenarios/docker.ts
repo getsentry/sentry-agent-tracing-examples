@@ -68,7 +68,7 @@ export class Docker {
       git clone -q /remote/${repo}.git /check && cd /check
       git checkout -q --detach ${head}
       node --test
-      git checkout baseline -- src/books.js
+      git checkout baseline -- src/books.ts
       if node --test; then echo "The test missed the original defect" >&2; exit 1; fi
     `);
     this.stop();
