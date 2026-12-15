@@ -2,12 +2,23 @@
 // ID and forwards the delivery. The Worker can acknowledge a signed webhook after
 // a durable write, even when the Sentry API is temporarily unavailable.
 import { DurableObject } from "cloudflare:workers";
+
 import { SentryApiError } from "../adapters/sentry-api.ts";
-import { HANDOFF_ALERT_PREFIX, inboxId, type IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
+import {
+  HANDOFF_ALERT_PREFIX,
+  inboxId,
+  type IssueIdWebhook,
+} from "../adapters/sentry-webhooks.ts";
 import { asTicketKey } from "../core/factory-types.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
-import { configuredStage, factoryConfig, loopOfProject, sentryApiOf, watchedProjectsOf } from "./stage.ts";
+import {
+  configuredStage,
+  factoryConfig,
+  loopOfProject,
+  sentryApiOf,
+  watchedProjectsOf,
+} from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PENDING_KEY = "pending";
@@ -39,7 +50,9 @@ interface IssueRef {
 
 export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
   /** Saves the webhook and the alarm that forwards it. A repeated delivery is dropped. */
-  async receive(webhook: IssueIdWebhook): Promise<{ readonly accepted: boolean }> {
+  async receive(
+    webhook: IssueIdWebhook
+  ): Promise<{ readonly accepted: boolean }> {
     let accepted = false;
     await this.ctx.storage.transaction(async (txn) => {
       const seen = (await txn.get<string[]>(SEEN_KEY)) ?? [];
@@ -53,55 +66,97 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
       accepted = true;
     });
     if (!accepted) {
-      recordDrop(`sentry ${webhook.kind}`, "duplicate_delivery", reference(webhook));
+      recordDrop(
+        `sentry ${webhook.kind}`,
+        "duplicate_delivery",
+        reference(webhook)
+      );
     }
     return { accepted };
   }
 
   override async alarm(): Promise<void> {
-    const pending = (await this.ctx.storage.get<PendingDelivery[]>(PENDING_KEY)) ?? [];
+    const pending =
+      (await this.ctx.storage.get<PendingDelivery[]>(PENDING_KEY)) ?? [];
     const failed: PendingDelivery[] = [];
     for (const delivery of pending) {
       const { webhook } = delivery;
       // The project may have left the stage's config while this waited.
       if (!watchedProjectsOf(this.env).slugs.has(webhook.projectSlug)) {
-        recordDrop(`sentry ${webhook.kind}`, "unconfigured_project", reference(webhook));
+        recordDrop(
+          `sentry ${webhook.kind}`,
+          "unconfigured_project",
+          reference(webhook)
+        );
         continue;
       }
       try {
         // An alert may have waited here while the issue was resolved, so read its status fresh.
         const issue = await this.#issue(webhook);
         if (issue.projectSlug !== webhook.projectSlug) {
-          recordDrop(`sentry ${webhook.kind}`, "project_mismatch", reference(webhook));
+          recordDrop(
+            `sentry ${webhook.kind}`,
+            "project_mismatch",
+            reference(webhook)
+          );
           continue;
         }
         if (webhook.kind !== "issue_comment" && issue.status !== "unresolved") {
-          recordDrop(`sentry ${webhook.kind}`, `issue_${issue.status}`, reference(webhook));
+          recordDrop(
+            `sentry ${webhook.kind}`,
+            `issue_${issue.status}`,
+            reference(webhook)
+          );
           continue;
         }
-        await this.env.TICKET.getByName(issue.shortId).receive(toTicketWebhook(webhook, issue));
+        await this.env.TICKET.getByName(issue.shortId).receive(
+          toTicketWebhook(webhook, issue)
+        );
       } catch (error) {
-        const reason = error instanceof SentryApiError ? error.reason : error instanceof Error ? error.message : String(error);
-        recordDrop(`sentry ${webhook.kind} (try ${delivery.tries + 1})`, `forward failed: ${reason}`, reference(webhook));
-        const needsYou = error instanceof SentryApiError && error.retry === "needs_you";
+        const reason =
+          error instanceof SentryApiError
+            ? error.reason
+            : error instanceof Error
+              ? error.message
+              : String(error);
+        recordDrop(
+          `sentry ${webhook.kind} (try ${delivery.tries + 1})`,
+          `forward failed: ${reason}`,
+          reference(webhook)
+        );
+        const needsYou =
+          error instanceof SentryApiError && error.retry === "needs_you";
         if (needsYou && !delivery.reportedNeedsYou) {
           reportNeedsYou(`inbox ${inboxId(webhook)}`, reason);
         }
-        failed.push({ ...delivery, tries: delivery.tries + 1, reportedNeedsYou: delivery.reportedNeedsYou || needsYou });
+        failed.push({
+          ...delivery,
+          tries: delivery.tries + 1,
+          reportedNeedsYou: delivery.reportedNeedsYou || needsYou,
+        });
       }
     }
     await this.ctx.storage.transaction(async (txn) => {
       // Deliveries saved while this alarm ran are kept for the next one.
       const current = (await txn.get<PendingDelivery[]>(PENDING_KEY)) ?? [];
-      const handled = new Set(pending.map((delivery) => delivery.webhook.deliveryId));
-      const next = [...failed, ...current.filter((delivery) => !handled.has(delivery.webhook.deliveryId))];
+      const handled = new Set(
+        pending.map((delivery) => delivery.webhook.deliveryId)
+      );
+      const next = [
+        ...failed,
+        ...current.filter(
+          (delivery) => !handled.has(delivery.webhook.deliveryId)
+        ),
+      ];
       await txn.put(PENDING_KEY, next);
       if (next.length === 0) {
         await txn.deleteAlarm();
       } else {
         // 10 s, 20 s, … up to an hour: an expired token waits for a person, not for a retry.
         const tries = Math.max(...next.map((delivery) => delivery.tries));
-        await txn.setAlarm(Date.now() + Math.min(3_600_000, 10_000 * 2 ** Math.max(0, tries - 1)));
+        await txn.setAlarm(
+          Date.now() + Math.min(3_600_000, 10_000 * 2 ** Math.max(0, tries - 1))
+        );
       }
     });
   }
@@ -110,9 +165,10 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     const cached = await this.ctx.storage.get<IssueRef>(ISSUE_KEY);
     if (cached?.projectSlug && webhook.kind === "issue_comment") return cached;
     const api = sentryApiOf(await configuredStage(this.env));
-    const id = webhook.kind === "metric_alert"
-      ? await api.issueIdForIncident(webhook.incidentIdentifier)
-      : webhook.issueId;
+    const id =
+      webhook.kind === "metric_alert"
+        ? await api.issueIdForIncident(webhook.incidentIdentifier)
+        : webhook.issueId;
     const { shortId, title, url, status, projectSlug } = await api.getIssue(id);
     const ref = { shortId, title, url, status, projectSlug };
     await this.ctx.storage.put(ISSUE_KEY, ref);
@@ -120,20 +176,30 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
   }
 }
 
-function toTicketWebhook(webhook: IssueIdWebhook, issue: IssueRef): SourceWebhook {
+function toTicketWebhook(
+  webhook: IssueIdWebhook,
+  issue: IssueRef
+): SourceWebhook {
   const common = {
     deliveryId: webhook.deliveryId,
     ticketKey: asTicketKey(issue.shortId),
     projectSlug: webhook.projectSlug,
   };
   if (webhook.kind === "issue_comment") {
-    return { kind: "issue_comment", ...common, commentBody: webhook.commentBody, isBotAuthor: webhook.isBotAuthor };
+    return {
+      kind: "issue_comment",
+      ...common,
+      commentBody: webhook.commentBody,
+      isBotAuthor: webhook.isBotAuthor,
+    };
   }
   const loop = loopOfProject(webhook.projectSlug);
   const source = loop ? factoryConfig.loops[loop]?.source : undefined;
-  const configured = webhook.kind === "metric_alert"
-    ? source?.kind === "sentry" && source.takeIssuesFrom.includes(webhook.ruleName)
-    : webhook.ruleName.startsWith(HANDOFF_ALERT_PREFIX);
+  const configured =
+    webhook.kind === "metric_alert"
+      ? source?.kind === "sentry" &&
+        source.takeIssuesFrom.includes(webhook.ruleName)
+      : webhook.ruleName.startsWith(HANDOFF_ALERT_PREFIX);
   return {
     kind: "handed_off",
     ...common,

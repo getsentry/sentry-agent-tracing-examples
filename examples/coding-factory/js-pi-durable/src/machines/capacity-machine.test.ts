@@ -1,6 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { asCapacityRequestId, asTicketKey, asUsdMicros, type UsdMicros } from "../core/factory-types.ts";
+
+import {
+  asCapacityRequestId,
+  asTicketKey,
+  asUsdMicros,
+  type UsdMicros,
+} from "../core/factory-types.ts";
 import {
   capacityMachine,
   createCapacityState,
@@ -17,7 +23,11 @@ type CapacityOpSpec =
       readonly requestKind: "spend" | "slot_and_spend" | "slot";
       readonly estimatedMicros: number;
     }
-  | { readonly kind: "settle"; readonly idIndex: number; readonly actualMicros: number }
+  | {
+      readonly kind: "settle";
+      readonly idIndex: number;
+      readonly actualMicros: number;
+    }
   | { readonly kind: "release_reservation"; readonly idIndex: number }
   | { readonly kind: "release_slot"; readonly idIndex: number }
   | { readonly kind: "cancel"; readonly idIndex: number }
@@ -28,7 +38,11 @@ const capacityOpArbitrary: fc.Arbitrary<CapacityOpSpec> = fc.oneof(
     kind: fc.constant("request" as const),
     idIndex: fc.integer({ min: 0, max: 15 }),
     ticketIndex: fc.integer({ min: 0, max: 7 }),
-    requestKind: fc.constantFrom("spend" as const, "slot_and_spend" as const, "slot" as const),
+    requestKind: fc.constantFrom(
+      "spend" as const,
+      "slot_and_spend" as const,
+      "slot" as const
+    ),
     estimatedMicros: fc.integer({ min: 50, max: 1500 }),
   }),
   fc.record({
@@ -51,7 +65,7 @@ const capacityOpArbitrary: fc.Arbitrary<CapacityOpSpec> = fc.oneof(
   fc.record({
     kind: fc.constant("day_rollover" as const),
     dayOffset: fc.integer({ min: 0, max: 4 }),
-  }),
+  })
 );
 
 /** Independent oracle checking eligibility solely from limits, active slots, and committed spend. */
@@ -61,18 +75,19 @@ function independentEligible(
   spentTodayMicros: number,
   openReservationsMicros: number,
   dailySpendMicros: number,
-  request: CapacityRequest,
+  request: CapacityRequest
 ): boolean {
   const slotFits = !request.needsSlot || activeSlotCount + 1 <= reviewSlots;
   const spendFits =
     request.estimatedMicros === 0 ||
-    spentTodayMicros + openReservationsMicros + request.estimatedMicros <= dailySpendMicros;
+    spentTodayMicros + openReservationsMicros + request.estimatedMicros <=
+      dailySpendMicros;
   return slotFits && spendFits;
 }
 
 function buildCapacityEvent(
   op: CapacityOpSpec,
-  requestsById: Map<string, CapacityRequest>,
+  requestsById: Map<string, CapacityRequest>
 ): CapacityEvent {
   const idx = op.kind === "day_rollover" ? 0 : op.idIndex;
   const requestId = asCapacityRequestId(`TICKET-${idx}:a1:req:${idx}`);
@@ -85,7 +100,9 @@ function buildCapacityEvent(
       }
       const needsSlot = op.requestKind !== "spend";
       const estimatedMicros =
-        op.requestKind === "slot" ? (0 as UsdMicros) : asUsdMicros(op.estimatedMicros);
+        op.requestKind === "slot"
+          ? (0 as UsdMicros)
+          : asUsdMicros(op.estimatedMicros);
       const created: CapacityRequest = {
         requestId,
         ticketKey: asTicketKey(`TICKET-${op.ticketIndex}`),
@@ -108,7 +125,10 @@ function buildCapacityEvent(
     case "cancel":
       return { kind: "cancel", requestId };
     case "day_rollover":
-      return { kind: "day_rollover", dayKey: `2026-12-${String(6 + op.dayOffset).padStart(2, "0")}` };
+      return {
+        kind: "day_rollover",
+        dayKey: `2026-12-${String(6 + op.dayOffset).padStart(2, "0")}`,
+      };
   }
 }
 
@@ -131,14 +151,16 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
           const dailySpendMicros = asUsdMicros(dailySpendRaw);
           let state: CapacityState = createCapacityState(
             { reviewSlots, dailySpendMicros },
-            "2026-12-06",
+            "2026-12-06"
           );
           const requestsById = new Map<string, CapacityRequest>();
 
           for (const op of ops) {
             const event = buildCapacityEvent(op, requestsById);
             const prevState = state;
-            const prevActiveSlotCount = Object.keys(prevState.activeSlots).length;
+            const prevActiveSlotCount = Object.keys(
+              prevState.activeSlots
+            ).length;
             const prevOpenTotal = independentOpenReservationsSum(prevState);
 
             const isFreshEligibleRequest =
@@ -147,49 +169,62 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
               !prevState.activeGrants[event.request.requestId] &&
               !prevState.closedReservationIds[event.request.requestId] &&
               !prevState.releasedSlotIds[event.request.requestId] &&
-              !prevState.waitingQueue.some((item) => item.requestId === event.request.requestId) &&
+              !prevState.waitingQueue.some(
+                (item) => item.requestId === event.request.requestId
+              ) &&
               independentEligible(
                 prevActiveSlotCount,
                 reviewSlots,
                 prevState.spentTodayMicros,
                 prevOpenTotal,
                 dailySpendRaw,
-                event.request,
+                event.request
               );
 
-            const { next, commands } = capacityMachine.transition(prevState, event);
+            const { next, commands } = capacityMachine.transition(
+              prevState,
+              event
+            );
 
             // 1. Fresh request that independently fits MUST actually be granted (cannot refuse everything).
             if (isFreshEligibleRequest && event.kind === "request") {
               expect(
-                commands.some((c) => c.grant.requestId === event.request.requestId),
+                commands.some(
+                  (c) => c.grant.requestId === event.request.requestId
+                )
               ).toBe(true);
             }
 
             // 2. Held review slots never exceed configured reviewSlots.
             expect(Object.keys(next.activeSlots).length).toBeLessThanOrEqual(
-              next.config.reviewSlots,
+              next.config.reviewSlots
             );
 
             // 3. Every newly minted paid grant keeps spentToday + openReservations <= dailySpend.
             let runningOpenMicros = prevOpenTotal;
-            if (event.kind === "settle" && prevState.openReservations[event.requestId]) {
+            if (
+              event.kind === "settle" &&
+              prevState.openReservations[event.requestId]
+            ) {
               runningOpenMicros = asUsdMicros(
-                runningOpenMicros - prevState.openReservations[event.requestId]!.estimatedMicros,
+                runningOpenMicros -
+                  prevState.openReservations[event.requestId]!.estimatedMicros
               );
             } else if (
               event.kind === "release_reservation" &&
               prevState.openReservations[event.requestId]
             ) {
               runningOpenMicros = asUsdMicros(
-                runningOpenMicros - prevState.openReservations[event.requestId]!.estimatedMicros,
+                runningOpenMicros -
+                  prevState.openReservations[event.requestId]!.estimatedMicros
               );
             } else if (
               event.kind === "cancel" &&
               prevState.openReservations[event.requestId]
             ) {
               runningOpenMicros = asUsdMicros(
-                runningOpenMicros - prevState.openReservations[event.requestId]!.estimatedMicros,
+                runningOpenMicros -
+                  prevState.openReservations[event.requestId]!.estimatedMicros
               );
             }
 
@@ -203,9 +238,11 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
                 expect(grant.reservationId).toBe(grant.requestId);
               }
               if (isNewGrant && grant.reservedMicros > 0) {
-                runningOpenMicros = asUsdMicros(runningOpenMicros + grant.reservedMicros);
+                runningOpenMicros = asUsdMicros(
+                  runningOpenMicros + grant.reservedMicros
+                );
                 expect(baseSpentToday + runningOpenMicros).toBeLessThanOrEqual(
-                  next.config.dailySpendMicros,
+                  next.config.dailySpendMicros
                 );
               }
             }
@@ -221,8 +258,8 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
                   next.spentTodayMicros,
                   nextOpenTotal,
                   dailySpendRaw,
-                  waitingReq,
-                ),
+                  waitingReq
+                )
               ).toBe(false);
             }
 
@@ -235,9 +272,9 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
 
             state = next;
           }
-        },
+        }
       ),
-      { numRuns: 300 },
+      { numRuns: 300 }
     );
   });
 
@@ -250,7 +287,7 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
         (reviewSlots, dailySpendRaw, ops) => {
           let state = createCapacityState(
             { reviewSlots, dailySpendMicros: asUsdMicros(dailySpendRaw) },
-            "2026-12-06",
+            "2026-12-06"
           );
           const requestsById = new Map<string, CapacityRequest>();
           const touchedIds = new Set<string>();
@@ -311,9 +348,9 @@ describe("Test 5: Capacity invariants (PRD section 16)", () => {
             expect(releasedAgain.commands).toHaveLength(0);
             expect(releasedAgain.next).toEqual(state);
           }
-        },
+        }
       ),
-      { numRuns: 300 },
+      { numRuns: 300 }
     );
   });
 });

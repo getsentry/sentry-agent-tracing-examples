@@ -1,19 +1,27 @@
+import * as Cloudflare from "@alchemy.run/cloudflare";
 // The factory's stack (PRD 5.2): the Worker with its Durable Objects on Cloudflare, and the
 // Sentry objects the factory owns. Deploy with `pnpm stage:deploy --stage <prod|pr-N>`.
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
-import * as Cloudflare from "@alchemy.run/cloudflare";
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+
 import config from "./factory.config.ts";
-import { DEFAULT_MODEL_BASE_URL } from "./src/core/factory-env.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
-import { checkPreviewCleanup, HandoffAlert, resolveMonitors, SentryIntegration, SentryTeam, sentryProviders } from "./infra/sentry.ts";
+import {
+  checkPreviewCleanup,
+  HandoffAlert,
+  resolveMonitors,
+  SentryIntegration,
+  SentryTeam,
+  sentryProviders,
+} from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
+import { DEFAULT_MODEL_BASE_URL } from "./src/core/factory-env.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
 const WORKERS_DEV_SUBDOMAIN = "sentry-internal";
@@ -21,10 +29,22 @@ const WORKERS_DEV_SUBDOMAIN = "sentry-internal";
 const PROD_DOMAIN = "factory.sentry.new";
 
 /** Every Sentry project any loop watches. */
-const watchedProjects = [...new Set(Object.values(config.loops).flatMap((loop) => loop.source.kind === "sentry" ? loop.source.projects : []))];
+const watchedProjects = [
+  ...new Set(
+    Object.values(config.loops).flatMap((loop) =>
+      loop.source.kind === "sentry" ? loop.source.projects : []
+    )
+  ),
+];
 
 /** Only repositories served by the stage's GitHub App. */
-const factoryRepos = [...new Set(Object.values(config.loops).flatMap((loop) => loop.forge.kind === "github" ? loop.forge.repos ?? [] : []))];
+const factoryRepos = [
+  ...new Set(
+    Object.values(config.loops).flatMap((loop) =>
+      loop.forge.kind === "github" ? (loop.forge.repos ?? []) : []
+    )
+  ),
+];
 
 /** The ticket sandbox: git, Node and pi-env's daemon (container/Dockerfile), one per Sandbox object. */
 export const SandboxImage = Cloudflare.Container("SandboxImage", {
@@ -34,22 +54,38 @@ export const SandboxImage = Cloudflare.Container("SandboxImage", {
 
 export const Factory = Effect.gen(function* () {
   const stage = yield* Alchemy.Stage;
-  const directStage = yield* Config.String("FACTORY_DIRECT_STAGE").pipe(Config.withDefault(""));
+  const directStage = yield* Config.String("FACTORY_DIRECT_STAGE").pipe(
+    Config.withDefault("")
+  );
   if (directStage && directStage !== stage) {
-    return yield* Effect.die(new Error("FACTORY_DIRECT_STAGE must match --stage. Clear it to deploy with OpenRouter."));
+    return yield* Effect.die(
+      new Error(
+        "FACTORY_DIRECT_STAGE must match --stage. Clear it to deploy with OpenRouter."
+      )
+    );
   }
   const route = directStage ? "direct" : config.provider.kind;
-  const modelKey = (name: string) => Config.Redacted(name).pipe(Effect.map((key) => {
-    if (!Redacted.value(key).trim()) throw new Error(`${name} is empty`);
-    return key;
-  }));
-  const modelBindings: Record<string, string | Redacted.Redacted<string>> = route === "direct"
-    ? { ANTHROPIC_API_KEY: yield* modelKey("ANTHROPIC_API_KEY"), OPENAI_API_KEY: yield* modelKey("OPENAI_API_KEY") }
-    : {
-        OPENROUTER_API_KEY: yield* modelKey("OPENROUTER_API_KEY"),
-        MODEL_BASE_URL: yield* Config.String("MODEL_BASE_URL").pipe(Config.withDefault(DEFAULT_MODEL_BASE_URL)),
-      };
-  if (stage !== "prod") yield* checkPreviewCleanup(config.sentryOrg).pipe(Effect.orDie);
+  const modelKey = (name: string) =>
+    Config.Redacted(name).pipe(
+      Effect.map((key) => {
+        if (!Redacted.value(key).trim()) throw new Error(`${name} is empty`);
+        return key;
+      })
+    );
+  const modelBindings: Record<string, string | Redacted.Redacted<string>> =
+    route === "direct"
+      ? {
+          ANTHROPIC_API_KEY: yield* modelKey("ANTHROPIC_API_KEY"),
+          OPENAI_API_KEY: yield* modelKey("OPENAI_API_KEY"),
+        }
+      : {
+          OPENROUTER_API_KEY: yield* modelKey("OPENROUTER_API_KEY"),
+          MODEL_BASE_URL: yield* Config.String("MODEL_BASE_URL").pipe(
+            Config.withDefault(DEFAULT_MODEL_BASE_URL)
+          ),
+        };
+  if (stage !== "prod")
+    yield* checkPreviewCleanup(config.sentryOrg).pipe(Effect.orDie);
   const workerName = `coding-factory-${stage}`;
   // `prod` lives at a fixed custom domain; a preview stage per pull request keeps its
   // workers.dev address and is destroyed when the pull request merges.
@@ -63,15 +99,32 @@ export const Factory = Effect.gen(function* () {
   const teamSlug = stage === "prod" ? "factory" : `factory-${stage}`;
 
   // sentry-manual: factory-sign-in
-  const operator = yield* Config.String("FACTORY_OPERATOR_ID").pipe(Config.withDefault(""));
-  const clientId = yield* Config.String("SENTRY_OAUTH_CLIENT_ID").pipe(Config.withDefault(""));
-  const clientSecret = yield* Config.Redacted("SENTRY_OAUTH_CLIENT_SECRET").pipe(Config.withDefault(Redacted.make("")));
-  if (Boolean(operator) !== Boolean(clientId) || Boolean(clientId) !== Boolean(Redacted.value(clientSecret))) {
-    return yield* Effect.die(new Error("Set FACTORY_OPERATOR_ID, SENTRY_OAUTH_CLIENT_ID and SENTRY_OAUTH_CLIENT_SECRET together to enable sign-in."));
+  const operator = yield* Config.String("FACTORY_OPERATOR_ID").pipe(
+    Config.withDefault("")
+  );
+  const clientId = yield* Config.String("SENTRY_OAUTH_CLIENT_ID").pipe(
+    Config.withDefault("")
+  );
+  const clientSecret = yield* Config.Redacted(
+    "SENTRY_OAUTH_CLIENT_SECRET"
+  ).pipe(Config.withDefault(Redacted.make("")));
+  if (
+    Boolean(operator) !== Boolean(clientId) ||
+    Boolean(clientId) !== Boolean(Redacted.value(clientSecret))
+  ) {
+    return yield* Effect.die(
+      new Error(
+        "Set FACTORY_OPERATOR_ID, SENTRY_OAUTH_CLIENT_ID and SENTRY_OAUTH_CLIENT_SECRET together to enable sign-in."
+      )
+    );
   }
   // sentry-manual-end
 
-  const team = yield* SentryTeam("FactoryTeam", { org: config.sentryOrg, slug: teamSlug, projects: watchedProjects });
+  const team = yield* SentryTeam("FactoryTeam", {
+    org: config.sentryOrg,
+    slug: teamSlug,
+    projects: watchedProjects,
+  });
   const integration = yield* SentryIntegration("Integration", {
     org: config.sentryOrg,
     name: `coding-factory ${stage}`,
@@ -84,12 +137,19 @@ export const Factory = Effect.gen(function* () {
     url: `https://${host}/api/webhooks/github`,
   });
 
-  const projectIds: { readonly slug: string; readonly id: Output.Output<string> }[] = [];
+  const projectIds: {
+    readonly slug: string;
+    readonly id: Output.Output<string>;
+  }[] = [];
   for (const [loopName, loop] of Object.entries(config.loops)) {
     if (loop.source.kind !== "sentry") continue;
     for (const project of loop.source.projects) {
       // sentry-manual: monitor-evidence
-      const monitors = yield* resolveMonitors(config.sentryOrg, project, loop.source.takeIssuesFrom).pipe(Effect.orDie);
+      const monitors = yield* resolveMonitors(
+        config.sentryOrg,
+        project,
+        loop.source.takeIssuesFrom
+      ).pipe(Effect.orDie);
       // sentry-manual-end
       const alert = yield* HandoffAlert(`Handoff-${loopName}-${project}`, {
         org: config.sentryOrg,
@@ -119,7 +179,9 @@ export const Factory = Effect.gen(function* () {
       SETUP: Cloudflare.DurableObject("SetupObject"),
       FACTORY_ORIGIN: `https://${host}`,
       FACTORY_OPERATOR_ID: operator,
-      FACTORY_ENCRYPTION_KEY: Config.Redacted("FACTORY_ENCRYPTION_KEY").pipe(Config.withDefault(Redacted.make(""))),
+      FACTORY_ENCRYPTION_KEY: Config.Redacted("FACTORY_ENCRYPTION_KEY").pipe(
+        Config.withDefault(Redacted.make(""))
+      ),
       // sentry-manual: factory-sign-in
       SENTRY_OAUTH_CLIENT_ID: clientId,
       SENTRY_OAUTH_CLIENT_SECRET: clientSecret,
@@ -131,23 +193,41 @@ export const Factory = Effect.gen(function* () {
       TRIAGER: Cloudflare.DurableObject("TriagerAgent"),
       FIXER: Cloudflare.DurableObject("FixerAgent"),
       REVIEWER: Cloudflare.DurableObject("ReviewerAgent"),
-      SANDBOX: Cloudflare.DurableObject("SandboxObject", { containers: [SandboxImage] }),
+      SANDBOX: Cloudflare.DurableObject("SandboxObject", {
+        containers: [SandboxImage],
+      }),
       FACTORY_MODEL_ROUTE: route,
       ...modelBindings,
       ...extensionBindings,
       SENTRY_DSN: Config.Redacted("SENTRY_DSN"),
       SENTRY_WEBHOOK_SECRET: integration.clientSecret,
       // Deployment credentials take precedence over the wizard, so previews can share a read token.
-      SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN").pipe(Config.withDefault(Redacted.make(""))),
-      SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(Config.withDefault("https://sentry.io/api/0")),
+      SENTRY_INTERNAL_TOKEN: Config.Redacted("SENTRY_INTERNAL_TOKEN").pipe(
+        Config.withDefault(Redacted.make(""))
+      ),
+      SENTRY_API_BASE_URL: Config.String("SENTRY_API_BASE_URL").pipe(
+        Config.withDefault("https://sentry.io/api/0")
+      ),
       // `{ "<project id>": "<slug>" }`: the hand-off alert's webhook names its project by id.
-      FACTORY_PROJECTS: Output.all(...projectIds.map((project) => project.id)).pipe(
-        Output.map((ids: string[]) => JSON.stringify(Object.fromEntries(ids.map((id, i) => [id, projectIds[i]?.slug])))),
+      FACTORY_PROJECTS: Output.all(
+        ...projectIds.map((project) => project.id)
+      ).pipe(
+        Output.map((ids: string[]) =>
+          JSON.stringify(
+            Object.fromEntries(ids.map((id, i) => [id, projectIds[i]?.slug]))
+          )
+        )
       ),
       // An existing App can be shared by previews without exporting keys from the wizard.
-      GITHUB_APP_ID: Config.String("GITHUB_APP_ID").pipe(Config.withDefault("")),
-      GITHUB_APP_PRIVATE_KEY: Config.Redacted("GITHUB_APP_PRIVATE_KEY").pipe(Config.withDefault(Redacted.make(""))),
-      GITHUB_API_BASE_URL: Config.String("GITHUB_API_BASE_URL").pipe(Config.withDefault("https://api.github.com")),
+      GITHUB_APP_ID: Config.String("GITHUB_APP_ID").pipe(
+        Config.withDefault("")
+      ),
+      GITHUB_APP_PRIVATE_KEY: Config.Redacted("GITHUB_APP_PRIVATE_KEY").pipe(
+        Config.withDefault(Redacted.make(""))
+      ),
+      GITHUB_API_BASE_URL: Config.String("GITHUB_API_BASE_URL").pipe(
+        Config.withDefault("https://api.github.com")
+      ),
       GITHUB_WEBHOOK_SECRET: gitHubWebhooks.secret,
       FACTORY_TEAM_SLUG: team.slug,
       FACTORY_STAGE: stage,
@@ -160,10 +240,16 @@ export const Factory = Effect.gen(function* () {
 export default Alchemy.Stack(
   "CodingFactory",
   {
-    providers: Layer.mergeAll(Cloudflare.providers(), sentryProviders(), GitHubWebhooksProvider()),
+    providers: Layer.mergeAll(
+      Cloudflare.providers(),
+      sentryProviders(),
+      GitHubWebhooksProvider()
+    ),
     // Alchemy state lives in an R2 bucket in the Sentry Internal account, its secrets sealed
     // with ALCHEMY_STATE_PASSPHRASE (infra/r2-state.ts says why not Alchemy's Cloudflare store).
-    state: r2State({ bucket: "coding-factory-alchemy-state" }).pipe(Layer.provide(passphraseEncryption().pipe(Layer.orDie))),
+    state: r2State({ bucket: "coding-factory-alchemy-state" }).pipe(
+      Layer.provide(passphraseEncryption().pipe(Layer.orDie))
+    ),
   },
-  Factory,
+  Factory
 );

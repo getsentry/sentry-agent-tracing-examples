@@ -1,4 +1,8 @@
-import type { DeliveryId, FactoryStage, TicketKey } from "../core/factory-types.ts";
+import type {
+  DeliveryId,
+  FactoryStage,
+  TicketKey,
+} from "../core/factory-types.ts";
 import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseFactoryBranchName } from "./command-id.ts";
@@ -54,7 +58,7 @@ export interface IntakeInput {
 
 function hasExistingTicket(
   knownTickets: Readonly<Record<string, { readonly kind: TicketStateKind }>>,
-  ticketKey: TicketKey,
+  ticketKey: TicketKey
 ): boolean {
   const existing = knownTickets[ticketKey];
   return Boolean(existing && existing.kind !== "none");
@@ -96,7 +100,11 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
 
       case "issue_created":
         if (payload.assigneeTeam !== factoryTeamSlug) {
-          return { kind: "drop", deliveryId, reason: "issue_created_without_handoff" };
+          return {
+            kind: "drop",
+            deliveryId,
+            reason: "issue_created_without_handoff",
+          };
         }
         return {
           kind: "deliver",

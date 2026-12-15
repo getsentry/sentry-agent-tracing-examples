@@ -1,7 +1,7 @@
 import type { MonitorEvidence } from "./monitor.ts";
 /** How a stage pays for model calls. */
 export const MODEL_ROUTES = ["openrouter", "direct"] as const;
-export type ModelRoute = typeof MODEL_ROUTES[number];
+export type ModelRoute = (typeof MODEL_ROUTES)[number];
 
 /** Branded Sentry issue short ID (or prefixed external ticket ID) identifying one ticket. */
 export type TicketKey = string & { readonly __brand: "TicketKey" };
@@ -13,7 +13,9 @@ export type DeliveryId = string & { readonly __brand: "DeliveryId" };
 export type CommandId = string & { readonly __brand: "CommandId" };
 
 /** Branded Capacity request ID used to deduplicate slot and daily spend reservations. */
-export type CapacityRequestId = string & { readonly __brand: "CapacityRequestId" };
+export type CapacityRequestId = string & {
+  readonly __brand: "CapacityRequestId";
+};
 
 /** Non-negative integer USD amount in microdollars ($1 = 1_000_000) to avoid floating-point drift. */
 export type UsdMicros = number & { readonly __brand: "UsdMicros" };
@@ -37,7 +39,13 @@ export type IssueStatus = "unresolved" | "resolved" | "ignored";
 export type PullRequestStatus = "none" | "open" | "merged" | "closed";
 
 /** Telemetry signal categories inspected while gathering issue evidence. */
-export type EvidenceSignalKind = "event" | "trace" | "logs" | "trend" | "release" | "replay";
+export type EvidenceSignalKind =
+  | "event"
+  | "trace"
+  | "logs"
+  | "trend"
+  | "release"
+  | "replay";
 
 /** Microdollars equal to one US dollar. */
 export const MICROS_PER_USD = 1_000_000;
@@ -49,7 +57,9 @@ export const ZERO_USD_MICROS = 0 as UsdMicros;
 export function asTicketKey(value: string): TicketKey {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    throw new Error(`Invalid ticket key: expected non-empty string, received "${value}"`);
+    throw new Error(
+      `Invalid ticket key: expected non-empty string, received "${value}"`
+    );
   }
   return trimmed as TicketKey;
 }
@@ -58,7 +68,9 @@ export function asTicketKey(value: string): TicketKey {
 export function asDeliveryId(value: string): DeliveryId {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    throw new Error(`Invalid webhook delivery id: expected non-empty string, received "${value}"`);
+    throw new Error(
+      `Invalid webhook delivery id: expected non-empty string, received "${value}"`
+    );
   }
   return trimmed as DeliveryId;
 }
@@ -67,7 +79,9 @@ export function asDeliveryId(value: string): DeliveryId {
 export function asCommandId(value: string): CommandId {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    throw new Error(`Invalid command id: expected non-empty string, received "${value}"`);
+    throw new Error(
+      `Invalid command id: expected non-empty string, received "${value}"`
+    );
   }
   return trimmed as CommandId;
 }
@@ -76,7 +90,9 @@ export function asCommandId(value: string): CommandId {
 export function asCapacityRequestId(value: string): CapacityRequestId {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
-    throw new Error(`Invalid capacity request id: expected non-empty string, received "${value}"`);
+    throw new Error(
+      `Invalid capacity request id: expected non-empty string, received "${value}"`
+    );
   }
   return trimmed as CapacityRequestId;
 }
@@ -85,7 +101,7 @@ export function asCapacityRequestId(value: string): CapacityRequestId {
 export function asUsdMicros(value: number): UsdMicros {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error(
-      `Invalid USD microdollar value: expected non-negative safe integer, received ${value}`,
+      `Invalid USD microdollar value: expected non-negative safe integer, received ${value}`
     );
   }
   return value as UsdMicros;

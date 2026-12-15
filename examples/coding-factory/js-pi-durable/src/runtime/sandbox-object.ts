@@ -1,11 +1,16 @@
+import { DurableObject } from "cloudflare:workers";
+
+import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
 // One Sandbox Durable Object per ticket key, with its Container (PRD 6.4, 9.3): the ticket's
 // checkout, where the fixer edits and tests and the reviewer reads. pi-env's daemon runs in the
 // container; the agent objects reach it over a WebSocket this object relays to the daemon's
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
 import type { PrepareSandboxInput } from "../seams/sandbox-runner.ts";
-import { DurableObject } from "cloudflare:workers";
-import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
-import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgressProps } from "./sandbox-egress.ts";
+import {
+  GIT_PROXY_HOST,
+  NPM_REGISTRY_HOST,
+  type SandboxEgressProps,
+} from "./sandbox-egress.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PI_ENV = "/usr/local/bin/pi-env";
@@ -23,10 +28,16 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
    * Git goes through the proxy in sandbox-egress.ts; the sandbox holds no token.
    */
   async prepare(input: PrepareSandboxInput): Promise<string> {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(input.repo) || !/^[\w./-]+$/.test(input.branch)) {
+    if (
+      !/^[\w.-]+\/[\w.-]+$/.test(input.repo) ||
+      !/^[\w./-]+$/.test(input.branch)
+    ) {
       throw new Error(`Refusing repo ${input.repo} or branch ${input.branch}`);
     }
-    await this.ctx.storage.put(TARGET_KEY, { repo: input.repo, branch: input.branch } satisfies SandboxEgressProps);
+    await this.ctx.storage.put(TARGET_KEY, {
+      repo: input.repo,
+      branch: input.branch,
+    } satisfies SandboxEgressProps);
     const from = input.resumeBranch ? `origin/${input.branch}` : "HEAD";
     const script = [
       "set -eu",
@@ -40,7 +51,9 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     ].join("\n");
     const result = await this[sandboxExec](["sh", "-c", script]);
     if (result.exitCode !== 0) {
-      throw new Error(`Preparing the sandbox failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+      throw new Error(
+        `Preparing the sandbox failed (${result.exitCode}): ${result.output.slice(-2000)}`
+      );
     }
     return result.output.trim().split("\n").at(-1)!;
   }
@@ -64,19 +77,28 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     ].join("\n");
     const result = await this[sandboxExec](["sh", "-c", script]);
     if (result.exitCode !== 0) {
-      throw new Error(`Preparing the review checkout failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+      throw new Error(
+        `Preparing the review checkout failed (${result.exitCode}): ${result.output.slice(-2000)}`
+      );
     }
   }
 
   /** Only the proposed change crosses the runner boundary. Never scan a truncated patch. */
   async patch(commitSha: string): Promise<string> {
-    if (!/^[0-9a-f]{40}$/.test(commitSha)) throw new Error("Invalid patch commit");
-    const result = await this[sandboxExec](["bash", "-o", "pipefail", "-c",
-      `git -C ${REPO_DIR} diff --no-ext-diff --no-textconv origin/HEAD...${commitSha} | head -c 262145`]);
+    if (!/^[0-9a-f]{40}$/.test(commitSha))
+      throw new Error("Invalid patch commit");
+    const result = await this[sandboxExec]([
+      "bash",
+      "-o",
+      "pipefail",
+      "-c",
+      `git -C ${REPO_DIR} diff --no-ext-diff --no-textconv origin/HEAD...${commitSha} | head -c 262145`,
+    ]);
     if (new TextEncoder().encode(result.output).length > 262144) {
       throw new Error("The proposed patch exceeds 256 KiB");
     }
-    if (result.exitCode !== 0) throw new Error("Could not read the proposed commit from the sandbox");
+    if (result.exitCode !== 0)
+      throw new Error("Could not read the proposed commit from the sandbox");
     return result.output;
   }
 
@@ -93,18 +115,43 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       return false;
     }
     const remote = `refs/heads/${target.branch}`;
-    const has = await this[sandboxExec](["git", "-C", REPO_DIR, "cat-file", "-e", `${commitSha}^{commit}`]);
+    const has = await this[sandboxExec]([
+      "git",
+      "-C",
+      REPO_DIR,
+      "cat-file",
+      "-e",
+      `${commitSha}^{commit}`,
+    ]);
     if (has.exitCode !== 0) {
-      const listed = await this[sandboxExec](["git", "ls-remote", await this.#remote(), remote]);
+      const listed = await this[sandboxExec]([
+        "git",
+        "ls-remote",
+        await this.#remote(),
+        remote,
+      ]);
       if (listed.exitCode !== 0) {
-        throw new Error(`Reading ${target.branch} failed (${listed.exitCode}): ${listed.output.slice(-2000)}`);
+        throw new Error(
+          `Reading ${target.branch} failed (${listed.exitCode}): ${listed.output.slice(-2000)}`
+        );
       }
       return listed.output.startsWith(commitSha);
     }
-    const push = ["git", "-C", REPO_DIR, "push", "--quiet", `--force-with-lease=${remote}`, "origin", `${commitSha}:${remote}`];
+    const push = [
+      "git",
+      "-C",
+      REPO_DIR,
+      "push",
+      "--quiet",
+      `--force-with-lease=${remote}`,
+      "origin",
+      `${commitSha}:${remote}`,
+    ];
     const result = await this[sandboxExec](push);
     if (result.exitCode !== 0) {
-      throw new Error(`Pushing ${target.branch} failed (${result.exitCode}): ${result.output.slice(-2000)}`);
+      throw new Error(
+        `Pushing ${target.branch} failed (${result.exitCode}): ${result.output.slice(-2000)}`
+      );
     }
     return true;
   }
@@ -126,7 +173,9 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     if (!daemonToken || !/^[0-9a-f]+$/.test(daemonToken)) {
       return new Response("daemonToken must be hex", { status: 400 });
     }
-    const process = await (await this.#container()).exec([PI_ENV, "serve", "--token", daemonToken], {
+    const process = await (
+      await this.#container()
+    ).exec([PI_ENV, "serve", "--token", daemonToken], {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -137,7 +186,10 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     server.binaryType = "arraybuffer";
     const stdin = process.stdin!.getWriter();
     server.addEventListener("message", (event) => {
-      const bytes = typeof event.data === "string" ? new TextEncoder().encode(event.data) : new Uint8Array(event.data);
+      const bytes =
+        typeof event.data === "string"
+          ? new TextEncoder().encode(event.data)
+          : new Uint8Array(event.data);
       stdin.write(bytes).catch(() => server.close(1011, "stdin closed"));
     });
     server.addEventListener("close", () => {
@@ -152,7 +204,11 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       const code = await process.exitCode;
       server.close(1000, `pi-env exited with ${code}`);
     };
-    this.ctx.waitUntil(relay().catch((error: unknown) => server.close(1011, String(error).slice(0, 120))));
+    this.ctx.waitUntil(
+      relay().catch((error: unknown) =>
+        server.close(1011, String(error).slice(0, 120))
+      )
+    );
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -172,7 +228,9 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     if (!container.running) {
       const image = container.images.SandboxImage;
       if (!image) {
-        throw new Error(`No SandboxImage image; found ${Object.keys(container.images).join(", ")}`);
+        throw new Error(
+          `No SandboxImage image; found ${Object.keys(container.images).join(", ")}`
+        );
       }
       const target = await this.ctx.storage.get<SandboxEgressProps>(TARGET_KEY);
       if (!target) {
@@ -186,14 +244,21 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
         image,
         entrypoint: ["sleep", "infinity"],
         enableInternet: false,
-        env: { NODE_EXTRA_CA_CERTS: "/etc/cloudflare/certs/cloudflare-containers-ca.crt" },
+        env: {
+          NODE_EXTRA_CA_CERTS:
+            "/etc/cloudflare/certs/cloudflare-containers-ca.crt",
+        },
       });
     }
     return container;
   }
 
-  protected async [sandboxExec](argv: string[]): Promise<{ readonly exitCode: number; readonly output: string }> {
-    const process = await (await this.#container()).exec(argv, { stdout: "pipe", stderr: "pipe" });
+  protected async [sandboxExec](
+    argv: string[]
+  ): Promise<{ readonly exitCode: number; readonly output: string }> {
+    const process = await (
+      await this.#container()
+    ).exec(argv, { stdout: "pipe", stderr: "pipe" });
     let output = "";
     await Promise.all([
       pump(process.stdout!, (chunk) => (output += decoder.decode(chunk))),
@@ -203,13 +268,18 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
   }
 }
 
-async function pump(stream: ReadableStream, onChunk: (chunk: Uint8Array) => void): Promise<void> {
+async function pump(
+  stream: ReadableStream,
+  onChunk: (chunk: Uint8Array) => void
+): Promise<void> {
   const reader = stream.getReader();
   for (;;) {
     const { done, value } = await reader.read();
     if (done) {
       return;
     }
-    onChunk(value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer));
+    onChunk(
+      value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer)
+    );
   }
 }

@@ -6,7 +6,10 @@ export const securityScan = defineStep({
   async run({ patch }) {
     const diff = await patch();
     if (/^\+.*-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/m.test(diff)) {
-      return { pass: false, reason: "Remove the private key from the change and rotate it." };
+      return {
+        pass: false,
+        reason: "Remove the private key from the change and rotate it.",
+      };
     }
     return { pass: true };
   },

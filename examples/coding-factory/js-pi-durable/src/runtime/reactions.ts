@@ -27,13 +27,17 @@ export async function enqueueReactions(
   stage: string,
   transition: Omit<Notice, "id">,
   sequence: number,
-  idle: boolean,
+  idle: boolean
 ) {
   for (const reaction of factoryConfig.loops[loop]?.reactions ?? []) {
     if (reaction.to !== transition.to) continue;
     const id = `${stage}:${transition.ticketKey}:${sequence}:${reaction.name}`;
     await txn.put(prefix + id, {
-      loop, name: reaction.name, notice: { ...transition, id }, attempts: 0, due: Date.now(),
+      loop,
+      name: reaction.name,
+      notice: { ...transition, id },
+      attempts: 0,
+      due: Date.now(),
     } satisfies Pending);
     if (idle) await txn.setAlarm(Date.now());
   }
@@ -41,7 +45,11 @@ export async function enqueueReactions(
 
 // Allow a killed Worker to redeliver by id. A failed notification never changes the
 // command retry count, the ticket's budget or the release observation deadline.
-export async function dispatchReactions(ctx: DurableObjectState, env: FactoryWorkerEnv, idle: boolean) {
+export async function dispatchReactions(
+  ctx: DurableObjectState,
+  env: FactoryWorkerEnv,
+  idle: boolean
+) {
   const now = Date.now();
   const batch = await ctx.storage.transaction(async (txn) => {
     const ready: Pending[] = [];
@@ -57,19 +65,34 @@ export async function dispatchReactions(ctx: DurableObjectState, env: FactoryWor
       next = Math.min(next, item.due);
     }
     // Busy tickets already have a command alarm. Never speed up retries to send a notification.
-    if (idle && next < ((await txn.getAlarm()) ?? Infinity)) await txn.setAlarm(next);
+    if (idle && next < ((await txn.getAlarm()) ?? Infinity))
+      await txn.setAlarm(next);
     return ready;
   });
   for (const item of batch) ctx.waitUntil(deliver(ctx.storage, env, item));
 }
 
-async function deliver(storage: DurableObjectStorage, env: FactoryWorkerEnv, item: Pending) {
-  const reaction = factoryConfig.loops[item.loop]?.reactions?.find((r) => r.name === item.name && r.to === item.notice.to);
+async function deliver(
+  storage: DurableObjectStorage,
+  env: FactoryWorkerEnv,
+  item: Pending
+) {
+  const reaction = factoryConfig.loops[item.loop]?.reactions?.find(
+    (r) => r.name === item.name && r.to === item.notice.to
+  );
   try {
-    if (reaction) await reaction.run({ ...item.notice, ...extensionContext(env), signal: AbortSignal.timeout(8_000) });
+    if (reaction)
+      await reaction.run({
+        ...item.notice,
+        ...extensionContext(env),
+        signal: AbortSignal.timeout(8_000),
+      });
   } catch {
     // A thrown HTTP error can contain headers or a response body. Log identifiers only.
-    console.warn("Factory reaction failed", { id: item.notice.id, attempt: item.attempts });
+    console.warn("Factory reaction failed", {
+      id: item.notice.id,
+      attempt: item.attempts,
+    });
     if (item.attempts < 3) return;
   }
   await storage.delete(prefix + item.notice.id);

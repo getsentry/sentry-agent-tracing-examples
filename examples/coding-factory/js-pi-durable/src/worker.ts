@@ -6,21 +6,26 @@ import {
   TriagerAgent as TriagerAgentBase,
 } from "./runtime/agent-object.ts";
 import { CapacityObject as CapacityObjectBase } from "./runtime/capacity-object.ts";
+import { factoryUi } from "./runtime/factory-ui.ts";
+import { codeForgeNamed } from "./runtime/forges.ts";
 import { IssueInboxObject as IssueInboxObjectBase } from "./runtime/issue-inbox-object.ts";
 import { SandboxObject as SandboxObjectBase } from "./runtime/sandbox-object.ts";
-import { codeForgeNamed } from "./runtime/forges.ts";
 import { ticketSourceNamed } from "./runtime/sources.ts";
-import { factoryUi } from "./runtime/factory-ui.ts";
 import { configuredStage, setupStateOf, stageOf } from "./runtime/stage.ts";
 import { TicketObject as TicketObjectBase } from "./runtime/ticket-object.ts";
 import type { FactoryWorkerEnv } from "./runtime/worker-env.ts";
-import { instrumentFactoryDurableObject, withFactorySentry } from "./sentry/worker.ts";
+import {
+  instrumentFactoryDurableObject,
+  withFactorySentry,
+} from "./sentry/worker.ts";
 
 export { SetupObject } from "./runtime/setup-object.ts";
 export { SandboxEgress } from "./runtime/sandbox-egress.ts";
 export const TicketObject = instrumentFactoryDurableObject(TicketObjectBase);
-export const CapacityObject = instrumentFactoryDurableObject(CapacityObjectBase);
-export const IssueInboxObject = instrumentFactoryDurableObject(IssueInboxObjectBase);
+export const CapacityObject =
+  instrumentFactoryDurableObject(CapacityObjectBase);
+export const IssueInboxObject =
+  instrumentFactoryDurableObject(IssueInboxObjectBase);
 export const SandboxObject = instrumentFactoryDurableObject(SandboxObjectBase);
 export const TriagerAgent = instrumentFactoryDurableObject(TriagerAgentBase);
 export const FixerAgent = instrumentFactoryDurableObject(FixerAgentBase);
@@ -33,13 +38,19 @@ const traced = withFactorySentry<FactoryWorkerEnv>({
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
 
-    const sender = request.method === "POST" ? WEBHOOK.exec(url.pathname)?.[1] : undefined;
-    const receiver = sender ? (ticketSourceNamed(env, sender) ?? codeForgeNamed(env, sender)) : undefined;
+    const sender =
+      request.method === "POST" ? WEBHOOK.exec(url.pathname)?.[1] : undefined;
+    const receiver = sender
+      ? (ticketSourceNamed(env, sender) ?? codeForgeNamed(env, sender))
+      : undefined;
     if (receiver) {
       return receiver.receiveWebhook(request);
     }
     if (route === "GET /api/health") {
-      return Response.json({ stage: stageOf(env), setup: setupStateOf(await configuredStage(env)).kind });
+      return Response.json({
+        stage: stageOf(env),
+        setup: setupStateOf(await configuredStage(env)).kind,
+      });
     }
     if (url.pathname.startsWith("/api/")) {
       return new Response("not found", { status: 404 });

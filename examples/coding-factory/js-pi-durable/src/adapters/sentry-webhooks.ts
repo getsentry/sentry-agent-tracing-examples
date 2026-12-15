@@ -1,7 +1,12 @@
 // Decodes Sentry internal-integration webhooks into what intake needs (PRD section 6.3).
 // Shapes checked against real deliveries recorded on 2026-12-10 (fixtures/).
 import * as Schema from "effect/Schema";
-import { asDeliveryId, asTicketKey, type DeliveryId } from "../core/factory-types.ts";
+
+import {
+  asDeliveryId,
+  asTicketKey,
+  type DeliveryId,
+} from "../core/factory-types.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 
 /** The name every hand-off alert the factory creates starts with (alchemy.run.ts). */
@@ -37,7 +42,13 @@ export type IssueIdWebhook =
 
 /** What one delivery becomes before intake: a ticket webhook, one that needs the short ID, or nothing. */
 export type DecodedSentryWebhook =
-  | { readonly route: "ticket"; readonly webhook: Exclude<SourceWebhook, { kind: "handed_off" | "issue_comment" }> }
+  | {
+      readonly route: "ticket";
+      readonly webhook: Exclude<
+        SourceWebhook,
+        { kind: "handed_off" | "issue_comment" }
+      >;
+    }
   | { readonly route: "inbox"; readonly webhook: IssueIdWebhook }
   | { readonly route: "drop"; readonly reason: string };
 
@@ -53,11 +64,20 @@ const Issue = Schema.Struct({
   permalink: Schema.optional(Schema.NullOr(Schema.String)),
   project: IssueProject,
   assignedTo: Schema.optional(
-    Schema.NullOr(Schema.Struct({ type: Schema.String, id: Schema.optional(Schema.String), name: Schema.optional(Schema.String) })),
+    Schema.NullOr(
+      Schema.Struct({
+        type: Schema.String,
+        id: Schema.optional(Schema.String),
+        name: Schema.optional(Schema.String),
+      })
+    )
   ),
 });
 
-const IssueWebhook = Schema.Struct({ action: Schema.String, data: Schema.Struct({ issue: Issue }) });
+const IssueWebhook = Schema.Struct({
+  action: Schema.String,
+  data: Schema.Struct({ issue: Issue }),
+});
 
 const EventAlertWebhook = Schema.Struct({
   action: Schema.String,
@@ -76,13 +96,17 @@ const MetricAlertWebhook = Schema.Struct({
       identifier: Schema.Union([Schema.String, Schema.Number]),
       projects: Schema.Array(Schema.String),
       title: Schema.optional(Schema.String),
-      alert_rule: Schema.optional(Schema.NullOr(Schema.Struct({ name: Schema.String }))),
+      alert_rule: Schema.optional(
+        Schema.NullOr(Schema.Struct({ name: Schema.String }))
+      ),
     }),
   }),
 });
 
 export function inboxId(webhook: IssueIdWebhook): string {
-  return webhook.kind === "metric_alert" ? `incident:${webhook.incidentIdentifier}` : webhook.issueId;
+  return webhook.kind === "metric_alert"
+    ? `incident:${webhook.incidentIdentifier}`
+    : webhook.issueId;
 }
 // sentry-manual-end
 
@@ -110,7 +134,7 @@ export function decodeSentryWebhook(
   resource: string,
   requestId: string,
   body: unknown,
-  watched: WatchedProjects,
+  watched: WatchedProjects
 ): DecodedSentryWebhook {
   const deliveryId = asDeliveryId(requestId);
 
@@ -118,18 +142,27 @@ export function decodeSentryWebhook(
   if (resource === "metric_alert") {
     // Resolution comes through issue.resolved, just as for an error issue.
     const alert = Schema.decodeUnknownOption(MetricAlertWebhook)(body);
-    if (alert._tag === "None") return { route: "drop", reason: "not_an_open_metric_alert" };
+    if (alert._tag === "None")
+      return { route: "drop", reason: "not_an_open_metric_alert" };
     const metric = alert.value.data.metric_alert;
     const projectSlug = metric.projects[0];
-    if (metric.projects.length !== 1 || !projectSlug || !watched.slugs.has(projectSlug)) {
+    if (
+      metric.projects.length !== 1 ||
+      !projectSlug ||
+      !watched.slugs.has(projectSlug)
+    ) {
       return { route: "drop", reason: "unconfigured_project" };
     }
     const incidentIdentifier = String(metric.identifier);
-    if (!/^\d+$/.test(incidentIdentifier)) return { route: "drop", reason: "invalid_incident" };
+    if (!/^\d+$/.test(incidentIdentifier))
+      return { route: "drop", reason: "invalid_incident" };
     return {
       route: "inbox",
       webhook: {
-        kind: "metric_alert", deliveryId, projectSlug, incidentIdentifier,
+        kind: "metric_alert",
+        deliveryId,
+        projectSlug,
+        incidentIdentifier,
         ruleName: metric.alert_rule?.name ?? metric.title ?? "Metric alert",
       },
     };
@@ -141,7 +174,8 @@ export function decodeSentryWebhook(
     if (alert._tag === "None" || alert.value.action !== "triggered") {
       return { route: "drop", reason: "unrecognized_event_alert" };
     }
-    const projectSlug = watched.slugById[String(alert.value.data.event.project)];
+    const projectSlug =
+      watched.slugById[String(alert.value.data.event.project)];
     if (!projectSlug) {
       return { route: "drop", reason: "unconfigured_project" };
     }
@@ -175,7 +209,8 @@ export function decodeSentryWebhook(
         commentBody: comment.value.data.comment,
         // A factory note ends in its command id. Never let our own stuck note
         // grant another budget, even if Sentry delivered it as a user comment.
-        isBotAuthor: comment.value.actor?.type === "application" ||
+        isBotAuthor:
+          comment.value.actor?.type === "application" ||
           /\[[^\]\n]+:a\d+:note_\w+:\d+\]\s*$/.test(comment.value.data.comment),
       },
     };
@@ -221,16 +256,29 @@ export function decodeSentryWebhook(
       }
       return {
         route: "ticket",
-        webhook: { kind: "issue_assigned", ...common, assigneeTeam: issue.assignedTo.name, issueUrl, title: issue.title },
+        webhook: {
+          kind: "issue_assigned",
+          ...common,
+          assigneeTeam: issue.assignedTo.name,
+          issueUrl,
+          title: issue.title,
+        },
       };
     case "resolved":
-      return { route: "ticket", webhook: { kind: "issue_resolved", ...common } };
+      return {
+        route: "ticket",
+        webhook: { kind: "issue_resolved", ...common },
+      };
     case "ignored":
       return { route: "ticket", webhook: { kind: "issue_ignored", ...common } };
     case "unresolved":
       return {
         route: "ticket",
-        webhook: { kind: "issue_reopened", ...common, regressed: issue.substatus === "regressed" },
+        webhook: {
+          kind: "issue_reopened",
+          ...common,
+          regressed: issue.substatus === "regressed",
+        },
       };
     default:
       return { route: "drop", reason: `unhandled_issue_action:${action}` };

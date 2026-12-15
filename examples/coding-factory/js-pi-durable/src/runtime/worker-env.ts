@@ -1,5 +1,9 @@
 import type { ModelEnv } from "../agents/models.ts";
-import type { FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts";
+import type {
+  FixerAgent,
+  ReviewerAgent,
+  TriagerAgent,
+} from "./agent-object.ts";
 import type { CapacityObject } from "./capacity-object.ts";
 import type { IssueInboxObject } from "./issue-inbox-object.ts";
 import type { SandboxObject } from "./sandbox-object.ts";

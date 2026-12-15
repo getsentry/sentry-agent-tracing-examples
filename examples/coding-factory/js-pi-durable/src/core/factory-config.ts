@@ -1,4 +1,12 @@
-import type { defineAgentRuntime, defineForge, defineRunner, defineSource, Reaction, Step, Tool } from "./extensions.ts";
+import type {
+  defineAgentRuntime,
+  defineForge,
+  defineRunner,
+  defineSource,
+  Reaction,
+  Step,
+  Tool,
+} from "./extensions.ts";
 import {
   MICROS_PER_USD,
   asUsdMicros,
@@ -40,7 +48,10 @@ export interface SentrySourceConfig {
   /** Monitors, by name, whose issues the hand-off alert sends to the factory. */
   readonly takeIssuesFrom: readonly string[];
   /** The hand-off alert's filter: an issue seen at least this often within this window. */
-  readonly only: { readonly seenAtLeast: number; readonly within: "1 hour" | "1 day" };
+  readonly only: {
+    readonly seenAtLeast: number;
+    readonly within: "1 hour" | "1 day";
+  };
 }
 
 /** Where a loop's code and PRs live. The repo is found from Sentry's code mappings unless listed. */
@@ -82,7 +93,9 @@ export function sentry(options: {
 }
 
 /** A loop's GitHub forge. */
-export function github(options: { readonly repos?: readonly string[] } = {}): GitHubForgeConfig {
+export function github(
+  options: { readonly repos?: readonly string[] } = {}
+): GitHubForgeConfig {
   return { kind: "github", ...(options.repos ? { repos: options.repos } : {}) };
 }
 
@@ -110,7 +123,7 @@ export function parseUsdToMicros(amount: UsdAmountString): UsdMicros {
   const match = USD_STRING_PATTERN.exec(amount.trim());
   if (!match) {
     throw new Error(
-      `Invalid USD amount: expected "$<digits>[.<1-6 digits>]", received "${amount}"`,
+      `Invalid USD amount: expected "$<digits>[.<1-6 digits>]", received "${amount}"`
     );
   }
   const wholePart = Number(match[1]);
@@ -134,7 +147,9 @@ export function formatMicrosToUsd(micros: UsdMicros): string {
 }
 
 /** Creates the default OpenRouter model provider configuration with data_collection set to deny. */
-export function openrouter(options?: { readonly baseUrlEnv?: string }): ModelProviderConfig {
+export function openrouter(options?: {
+  readonly baseUrlEnv?: string;
+}): ModelProviderConfig {
   return {
     kind: "openrouter",
     baseUrlEnv: options?.baseUrlEnv ?? "MODEL_BASE_URL",
@@ -144,29 +159,37 @@ export function openrouter(options?: { readonly baseUrlEnv?: string }): ModelPro
 
 /** Validates and returns a typed factory configuration object. */
 export function defineFactory(config: FactoryConfig): FactoryConfig {
-  if (!Number.isSafeInteger(config.rules.reviewSlots) || config.rules.reviewSlots < 1) {
+  if (
+    !Number.isSafeInteger(config.rules.reviewSlots) ||
+    config.rules.reviewSlots < 1
+  ) {
     throw new Error(
-      `Invalid factory rules: reviewSlots must be an integer >= 1, received ${config.rules.reviewSlots}`,
+      `Invalid factory rules: reviewSlots must be an integer >= 1, received ${config.rules.reviewSlots}`
     );
   }
   const dailySpendMicros = parseUsdToMicros(config.rules.dailySpend);
   if (dailySpendMicros <= 0) {
     throw new Error(
-      `Invalid factory rules: dailySpend must be > $0, received "${config.rules.dailySpend}"`,
+      `Invalid factory rules: dailySpend must be > $0, received "${config.rules.dailySpend}"`
     );
   }
   const ticketBudgetMicros = parseUsdToMicros(config.rules.ticketBudget);
   if (ticketBudgetMicros <= 0) {
     throw new Error(
-      `Invalid factory rules: ticketBudget must be > $0, received "${config.rules.ticketBudget}"`,
+      `Invalid factory rules: ticketBudget must be > $0, received "${config.rules.ticketBudget}"`
     );
   }
   if (Object.keys(config.loops).length === 0) {
-    throw new Error("Invalid factory config: at least one loop must be configured");
+    throw new Error(
+      "Invalid factory config: at least one loop must be configured"
+    );
   }
   const routes = new Set(["sentry", "github"]);
   const forges = new Set<LoopConfig["forge"]>();
-  const checkNames = (items: readonly { name: string }[], used = new Set<string>()) => {
+  const checkNames = (
+    items: readonly { name: string }[],
+    used = new Set<string>()
+  ) => {
     for (const { name } of items) {
       if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || used.has(name)) {
         throw new Error(`Invalid or duplicate factory extension name: ${name}`);
@@ -174,10 +197,24 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
       used.add(name);
     }
   };
-  checkNames(config.tools ?? [], new Set(["read", "bash", "edit", "write", "grep", "find", "ls",
-    "submit_fix", "submit_review", "submit_triage"]));
+  checkNames(
+    config.tools ?? [],
+    new Set([
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "grep",
+      "find",
+      "ls",
+      "submit_fix",
+      "submit_review",
+      "submit_triage",
+    ])
+  );
   for (const name of config.extensionSecrets ?? []) {
-    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid extension secret name: ${name}`);
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name))
+      throw new Error(`Invalid extension secret name: ${name}`);
   }
   for (const loop of Object.values(config.loops)) {
     checkNames(loop.afterFix ?? []);
@@ -185,14 +222,21 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
     for (const adapter of [loop.source, loop.forge]) {
       if (adapter.kind !== "custom") continue;
       if (adapter === loop.forge && forges.has(adapter)) continue;
-      if (!/^[a-z][a-z0-9-]{0,63}$/.test(adapter.name) || routes.has(adapter.name)) {
-        throw new Error(`Choose a unique webhook route for each source and forge. Cannot register "${adapter.name}".`);
+      if (
+        !/^[a-z][a-z0-9-]{0,63}$/.test(adapter.name) ||
+        routes.has(adapter.name)
+      ) {
+        throw new Error(
+          `Choose a unique webhook route for each source and forge. Cannot register "${adapter.name}".`
+        );
       }
       routes.add(adapter.name);
     }
     forges.add(loop.forge);
     if (loop.forge.kind === "custom" && loop.runner.kind !== "custom") {
-      throw new Error("A custom forge needs a runner that can check out its repositories.");
+      throw new Error(
+        "A custom forge needs a runner that can check out its repositories."
+      );
     }
   }
   return config;

@@ -43,7 +43,7 @@ function parseFactoryStage(raw: string | undefined): FactoryStage {
   const match = PREVIEW_STAGE_PATTERN.exec(trimmed);
   if (!match) {
     throw new Error(
-      `Invalid factory stage: expected "prod" or "pr-<number>", received "${trimmed}"`,
+      `Invalid factory stage: expected "prod" or "pr-<number>", received "${trimmed}"`
     );
   }
   return `pr-${Number(match[1])}`;
@@ -51,16 +51,18 @@ function parseFactoryStage(raw: string | undefined): FactoryStage {
 
 /** Reads and normalizes every factory environment variable declared in .env.example. */
 export function readFactoryEnv(
-  source: Readonly<Record<string, string | undefined>>,
+  source: Readonly<Record<string, string | undefined>>
 ): FactoryEnv {
   return {
     sentryDsn: nonEmpty(source.SENTRY_DSN),
     openrouterApiKey: nonEmpty(source.OPENROUTER_API_KEY),
     modelBaseUrl: nonEmpty(source.MODEL_BASE_URL) ?? DEFAULT_MODEL_BASE_URL,
-    sentryApiBaseUrl: nonEmpty(source.SENTRY_API_BASE_URL) ?? DEFAULT_SENTRY_API_BASE_URL,
+    sentryApiBaseUrl:
+      nonEmpty(source.SENTRY_API_BASE_URL) ?? DEFAULT_SENTRY_API_BASE_URL,
     sentryInternalToken: nonEmpty(source.SENTRY_INTERNAL_TOKEN),
     sentryWebhookSecret: nonEmpty(source.SENTRY_WEBHOOK_SECRET),
-    githubApiBaseUrl: nonEmpty(source.GITHUB_API_BASE_URL) ?? DEFAULT_GITHUB_API_BASE_URL,
+    githubApiBaseUrl:
+      nonEmpty(source.GITHUB_API_BASE_URL) ?? DEFAULT_GITHUB_API_BASE_URL,
     githubAppId: nonEmpty(source.GITHUB_APP_ID),
     githubAppPrivateKey: nonEmpty(source.GITHUB_APP_PRIVATE_KEY),
     githubWebhookSecret: nonEmpty(source.GITHUB_WEBHOOK_SECRET),

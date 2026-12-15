@@ -55,7 +55,11 @@ export class ForgeCallError extends Error {
   readonly reason: string;
   readonly status?: number;
 
-  constructor(retry: "retryable" | "needs_you", reason: string, status?: number) {
+  constructor(
+    retry: "retryable" | "needs_you",
+    reason: string,
+    status?: number
+  ) {
     super(reason);
     this.retry = retry;
     this.reason = reason;
@@ -83,7 +87,9 @@ export interface CodeForge {
   receiveWebhook(request: Request): Promise<Response>;
   readPullRequest(ticket: TicketBranch): Promise<ForgePullRequestSnapshot>;
   /** Opens a draft pull request into the default branch, or returns the one already open. */
-  openDraftPullRequest(input: OpenPullRequestInput): Promise<{ readonly prNumber: number; readonly prUrl: string }>;
+  openDraftPullRequest(
+    input: OpenPullRequestInput
+  ): Promise<{ readonly prNumber: number; readonly prUrl: string }>;
   /** Closes any pull request open from the branch. */
   closePullRequest(ticket: TicketBranch): Promise<void>;
   deleteBranch(ticket: TicketBranch): Promise<void>;

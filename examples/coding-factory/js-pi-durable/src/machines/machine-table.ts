@@ -7,10 +7,13 @@ export interface MachineTransition<State, Command> {
 /** Row handler for one (state, event) cell; returning null falls through to unmatched. */
 export type TransitionHandler<State, CurrentState, Event, Command> = (
   state: CurrentState,
-  event: Event,
+  event: Event
 ) => MachineTransition<State, Command> | null;
 
-type NarrowStateVariant<State extends { readonly kind: string }, Kind extends State["kind"]> =
+type NarrowStateVariant<
+  State extends { readonly kind: string },
+  Kind extends State["kind"],
+> =
   Extract<State, { readonly kind: Kind }> extends never
     ? State & { readonly kind: Kind }
     : Extract<State, { readonly kind: Kind }>;
@@ -48,7 +51,10 @@ export function createStateMachine<
   Command,
 >(definition: {
   readonly table: MachineTable<State, Event, Command>;
-  readonly unmatched: (state: State, event: Event) => MachineTransition<State, Command>;
+  readonly unmatched: (
+    state: State,
+    event: Event
+  ) => MachineTransition<State, Command>;
 }): StateMachine<State, Event, Command> {
   return {
     table: definition.table,

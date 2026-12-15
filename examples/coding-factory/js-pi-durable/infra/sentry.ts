@@ -12,7 +12,9 @@ import * as Redacted from "effect/Redacted";
 
 const API = "https://sentry.io/api/0";
 
-export class SentryProviderError extends Data.TaggedError("SentryProviderError")<{ readonly message: string; readonly status?: number }> {}
+export class SentryProviderError extends Data.TaggedError(
+  "SentryProviderError"
+)<{ readonly message: string; readonly status?: number }> {}
 
 const sentryToken = Config.Redacted("SENTRY_AUTH_TOKEN");
 
@@ -20,7 +22,10 @@ const sentryToken = Config.Redacted("SENTRY_AUTH_TOKEN");
 const request = <T = unknown>(method: string, path: string, body?: unknown) =>
   Effect.gen(function* () {
     const token = yield* sentryToken.pipe(
-      Effect.mapError(() => new SentryProviderError({ message: "SENTRY_AUTH_TOKEN is not set" })),
+      Effect.mapError(
+        () =>
+          new SentryProviderError({ message: "SENTRY_AUTH_TOKEN is not set" })
+      )
     );
     const response = yield* Effect.tryPromise({
       try: () =>
@@ -28,11 +33,16 @@ const request = <T = unknown>(method: string, path: string, body?: unknown) =>
           method,
           headers: {
             authorization: `Bearer ${Redacted.value(token)}`,
-            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...(body === undefined
+              ? {}
+              : { "content-type": "application/json" }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         }),
-      catch: (cause) => new SentryProviderError({ message: `${method} ${path}: ${String(cause)}` }),
+      catch: (cause) =>
+        new SentryProviderError({
+          message: `${method} ${path}: ${String(cause)}`,
+        }),
     });
     if (response.status === 404) {
       return null;
@@ -44,23 +54,33 @@ const request = <T = unknown>(method: string, path: string, body?: unknown) =>
         message: `${method} ${path}: HTTP ${response.status} ${text.slice(0, 500)}`,
       });
     }
-    return { data: (text ? JSON.parse(text) : undefined) as T, links: response.headers.get("link") };
+    return {
+      data: (text ? JSON.parse(text) : undefined) as T,
+      links: response.headers.get("link"),
+    };
   });
 
 const call = <T = unknown>(method: string, path: string, body?: unknown) =>
-  request<T>(method, path, body).pipe(Effect.map((response) => response === null ? null : response.data));
+  request<T>(method, path, body).pipe(
+    Effect.map((response) => (response === null ? null : response.data))
+  );
 
 const must = <T>(value: T | null, what: string) =>
-  value === null ? Effect.fail(new SentryProviderError({ message: `${what} not found` })) : Effect.succeed(value);
+  value === null
+    ? Effect.fail(new SentryProviderError({ message: `${what} not found` }))
+    : Effect.succeed(value);
 
 // Creating a team and app needs less access than deleting them. Check the
 // deployer's effective permissions in this org before planning any resources.
 export const checkPreviewCleanup = (org: string) =>
   Effect.gen(function* () {
-    const organization = yield* call<{ access: string[] }>("GET", `/organizations/${org}/`).pipe(
-      Effect.flatMap((found) => must(found, `organization ${org}`)),
+    const organization = yield* call<{ access: string[] }>(
+      "GET",
+      `/organizations/${org}/`
+    ).pipe(Effect.flatMap((found) => must(found, `organization ${org}`)));
+    const missing = ["org:admin", "team:admin"].filter(
+      (scope) => !organization.access.includes(scope)
     );
-    const missing = ["org:admin", "team:admin"].filter((scope) => !organization.access.includes(scope));
     if (missing.length) {
       return yield* new SentryProviderError({
         message: `Cannot clean up a preview in ${org}. The deployer's SENTRY_AUTH_TOKEN needs ${missing.join(" and ")}. Leave the Worker and checker tokens read-only.`,
@@ -81,41 +101,67 @@ export interface SentryTeamProps {
 export type SentryTeam = Resource<
   "Factory.SentryTeam",
   SentryTeamProps,
-  { teamId: string; slug: string; /** False when the team existed before; destroy then leaves it. */ created: boolean }
+  {
+    teamId: string;
+    slug: string;
+    /** False when the team existed before; destroy then leaves it. */ created: boolean;
+  }
 >;
 export const SentryTeam = Resource<SentryTeam>("Factory.SentryTeam");
 
 export const SentryTeamProvider = () =>
   Provider.succeed(SentryTeam, {
     read: ({ olds, output }) =>
-      call<{ id: string; slug: string }>("GET", `/teams/${olds.org}/${olds.slug}/`).pipe(
-        Effect.map((team) => (team && output ? { ...output, teamId: team.id, slug: team.slug } : undefined)),
+      call<{ id: string; slug: string }>(
+        "GET",
+        `/teams/${olds.org}/${olds.slug}/`
+      ).pipe(
+        Effect.map((team) =>
+          team && output
+            ? { ...output, teamId: team.id, slug: team.slug }
+            : undefined
+        )
       ),
     reconcile: ({ news, olds, output }) =>
       Effect.gen(function* () {
-        let team = yield* call<{ id: string; slug: string }>("GET", `/teams/${news.org}/${news.slug}/`);
+        let team = yield* call<{ id: string; slug: string }>(
+          "GET",
+          `/teams/${news.org}/${news.slug}/`
+        );
         // State saved before `created` existed doesn't say, so treat the team as not ours.
         let created = output?.created ?? false;
         if (!team) {
           created = true;
-          team = yield* call<{ id: string; slug: string }>("POST", `/organizations/${news.org}/teams/`, {
-            slug: news.slug,
-            name: news.slug,
-          }).pipe(Effect.flatMap((created) => must(created, "new team")));
+          team = yield* call<{ id: string; slug: string }>(
+            "POST",
+            `/organizations/${news.org}/teams/`,
+            {
+              slug: news.slug,
+              name: news.slug,
+            }
+          ).pipe(Effect.flatMap((created) => must(created, "new team")));
         }
         for (const project of news.projects) {
-          yield* call("POST", `/projects/${news.org}/${project}/teams/${news.slug}/`);
+          yield* call(
+            "POST",
+            `/projects/${news.org}/${project}/teams/${news.slug}/`
+          );
         }
         for (const project of olds?.projects ?? []) {
           if (!news.projects.includes(project)) {
-            yield* call("DELETE", `/projects/${news.org}/${project}/teams/${news.slug}/`);
+            yield* call(
+              "DELETE",
+              `/projects/${news.org}/${project}/teams/${news.slug}/`
+            );
           }
         }
         return { teamId: team.id, slug: team.slug, created };
       }),
     // A team that existed before the stage is left as it is, project access included.
     delete: ({ olds, output }) =>
-      output.created ? call("DELETE", `/teams/${olds.org}/${olds.slug}/`).pipe(Effect.asVoid) : Effect.void,
+      output.created
+        ? call("DELETE", `/teams/${olds.org}/${olds.slug}/`).pipe(Effect.asVoid)
+        : Effect.void,
   });
 
 // ---------------------------------------------------------------------------------------
@@ -135,7 +181,9 @@ export type SentryIntegration = Resource<
   SentryIntegrationProps,
   { slug: string; sentryAppId: string; clientSecret: Redacted.Redacted<string> }
 >;
-export const SentryIntegration = Resource<SentryIntegration>("Factory.SentryIntegration");
+export const SentryIntegration = Resource<SentryIntegration>(
+  "Factory.SentryIntegration"
+);
 
 /** What the factory's integration subscribes to and may do (PRD 5.3). */
 const INTEGRATION_SETTINGS = {
@@ -143,7 +191,14 @@ const INTEGRATION_SETTINGS = {
   isAlertable: true,
   verifyInstall: false,
   events: ["issue", "comment"],
-  scopes: ["project:read", "event:read", "event:write", "org:read", "member:read", "team:read"],
+  scopes: [
+    "project:read",
+    "event:read",
+    "event:write",
+    "org:read",
+    "member:read",
+    "team:read",
+  ],
   schema: {},
 };
 
@@ -158,26 +213,38 @@ interface SentryAppBody {
  * secret is kept in Alchemy's (encrypted) state; when there is none to keep, as when a stage
  * adopts its integration by name, it is rotated, which an `org:write` token may do.
  */
-const integrationAttributes = (org: string, slug: string, known?: Redacted.Redacted<string>) =>
+const integrationAttributes = (
+  org: string,
+  slug: string,
+  known?: Redacted.Redacted<string>
+) =>
   Effect.gen(function* () {
     const app = yield* call<SentryAppBody>("GET", `/sentry-apps/${slug}/`);
     if (!app) return null;
-    const installations = yield* call<{ app: { slug: string; sentryAppId: number } }[]>(
-      "GET",
-      `/organizations/${org}/sentry-app-installations/`,
+    const installations = yield* call<
+      { app: { slug: string; sentryAppId: number } }[]
+    >("GET", `/organizations/${org}/sentry-app-installations/`);
+    const installation = (installations ?? []).find(
+      (found) => found.app.slug === slug
     );
-    const installation = (installations ?? []).find((found) => found.app.slug === slug);
     if (!installation) {
-      return yield* new SentryProviderError({ message: `integration ${slug} is not installed in ${org}` });
+      return yield* new SentryProviderError({
+        message: `integration ${slug} is not installed in ${org}`,
+      });
     }
     let secret = app.clientSecret ? Redacted.make(app.clientSecret) : known;
     if (!secret) {
-      const rotated = yield* call<{ clientSecret: string }>("POST", `/sentry-apps/${slug}/rotate-secret/`).pipe(
-        Effect.flatMap((body) => must(body, `secret of ${slug}`)),
-      );
+      const rotated = yield* call<{ clientSecret: string }>(
+        "POST",
+        `/sentry-apps/${slug}/rotate-secret/`
+      ).pipe(Effect.flatMap((body) => must(body, `secret of ${slug}`)));
       secret = Redacted.make(rotated.clientSecret);
     }
-    return { slug, sentryAppId: String(installation.app.sentryAppId), clientSecret: secret };
+    return {
+      slug,
+      sentryAppId: String(installation.app.sentryAppId),
+      clientSecret: secret,
+    };
   });
 
 // If the deployer lost delete access, stop deliveries but fail destroy so
@@ -185,15 +252,21 @@ const integrationAttributes = (org: string, slug: string, known?: Redacted.Redac
 export const deleteIntegration = (slug: string) => {
   const path = `/sentry-apps/${slug}/`;
   return call("DELETE", path).pipe(
-    Effect.catch((error) => Effect.gen(function* () {
-      if (error.status !== 403) return yield* error;
-      const disabled = yield* call("PUT", path, { events: [], isAlertable: false, webhookUrl: "" });
-      if (disabled === null) return;
-      return yield* new SentryProviderError({
-        message: `Disabled ${slug}. Retry destroy with org:admin to delete it.`,
-      });
-    })),
-    Effect.asVoid,
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        if (error.status !== 403) return yield* error;
+        const disabled = yield* call("PUT", path, {
+          events: [],
+          isAlertable: false,
+          webhookUrl: "",
+        });
+        if (disabled === null) return;
+        return yield* new SentryProviderError({
+          message: `Disabled ${slug}. Retry destroy with org:admin to delete it.`,
+        });
+      })
+    ),
+    Effect.asVoid
   );
 };
 
@@ -201,14 +274,20 @@ export const SentryIntegrationProvider = () =>
   Provider.succeed(SentryIntegration, {
     read: ({ olds, output }) =>
       output
-        ? integrationAttributes(olds.org, output.slug, output.clientSecret).pipe(Effect.map((app) => app ?? undefined))
+        ? integrationAttributes(
+            olds.org,
+            output.slug,
+            output.clientSecret
+          ).pipe(Effect.map((app) => app ?? undefined))
         : Effect.succeed(undefined),
     reconcile: ({ news, output }) =>
       Effect.gen(function* () {
         // sentry-manual: factory-sign-in
         const settings = {
           ...INTEGRATION_SETTINGS,
-          scopes: INTEGRATION_SETTINGS.scopes.filter((scope) => !news.readOnly || scope !== "event:write"),
+          scopes: INTEGRATION_SETTINGS.scopes.filter(
+            (scope) => !news.readOnly || scope !== "event:write"
+          ),
           name: news.name,
           webhookUrl: news.webhookUrl,
         };
@@ -217,7 +296,11 @@ export const SentryIntegrationProvider = () =>
         if (!slug) {
           // Integrations can't be deleted with an `org:write` token, so a stage redeployed
           // after its state was lost adopts its integration by name instead of adding another.
-          const apps = (yield* call<SentryAppBody[]>("GET", `/organizations/${news.org}/sentry-apps/`)) ?? [];
+          const apps =
+            (yield* call<SentryAppBody[]>(
+              "GET",
+              `/organizations/${news.org}/sentry-apps/`
+            )) ?? [];
           slug = apps.find((app) => app.name === news.name)?.slug;
         }
         if (slug) {
@@ -229,7 +312,11 @@ export const SentryIntegrationProvider = () =>
           }).pipe(Effect.flatMap((app) => must(app, "new integration")));
           slug = created.slug;
         }
-        const attributes = yield* integrationAttributes(news.org, slug, output?.slug === slug ? output.clientSecret : undefined);
+        const attributes = yield* integrationAttributes(
+          news.org,
+          slug,
+          output?.slug === slug ? output.clientSecret : undefined
+        );
         return yield* must(attributes, `integration ${slug}`);
       }),
     delete: ({ output }) => deleteIntegration(output.slug),
@@ -244,18 +331,31 @@ type Detector = { id: string; name: string };
 
 // Resolve during planning, including when the workflow was already provisioned.
 // Passing the resolved IDs to Alchemy also detects a monitor recreated under the same name.
-export const resolveMonitors = (org: string, project: string, names: readonly string[]) =>
+export const resolveMonitors = (
+  org: string,
+  project: string,
+  names: readonly string[]
+) =>
   Effect.gen(function* () {
-    const { id: projectId } = yield* call<{ id: string }>("GET", `/projects/${org}/${project}/`).pipe(
-      Effect.flatMap((found) => must(found, `project ${project}`)),
-    );
+    const { id: projectId } = yield* call<{ id: string }>(
+      "GET",
+      `/projects/${org}/${project}/`
+    ).pipe(Effect.flatMap((found) => must(found, `project ${project}`)));
     const detectors: Detector[] = [];
     const params = new URLSearchParams({ project: projectId, per_page: "100" });
     for (;;) {
-      const page = yield* request<Detector[]>("GET", `/organizations/${org}/detectors/?${params}`);
+      const page = yield* request<Detector[]>(
+        "GET",
+        `/organizations/${org}/detectors/?${params}`
+      );
       if (!page) break;
       detectors.push(...page.data);
-      const next = page.links?.split(",").find((link) => link.includes('rel="next"') && link.includes('results="true"'));
+      const next = page.links
+        ?.split(",")
+        .find(
+          (link) =>
+            link.includes('rel="next"') && link.includes('results="true"')
+        );
       const cursor = next?.match(/cursor="([^"]+)"/)?.[1];
       if (!cursor) break;
       params.set("cursor", cursor);
@@ -285,8 +385,14 @@ export interface HandoffAlertProps {
   readonly within: "1 hour" | "1 day";
 }
 
-export type HandoffAlert = Resource<"Factory.SentryHandoffAlert", HandoffAlertProps, { workflowId: string; projectId: string }>;
-export const HandoffAlert = Resource<HandoffAlert>("Factory.SentryHandoffAlert");
+export type HandoffAlert = Resource<
+  "Factory.SentryHandoffAlert",
+  HandoffAlertProps,
+  { workflowId: string; projectId: string }
+>;
+export const HandoffAlert = Resource<HandoffAlert>(
+  "Factory.SentryHandoffAlert"
+);
 
 const workflowBody = (props: HandoffAlertProps) => ({
   name: props.name,
@@ -310,13 +416,23 @@ const workflowBody = (props: HandoffAlertProps) => ({
               {
                 // "More than value events in interval": seen at least N times is more than N - 1.
                 type: "event_frequency_count",
-                comparison: { interval: props.within === "1 day" ? "1d" : "1h", value: props.seenAtLeast - 1 },
+                comparison: {
+                  interval: props.within === "1 day" ? "1d" : "1h",
+                  value: props.seenAtLeast - 1,
+                },
                 conditionResult: true,
               },
             ]
           : [],
       actions: [
-        { type: "sentry_app", config: { targetType: "sentry_app", targetIdentifier: props.sentryAppId }, data: {} },
+        {
+          type: "sentry_app",
+          config: {
+            targetType: "sentry_app",
+            targetIdentifier: props.sentryAppId,
+          },
+          data: {},
+        },
       ],
     },
   ],
@@ -326,9 +442,10 @@ export const HandoffAlertProvider = () =>
   Provider.succeed(HandoffAlert, {
     read: ({ olds, output }) =>
       output
-        ? call<{ id: string }>("GET", `/organizations/${olds.org}/workflows/${output.workflowId}/`).pipe(
-            Effect.map((found) => (found ? output : undefined)),
-          )
+        ? call<{ id: string }>(
+            "GET",
+            `/organizations/${olds.org}/workflows/${output.workflowId}/`
+          ).pipe(Effect.map((found) => (found ? output : undefined)))
         : Effect.succeed(undefined),
     reconcile: ({ news, output }) =>
       Effect.gen(function* () {
@@ -336,32 +453,47 @@ export const HandoffAlertProvider = () =>
         // A deploy that stopped after creating the alert has no id saved, so look for it by name.
         const workflowId = output?.workflowId ?? (yield* findWorkflow(news));
         const existing = workflowId
-          ? yield* call<{ id: string }>("PUT", `/organizations/${news.org}/workflows/${workflowId}/`, body)
+          ? yield* call<{ id: string }>(
+              "PUT",
+              `/organizations/${news.org}/workflows/${workflowId}/`,
+              body
+            )
           : null;
         const workflow =
           existing ??
-          (yield* call<{ id: string }>("POST", `/organizations/${news.org}/workflows/`, body).pipe(
-            Effect.flatMap((created) => must(created, "new workflow")),
-          ));
+          (yield* call<{ id: string }>(
+            "POST",
+            `/organizations/${news.org}/workflows/`,
+            body
+          ).pipe(Effect.flatMap((created) => must(created, "new workflow"))));
         return { workflowId: workflow.id, projectId: news.projectId };
       }),
     delete: ({ olds, output }) =>
-      call("DELETE", `/organizations/${olds.org}/workflows/${output.workflowId}/`).pipe(Effect.asVoid),
+      call(
+        "DELETE",
+        `/organizations/${olds.org}/workflows/${output.workflowId}/`
+      ).pipe(Effect.asVoid),
   });
 
 const findWorkflow = (props: HandoffAlertProps) =>
   call<{ id: string; name: string; detectorIds: string[] }[]>(
     "GET",
-    `/organizations/${props.org}/workflows/?project=${props.projectId}&query=${encodeURIComponent(`name:"${props.name}"`)}`,
+    `/organizations/${props.org}/workflows/?project=${props.projectId}&query=${encodeURIComponent(`name:"${props.name}"`)}`
   ).pipe(
     Effect.map(
       (found) =>
         (found ?? []).find(
-          (workflow) => workflow.name === props.name && workflow.detectorIds.some((id) => props.detectorIds.includes(id)),
-        )?.id,
-    ),
+          (workflow) =>
+            workflow.name === props.name &&
+            workflow.detectorIds.some((id) => props.detectorIds.includes(id))
+        )?.id
+    )
   );
 
 /** The providers for every Sentry resource above. */
 export const sentryProviders = () =>
-  Layer.mergeAll(SentryTeamProvider(), SentryIntegrationProvider(), HandoffAlertProvider());
+  Layer.mergeAll(
+    SentryTeamProvider(),
+    SentryIntegrationProvider(),
+    HandoffAlertProvider()
+  );

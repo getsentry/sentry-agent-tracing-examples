@@ -7,7 +7,9 @@ export const MonitorReading = Schema.Struct({
   detectedAt: Schema.String,
   windowSeconds: Schema.Number,
   value: Schema.NullOr(Schema.Number),
-  conditions: Schema.Array(Schema.Struct({ type: Schema.String, comparison: Schema.Number })),
+  conditions: Schema.Array(
+    Schema.Struct({ type: Schema.String, comparison: Schema.Number })
+  ),
 });
 export type MonitorReading = typeof MonitorReading.Type;
 

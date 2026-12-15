@@ -1,8 +1,9 @@
 import * as Schema from "effect/Schema";
+
 import { Evaluation } from "./evaluation.ts";
-import { Verification } from "./production.ts";
-import { MonitorReading } from "./monitor.ts";
 import { MODEL_ROUTES } from "./factory-types.ts";
+import { MonitorReading } from "./monitor.ts";
+import { Verification } from "./production.ts";
 
 // A run is an operation, distinct from the ticket's attempt and review round.
 // The board never needs the input hash, raw submission or operator hint.
@@ -58,7 +59,14 @@ export const TicketRow = Schema.Struct({
   goal: Schema.optional(Schema.Literals(["fix", "instrument"])),
   step: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
-  pull: Schema.optional(Schema.Struct({ url: Schema.optional(Schema.String), repo: Schema.String, number: Schema.Number, previous: Schema.optional(Schema.Boolean) })),
+  pull: Schema.optional(
+    Schema.Struct({
+      url: Schema.optional(Schema.String),
+      repo: Schema.String,
+      number: Schema.Number,
+      previous: Schema.optional(Schema.Boolean),
+    })
+  ),
 });
 
 const stage = {

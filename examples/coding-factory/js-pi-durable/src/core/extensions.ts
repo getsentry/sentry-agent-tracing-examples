@@ -1,9 +1,10 @@
 import type { z } from "zod";
+
+import type { TicketStateKind } from "../machines/ticket-machine.ts";
 import type { AgentRuntime } from "../seams/agent-runtime.ts";
 import type { CodeForge, VerifiedForgeWebhook } from "../seams/code-forge.ts";
 import type { CustomSandbox, SandboxRunner } from "../seams/sandbox-runner.ts";
 import type { SourceWebhook, TicketSource } from "../seams/ticket-source.ts";
-import type { TicketStateKind } from "../machines/ticket-machine.ts";
 import type { FactoryStage, TicketKey } from "./factory-types.ts";
 
 export interface ExtensionContext {
@@ -18,11 +19,13 @@ export interface TicketContext extends ExtensionContext {
 
 export interface Step {
   readonly name: string;
-  run(input: TicketContext & {
-    readonly commandId: string;
-    readonly commitSha: string;
-    patch(): Promise<string>;
-  }): Promise<{ pass: true } | { pass: false; reason: string }>;
+  run(
+    input: TicketContext & {
+      readonly commandId: string;
+      readonly commitSha: string;
+      patch(): Promise<string>;
+    }
+  ): Promise<{ pass: true } | { pass: false; reason: string }>;
 }
 
 /** Check the submitted commit before the machine accepts it for push and review. */
@@ -39,13 +42,16 @@ export interface Tool {
 }
 
 /** Parse at the call boundary, including refinements not expressible in JSON Schema. */
-export function defineTool<A extends z.ZodObject>(tool: Omit<Tool, "args" | "execute"> & {
-  readonly args: A;
-  execute(args: z.output<A>, context: TicketContext): Promise<string>;
-}): Tool {
+export function defineTool<A extends z.ZodObject>(
+  tool: Omit<Tool, "args" | "execute"> & {
+    readonly args: A;
+    execute(args: z.output<A>, context: TicketContext): Promise<string>;
+  }
+): Tool {
   return {
     ...tool,
-    execute: async (args, context) => tool.execute(await tool.args.parseAsync(args), context),
+    execute: async (args, context) =>
+      tool.execute(await tool.args.parseAsync(args), context),
   };
 }
 
@@ -65,7 +71,11 @@ export interface Reaction {
   run(notice: TransitionNotice): Promise<void>;
 }
 
-export function on(to: TicketStateKind, name: string, run: Reaction["run"]): Reaction {
+export function on(
+  to: TicketStateKind,
+  name: string,
+  run: Reaction["run"]
+): Reaction {
   return { to, name, run };
 }
 
@@ -77,14 +87,18 @@ interface Incoming<T> {
 export interface Source {
   readonly name: string;
   readonly projects: readonly string[];
-  connect(context: ExtensionContext): Incoming<SourceWebhook> &
+  connect(
+    context: ExtensionContext
+  ): Incoming<SourceWebhook> &
     Omit<TicketSource, "receiveWebhook" | "name" | "projects">;
 }
 
 export interface Forge {
   readonly name: string;
   readonly repos: readonly string[];
-  connect(context: ExtensionContext): Incoming<VerifiedForgeWebhook> &
+  connect(
+    context: ExtensionContext
+  ): Incoming<VerifiedForgeWebhook> &
     Omit<CodeForge, "receiveWebhook" | "name">;
   pullUrl(repo: string, number: number): string;
 }
@@ -101,9 +115,13 @@ export function defineRunner(open: (context: TicketContext) => CustomSandbox) {
   return { kind: "custom" as const, open };
 }
 
-export function defineAgentRuntime(open: (context: TicketContext & {
-  readonly runner: SandboxRunner;
-  readonly tools: readonly Tool[];
-}) => AgentRuntime) {
+export function defineAgentRuntime(
+  open: (
+    context: TicketContext & {
+      readonly runner: SandboxRunner;
+      readonly tools: readonly Tool[];
+    }
+  ) => AgentRuntime
+) {
   return { open };
 }

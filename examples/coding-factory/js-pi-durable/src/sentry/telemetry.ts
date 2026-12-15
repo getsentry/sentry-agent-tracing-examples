@@ -22,7 +22,9 @@ function attributes(ticket: TicketAttributes): Record<string, string | number> {
     "factory.ticket_spend": ticket.spendMicros / 1_000_000,
     ...(ticket.loop ? { "factory.loop": ticket.loop } : {}),
     ...(ticket.repo ? { "factory.repo": ticket.repo } : {}),
-    ...(ticket.deliveryId ? { "factory.trigger_delivery_id": ticket.deliveryId } : {}),
+    ...(ticket.deliveryId
+      ? { "factory.trigger_delivery_id": ticket.deliveryId }
+      : {}),
   };
 }
 
@@ -31,7 +33,10 @@ export function markDelivery(deliveryId: string, resource: string): void {
   // sentry-manual: ticket-attributes
   const span = Sentry.getActiveSpan();
   const root = span ? Sentry.getRootSpan(span) : undefined;
-  root?.setAttributes({ "factory.delivery_id": deliveryId, "factory.webhook_resource": resource });
+  root?.setAttributes({
+    "factory.delivery_id": deliveryId,
+    "factory.webhook_resource": resource,
+  });
 }
 
 export function markNote(commandId: string): void {
@@ -44,28 +49,46 @@ export function markTicket(ticket: TicketAttributes): void {
 }
 
 /** One log line and one count per ticket transition (PRD 7.3). */
-export function recordTransition(ticket: TicketAttributes, from: string, reason: string): void {
+export function recordTransition(
+  ticket: TicketAttributes,
+  from: string,
+  reason: string
+): void {
   markTicket(ticket);
   // sentry-manual: transition-logs
-  Sentry.logger.info(Sentry.logger.fmt`ticket ${ticket.ticketKey} ${from} -> ${ticket.state} (${reason})`, {
-    ...attributes(ticket),
-    "gen_ai.conversation.id": ticket.ticketKey,
-    "factory.from_state": from,
-    "factory.reason": reason,
-  });
+  Sentry.logger.info(
+    Sentry.logger
+      .fmt`ticket ${ticket.ticketKey} ${from} -> ${ticket.state} (${reason})`,
+    {
+      ...attributes(ticket),
+      "gen_ai.conversation.id": ticket.ticketKey,
+      "factory.from_state": from,
+      "factory.reason": reason,
+    }
+  );
   Sentry.metrics.count("factory.ticket_transition", 1, {
-    attributes: { from, to: ticket.state, ...(ticket.loop ? { loop: ticket.loop } : {}) },
+    attributes: {
+      from,
+      to: ticket.state,
+      ...(ticket.loop ? { loop: ticket.loop } : {}),
+    },
   });
 }
 
 /** A webhook or command result the factory chose not to act on, with why. */
-export function recordDrop(what: string, reason: string, extra: Record<string, string> = {}): void {
+export function recordDrop(
+  what: string,
+  reason: string,
+  extra: Record<string, string> = {}
+): void {
   // sentry-manual: transition-logs
   Sentry.logger.info(Sentry.logger.fmt`dropped ${what}: ${reason}`, {
     "factory.dropped": what,
     "factory.reason": reason,
     ...extra,
-    ...(extra["factory.ticket_key"] ? { "gen_ai.conversation.id": extra["factory.ticket_key"] } : {}),
+    ...(extra["factory.ticket_key"]
+      ? { "gen_ai.conversation.id": extra["factory.ticket_key"] }
+      : {}),
   });
 }
 
@@ -78,7 +101,10 @@ export function reportNeedsYou(ticketKey: string, reason: string): void {
   // sentry-manual: needs-you-error
   Sentry.captureException(new FactoryNeedsYouError(reason), {
     tags: { "factory.ticket_key": ticketKey },
-    fingerprint: ["factory-needs-you", reason.replace(/[0-9a-f]{8,}|\d+/g, "N")],
+    fingerprint: [
+      "factory-needs-you",
+      reason.replace(/[0-9a-f]{8,}|\d+/g, "N"),
+    ],
   });
 }
 

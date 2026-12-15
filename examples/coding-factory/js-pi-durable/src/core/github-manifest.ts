@@ -5,7 +5,12 @@ export function githubManifest(origin: string, callback: string) {
     redirect_url: origin + callback,
     hook_attributes: { url: origin + "/api/webhooks/github", active: false },
     public: true,
-    default_permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read" },
+    default_permissions: {
+      contents: "write",
+      pull_requests: "write",
+      checks: "read",
+      metadata: "read",
+    },
     default_events: [],
   };
 }

@@ -2,7 +2,10 @@
 // with HMAC-SHA256 (Sentry and GitHub).
 
 /** The body's bytes, or undefined once it passes `maxBytes`. */
-export async function readLimited(request: Request, maxBytes: number): Promise<Uint8Array | undefined> {
+export async function readLimited(
+  request: Request,
+  maxBytes: number
+): Promise<Uint8Array | undefined> {
   if (!request.body) {
     return new Uint8Array();
   }
@@ -31,7 +34,11 @@ export async function readLimited(request: Request, maxBytes: number): Promise<U
 }
 
 /** Whether `signature` (hex) is the HMAC-SHA256 of exactly these bytes. */
-export async function validWebhookSignature(body: Uint8Array, signature: string, secret: string): Promise<boolean> {
+export async function validWebhookSignature(
+  body: Uint8Array,
+  signature: string,
+  secret: string
+): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(signature) || secret.length === 0) {
     return false;
   }
@@ -40,17 +47,23 @@ export async function validWebhookSignature(body: Uint8Array, signature: string,
     new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
-    ["sign"],
+    ["sign"]
   );
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, body));
-  const expected = new TextEncoder().encode([...mac].map((b) => b.toString(16).padStart(2, "0")).join(""));
+  const expected = new TextEncoder().encode(
+    [...mac].map((b) => b.toString(16).padStart(2, "0")).join("")
+  );
   const given = new TextEncoder().encode(signature);
-  return expected.byteLength === given.byteLength && timingSafeEqual(expected, given);
+  return (
+    expected.byteLength === given.byteLength && timingSafeEqual(expected, given)
+  );
 }
 
 function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   // workerd has crypto.subtle.timingSafeEqual; Node (the tests) does not.
-  const subtle = crypto.subtle as SubtleCrypto & { timingSafeEqual?: (a: Uint8Array, b: Uint8Array) => boolean };
+  const subtle = crypto.subtle as SubtleCrypto & {
+    timingSafeEqual?: (a: Uint8Array, b: Uint8Array) => boolean;
+  };
   if (subtle.timingSafeEqual) {
     return subtle.timingSafeEqual(a, b);
   }

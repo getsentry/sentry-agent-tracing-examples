@@ -48,7 +48,11 @@ export type SandboxCommand =
 export const INITIAL_SANDBOX_STATE: SandboxState = { kind: "none" };
 
 /** Pure state machine implementing the Sandbox table in PRD section 6.4. */
-export const sandboxMachine = createStateMachine<SandboxState, SandboxEvent, SandboxCommand>({
+export const sandboxMachine = createStateMachine<
+  SandboxState,
+  SandboxEvent,
+  SandboxCommand
+>({
   table: {
     none: {
       ticket_entered_fixing: (_state, event) => {
@@ -102,13 +106,16 @@ export const sandboxMachine = createStateMachine<SandboxState, SandboxEvent, San
             kind: "ready",
             ticketKey: state.ticketKey,
             branch: state.branch,
-            hasRemoteBranch: state.hasRemoteBranch || state.cloneFrom === "ticket_branch",
+            hasRemoteBranch:
+              state.hasRemoteBranch || state.cloneFrom === "ticket_branch",
           },
           commands: [],
         };
       },
       container_restarted: (state) => {
-        const cloneFrom = state.hasRemoteBranch ? "ticket_branch" : state.cloneFrom;
+        const cloneFrom = state.hasRemoteBranch
+          ? "ticket_branch"
+          : state.cloneFrom;
         return {
           next: {
             ...state,

@@ -2,7 +2,12 @@
 // line of waiting requests. Grants are saved in an outbox with the state that made them and
 // delivered to tickets by the alarm until each ticket has them.
 import { DurableObject } from "cloudflare:workers";
-import { type CapacityRequestId, type UsdMicros } from "../core/factory-types.ts";
+
+import { evaluate, type Evaluation } from "../core/evaluation.ts";
+import {
+  type CapacityRequestId,
+  type UsdMicros,
+} from "../core/factory-types.ts";
 import {
   capacityMachine,
   createCapacityState,
@@ -13,7 +18,6 @@ import {
   type CapacityState,
 } from "../machines/capacity-machine.ts";
 import { withRolloverMonitor } from "../sentry/telemetry.ts";
-import { evaluate, type Evaluation } from "../core/evaluation.ts";
 import { capacityLimits } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
@@ -44,7 +48,11 @@ function utcDay(now: number): string {
 
 function nextUtcMidnight(now: number): number {
   const date = new Date(now);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+  return Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate() + 1
+  );
 }
 
 export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
@@ -52,7 +60,10 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     await this.#apply({ kind: "request", request });
   }
 
-  async settle(requestId: CapacityRequestId, actualMicros: UsdMicros): Promise<void> {
+  async settle(
+    requestId: CapacityRequestId,
+    actualMicros: UsdMicros
+  ): Promise<void> {
     await this.#apply({ kind: "settle", requestId, actualMicros });
   }
 
@@ -70,12 +81,15 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
 
   async view(page = 0, size = 20): Promise<CapacityView> {
     const state = await this.#load();
-    const outbox = (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
+    const outbox =
+      (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
     // Settling spend and releasing slots preserve grants for deduplication. Only
     // cancellation removes a grant, leaving its formatCapacityRequestId instead.
     const keys = new Set<string>();
-    for (const request of state.waitingQueue.toReversed()) keys.add(request.ticketKey);
-    for (const grant of Object.values(state.activeGrants).reverse()) keys.add(grant.ticketKey);
+    for (const request of state.waitingQueue.toReversed())
+      keys.add(request.ticketKey);
+    for (const grant of Object.values(state.activeGrants).reverse())
+      keys.add(grant.ticketKey);
     for (const id of Object.keys(state.cancelledRequestIds)) {
       const key = /^(.+):a\d+:capacity_\w+:\d+$/.exec(id)?.[1];
       if (key) keys.add(key);
@@ -102,7 +116,9 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     const { ticketKeys, total } = await this.view(0, 30);
     const tickets = [];
     for (const key of ticketKeys) {
-      const runs = await this.env.TICKET.getByName(key).runsSince(at - 7 * 86_400_000).catch(() => undefined);
+      const runs = await this.env.TICKET.getByName(key)
+        .runsSince(at - 7 * 86_400_000)
+        .catch(() => undefined);
       if (runs) tickets.push({ key, runs });
     }
     const report = evaluate(at, total, tickets);
@@ -118,14 +134,18 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     if (checkedIn === undefined || today > checkedIn) {
       await withRolloverMonitor(async () => {
         if (today > (await this.#load()).dayKey) {
-          await this.#apply({ kind: "day_rollover", dayKey: today }, { schedule: false });
+          await this.#apply(
+            { kind: "day_rollover", dayKey: today },
+            { schedule: false }
+          );
         }
         await this.ctx.storage.put(CHECKED_IN_KEY, today);
       });
       this.ctx.waitUntil(this.evaluateWeek());
     }
 
-    const outbox = (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
+    const outbox =
+      (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
     const undelivered: CapacityGrant[] = [];
     for (const grant of outbox) {
       try {
@@ -137,17 +157,24 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     await this.ctx.storage.transaction(async (txn) => {
       // Grants added while this alarm delivered stay in the outbox for the next alarm.
       const current = (await txn.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
-      const delivered = new Set(outbox.filter((grant) => !undelivered.includes(grant)).map((grant) => grant.requestId));
-      const remaining = current.filter((grant) => !delivered.has(grant.requestId));
+      const delivered = new Set(
+        outbox
+          .filter((grant) => !undelivered.includes(grant))
+          .map((grant) => grant.requestId)
+      );
+      const remaining = current.filter(
+        (grant) => !delivered.has(grant.requestId)
+      );
       await txn.put(OUTBOX_KEY, remaining);
       // Delivery may have run past midnight; then the new day and its check-in start now.
-      const dayChanged = (await txn.get<string>(CHECKED_IN_KEY)) !== utcDay(Date.now());
+      const dayChanged =
+        (await txn.get<string>(CHECKED_IN_KEY)) !== utcDay(Date.now());
       await txn.setAlarm(
         remaining.length > 0
           ? Date.now() + RETRY_GRANT_AFTER_MS
           : dayChanged
             ? Date.now()
-            : nextUtcMidnight(Date.now()),
+            : nextUtcMidnight(Date.now())
       );
     });
   }
@@ -155,16 +182,24 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
   async #load(): Promise<CapacityState> {
     const stored = await this.ctx.storage.get<CapacityState>(STATE_KEY);
     // Limits come from factory.config.ts, so a deploy that changes them applies at once.
-    return stored ? { ...stored, config: capacityLimits() } : createCapacityState(capacityLimits(), utcDay(Date.now()));
+    return stored
+      ? { ...stored, config: capacityLimits() }
+      : createCapacityState(capacityLimits(), utcDay(Date.now()));
   }
 
   /** Applies one event and saves the state, the grants it made and the alarm in one transaction. */
-  async #apply(event: CapacityEvent, options: { readonly schedule?: boolean } = {}): Promise<void> {
+  async #apply(
+    event: CapacityEvent,
+    options: { readonly schedule?: boolean } = {}
+  ): Promise<void> {
     let state = await this.#load();
     const today = utcDay(Date.now());
     const grants: CapacityGrant[] = [];
     if (event.kind !== "day_rollover" && today > state.dayKey) {
-      const rolled = capacityMachine.transition(state, { kind: "day_rollover", dayKey: today });
+      const rolled = capacityMachine.transition(state, {
+        kind: "day_rollover",
+        dayKey: today,
+      });
       state = rolled.next;
       grants.push(...rolled.commands.map((command) => command.grant));
     }
@@ -175,11 +210,18 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       await txn.put(STATE_KEY, transition.next);
       const outbox = (await txn.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
       const queued = new Set(outbox.map((grant) => grant.requestId));
-      await txn.put(OUTBOX_KEY, [...outbox, ...grants.filter((grant) => !queued.has(grant.requestId))]);
+      await txn.put(OUTBOX_KEY, [
+        ...outbox,
+        ...grants.filter((grant) => !queued.has(grant.requestId)),
+      ]);
       if (options.schedule !== false) {
         // Wake now to deliver grants, or to check in for a day this request rolled over.
         const checkInDue = (await txn.get<string>(CHECKED_IN_KEY)) !== today;
-        await txn.setAlarm(grants.length > 0 || outbox.length > 0 || checkInDue ? Date.now() : nextUtcMidnight(Date.now()));
+        await txn.setAlarm(
+          grants.length > 0 || outbox.length > 0 || checkInDue
+            ? Date.now()
+            : nextUtcMidnight(Date.now())
+        );
       }
     });
   }
