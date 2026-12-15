@@ -353,6 +353,14 @@ difference.
 
 ### 6.7 Commands are safe to run twice
 
+A private journal records accepted inputs, first dispatches and settled
+command results in order. The existing snapshot and alarm still drive the
+ticket. A first write checkpoints an older ticket with its pending IDs and
+budget intact. Replaying the journal calls only the pure controller. The
+board reads separate public activity in pages of 20. Operator commands use
+one typed contract with the ticket key and revision. The ticket rejects a
+stale revision before granting spend or closing a draft.
+
 Each command has an id: ticket key, attempt, command name and round, such as
 `SKILL-STUDIO-API-2:a1:fixer:2`. A new attempt gets new ids, so a reopened
 ticket never replays an old attempt's result; a retry keeps the same id. The
@@ -432,11 +440,14 @@ only issues, and a ticket key is always an issue short ID.
 | The factory's own project and its monitors | Created by Alchemy (7.3) | The factory |
 | Any other alert where you added "send via factory" by hand | Accepted, logged as routed outside the config | You |
 
-Loop 1 starts with error issues. Issues from span, log and metric monitors
-come in step 4: they rarely have a stack trace, so they add the `report`
-decision (a note with what the traces show, when there is no single fix) and
-the `instrument` decision (a PR that adds the tracing or logs that were
-missing).
+For a span, log or metric monitor, `metric_alert` names an incident.
+The inbox resolves its identifier to an issue and checks the project and
+status. The latest event records the monitor reading, window and conditions.
+The factory also requests a short trend ending at the detection time.
+A missing stack trace is normal. With no single supported fix the triager
+can `report` findings on the issue, or `instrument` when a specific trace
+or log would distinguish the causes. Merging instrumentation leaves the
+issue open for observation.
 
 ### 7.3 The factory's own telemetry
 

@@ -1,3 +1,4 @@
+import type { MonitorEvidence } from "./monitor.ts";
 /** How a stage pays for model calls. */
 export const MODEL_ROUTES = ["openrouter", "direct"] as const;
 export type ModelRoute = typeof MODEL_ROUTES[number];
@@ -100,6 +101,7 @@ export interface EvidenceBundle {
   readonly ticketKey: TicketKey;
   readonly issueTitle: string;
   readonly issueUrl: string;
+  readonly monitor?: MonitorEvidence;
   readonly latestEvent: Record<string, unknown> | null;
   readonly trace: Record<string, unknown> | null;
   readonly logs: readonly Record<string, unknown>[] | null;

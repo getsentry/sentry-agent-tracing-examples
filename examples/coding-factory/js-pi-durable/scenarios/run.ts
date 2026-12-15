@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { build } from "vite";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import type { CapacityView } from "../src/runtime/capacity-object.ts";
+import type { ActivityPage } from "../src/core/factory-screen.ts";
 import type { TicketView } from "../src/runtime/ticket-object.ts";
 
 const scenario = process.argv[2];
@@ -193,7 +194,17 @@ async function scenarioRun() {
   const interruptedId = scenario === "ticket-restart" ? await crash() : undefined;
   const draft = await waitFor("pr_open");
   assert(draft.prNumber);
-  const runs = (draft.meta.activity ?? []).flatMap((entry) => entry.run ? [entry.run] : []).reverse();
+  assert.equal(await (await mf.dispatchFetch(origin + "/replay/" + ticket)).json(), true);
+  const history = [...(draft.meta.activity ?? [])];
+  let remaining = (draft.meta.activityCount ?? 0) - history.length;
+  while (remaining > 0) {
+    const response = await mf.dispatchFetch(origin + "/activity/" + ticket + "?before=" + (remaining + 1));
+    const page = await response.json() as ActivityPage;
+    assert(page.entries.length > 0);
+    history.push(...page.entries);
+    remaining -= page.entries.length;
+  }
+  const runs = history.flatMap((entry) => entry.run ? [entry.run] : []).reverse();
   assert(sandbox.pushes.length > 0);
   assert.deepEqual(runs.map((run) => run.role), ["triager", ...sandbox.pushes.flatMap(() => ["fixer", "reviewer"])]);
   assert.equal(new Set(runs.map((run) => run.id)).size, runs.length);

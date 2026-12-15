@@ -1,6 +1,7 @@
 // The Sentry REST calls the factory makes with its internal integration's token: read an
 // issue, claim it for the factory team, and leave a note. Effect handles the timeout, the
 // quick retries and the typed failure; callers get a plain Promise.
+import type { MonitorEvidence } from "../core/monitor.ts";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -38,6 +39,16 @@ const ShortIdBody = Schema.Struct({ group: IssueBody });
 const TeamBody = Schema.Struct({ id: Schema.String, slug: Schema.String });
 const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
 const EventsBody = Schema.Struct({ data: Schema.Array(JsonObject) });
+// sentry-manual: monitor-evidence
+const TrendBody = Schema.Struct({
+  timeSeries: Schema.Array(Schema.Struct({
+    values: Schema.Array(Schema.Struct({
+      timestamp: Schema.Number, value: Schema.NullOr(Schema.Number), incomplete: Schema.optional(Schema.Boolean),
+    })),
+  })),
+});
+// sentry-manual-end
+
 const CommentsBody = Schema.Array(Schema.Struct({ data: Schema.Struct({ text: Schema.optional(Schema.String) }) }));
 
 export interface SentryApiOptions {
@@ -54,6 +65,16 @@ export class SentryApi {
   constructor(options: SentryApiOptions) {
     this.#options = options;
   }
+
+  // sentry-manual: monitor-evidence
+  /** The workflow engine maps an incident identifier to the issue for that open period. */
+  issueIdForIncident(identifier: string): Promise<string> {
+    const path = `/organizations/${this.#options.org}/incident-groupopenperiod/?incident_identifier=${encodeURIComponent(identifier)}`;
+    return this.#run(this.#json("GET", path, Schema.Struct({ groupId: Schema.String })).pipe(
+      Effect.map((period) => period.groupId),
+    ));
+  }
+  // sentry-manual-end
 
   /** Reads an issue by its numeric id. */
   getIssue(issueId: string): Promise<SentryIssue> {
@@ -108,6 +129,23 @@ export class SentryApi {
     return this.#run(this.#json("GET", path, JsonObject));
   }
 
+  // sentry-manual: monitor-evidence
+  /** Compare the triggering window to the previous five, on this project only. */
+  getMonitorTrend(project: string, monitor: MonitorEvidence) {
+    const { signal, detectedAt, windowSeconds } = monitor.reading;
+    const params = new URLSearchParams({
+      project, dataset: signal === "metrics" ? "tracemetrics" : signal,
+      query: monitor.query, yAxis: monitor.aggregate, interval: String(windowSeconds),
+      start: new Date(Date.parse(detectedAt) - 6 * windowSeconds * 1000).toISOString(), end: detectedAt,
+    });
+    if (monitor.environment) params.set("environment", monitor.environment);
+    const path = `/organizations/${this.#options.org}/events-timeseries/?${params}`;
+    return this.#run(this.#json("GET", path, TrendBody).pipe(
+      Effect.map((body) => body.timeSeries[0]?.values.slice(-6) ?? []),
+    ));
+  }
+  // sentry-manual-end
+
   /** Up to 50 logs of one trace from the last 14 days, oldest first. */
   getTraceLogs(traceId: string): Promise<readonly Record<string, unknown>[]> {
     const query = new URLSearchParams({ dataset: "logs", query: `trace:${traceId}`, statsPeriod: "14d", per_page: "50", sort: "timestamp" });
@@ -123,6 +161,8 @@ export class SentryApi {
   }
 
   #json<A>(method: string, path: string, schema: Schema.Codec<A, unknown>, body?: unknown) {
+    // Query strings may include the private filters of a monitor.
+    const endpoint = path.split("?")[0];
     const { baseUrl, token } = this.#options;
     return Effect.gen(function* () {
       if (!token) {
@@ -139,31 +179,31 @@ export class SentryApi {
             },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           }),
-        catch: (cause) => new SentryApiError({ retry: "retryable", reason: `${method} ${path}: ${String(cause)}` }),
+        catch: (cause) => new SentryApiError({ retry: "retryable", reason: `${method} ${endpoint}: ${String(cause)}` }),
       }).pipe(
         Effect.timeoutOrElse({
           duration: REQUEST_TIMEOUT,
-          orElse: () => Effect.fail(new SentryApiError({ retry: "retryable", reason: `${method} ${path}: timed out` })),
+          orElse: () => Effect.fail(new SentryApiError({ retry: "retryable", reason: `${method} ${endpoint}: timed out` })),
         }),
       );
       if (!response.ok) {
-        const reason = `${method} ${path}: HTTP ${response.status}`;
+        const reason = `${method} ${endpoint}: HTTP ${response.status}`;
         // 401/403: the token is wrong or lacks a scope; 404: the issue or team is gone.
         const retry = response.status === 429 || response.status >= 500 ? "retryable" : "needs_you";
         return yield* new SentryApiError({ retry, reason });
       }
       if (response.status === 204) {
         return yield* Schema.decodeUnknownEffect(schema)(undefined).pipe(
-          Effect.mapError(() => new SentryApiError({ retry: "retryable", reason: `${method} ${path}: empty body` })),
+          Effect.mapError(() => new SentryApiError({ retry: "retryable", reason: `${method} ${endpoint}: empty body` })),
         );
       }
       const json = yield* Effect.tryPromise({
         try: () => response.json(),
-        catch: () => new SentryApiError({ retry: "retryable", reason: `${method} ${path}: body is not JSON` }),
+        catch: () => new SentryApiError({ retry: "retryable", reason: `${method} ${endpoint}: body is not JSON` }),
       });
       return yield* Schema.decodeUnknownEffect(schema)(json).pipe(
         Effect.mapError(
-          (error) => new SentryApiError({ retry: "needs_you", reason: `${method} ${path}: unexpected body: ${error.message}` }),
+          (error) => new SentryApiError({ retry: "needs_you", reason: `${method} ${endpoint}: unexpected body: ${error.message}` }),
         ),
       );
     });

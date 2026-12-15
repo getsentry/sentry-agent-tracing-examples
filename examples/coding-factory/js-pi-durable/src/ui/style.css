@@ -165,6 +165,8 @@ dialog header button { margin-right: -10px; }
 .confirm { margin-top: 15px; font-size: 14px; color: #8c281d; }
 .resources { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .resources a { font-size: 13px; font-weight: 510; min-height: 40px; gap: 7px; }
+.reading { margin: 18px 0 10px; padding-left: 12px; border-left: 2px solid var(--blue); font-size: 13px; }
+.reading p { margin: 4px 0; }
 .activity { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 24px; }
 .activity h2 { margin-bottom: 18px; }
 .activity ol { list-style: none; padding: 0; }

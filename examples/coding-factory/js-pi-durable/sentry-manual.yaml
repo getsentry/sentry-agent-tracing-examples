@@ -52,7 +52,7 @@
   since: 2026-12-10
 
 - id: transition-logs
-  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, one log per webhook or command result the factory drops, and the live query that counts stuck transitions.
+  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, one log per dropped webhook or command result with its incident identifier or issue ID when available, and the live query that counts stuck transitions.
   why: "The ticket machine's states and the reasons it drops input are business events of this app; they are how a person reads what the factory did with an issue."
   class: app
   owner: this-repo
@@ -105,4 +105,13 @@
   tracking: draft:docs/system/drafts/pi-durable-tool-error-type.md
   status: visible
   checks: [failed-tool-is-error]
+  since: 2026-12-14
+
+- id: monitor-evidence
+  what: Resolves configured detectors and signed metric alerts, reads the trigger snapshot and requests a project-scoped trend from Sentry Explore.
+  why: The factory needs the incident’s issue ID and evidence of what crossed the threshold to triage a monitor without a stack trace.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-is-ticket]
   since: 2026-12-14

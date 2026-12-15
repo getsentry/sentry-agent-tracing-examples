@@ -1,0 +1,18 @@
+import * as Schema from "effect/Schema";
+
+// The form and the Ticket RPC share one contract. Only Resume carries an instruction.
+const target = {
+  ticket: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  revision: Schema.String.check(Schema.isPattern(/^\d+-\d+$/)),
+};
+export const TicketControl = Schema.Union([
+  Schema.Struct({
+    ...target,
+    action: Schema.Literal("resume"),
+    hint: Schema.optional(Schema.String.check(Schema.isMaxLength(1000))),
+  }),
+  Schema.Struct({ ...target, action: Schema.Literal("ignore") }),
+]);
+export type TicketControl = typeof TicketControl.Type;
+
+export const decodeControl = Schema.decodeUnknownOption(TicketControl);

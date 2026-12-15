@@ -140,6 +140,7 @@ test("only the signed-in operator can finish setup and act on the current stop o
     expect(firstStop.budgetMicros).toBe(5_000_000);
     const resume = { action: "resume", ticket, revision: firstStop.revision, hint: "Check the new release" };
     expect((await post("control", resume, "https://other.example")).status).toBe(403);
+    expect((await post("control", { ...resume, hint: "x".repeat(1001) })).status).toBe(400);
     issueAccess = true;
     expect((await post("control", resume)).headers.get("location")).toBe(`/?ticket=${ticket}`);
     const next = await stopped(firstStop.revision);

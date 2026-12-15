@@ -8,10 +8,17 @@ import type { SourceWebhook } from "../seams/ticket-source.ts";
 export const HANDOFF_ALERT_PREFIX = "factory: hand-off";
 
 /**
- * A webhook that names its issue only by numeric id: the hand-off alert and issue comments.
+ * A delivery that identifies an issue indirectly, by incident identifier or numeric issue ID.
  * The issue inbox looks up the short ID (the ticket key) before handing it to the ticket.
  */
 export type IssueIdWebhook =
+  | {
+      readonly kind: "metric_alert";
+      readonly deliveryId: DeliveryId;
+      readonly incidentIdentifier: string;
+      readonly projectSlug: string;
+      readonly ruleName: string;
+    }
   | {
       readonly kind: "event_alert";
       readonly deliveryId: DeliveryId;
@@ -60,6 +67,25 @@ const EventAlertWebhook = Schema.Struct({
   }),
 });
 
+// sentry-manual: monitor-evidence
+// An incident's id, identifier and issue id are three different numbers.
+const MetricAlertWebhook = Schema.Struct({
+  action: Schema.Literals(["critical", "warning", "open"]),
+  data: Schema.Struct({
+    metric_alert: Schema.Struct({
+      identifier: Schema.Union([Schema.String, Schema.Number]),
+      projects: Schema.Array(Schema.String),
+      title: Schema.optional(Schema.String),
+      alert_rule: Schema.optional(Schema.NullOr(Schema.Struct({ name: Schema.String }))),
+    }),
+  }),
+});
+
+export function inboxId(webhook: IssueIdWebhook): string {
+  return webhook.kind === "metric_alert" ? `incident:${webhook.incidentIdentifier}` : webhook.issueId;
+}
+// sentry-manual-end
+
 const CommentWebhook = Schema.Struct({
   action: Schema.String,
   actor: Schema.optional(Schema.Struct({ type: Schema.String })),
@@ -87,6 +113,28 @@ export function decodeSentryWebhook(
   watched: WatchedProjects,
 ): DecodedSentryWebhook {
   const deliveryId = asDeliveryId(requestId);
+
+  // sentry-manual: monitor-evidence
+  if (resource === "metric_alert") {
+    // Resolution comes through issue.resolved, just as for an error issue.
+    const alert = Schema.decodeUnknownOption(MetricAlertWebhook)(body);
+    if (alert._tag === "None") return { route: "drop", reason: "not_an_open_metric_alert" };
+    const metric = alert.value.data.metric_alert;
+    const projectSlug = metric.projects[0];
+    if (metric.projects.length !== 1 || !projectSlug || !watched.slugs.has(projectSlug)) {
+      return { route: "drop", reason: "unconfigured_project" };
+    }
+    const incidentIdentifier = String(metric.identifier);
+    if (!/^\d+$/.test(incidentIdentifier)) return { route: "drop", reason: "invalid_incident" };
+    return {
+      route: "inbox",
+      webhook: {
+        kind: "metric_alert", deliveryId, projectSlug, incidentIdentifier,
+        ruleName: metric.alert_rule?.name ?? metric.title ?? "Metric alert",
+      },
+    };
+  }
+  // sentry-manual-end
 
   if (resource === "event_alert") {
     const alert = Schema.decodeUnknownOption(EventAlertWebhook)(body);
