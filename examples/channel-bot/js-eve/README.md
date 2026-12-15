@@ -89,24 +89,24 @@ Removed in the migration, because `@sentry/node` 11.23.0 no longer needs them: t
 
 ## Last live run
 
-- **Date:** 2026-12-10, the first run with Slack on emulate (earlier live runs, 2026-12-09 on 11.23.0 and 2026-12-10 on 11.24.0, used real Slack through the bot relay below)
-- **SDK:** `@sentry/node` 11.24.0, eve 1.10.0, `ai` 7.1.4; model `anthropic/claude-sonnet-5`, nutrition model `openai/gpt-5.6-luna`, both through OpenRouter
-- **Result:** `PASS` (4 scenarios). `live-sentry-readback` passed in every scenario: Sentry stored every captured span of each AI trace, every model call with its model, tokens and cost, every conversation id, and the `tool-failure` error event on its trace.
-- **Cost:** $0.652 on OpenRouter (`thread` $0.251, `tool-failure` $0.034, `dm` $0.182, `public-channel` $0.185)
-- **Where:** Slack was the checker's emulator, seeded from `emulate.yaml`; nothing was posted to a real workspace. Sentry project `sentry-developer-experience/slack-agent-eve`. DoorDash came from fixtures (`DD_CLI_FIXTURES`).
-- **Run by:** the cell's author. No one else has run it from this README yet.
-- **Command:** `OPENROUTER_API_KEY=... SENTRY_DSN=<slack-agent-eve DSN> SENTRY_AUTH_TOKEN=... pnpm --dir tools/checker check examples/channel-bot/js-eve --mode live`
-- **Traces** (AI traces only, in turn order):
-  - `thread`: [16e17e4c](https://sentry-developer-experience.sentry.io/explore/traces/trace/16e17e4c22854f85b3fa9e2d912afb15/) and [98842184](https://sentry-developer-experience.sentry.io/explore/traces/trace/9884218420b34ea9ac3f2cee91487074/) (thread A, conversation `wrun_01M9G9P0C5N241C4HYMV2PBP6Y`, the second turn on a restarted server), [6ee57b83](https://sentry-developer-experience.sentry.io/explore/traces/trace/6ee57b83249f48b6a7b56eb0d52aa84d/) (thread B, conversation `wrun_01M9G9PNZ83X78KY5WEQR0VPX2`)
-  - `tool-failure`: [d3294b0c](https://sentry-developer-experience.sentry.io/explore/traces/trace/d3294b0c72c043b6a7a2acdde63f9bd7/); conversation `wrun_01M9G9SKSJJND1AGAC0HXFAN0F`
-  - `dm`: [e40664cf](https://sentry-developer-experience.sentry.io/explore/traces/trace/e40664cf408e47d1bdab45d6b2ccabb7/), [96988dcd](https://sentry-developer-experience.sentry.io/explore/traces/trace/96988dcd4df64a49b1eee95bfce65d9d/); conversation `wrun_01M9G9VVXBF941Q3FBVFPFVWRE`, no prompts or replies recorded
-  - `public-channel`: [99e7bc83](https://sentry-developer-experience.sentry.io/explore/traces/trace/99e7bc836f084647929f9b872b96a1bf/), [b286cee6](https://sentry-developer-experience.sentry.io/explore/traces/trace/b286cee6364d401e8c86d826aac9c94e/); conversation `wrun_01M9GA0Z1W1MN9ADAMZKZJ3QCF`
+**All four scenarios passed on 2026-12-15** at [the workflow timing fix](https://github.com/getsentry/sentry-agent-tracing-examples/commit/8c7e5057dffcfa723ff87e54eba91233e987c1c2). An independent reviewer using Claude Opus 5.5 ran the live checker with Slack emulated and DoorDash fixtures. Hosted Sentry returned all 289 spans on the eight AI traces, including model names, token counts and costs on model calls. The failed tool's error event was on the same trace.
+
+| Scenario | AI traces in turn order | Conversations | OpenRouter cost |
+| --- | --- | ---: | ---: |
+| `thread` | [dff61774](https://sentry-developer-experience.sentry.io/explore/traces/trace/dff61774caf64b14a42181c2a2779043/), [f55ea988](https://sentry-developer-experience.sentry.io/explore/traces/trace/f55ea988566446b480910042e74f7797/), [a375d234](https://sentry-developer-experience.sentry.io/explore/traces/trace/a375d2341ea84643912f6a62ed3c1e17/) | 2 | $0.2527 |
+| `tool-failure` | [ee8dce2b](https://sentry-developer-experience.sentry.io/explore/traces/trace/ee8dce2be3814138a6f864603a78bf12/) | 1 | $0.0344 |
+| `dm` | [a88c7484](https://sentry-developer-experience.sentry.io/explore/traces/trace/a88c7484105e4c45a410ceef91a53277/), [451c3561](https://sentry-developer-experience.sentry.io/explore/traces/trace/451c35616a3f4b4f99f38896504aeb8c/) | 1 | $0.2184 |
+| `public-channel` | [bd36c0cc](https://sentry-developer-experience.sentry.io/explore/traces/trace/bd36c0cc43544ce9afa61ae4bd04b7e0/), [62781b6e](https://sentry-developer-experience.sentry.io/explore/traces/trace/62781b6e3d7245fea49d02142fea4045/) | 1 | $0.2145 |
+
+The DM kept model and token data on 27 AI spans. Neither synthetic private value appeared in the capture. The public channel retained prompts and replies. Slack can show the first reply while Eve is still finishing its workflow. The emulator driver waits for that workflow to finish before sending the follow-up so each turn gets its own trace.
+
+The run used `@sentry/node` 11.24.0, `eve` 1.10.0 and `ai` 7.1.4. OpenRouter served `anthropic/claude-sonnet-5` and `openai/gpt-5.6-luna` for nutrition estimates.
 
 ### Running it live
 
 Run `pnpm --dir tools/checker live examples/channel-bot/js-eve`. It fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). Slack stays on the checker's emulator, as in emulated runs, so no Slack credentials are read and nothing is posted to Slack.
 
-The spend cap is $1; a full run cost $0.65. Record the run here.
+The spend cap is $1. The last full run cost $0.72.
 
 ## Slack installation status
 

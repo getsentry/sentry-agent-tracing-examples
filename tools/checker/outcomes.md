@@ -10,7 +10,7 @@ For example, [Mastra](../../examples/multi-agent/js-mastra/README.md) omitted th
 
 ## Review of the examples on 15 December 2026
 
-The 18 examples in the original review declared 31 expected failures. The [coding factory](../../examples/coding-factory/js-pi-durable/example.yaml) adds one more. Counts below are **example and check pairs**, not bugs, spans or failed scenarios. The manifests are the current inventory. The counts below describe that review.
+The [18 examples in the original review](https://github.com/getsentry/sentry-agent-tracing-examples/tree/25d27fd8a066fd1cb08c3ed5b531a6e2bd71aeb5/examples) declared 31 expected failures. The [coding factory](../../examples/coding-factory/js-pi-durable/example.yaml) adds one more. Each count below is a pair of one example and one check. Several pairs can share one cause. The review used the trace links in each example’s README at that revision. Check the manifests for the current inventory.
 
 ### Eight omissions where the hosted query worked
 
