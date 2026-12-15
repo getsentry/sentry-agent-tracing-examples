@@ -38,9 +38,8 @@ try {
   if (!claim) throw new Error(`No ready task for ${role}`);
   const { labels, text } = claim.task;
   Sentry.setConversationId(labels.conversation); // sentry-manual: conversation-id
-  // sentry-manual: task-context, cli-trace
-  const tool = await Sentry.continueTrace(traceContext(labels), () =>
-    Sentry.startSpan({ op: "cli", name: role }, async () => {
+  const tool = await Sentry.continueTrace(traceContext(labels), () => // sentry-manual: task-context
+    Sentry.startSpan({ op: "cli", name: role }, async () => { // sentry-manual: cli-trace
       const result = await desk.generate({ prompt: text });
       const failure = result.steps[0].content.find(part => part.type === "tool-error");
       if (failure) await claim.fail(String(failure.error));
