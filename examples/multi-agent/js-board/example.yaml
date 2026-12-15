@@ -1,0 +1,15 @@
+row: multi-agent
+column: js
+framework: board
+sdk: "@sentry/node"
+sentry-project: multi-agent-js-board
+agents: [event-planner, venue, catering]
+entry: cli
+baseline: [instrument.mjs]
+scenarios:
+  delegate: { run: pnpm scenario delegate, turns: 3 }
+  tool-failure: { run: pnpm scenario tool-failure, turns: 3 }
+ci: live-only
+emulate: []
+upstreams:
+  openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
