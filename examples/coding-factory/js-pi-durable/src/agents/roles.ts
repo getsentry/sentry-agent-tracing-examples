@@ -4,7 +4,7 @@
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineExtension, defineTool, section, type Extension } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, GenerationTask, hook, section, type Extension } from "@earendil-works/pi-durable";
 import { getOrThrow, type ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type {
@@ -39,7 +39,7 @@ Distinguish missing readings from zero, and incomplete buckets from a recovery. 
 - "report": there is no single supported fix or targeted measurement. Write a note with the observed values and time window,
   what is unknown, and what to check next. Never include raw filters, logs, credentials or personal data.
 - "decline": not a real defect, or nothing the factory can do.
-Call submit_triage exactly once with your decision. Don't write anything else.`;
+Submit exactly one decision with submit_triage, including on a regression. A text reply cannot advance this ticket.`;
 
 const FIXER_INSTRUCTIONS = `You are the fixer of a coding factory. The repository is checked out at ${REPO_DIR} on the ticket's branch.
 Follow the goal in the task. For a fix, make the smallest change that removes the cause.
@@ -192,6 +192,17 @@ export function roleExtension<R extends AgentRole>(
   const tool = { triager: submitTriage, fixer: submitFix, reviewer: submitReview }[role] as typeof submitTriage;
   return defineExtension({
     name: role,
+    // A text-only triage reply has no typed decision. Enforce the single submission
+    // at the provider, within the original operation and reservation.
+    hooks: role === "triager" ? [hook(GenerationTask, {
+      beforeProviderRequest({ model, payload }) {
+        if (!payload || typeof payload !== "object" || !("tools" in payload)) return;
+        const name = SUBMIT_TOOL.triager;
+        const choice = model.api === "anthropic-messages" ? { type: "tool", name }
+          : { type: "function", function: { name } };
+        return { payload: { ...payload, tool_choice: choice } };
+      },
+    })] : [],
     sections: [section("role", () => roleInstructions[role], { tag: false })],
     tools: [
       defineTool({

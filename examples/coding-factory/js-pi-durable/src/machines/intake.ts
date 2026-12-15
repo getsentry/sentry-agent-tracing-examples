@@ -230,6 +230,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           kind: "pr_merged",
           prNumber: payload.prNumber,
           mergeCommitSha: payload.mergeCommitSha,
+          mergedAt: payload.mergedAt,
           repo: payload.repo,
         },
       };

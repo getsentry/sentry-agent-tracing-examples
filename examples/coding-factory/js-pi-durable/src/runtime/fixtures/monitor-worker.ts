@@ -10,6 +10,14 @@ import waiting from "./step-3-waiting.json" with { type: "json" };
 export { CapacityObject, IssueInboxObject, TriagerAgent } from "../../worker.ts";
 
 export class InspectableTicket extends TicketObject {
+  // Advance the observation alarm without holding a test open for a whole rollout.
+  async checkNow() {
+    const meta = (await this.view()).meta;
+    if (!meta.verification?.nextCheck) throw new Error("No release check scheduled");
+    await this.ctx.storage.put("meta", { ...meta, verification: { ...meta.verification, nextCheck: Date.now() } });
+    await this.alarm();
+    return (await this.view()).meta.verification;
+  }
   async loadOldTicket() {
     await this.ctx.storage.put("record", waiting);
     await this.ctx.storage.put("meta", {
@@ -41,6 +49,8 @@ export default {
       await ticket.loadOldTicket();
       return new Response();
     }
+    if (pathname === "/observe") return Response.json(await ticket.checkNow());
+    if (pathname === "/week") return Response.json(await env.CAPACITY.getByName("capacity").evaluateWeek());
     if (pathname === "/view") return Response.json(await ticket.view());
     if (pathname === "/replay") return Response.json(await ticket.matchesReplay());
     if (pathname === "/oldest") return Response.json(await ticket.activityBefore(4));

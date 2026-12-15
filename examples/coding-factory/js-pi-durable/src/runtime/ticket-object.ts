@@ -4,6 +4,8 @@
 // the same way. A crash after a commit loses nothing: the alarm is part of the commit.
 import { isDeepStrictEqual } from "node:util";
 import { DurableObject } from "cloudflare:workers";
+import { pagination } from "../../factory.config.ts";
+import { verify, watchRelease, type Verification } from "../core/production.ts";
 import type { MonitorReading } from "../core/monitor.ts";
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
 import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
@@ -30,7 +32,7 @@ import type { EvidenceBundle } from "../core/factory-types.ts";
 import { codeForgeOf } from "./forges.ts";
 import { executeCommand, type CommandContext, type TicketNotes } from "./commands.ts";
 import { ticketSourceOf } from "./sources.ts";
-import { configuredStage, factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
+import { configuredStage, factoryConfig, sentryApiOf, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 function stepFor(before: TicketRecord, input: Exclude<TicketInput, { kind: "dispatch" }>) {
@@ -57,6 +59,7 @@ function retryDelayMs(retries: number): number {
 
 /** What the ticket knows about its issue beyond the machine's state. */
 interface TicketMeta {
+  readonly verification?: Verification;
   readonly monitor?: MonitorReading;
   readonly missing?: readonly string[];
   readonly activityCount?: number;
@@ -227,6 +230,25 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     return { entries, before: before > entries.length + 1 && entries.length ? before - entries.length : undefined };
   }
 
+  /** Read completed runs without exposing the private journal, hints or evidence. */
+  async runsSince(since: number) {
+    const runs: NonNullable<TicketActivity["run"]>[] = [];
+    const meta = await this.ctx.storage.get<TicketMeta>(META_KEY);
+    if (meta?.activityCount === undefined) {
+      return meta?.activity?.flatMap((entry) => entry.at >= since && entry.run ? [entry.run] : []) ?? [];
+    }
+    let before = meta.activityCount + 1;
+    while (before > 1) {
+      const page = await this.activityBefore(before);
+      for (const entry of page.entries) {
+        if (entry.at < since) return runs;
+        if (entry.run) runs.push(entry.run);
+      }
+      before = page.before ?? 0;
+    }
+    return runs;
+  }
+
   /** Sends every pending command, saving each result with the transition it causes. */
   override async alarm(): Promise<void> {
     const tried = new Set<string>();
@@ -360,7 +382,20 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         const reset = step.before.state.attempt !== step.record.state.attempt || !!evidence;
         const monitor = reset ? evidence?.monitor?.reading : saved.monitor;
         const missing = reset ? evidence?.missingSignals.filter((s) => ["trace", "logs", "trend"].includes(s)) : saved.missing;
-        await txn.put(META_KEY, { ...saved, activity, activityCount: count, monitor, missing });
+        let verification = reset ? undefined : saved.verification;
+        const input = step.input;
+        const merge = input.kind === "delivery" && input.event.kind === "pr_merged" ? input.event
+          : input.kind === "result" && input.result.kind === "reconcile_snapshot" ? input.result.snapshot : undefined;
+        const sha = merge?.mergeCommitSha;
+        if (sha && /^[a-f0-9]{40}$/.test(sha) && step.before.state.triageVerdict === "fix" &&
+          !verification && saved.projectSlug === pagination.project && step.before.state.targetRepo === pagination.repo &&
+          stageOf(this.env) === "prod" && transition && ["merged", "resolved"].includes(transition.to)) {
+          // A delayed webhook or reconciliation can arrive after the first requests.
+          const mergedAt = Date.parse(merge?.mergedAt ?? "");
+          verification = watchRelease(sha, Number.isFinite(mergedAt) ? mergedAt : entry.at);
+          if (!step.record.pendingCommands.length) await txn.setAlarm(verification.nextCheck!);
+        }
+        await txn.put(META_KEY, { ...saved, activity, activityCount: count, monitor, missing, verification });
       }
       return saved;
     });
@@ -379,10 +414,33 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     }
   }
 
+  // The release check has no authority to change a ticket, grant spend or resolve an issue.
+  async #observeRelease() {
+    const saved = (await this.ctx.storage.get<TicketMeta>(META_KEY))?.verification;
+    if (!saved?.nextCheck) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    if (saved.nextCheck > Date.now()) {
+      await this.ctx.storage.setAlarm(saved.nextCheck);
+      return;
+    }
+    const api = sentryApiOf(await configuredStage(this.env));
+    const rows = await api.pageCounts(pagination, saved.release, saved.startedAt).catch(() => undefined);
+    const check = verify(saved, rows, Date.now());
+    await this.ctx.storage.transaction(async (txn) => {
+      const meta = await txn.get<TicketMeta>(META_KEY);
+      // A regression can start another attempt while Explore is responding.
+      if (meta?.verification?.startedAt !== saved.startedAt) return;
+      await txn.put(META_KEY, { ...meta, verification: check });
+      if (check.nextCheck && !(await txn.get<TicketRecord>(RECORD_KEY))?.pendingCommands.length) await txn.setAlarm(check.nextCheck);
+    });
+  }
+
   async #scheduleAfterAlarm(agentRunning: boolean): Promise<void> {
     const record = await this.#load();
     if (record.pendingCommands.length === 0) {
-      await this.ctx.storage.deleteAlarm();
+      await this.#observeRelease();
       return;
     }
     const retryAt = nextRetryAt(record);

@@ -23,6 +23,7 @@ function row(view: TicketView): TicketRow {
   return {
     key: view.ticketKey,
     before: remaining > 0 ? remaining + 1 : undefined,
+    verification: view.meta.verification,
     missing: view.meta.missing,
     project: view.meta.projectSlug,
     activity: view.meta.activity ?? [],

@@ -214,6 +214,7 @@ export type TicketEvent =
       readonly kind: "pr_merged";
       readonly prNumber?: number;
       readonly mergeCommitSha?: string;
+      readonly mergedAt?: string;
       readonly repo?: string;
     }
   | { readonly kind: "pr_closed"; readonly prNumber?: number; readonly repo?: string }

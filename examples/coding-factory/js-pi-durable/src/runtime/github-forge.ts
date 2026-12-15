@@ -91,6 +91,8 @@ export class GitHubForge implements CodeForge {
     }
     return {
       status: pull.merged_at ? "merged" : pull.state === "open" ? "open" : "closed",
+      mergedAt: pull.merged_at ?? undefined,
+      mergeCommitSha: pull.merged_at ? pull.merge_commit_sha ?? undefined : undefined,
       prNumber: pull.number,
       prUrl: pull.html_url,
     };

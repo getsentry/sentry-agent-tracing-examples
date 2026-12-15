@@ -1,6 +1,7 @@
 // The Sentry REST calls the factory makes with its internal integration's token: read an
 // issue, claim it for the factory team, and leave a note. Effect handles the timeout, the
 // quick retries and the typed failure; callers get a plain Promise.
+import { observationWindow, type CriticalPath } from "../core/production.ts";
 import type { MonitorEvidence } from "../core/monitor.ts";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
@@ -147,6 +148,24 @@ export class SentryApi {
       // Explore also returns a partial bucket that starts at the end of the requested range.
       Effect.map((body) => body.timeSeries[0]?.values.filter(({ timestamp }) => timestamp >= start && timestamp < end) ?? []),
     ));
+  }
+  // sentry-manual-end
+
+  // sentry-manual: release-verification
+  pageCounts(path: CriticalPath, release: string, since: number) {
+    const params = new URLSearchParams({
+      project: path.project, environment: path.environment, dataset: "spans",
+      query: `span.op:${path.operation} release:"${release}"`,
+      start: new Date(since).toISOString(), end: new Date(Math.min(Date.now(), since + observationWindow)).toISOString(),
+    });
+    for (const key of ["books.page", "books.outcome", "count()"]) params.append("field", key);
+    const response = Schema.Struct({ data: Schema.Array(Schema.Struct({
+      "books.page": Schema.NullOr(Schema.String),
+      "books.outcome": Schema.NullOr(Schema.String),
+      "count()": Schema.Number,
+    })) });
+    const url = `/organizations/${this.#options.org}/events/?${params}`;
+    return this.#run(this.#json("GET", url, response).pipe(Effect.map((body) => body.data)));
   }
   // sentry-manual-end
 

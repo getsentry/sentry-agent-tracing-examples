@@ -1,4 +1,6 @@
 import * as Schema from "effect/Schema";
+import { Evaluation } from "./evaluation.ts";
+import { Verification } from "./production.ts";
 import { MonitorReading } from "./monitor.ts";
 import { MODEL_ROUTES } from "./factory-types.ts";
 
@@ -50,6 +52,7 @@ export const TicketRow = Schema.Struct({
   budgetMicros: Schema.Number,
   budgetSpentMicros: Schema.Number,
   phase: Schema.String,
+  verification: Schema.optional(Verification),
   monitor: Schema.optional(MonitorReading),
   missing: Schema.optional(Schema.Array(Schema.String)),
   goal: Schema.optional(Schema.Literals(["fix", "instrument"])),
@@ -80,6 +83,7 @@ export const FactoryScreen = Schema.TaggedUnion({
     ...stage,
     modelRoute: Schema.Literals(MODEL_ROUTES),
     capacity: Schema.Struct({
+      evaluation: Schema.optional(Evaluation),
       dayKey: Schema.String,
       reviewSlots: Schema.Number,
       slotsHeld: Schema.Number,

@@ -115,3 +115,21 @@
   status: app-choice
   checks: [conversation-is-ticket]
   since: 2026-12-14
+
+- id: release-verification
+  what: Counts the fixture's page outcomes by release and environment in Sentry Explore.
+  why: A resolved issue or a 200 response does not prove the requested books reached the reader.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-is-ticket]
+  since: 2026-12-15
+
+- id: agent-evaluation
+  what: Reads the ticket conversation and queries the last week of model spans grouped by agent.
+  why: Operators can inspect a stalled run and compare estimated model cost without counting parent spans twice.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-is-ticket]
+  since: 2026-12-15

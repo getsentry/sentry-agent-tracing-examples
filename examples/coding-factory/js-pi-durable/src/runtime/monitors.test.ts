@@ -5,6 +5,7 @@ import { beforeAll, expect, test, vi } from "vitest";
 // Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
 // and reading below. The signed alert envelope follows Sentry's workflow serializer.
 import monitor from "../adapters/fixtures/monitor.json" with { type: "json" };
+import pages from "../adapters/fixtures/pages.json" with { type: "json" };
 import type { RunInput } from "../agents/run.ts";
 import type { TicketView } from "./ticket-object.ts";
 
@@ -32,11 +33,16 @@ function triage(args: object) {
 }
 
 test.each([
+  { eventType: "trace_item_span", signal: "spans", verdict: "fix", value: 121 },
   { eventType: "trace_item_span", signal: "spans", verdict: "instrument", value: 121 },
   { eventType: "trace_item_log", signal: "logs", verdict: "report", value: 0 },
   { eventType: "trace_item_metric", signal: "metrics", verdict: "report", value: null },
 ])("$signal monitor without a stack reaches $verdict and replays without side effects", async ({ eventType, signal, verdict, value }) => {
   const instrument = verdict === "instrument";
+  const fixing = verdict === "fix";
+  const release = "a".repeat(40);
+  const mergedAt = new Date(Date.now() - 60_000).toISOString();
+  let observations: typeof pages.fix = [];
   const upgrade = signal === "logs";
   const notes: string[] = [];
   const drafts: { title: string; body: string; draft: boolean }[] = [];
@@ -72,6 +78,11 @@ test.each([
       if (pathname.endsWith("/issues/987/")) return Response.json(issue);
       if (pathname.includes("/shortids/")) return Response.json({ group: issue });
       if (pathname.endsWith("/events/latest/")) return Response.json(latest);
+      if (pathname.endsWith("/events/")) {
+        if (searchParams.get("start") !== mergedAt || searchParams.get("project") !== project || searchParams.get("environment") !== "production" ||
+            searchParams.get("query") !== `span.op:books.page release:"${release}"`) return new Response(null, { status: 400 });
+        return Response.json({ data: observations });
+      }
       if (pathname.endsWith("/events-timeseries/")) {
         trends.push(searchParams);
         return value === null ? new Response(null, { status: 403 })
@@ -85,6 +96,15 @@ test.each([
       }
       if (pathname.endsWith("/chat/completions")) {
         prompts.push(await request.text());
+        if (fixing) {
+          // Regression from the deployed ticket. An unconstrained answer ended the run without a submission.
+          const choice = JSON.parse(prompts[0]!).tool_choice;
+          if (choice?.function?.name !== "submit_triage") {
+            const chunk = { id: "response", choices: [{ index: 0, delta: { role: "assistant", content: "The loop reads past the end." }, finish_reason: "stop" }] };
+            return new Response("data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+          }
+          return triage({ verdict, targetRepo: repo, summary: "Fix pagination", rootCauseHypothesis: "Loop reads too far" });
+        }
         return triage(instrument
           ? { verdict, summary: "Add a span around catalog lookup", targetRepo: repo, missingSignal: "trace" }
           : { verdict, summary: "No single code cause", findings: "Check traffic at the origin." });
@@ -133,7 +153,7 @@ test.each([
       if (view.state === "stuck") throw new Error(view.stuckReason);
       return view.attempt && view.pendingCommands.length === 0 && view.state !== "waiting" ? view : undefined;
     }, { interval: 100, timeout: 35_000 });
-    expect(ticket.state).toBe(instrument ? "pr_open" : "reported");
+    expect(ticket.state).toBe(instrument || fixing ? "pr_open" : "reported");
     expect(ticket.meta.monitor).toMatchObject({
       value, signal, windowSeconds: 3600, detectedAt: "2026-12-15T03:36:44.518Z",
       conditions: [{ type: "gt", comparison: 100 }],
@@ -155,8 +175,32 @@ test.each([
       expect(await (await fetch("/oldest")).json()).toMatchObject({ entries: [{ at: 83 }, { at: 82 }, { at: 81 }] });
     }
     expect(await (await fetch("/replay")).json()).toBe(true);
-    expect(prompts).toHaveLength(instrument ? 3 : 1);
-    if (instrument) {
+    expect(prompts).toHaveLength(instrument || fixing ? 3 : 1);
+    if (fixing) {
+      const repository = { full_name: repo };
+      const body = JSON.stringify({ action: "closed", repository, pull_request: {
+        number: 7, merged: true, merged_at: mergedAt, merge_commit_sha: release, head: { ref: "factory/BOOKS-4", repo: repository },
+      } });
+      const response = await instance.dispatchFetch("https://factory.test/api/webhooks/github", {
+        method: "POST", body, headers: {
+          "x-github-event": "pull_request", "x-github-delivery": "merged",
+          "x-hub-signature-256": "sha256=" + createHmac("sha256", "offline").update(body).digest("hex"),
+        },
+      });
+      expect(response.status).toBe(204);
+      await vi.waitUntil(async () => {
+        const view = await (await fetch("/view")).json() as TicketView;
+        return view.state === "merged" && !view.pendingCommands.length && view.alarm;
+      }, { interval: 100, timeout: 10_000 });
+      const observe = async () => (await fetch("/observe")).json();
+      expect(await observe()).toMatchObject({ status: "waiting" });
+      observations = pages.fix;
+      expect(await observe()).toMatchObject({ status: "verified", first: 1, last: 1 });
+      observations = [...pages.fix, ...pages.silent];
+      expect(await observe()).toMatchObject({ status: "regressed", failures: 1 });
+      expect(await (await fetch("/week")).json()).toMatchObject({ roles: [{ role: "triager", runs: 1, failed: 0 }] });
+      expect(await (await fetch("/replay")).json()).toBe(true);
+    } else if (instrument) {
       expect(ticket.goal).toBe("instrument");
       await alert("resolved");
       expect(await (await fetch("/view")).json()).toMatchObject({ state: "pr_open", pendingCommands: [] });

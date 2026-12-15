@@ -1,0 +1,5 @@
+{
+  "bug": [{"books.page":"last","books.outcome":"error","count()":1},{"books.page":"first","books.outcome":"correct","count()":1}],
+  "fix": [{"books.page":"last","books.outcome":"correct","count()":1},{"books.page":"first","books.outcome":"correct","count()":1}],
+  "silent": [{"books.page":"last","books.outcome":"incorrect","count()":1},{"books.page":"first","books.outcome":"correct","count()":1}]
+}

@@ -126,10 +126,28 @@ The [Ticket object](src/runtime/ticket-object.ts) still wakes from its saved sta
 - **Alchemy state lives in R2 through a small backend:** Alchemy's own Cloudflare state store needs a Secrets Store role nobody on the team has, so [infra/r2-state.ts](infra/r2-state.ts) keeps state in the R2 bucket `coding-factory-alchemy-state` over the REST API, encrypted with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
 - **Self-contained lockfile:** Always install and run commands inside `examples/coding-factory/js-pi-durable/` rather than at the repository root.
 
+## Verify a production fix
+
+A Sentry issue can resolve when a release is registered. That says nothing about which requests succeeded. The [fixture change](https://github.com/getsentry/coding-factory-fixture/pull/6) adds two independent checks. The server records whether it returned the expected IDs, and a client can probe the HTTP response.
+
+1. Deploy the instrumented fixture with the fixture project's DSN. Set `SENTRY_ENVIRONMENT=production` and `SENTRY_RELEASE` to the full GitHub merge SHA. Run the service with Node 24.2 or newer after `npm ci`. Keep rehearsal traffic on `coding-factory-fixture-check` with a separate environment.
+2. Run `npm run probe -- https://your-fixture.example` from the fixture checkout. The first page is a control. The last request needs the two remaining books. A successful empty response is a failure.
+3. Open the merged ticket on the board. Production watches only new **fix** merges for the [configured book path](factory.config.ts). The Ticket alarm queries the exact release, project, environment and span operation in [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-table-format/). The first check runs after two minutes, then every ten minutes for the first hour and hourly until a day after merge. A later deployment or a release named differently needs a separate check.
+
+[Verification](src/core/production.ts) requires a correct first page and a correct oversized page with no observed failures. This is a smoke check for the fixture. It does not establish a production error rate or latency improvement. A crash or a wrong answer opens **Needs you**, even after an earlier success. No traffic stays pending and missing evidence after a day needs attention. An unavailable query is shown separately. Neither verification nor the UI can deploy, roll back, resolve a Sentry issue or grant a new budget.
+
+[See a sample failed release check](docs/verification.png). To repeat the demonstration restore only the planted change in the fixture's book list. Resetting the entire checkout to its historical baseline would remove the tracing code.
+
+## Improve an agent
+
+Capacity updates **Agent runs** at its daily UTC rollover using seven days of saved activity. It inspects up to 30 tickets in the stage's queue and grant index, reports coverage and groups recorded runs by role and version. Time is the mean per run. Cost is estimated from model usage. Runs that failed or explicitly asked for help link to an example conversation. A reviewer asking for changes is a normal outcome. Empty coverage does not mean every run succeeded.
+
+The [operator guide](../../../.factory/README.md) shows how to inspect the full conversation and the model cost by role through the signed-in CLI. No operator credentials enter a checkout. Changing a prompt, model, tool set or turn limit changes the recorded version. The first improvement addresses a [triager that answered without submitting a decision](https://sentry-developer-experience.sentry.io/explore/traces/trace/57ccb3970cd345b8bae706428110fbe1/). Both model routes now request the triage tool by name. Changes to the factory still require review.
+
 ## Last live run
 
 On December 14, 2026 the deployed fixture produced [a paused fix](https://github.com/getsentry/coding-factory-fixture/pull/4) and [an automatic hand-off](https://github.com/getsentry/coding-factory-fixture/pull/5). The first resumed at review with the same commit. The second [issue](https://sentry-developer-experience.sentry.io/issues/7900173945/) resolved when Sentry received the release containing the merge, then regressed on the next release. On the second attempt the triager stopped without submitting a decision. Both tickets were ignored after the test. The [fixture reset](https://github.com/getsentry/coding-factory-fixture/commit/614d843ddd3304f9d06430d8350d20db2172f03b) preserves CI.
 
 To repeat the deployed test, follow [tests 1 and 3](PRD.md#16-tests) with permission for model spend and external writes. Give each run a fresh `RUN_ID`. After the merge, register a release for just the fixture project with the repository and merge SHA. Wait for resolution. Restore the planted bug, register the new commit as a later release and send the same fingerprint with that release in the event. A merge alone can leave Sentry waiting for a release.
 
-After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this directory with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions. Step 5 will enable the monitor.
+After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this directory with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions. Automatic hand-off from this monitor is not enabled.

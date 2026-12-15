@@ -21,6 +21,7 @@ const PullBody = Schema.Struct({
   number: Schema.Number,
   html_url: Schema.String,
   state: Schema.String,
+  merge_commit_sha: Schema.optional(Schema.NullOr(Schema.String)),
   merged_at: Schema.optional(Schema.NullOr(Schema.String)),
   head: Schema.Struct({ ref: Schema.String, repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })) }),
 });
