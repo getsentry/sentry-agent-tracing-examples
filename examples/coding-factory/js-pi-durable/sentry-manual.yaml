@@ -108,13 +108,13 @@
   since: 2026-12-14
 
 - id: monitor-evidence
-  what: Resolves configured detectors and signed metric alerts, reads the trigger snapshot and requests a project-scoped trend from Sentry Explore.
-  why: The factory needs the incident’s issue ID and evidence of what crossed the threshold to triage a monitor without a stack trace.
+  what: Plans project monitors and code mappings, resolves hand-off detectors and signed metric alerts, and reads trigger evidence and trends from Explore.
+  why: The factory links monitor incidents to tickets and the projects where agents investigate them. The conversation check covers the ticket identity. The separate Alchemy lifecycle test covers setup, drift and release.
   class: app
   owner: this-repo
   status: app-choice
   checks: [conversation-is-ticket]
-  since: 2026-12-14
+  since: 2026-12-15
 
 - id: operator-evidence
   what: Reads Sentry evidence for the board and operator commands, including page outcomes by release, ticket conversations and model costs by agent.

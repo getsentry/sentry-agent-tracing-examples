@@ -69,6 +69,27 @@ The [evidence reader](src/adapters/sentry-evidence.ts) uses the monitor snapshot
 
 [Offline monitor tests](src/runtime/monitors.test.ts) use signed sample alerts, [redacted Sentry API responses](src/adapters/fixtures/monitor.json), workerd storage, the real triage tool and scripted model replies. They also load a [saved waiting ticket](src/runtime/fixtures/step-3-waiting.json) from the previous version.
 
+### Manage production monitors and code mappings
+
+The optional [Sentry setup stack](sentry.run.ts) manages only the entries you declare. The example adopts the fixture's existing GitHub code mapping and proposes a monitor for incorrect book pages. One `books.page` span with `books.outcome:incorrect` in production in the last hour triggers it, even if the response was HTTP 200. The monitor recovers when the count returns to zero.
+
+1. Edit [the declarations](sentry.run.ts) in a pull request. To tune the monitor, change its threshold or window in seconds. Include the evidence behind the change. Keep the logical name, project, monitor name or mapping repository, integration and stack root stable.
+2. From this directory run `pnpm sentry:plan --stage prod --detailed` with the [deployer credentials](.env.example). This reads live Sentry and the separate `CodingFactorySentry` state in R2. Compare the proposed changes with the PR.
+3. After review, run `pnpm sentry:deploy --stage prod` and confirm the plan. Plan again to check for no changes. Keep the deployer's token outside the agent sandbox.
+
+The [monitor API](https://docs.sentry.io/api/monitors/create-a-monitor-for-a-project/) supports more shapes than this stack. Declare one static high-priority threshold with `gt` or `lt` on a span, log or metric query. Use Sentry's numeric IDs as strings for [code mappings](https://docs.sentry.io/api/integrations/update-an-organization-code-mapping/). Find existing IDs and settings with the signed-in Sentry CLI.
+
+```sh
+sentry api '/organizations/sentry-developer-experience/detectors/?project=4512575495143424'
+sentry api '/organizations/sentry-developer-experience/code-mappings/?project=4512575495143424'
+```
+
+- **Adopt** an existing entry with `adopt: true`, its `remoteId` and matching settings. The global `--adopt` flag alone cannot take ownership. Multiple matches stop the plan.
+- **Resolve drift** by checking the reported ID against the last deployment. A missing resource, a changed ID or an edit in Sentry blocks a new change. Restore the previous settings before applying a reviewed change. To keep an outside edit to an adopted entry, remove its declaration, deploy the release, then adopt the current settings in a new plan.
+- **Remove** a declaration to release an adopted entry unchanged. Alchemy labels the release `orphaned`. Removal deletes a resource this stack created. Remove any hand-off references before deleting a monitor.
+
+Deploying the Worker never applies this stack. To send the new monitor's issues to the factory, [configure the hand-off](#hand-off-a-span-log-or-metric-monitor) after the monitor exists. The default remains Issue Stream.
+
 ### Choose the model accounts
 
 The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.

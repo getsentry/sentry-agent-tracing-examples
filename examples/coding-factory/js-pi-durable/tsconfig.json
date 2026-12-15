@@ -19,6 +19,7 @@
     "scenarios",
     "infra",
     "alchemy.run.ts",
+    "sentry.run.ts",
     "factory.config.ts",
     "vite.config.ts",
     "vitest.config.ts",

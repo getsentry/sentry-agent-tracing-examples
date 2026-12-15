@@ -1,0 +1,43 @@
+{
+  "id": "78",
+  "projectId": "42",
+  "name": "Few connections",
+  "type": "metric_issue",
+  "enabled": true,
+  "config": {
+    "detectionType": "static"
+  },
+  "dataSources": [
+    {
+      "type": "snuba_query_subscription",
+      "queryObj": {
+        "snubaQuery": {
+          "dataset": "events_analytics_platform",
+          "query": "message:connected",
+          "aggregate": "count(message)",
+          "timeWindow": 3600,
+          "environment": null,
+          "eventTypes": ["trace_item_log"],
+          "extrapolationMode": "unknown"
+        }
+      }
+    }
+  ],
+  "conditionGroup": {
+    "logicType": "any",
+    "conditions": [
+      {
+        "id": "12",
+        "type": "lt",
+        "comparison": 10,
+        "conditionResult": 75
+      },
+      {
+        "id": "13",
+        "type": "gte",
+        "comparison": 10,
+        "conditionResult": 0
+      }
+    ]
+  }
+}

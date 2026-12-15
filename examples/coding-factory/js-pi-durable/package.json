@@ -9,6 +9,8 @@
     "lint": "pnpm run lint:strict && pnpm run format:check",
     "lint:strict": "oxlint --deny-warnings",
     "scenario": "node scenarios/run.ts",
+    "sentry:plan": "alchemy plan sentry.run.ts",
+    "sentry:deploy": "alchemy deploy sentry.run.ts",
     "stage:deploy": "alchemy deploy",
     "stage:destroy": "alchemy destroy",
     "test": "vitest run",
