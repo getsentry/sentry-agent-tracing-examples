@@ -42,7 +42,7 @@ test.each([
   const fixing = verdict === "fix";
   const release = "a".repeat(40);
   const mergedAt = new Date(Date.now() - 60_000).toISOString();
-  let observations: typeof pages.fix = [];
+  let observations: typeof pages.fix | undefined = [];
   const upgrade = signal === "logs";
   const notes: string[] = [];
   const drafts: { title: string; body: string; draft: boolean }[] = [];
@@ -81,7 +81,7 @@ test.each([
       if (pathname.endsWith("/events/")) {
         if (searchParams.get("start") !== mergedAt || searchParams.get("project") !== project || searchParams.get("environment") !== "production" ||
             searchParams.get("query") !== `span.op:books.page release:"${release}"`) return new Response(null, { status: 400 });
-        return Response.json({ data: observations });
+        return observations ? Response.json({ data: observations }) : new Response(null, { status: 503 });
       }
       if (pathname.endsWith("/events-timeseries/")) {
         trends.push(searchParams);
@@ -195,7 +195,10 @@ test.each([
       const observe = async () => (await fetch("/observe")).json();
       expect(await observe()).toMatchObject({ status: "waiting" });
       observations = pages.fix;
-      expect(await observe()).toMatchObject({ status: "verified", first: 1, last: 1 });
+      const verified = await observe() as { checkedAt: number };
+      expect(verified).toMatchObject({ status: "verified", first: 1, last: 1, checkedAt: expect.any(Number) });
+      observations = undefined;
+      expect(await observe()).toMatchObject({ status: "verified", checkedAt: verified.checkedAt });
       observations = [...pages.fix, ...pages.silent];
       expect(await observe()).toMatchObject({ status: "regressed", failures: 1 });
       expect(await (await fetch("/acknowledge")).json()).toBe(true);
