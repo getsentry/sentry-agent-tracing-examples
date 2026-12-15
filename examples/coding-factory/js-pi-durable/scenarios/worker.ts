@@ -1,6 +1,7 @@
 import { featureFlag } from "../extensions/feature-flag.ts";
 // Built only by the scenario command. These inspection routes are never deployed.
 import { securityScan } from "../extensions/security-scan.ts";
+import { roleInstructions } from "../src/agents/roles.ts";
 import {
   SandboxObject as Sandbox,
   sandboxExec,
@@ -8,6 +9,9 @@ import {
 import { factoryConfig } from "../src/runtime/stage.ts";
 import type { FactoryWorkerEnv } from "../src/runtime/worker-env.ts";
 import worker from "../src/worker.ts";
+
+roleInstructions.reviewer +=
+  "\nRun `sh check-regression.sh` in the review clone. It runs the proposed tests on the fix and on the original book list in a temporary copy. Check that the original fails for the reported reason.";
 
 declare const WITH_EXTENSIONS: boolean;
 if (WITH_EXTENSIONS) {
