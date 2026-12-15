@@ -120,6 +120,8 @@ export interface EvidenceBundle {
   readonly ticketKey: TicketKey;
   readonly issueTitle: string;
   readonly issueUrl: string;
+  readonly mappedSource?: { readonly repo: string; readonly path: string };
+  readonly sourceWarning?: string;
   readonly monitor?: MonitorEvidence;
   readonly latestEvent: Record<string, unknown> | null;
   readonly trace: Record<string, unknown> | null;

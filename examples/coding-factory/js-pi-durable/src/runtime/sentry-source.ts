@@ -4,6 +4,7 @@ import { SentryApiError } from "../adapters/sentry-api.ts";
 import {
   evidenceBundle,
   monitorOf,
+  slimEvent,
   traceIdOf,
 } from "../adapters/sentry-evidence.ts";
 import { decodeSentryWebhook, inboxId } from "../adapters/sentry-webhooks.ts";
@@ -23,6 +24,8 @@ import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
 import {
   sentryApiOf,
   configuredStage,
+  factoryConfig,
+  loopOfProject,
   setupStateOf,
   watchedProjectsOf,
 } from "./stage.ts";
@@ -169,16 +172,63 @@ export class SentryTicketSource implements TicketSource {
     const logs = hasText(traceId)
       ? await SentryTicketSource.#optional(() => api.getTraceLogs(traceId))
       : null;
-    return evidenceBundle({
+    const latest = slimEvent(event);
+    const evidence = evidenceBundle({
       ticketKey,
       title: issue.title,
       issueUrl: issue.issueUrl,
-      event,
+      event: latest,
       monitor,
       trend,
       traceId,
       logs,
     });
+    // sentry-manual: operator-evidence
+    const loop = loopOfProject(issue.projectSlug);
+    const forge = hasText(loop) ? factoryConfig.loops[loop]?.forge : undefined;
+    const frame = latest.exceptions
+      .flatMap((exception) => exception.frames)
+      .findLast((entry) => entry.inApp && hasText(entry.file));
+    if (forge?.kind !== "github" || !hasText(frame?.file)) {
+      return evidence;
+    }
+    const source = await api
+      .sourceForFrame(
+        issue.projectSlug,
+        frame.file,
+        typeof latest.platform === "string" ? latest.platform : "other"
+      )
+      .catch(() => null);
+    if (!source) {
+      return {
+        ...evidence,
+        sourceWarning: "Could not check the source file in Sentry.",
+      };
+    }
+    if (
+      !source.config ||
+      !hasText(source.sourceUrl) ||
+      !hasText(source.sourcePath)
+    ) {
+      return {
+        ...evidence,
+        sourceWarning: source.config
+          ? "Sentry could not find the mapped file. Check the project’s code mappings."
+          : "No Sentry code mapping matched the file where the error occurred.",
+      };
+    }
+    const repo = source.config.repoName;
+    if (
+      source.config.provider.key !== "github" ||
+      !forge.repos.includes(repo)
+    ) {
+      return {
+        ...evidence,
+        sourceWarning: "The mapped repository is outside this factory loop.",
+      };
+    }
+    return { ...evidence, mappedSource: { repo, path: source.sourcePath } };
+    // sentry-manual-end
   }
 
   // Missing access to optional evidence needn't block triage. Transient errors still retry.

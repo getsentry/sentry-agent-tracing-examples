@@ -1075,6 +1075,8 @@ const detail = (
           ),
           h.span("Total spent ", h.b(money(ticket.spendMicros)))
         ),
+      hasText(ticket.sourceWarning) &&
+        h.p.class("fine").children(ticket.sourceWarning),
       monitorDetails(h, ticket),
       ticket.verification &&
         releaseResult(h, ticket.verification, ticket, sentry, offline),

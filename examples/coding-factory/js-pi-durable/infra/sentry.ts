@@ -83,7 +83,7 @@ const request = <T>(
     };
   });
 
-const call = <T>(
+export const call = <T>(
   schema: z.ZodType<T>,
   method: string,
   path: string,
@@ -93,7 +93,7 @@ const call = <T>(
     Effect.map((response) => (response === null ? null : response.data))
   );
 
-const must = <T>(value: T | null, what: string) =>
+export const must = <T>(value: T | null, what: string) =>
   value === null
     ? Effect.fail(new SentryProviderError({ message: `${what} not found` }))
     : Effect.succeed(value);
@@ -383,7 +383,40 @@ export const SentryIntegrationProvider = () =>
 
 // sentry-manual: monitor-evidence
 const DetectorSchema = z.object({ id: z.string(), name: z.string() });
-type Detector = z.infer<typeof DetectorSchema>;
+export const projectDetectors = <T>(
+  org: string,
+  projectId: string,
+  schema: z.ZodType<T>
+) =>
+  Effect.gen(function* listProjectDetectors() {
+    const items: T[] = [];
+    const params = new URLSearchParams({ project: projectId, per_page: "100" });
+    for (;;) {
+      const page = yield* request(
+        z.array(schema),
+        "GET",
+        `/organizations/${org}/detectors/?${params.toString()}`
+      );
+      if (!page) {
+        return yield* new SentryProviderError({
+          message: `Cannot list detectors for project ${projectId}`,
+        });
+      }
+      items.push(...page.data);
+      const next = page.links
+        ?.split(",")
+        .find(
+          (link) =>
+            link.includes('rel="next"') && link.includes('results="true"')
+        );
+      const cursor = next?.match(/cursor="(?<cursor>[^"]+)"/u)?.groups?.cursor;
+      if (!hasText(cursor)) {
+        break;
+      }
+      params.set("cursor", cursor);
+    }
+    return items;
+  });
 
 // Resolve during planning, including when the workflow was already provisioned.
 // Passing the resolved IDs to Alchemy also detects a monitor recreated under the same name.
@@ -398,30 +431,7 @@ export const resolveMonitors = (
       "GET",
       `/projects/${org}/${project}/`
     ).pipe(Effect.flatMap((found) => must(found, `project ${project}`)));
-    const detectors: Detector[] = [];
-    const params = new URLSearchParams({ project: projectId, per_page: "100" });
-    for (;;) {
-      const page = yield* request(
-        z.array(DetectorSchema),
-        "GET",
-        `/organizations/${org}/detectors/?${params.toString()}`
-      );
-      if (!page) {
-        break;
-      }
-      detectors.push(...page.data);
-      const next = page.links
-        ?.split(",")
-        .find(
-          (link) =>
-            link.includes('rel="next"') && link.includes('results="true"')
-        );
-      const cursor = next?.match(/cursor="(?<cursor>[^"]+)"/u)?.groups?.cursor;
-      if (!hasText(cursor)) {
-        break;
-      }
-      params.set("cursor", cursor);
-    }
+    const detectors = yield* projectDetectors(org, projectId, DetectorSchema);
     const detectorIds: string[] = [];
     for (const name of names) {
       const matches = detectors.filter((detector) => detector.name === name);

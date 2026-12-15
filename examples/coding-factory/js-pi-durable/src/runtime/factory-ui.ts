@@ -60,6 +60,7 @@ const row = (view: TicketView): TicketRow => {
     before: remaining > 0 ? remaining + 1 : undefined,
     verification: view.meta.verification,
     missing: view.meta.missing,
+    sourceWarning: view.meta.sourceWarning,
     project:
       hasText(project) && loop?.source.kind === "custom"
         ? `${loop.source.name}/${project}`
@@ -94,7 +95,7 @@ const screen = async (
     stage: stageOf(env),
     org: factoryConfig.sentryOrg,
     team: env.FACTORY_TEAM_SLUG,
-    repos: [...factoryRepos()],
+    repos: [...factoryRepos],
     projects: [...watchedProjectsOf(env).slugs],
   };
   const setup = setupStateOf(env).kind;
@@ -208,9 +209,7 @@ const checkInstallation = async (env: FactoryWorkerEnv) => {
     GITHUB_APP_PRIVATE_KEY: github.pem,
   });
   try {
-    await Promise.all(
-      [...factoryRepos()].map((repo) => api.defaultBranch(repo))
-    );
+    await Promise.all([...factoryRepos].map((repo) => api.defaultBranch(repo)));
   } catch {
     return redirect("/?notice=installation");
   }

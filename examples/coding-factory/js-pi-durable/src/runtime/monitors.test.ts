@@ -92,6 +92,7 @@ test.each([
     const prompts: string[] = [];
     const identifiers: string[] = [];
     const trends: URLSearchParams[] = [];
+    let sourceAvailable = false;
     const reading = structuredClone(monitor.occurrence);
     const query = required(reading.evidenceData.dataSources[0]).queryObj
       .snubaQuery;
@@ -170,6 +171,22 @@ test.each([
               return Response.json(latest);
             }
 
+            if (
+              pathname ===
+                `/api/0/projects/sentry-developer-experience/${project}/stacktrace-link/` &&
+              searchParams.get("file") === "books.js"
+            ) {
+              if (!sourceAvailable) {
+                sourceAvailable = true;
+                return new Response(null, { status: 503 });
+              }
+              return Response.json({
+                config: { repoName: repo, provider: { key: "github" } },
+                sourcePath: "src/books.ts",
+                sourceUrl: `https://github.com/${repo}/blob/main/src/books.ts`,
+                error: null,
+              });
+            }
             if (pathname.endsWith("/events/")) {
               return pageCounts();
             }
@@ -381,6 +398,8 @@ test.each([
       expect(prompts[0]).toContain(privateFilter);
       if (fixing) {
         expect(prompts[0]).toContain("listBooks");
+        expect(prompts[0]).toContain("src/books.ts");
+        expect(prompts[1]).toContain("src/books.ts");
         expect(prompts[0]).toMatch(/21:\s+return \{ id: book\.id/u);
         expect(prompts[1]).toMatch(/"environment"\s*:\s*"fixture"/u);
       }

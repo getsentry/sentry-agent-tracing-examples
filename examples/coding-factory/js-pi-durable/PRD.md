@@ -72,8 +72,8 @@ It exists for four reasons:
 | **Settings live in code**, in `factory.config.ts`, changed by PR. Runtime state lives in Durable Objects. Secrets live in Cloudflare. | One place for each kind of thing; history and review for free. |
 | **A thin live Factory UI on the Worker; Sentry stays the telemetry dashboard; settings stay in `factory.config.ts`.** | Sign in with Sentry (or GitHub), finish the one-time setup wizard (6.5), watch tickets, review slots, and spend move live with links to Sentry Conversations and PRs, and resume `stuck` tickets with a hint. Rules, models, and prompts stay in git so Loop 2 tunes the factory by PR and preview stages test changes before merge. |
 | **The factory takes in issues and doesn't define them.** Your monitors decide what becomes an issue; the config lists which monitors' issues go to the factory. | Sentry already turns errors, span, log and metric thresholds, crons and uptime into issues. |
-| **In your projects, the factory creates only a hand-off alert per project and the `factory` team, and never edits or deletes anything else.** It owns its own Sentry project and that project's monitors. | Your Sentry setup stays yours. The factory's own project exists only for the factory. |
-| **Your Sentry setup as code is a separate, later step** (15, step 7), in its own stack. | Then loop 1 can tune monitors by PR, without the first fix waiting on a beta API. |
+| **The Worker stack manages a hand-off alert per project and the `factory` team.** It leaves your monitors and code mappings alone. | Your Sentry setup stays yours. The factory's own project exists only for the factory. |
+| **Your optional Sentry configuration has its own production stack** (15, step 7). | Loop 1 can propose a threshold change by PR without giving the agent deployment credentials. |
 | **Every state machine is explicit** (section 6). Waiting is a stored state, never a paused program. | You can read and query where every ticket is, and a deploy can't break a waiting ticket. |
 | **No durable workflow engine.** Durability is the stored state plus commands that are safe to run twice. | One mechanism for progress, not two; no unstable module on every ticket's path (4.2). |
 | **No timers in tickets.** Sentry decides what is worth picking up and when a problem came back. | Sentry already does both. |
@@ -113,7 +113,7 @@ It exists for four reasons:
 | Use | Verdict | Why |
 | --- | --- | --- |
 | Alchemy deploys the Worker, Durable Objects, Container, secrets and preview stages | Use | Its core job |
-| Alchemy custom resources for Sentry objects: hand-off alerts, the `factory` team, the factory's own project and monitors, later your monitors and code mappings | Use | Providers over an API are what infrastructure-as-code tools are for, as Terraform providers are |
+| Alchemy custom resources for Sentry objects: hand-off alerts, the `factory` team, the factory's own project and monitors, and opt-in project monitors | Use | A separate production plan lets you review threshold changes before applying them |
 | Effect inside adapters: Sentry, GitHub and model calls; checking webhook payloads | Use | Typed errors, retries, timeouts and schema checks at the boundary are what Effect is best at |
 | Effect UI (`effect/ui` from `effect` 4.2.1) for the Worker's setup wizard and live factory floor | Use (P3) | Same Elm Architecture (`Model` + pure `update` + explicit commands) as our state machines, with zero runtime deps. It is part of the `effect` package on npm, which installs through Sentry's npm proxy and pnpm's release-age policy, and Alchemy's `Website.EffectUI` builds it in the same Vite build as the Worker (section 21). |
 | Plain `async` public API; state machines as pure functions | Use | A pure function has no effects to manage |
@@ -434,8 +434,8 @@ only issues, and a ticket key is always an issue short ID.
 
 | What's in Sentry | What the factory does | Who owns it |
 | --- | --- | --- |
-| Your monitors | Listed by name in config; the factory's hand-off alert sends their issues to it. Your monitor is unchanged. `alchemy plan` fails if a listed monitor no longer exists. | You |
-| Your code mappings | Read to find the repo for a file. Setup reports broken ones with links to fix them in Sentry; the factory doesn't change them. | You |
+| Your monitors | The Worker stack links existing monitors by name and rejects missing ones. The [production setup stack](sentry.run.ts) can manage selected static thresholds. | You |
+| Your code mappings | Sentry resolves the innermost application frame. The factory uses the file path only for a GitHub repository allowed by the loop. Lookup failures appear on the ticket. | You |
 | The hand-off alert per project, `factory: hand-off` | Created by Alchemy | The factory |
 | The `factory` team, with no people | Created by Alchemy; assigning an issue to it hands the issue over | The factory |
 | The factory's own project and its monitors | Created by Alchemy (7.3) | The factory |
@@ -489,7 +489,7 @@ export default defineFactory({
         takeIssuesFrom: ["Issue Stream"],        // your monitors, by name
         only: { seenAtLeast: 3, within: "1 hour" },
       }),
-      forge: github(),                           // repos found from code mappings
+      forge: github({ repos: ["owner/skill-studio"] }), // repositories agents may change
       runner: cloudflareSandbox(),
     },
     factory: {                                   // loop 2: the factory itself
@@ -684,7 +684,8 @@ const fixLoop = machine({
 | Settings, agents, steps, tools | Factory repo | A PR |
 | Per-repo notes and commands | `.factory/` in each target repo | A PR there |
 | Infrastructure and the factory's Sentry objects | Alchemy, from `alchemy.run.ts`; its state in Cloudflare | Deploy on merge |
-| Your monitors and code mappings | Sentry (in code later, step 7) | You |
+| Your monitors | Sentry or the [production setup stack](sentry.run.ts) | You |
+| Your code mappings | Sentry | Sentry or you |
 | Deploy credentials, encryption key, model key, webhook secrets | Deploy secrets and encrypted Alchemy state. Only runtime secrets go to the Worker | You, once |
 | GitHub App key and integration token supplied in the wizard | Encrypted in the stage's Setup Durable Object | The operator |
 | Ticket state, attempts, events, commands | Ticket Durable Objects | The factory |
@@ -890,10 +891,13 @@ Each step stops for your review before the next.
 6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.
-7. **Your Sentry setup as code.** Monitors and code mappings as Alchemy
-   resources in their own stack: `prod` stage only; existing ones adopted only
-   with `adopt: true`; the plan fails when Sentry and code differ; adopted ones
-   are released, never deleted. Then loop 1 can tune monitors by PR.
+7. **Your Sentry setup as code.** Monitors as Alchemy
+   resources in [their own stack](sentry.run.ts) on `prod` only. The stack manages
+   only monitors it creates. An existing name stops the plan. The plan checks
+   live settings against the last deployment before accepting a proposed edit.
+   Removing a declaration deletes the monitor after the same check. Loop 1 can propose
+   threshold changes by PR. [Plan and apply](README.md#manage-production-monitors)
+   separately from the Worker.
 8. **The eval fixture.** The strip script and test 8. The evals-repo PR only
    with your OK.
 

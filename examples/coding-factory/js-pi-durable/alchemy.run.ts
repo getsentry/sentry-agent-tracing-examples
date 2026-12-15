@@ -21,6 +21,7 @@ import {
   sentryProviders,
 } from "./infra/sentry.ts";
 import { HANDOFF_ALERT_PREFIX } from "./src/adapters/sentry-webhooks.ts";
+import { githubRepositories } from "./src/core/factory-config.ts";
 import { DEFAULT_MODEL_BASE_URL } from "./src/core/factory-env.ts";
 
 /** The Sentry Internal account's workers.dev subdomain, where the Worker is served. */
@@ -33,15 +34,6 @@ const watchedProjects = [
   ...new Set(
     Object.values(config.loops).flatMap((loop) =>
       loop.source.kind === "sentry" ? loop.source.projects : []
-    )
-  ),
-];
-
-/** Only repositories served by the stage's GitHub App. */
-const factoryRepos = [
-  ...new Set(
-    Object.values(config.loops).flatMap((loop) =>
-      loop.forge.kind === "github" ? (loop.forge.repos ?? []) : []
     )
   ),
 ];
@@ -140,7 +132,7 @@ export const Factory = Effect.gen(function* deployFactory() {
   });
 
   const gitHubWebhooks = yield* GitHubWebhooks("GitHubWebhooks", {
-    repos: factoryRepos,
+    repos: [...githubRepositories(config)],
     url: `https://${host}/api/webhooks/github`,
   });
 

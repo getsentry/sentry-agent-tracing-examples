@@ -31,6 +31,16 @@ export const sentryEmulator = defineEmulator<IssueState>({
     app.get("/api/0/teams/:org/:slug/", (c) => c.json({ id: "1", slug: c.req.param("slug") }));
     app.get(org + "/shortids/:key/", (c) => state.issue?.shortId === c.req.param("key")
       ? c.json({ group: state.issue }) : c.notFound());
+    app.get("/api/0/projects/:org/:project/stacktrace-link/", (c) => {
+      const file = c.req.query("file");
+      const repoName = "getsentry/coding-factory-fixture";
+      return c.json({
+        config: { repoName, provider: { key: "github" } },
+        sourcePath: file,
+        sourceUrl: file === "src/books.ts" ? `https://github.com/${repoName}/blob/main/${file}` : null,
+        error: file === "src/books.ts" ? null : "file_not_found",
+      });
+    });
     app.get(org + "/events/", (c) => c.json({ data: [] }));
     app.use(issue + "/*", async (c, next) => {
       const id = c.req.path.split("/")[6];

@@ -69,6 +69,29 @@ The [evidence reader](src/adapters/sentry-evidence.ts) uses the monitor snapshot
 
 [Offline monitor tests](src/runtime/monitors.test.ts) use signed sample alerts, [redacted Sentry API responses](src/adapters/fixtures/monitor.json), workerd storage, the real triage tool and scripted model replies. They also load a [saved waiting ticket](src/runtime/fixtures/step-3-waiting.json) from the previous version.
 
+### Find the source file
+
+Sentry [manages code mappings](https://docs.sentry.io/integrations/source-code-mgmt/code-mappings/). For a GitHub project, the factory asks Sentry for the [source file](https://docs.sentry.io/api/integrations/get-a-source-code-link-for-a-stack-trace-frame/) of the innermost application frame. Each GitHub loop must [list at least one repository](factory.config.ts) with `github({ repos: ["owner/repo"] })`. Agents receive the mapped path only for a repository on that list.
+
+If the mapping is missing, the file is unavailable or the repository is outside the loop, the ticket [shows a warning](docs/source-warning.png). Triage continues with the remaining evidence. Check **Project Settings → General → Connected Repositories** in Sentry. Tickets without application frames skip the lookup.
+
+### Manage production monitors
+
+The optional [Sentry setup stack](sentry.run.ts) manages only declared monitors. The example triggers when a production `books.page` span records `books.outcome:incorrect` at least once in an hour, even on HTTP 200. It recovers when the count returns to zero.
+
+1. Edit the threshold or window in seconds in a pull request. Include the evidence for the change. Keep the logical name, project and monitor name stable.
+2. From this directory run `pnpm sentry:plan --stage prod --detailed` with the [deployer credentials](.env.example). It reads live Sentry and the separate `CodingFactorySentry` state in R2. Compare the proposed changes with the PR.
+3. After review, run `pnpm sentry:deploy --stage prod` and confirm the plan. Plan again to check for no changes. Keep the deployer's token outside the agent sandbox.
+
+Declare one static high-priority threshold with `gt` or `lt` on a span, log or metric query. To list existing monitors and IDs, run `sentry api '/organizations/sentry-developer-experience/detectors/?project=4512575495143424'`.
+
+- **Existing monitors stay in Sentry.** Reference them by name in the [hand-off](#hand-off-a-span-log-or-metric-monitor). A name collision stops the plan, even with `--adopt`.
+- **If Alchemy loses its record**, restore the saved state or keep the monitor in Sentry and remove its declaration. To recreate an unused monitor, first confirm its ID and that no alerts depend on it, then delete it in Sentry and plan again.
+- **Check the reported ID** if someone changed a monitor in Sentry. A missing, replaced or edited monitor blocks updates and deletion. Restore the last deployed settings before applying a reviewed change.
+- **Removing a declaration deletes the monitor** this stack created. Remove its hand-off references first.
+
+Deploying the Worker never applies this stack. To send the new monitor's issues to the factory, [configure the hand-off](#hand-off-a-span-log-or-metric-monitor) after the monitor exists. The default remains Issue Stream.
+
 ### Choose the model accounts
 
 The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.
