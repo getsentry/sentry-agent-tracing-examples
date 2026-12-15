@@ -898,7 +898,7 @@ Each step stops for your review before the next.
 Following the `testing` skill: one test per main flow, against the real thing.
 
 1. **A ticket, from hand-off to regression.** Starts from a known state: the
-   fixture restores only the planted pagination loop in [the TypeScript book list](scenarios/fixture/src/books.ts)
+   fixture restores only the planted pagination loop in [the TypeScript book list](https://github.com/getsentry/coding-factory-fixture/blob/49def366e2a2b4b746dcfe3f31b36429e7340134/src/books.ts#L14-L16)
    and keeps the server telemetry. The planted bug
    fires with a fingerprint that includes the run's id, so each run gets a new
    Sentry issue and a new ticket. The hand-off alert reaches the factory, a

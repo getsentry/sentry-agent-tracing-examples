@@ -138,7 +138,7 @@ A Sentry issue can resolve when a release is registered. That says nothing about
 
 After investigating a failed or inconclusive result, choose **Acknowledge and move to Finished**. The ticket keeps the original result and acknowledgment time. This action cannot deploy, roll back, resolve an issue or grant a budget.
 
-[See a sample failed release check](docs/verification.png). To repeat the demonstration restore only the planted change in the fixture's book list. Resetting the entire checkout to its historical baseline would remove the tracing code.
+[See a sample failed release check](docs/verification.png). To repeat the demonstration restore only the [planted pagination loop](https://github.com/getsentry/coding-factory-fixture/blob/49def366e2a2b4b746dcfe3f31b36429e7340134/src/books.ts#L14-L16). Resetting the entire checkout to its historical baseline would remove the tracing code.
 
 ## Improve an agent
 
