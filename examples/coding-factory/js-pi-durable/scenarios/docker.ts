@@ -12,7 +12,7 @@ export const repo = "getsentry/coding-factory-fixture";
 const docker = (...args: string[]) =>
   execFileSync("docker", args, { encoding: "utf-8" }).trim();
 
-// A volume holds only the bare remote. The checkout dies with the container.
+// A volume preserves the bare remote and any test hooks. The checkout dies with the container.
 // No host filesystem, network, provider credentials or Docker socket inside it.
 export class Docker {
   readonly name = `factory-${randomUUID()}`;
@@ -126,9 +126,9 @@ export class Docker {
       docker(
         "exec",
         this.name,
-        "test",
-        "-f",
-        "/remote/hooks/pre-commit.rejected"
+        "sh",
+        "-ec",
+        'test -f /remote/hooks/pre-commit.rejected || { echo "The first commit was never rejected" >&2; exit 1; }'
       );
     }
     const head = this.pushes.at(-1);

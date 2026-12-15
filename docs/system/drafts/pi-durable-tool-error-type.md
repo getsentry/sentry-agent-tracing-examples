@@ -12,8 +12,8 @@ From the repository root run
 pnpm --dir tools/checker check examples/coding-factory/js-pi-durable --scenario tool-failure
 ```
 
-The fixer calls the built-in bash tool with `node --test missing.test.js`.
-The process exits nonzero. The agent recovers, adds a passing test and submits the fix.
+The fixer runs `git commit` with the built-in bash tool. A hook in the disposable
+repository rejects the first commit. The fixer retries successfully and submits the fix.
 
 ## Observed and expected
 
