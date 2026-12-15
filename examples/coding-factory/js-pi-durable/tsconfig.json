@@ -13,6 +13,18 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["extensions", "src", "scenarios", "infra", "alchemy.run.ts", "factory.config.ts", "vite.config.ts", "vitest.config.ts"],
+  "include": [
+    "extensions",
+    "src",
+    "scenarios",
+    "infra",
+    "alchemy.run.ts",
+    "factory.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "oxfmt.config.ts",
+    "oxlint.config.ts",
+    "scripts/**/*.ts"
+  ],
   "exclude": ["src/ui"]
 }

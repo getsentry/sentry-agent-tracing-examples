@@ -2,17 +2,18 @@
   "name": "sentry-example-coding-factory-pi-durable",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=24"
-  },
   "scripts": {
     "build": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json",
-    "lint": "oxlint",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "lint": "node scripts/lint.ts && oxfmt --check .",
+    "lint:prune": "node scripts/lint.ts --prune",
+    "lint:strict": "oxlint",
     "scenario": "node scenarios/run.ts",
-    "test": "vitest run",
     "stage:deploy": "alchemy deploy",
-    "stage:destroy": "alchemy destroy"
+    "stage:destroy": "alchemy destroy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.ui.json"
   },
   "dependencies": {
     "@earendil-works/chord": "1.8.0",
@@ -32,15 +33,22 @@
     "@alchemy.run/frontend-frameworks": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261203.1",
     "@effect/platform-node": "4.2.1",
+    "@nkzw/oxlint-config": "4.2.1",
     "@types/node": "^24.0.0",
     "alchemy": "2.0.0-beta.88",
     "esbuild": "0.28.2",
     "fast-check": "4.11.0",
     "miniflare": "5.20261201.0-beta",
+    "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
+    "ultracite": "8.3.2",
     "vite": "8.4.2",
     "vitest": "5.1.2",
     "wrangler": "4.171.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
