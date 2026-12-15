@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import zlib from "node:zlib";
-import { parseEnvelopeBuffer } from "./envelope-parser.ts";
+import { appendCapture, emptyCapture, envelopeLine } from "./capture.ts";
 import { parseOtlpPayload } from "./otlp-parser.ts";
 import type { CaptureLine, ScenarioCapture } from "./types.ts";
 
@@ -146,15 +146,7 @@ export class LocalReceiver {
     this.runCounter++;
     const projectId = String(1000 + this.runCounter);
     this.projectToRunId.set(projectId, runId);
-    this.captures.set(runId, {
-      spans: [],
-      events: [],
-      logs: [],
-      checkIns: [],
-      rawTexts: [],
-      failures: [],
-      forwardingErrors: [],
-    });
+    this.captures.set(runId, emptyCapture());
     if (captureFilePath) {
       fs.mkdirSync(path.dirname(captureFilePath), { recursive: true });
       fs.writeFileSync(captureFilePath, "", "utf8");
@@ -172,17 +164,7 @@ export class LocalReceiver {
   }
 
   getCapture(runId: string): ScenarioCapture {
-    return (
-      this.captures.get(runId) ?? {
-        spans: [],
-        events: [],
-        logs: [],
-        checkIns: [],
-        rawTexts: [],
-        failures: [],
-        forwardingErrors: [],
-      }
-    );
+    return this.captures.get(runId) ?? emptyCapture();
   }
 
   async waitForIdle(quietMs = 2000, maxWaitMs = 15000): Promise<void> {
@@ -307,22 +289,7 @@ export class LocalReceiver {
     }
 
     if (envelopeProject) {
-      const rawUtf8 = decompressed.toString("utf8");
-      const parsed = parseEnvelopeBuffer(decompressed);
-      if (runId) {
-        const line: CaptureLine = {
-          receivedAt: new Date().toISOString(),
-          kind: "envelope",
-          project,
-          rawUtf8,
-          spans: parsed.spans,
-          events: parsed.events,
-          logs: parsed.logs,
-          checkIns: parsed.checkIns,
-          failures: parsed.failures,
-        };
-        this.recordLine(runId, line);
-      }
+      if (runId) this.recordLine(runId, envelopeLine(decompressed, project));
       if (this.forwardDsn && this.forwardDsnRaw) {
         const payloadToForward = rewriteEnvelopeHeaderDsn(decompressed, this.forwardDsnRaw);
         this.enqueueForward(
@@ -373,19 +340,7 @@ export class LocalReceiver {
   }
 
   private recordLine(runId: string, line: CaptureLine): void {
-    const capture = this.captures.get(runId);
-    if (capture) {
-      capture.spans.push(...line.spans);
-      capture.events.push(...line.events);
-      capture.logs.push(...line.logs);
-      capture.checkIns.push(...line.checkIns);
-      capture.rawTexts.push(line.rawUtf8);
-      capture.failures.push(...line.failures);
-    }
-    const filePath = this.captureFiles.get(runId);
-    if (filePath) {
-      fs.appendFileSync(filePath, `${JSON.stringify(line)}\n`, "utf8");
-    }
+    appendCapture(this.getCapture(runId), line, this.captureFiles.get(runId));
     this.lastActivityAt = Date.now();
   }
 

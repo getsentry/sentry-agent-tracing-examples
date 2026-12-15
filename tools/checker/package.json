@@ -25,6 +25,8 @@
     "@emulators/core": "0.15.0",
     "@emulators/github": "0.15.0",
     "@emulators/slack": "0.15.0",
+    "eventsource-parser": "^3.1.1",
+    "sentry": "4.8.0",
     "yaml": "^2.8.0"
   },
   "devDependencies": {

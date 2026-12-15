@@ -20,6 +20,7 @@ import {
 } from "./manifest.ts";
 import { LivePassThrough, SpendBudget } from "./proxy/live-passthrough.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "./proxy/headers.ts";
+import { startSentryLocal } from "./receiver/sentry-local.ts";
 import { LocalReceiver, parseSentryDsn } from "./receiver/server.ts";
 import type { RecordedHttpCall } from "./receiver/types.ts";
 
@@ -602,9 +603,10 @@ export async function checkCell(
     }
   }
 
-  const receiver = new LocalReceiver(
-    options.mode === "live" && liveDsnRaw ? { forwardDsn: liveDsnRaw } : {},
-  );
+  // Local accepts SDK envelopes. Live forwarding and the Go/Rust OTLP route still need the proxy.
+  const proxy = options.mode === "live" || manifest.column === "go" || manifest.column === "rust"
+    ? new LocalReceiver(options.mode === "live" ? { forwardDsn: liveDsnRaw } : {})
+    : undefined;
   const realServices = options.mode === "live" && manifest.ci === "live-only";
   for (const name of Object.keys(manifest.upstreams)) {
     if (SERVICE_UPSTREAMS.has(name) && !realServices && !manifest.emulate.includes(name)) {
@@ -649,7 +651,7 @@ export async function checkCell(
     }
   }
 
-  await receiver.start();
+  await proxy?.start();
   if (emulateHarness) await emulateHarness.start();
   for (const pt of passThroughs.values()) await pt.start();
   const serviceUrls: Record<string, string | undefined> = {
@@ -683,13 +685,14 @@ export async function checkCell(
       const runId = `${cellId}:${scenario.name}:${Date.now()}`;
       const runDir = path.join(runsRoot, cellRel, scenario.name);
       fs.mkdirSync(runDir, { recursive: true });
-      const extraCallsTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "checker-extra-calls-"));
-      const extraCallsPath = path.join(extraCallsTmpDir, "extra-calls.json");
       const capturePath = path.join(runDir, "capture.ndjson");
       const resultsPath = path.join(runDir, "results.json");
       const callsPath = path.join(runDir, "calls.json");
 
-      const reg = receiver.registerRun(runId, capturePath);
+      await using local = proxy ? null : await startSentryLocal(runId, capturePath);
+      const reg = proxy?.registerRun(runId, capturePath);
+      const dsn = local?.dsn ?? reg!.dsn;
+      const receiverUrl = local?.baseUrl ?? proxy!.baseUrl;
 
       let expectedRuleIds: string[] = [];
       if (emulateHarness) await emulateHarness.resetForScenario();
@@ -714,10 +717,17 @@ export async function checkCell(
       for (const [k, v] of Object.entries(process.env)) {
         if (v !== undefined) childEnv[k] = v;
       }
-      childEnv.SENTRY_DSN = reg.dsn;
-      childEnv.NEXT_PUBLIC_SENTRY_DSN = reg.dsn;
-      childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = reg.otlpEndpoint;
-      childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders();
+      childEnv.SENTRY_DSN = dsn;
+      childEnv.NEXT_PUBLIC_SENTRY_DSN = dsn;
+      childEnv.SENTRY_LARAVEL_DSN = dsn;
+      if (proxy && reg) {
+        childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = reg.otlpEndpoint;
+        childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = proxy.otlpHeaders();
+      } else {
+        delete childEnv.SENTRY_SPOTLIGHT;
+        delete childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+        delete childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS;
+      }
 
       const upstreamEnvs: string[] = [];
       if (Object.keys(manifest.upstreams).length > 0) {
@@ -744,6 +754,8 @@ export async function checkCell(
       }
       if (serviceUrls.slack) childEnv.SLACK_API_BASE_URL = serviceUrls.slack;
       if (serviceUrls.github) childEnv.GITHUB_API_URL = serviceUrls.github;
+      const extraCallsTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "checker-extra-calls-"));
+      const extraCallsPath = path.join(extraCallsTmpDir, "extra-calls.json");
       childEnv.CHECKER_EXTRA_CALLS_FILE = extraCallsPath;
       // The capture so far, one JSON line per item, for scenarios that assert on what was sent.
       childEnv.CHECKER_CAPTURE_FILE = capturePath;
@@ -753,7 +765,7 @@ export async function checkCell(
       try {
         const preRunDoctor = await doctorRun({
           mode: options.mode,
-          receiverUrl: receiver.baseUrl,
+          receiverUrl,
           emulateUrl: emulateHarness?.emulatesModel ? emulateHarness.modelBaseUrl : undefined,
           expectedRuleIds,
           passThroughUrls,
@@ -767,13 +779,13 @@ export async function checkCell(
         }
 
         execResult = await runShellCommand(scenario.run, cellDir, childEnv);
-        await receiver.waitForIdle(2000, 15000);
+        await proxy?.waitForIdle(2000, 15000);
         extraCalls = readExtraRecordedCalls(extraCallsPath);
       } finally {
         fs.rmSync(extraCallsTmpDir, { recursive: true, force: true });
       }
 
-      const capture = receiver.getCapture(runId);
+      const capture = local ? await local.finish() : proxy!.getCapture(runId);
       const harnessCalls: RecordedHttpCall[] = [
         ...(emulateHarness?.getRecordedCalls() ?? []),
         ...[...passThroughs.values()].flatMap((pt) => pt.getRecordedCalls()),
@@ -873,7 +885,7 @@ export async function checkCell(
         console.log("Re-running doctor (run) after failure/inconclusive:");
         const postDoctor = await doctorRun({
           mode: options.mode,
-          receiverUrl: receiver.baseUrl,
+          receiverUrl,
           emulateUrl: emulateHarness?.emulatesModel ? emulateHarness.modelBaseUrl : undefined,
           expectedRuleIds,
           passThroughUrls,
@@ -902,7 +914,7 @@ export async function checkCell(
       }
     }
   } finally {
-    await receiver.stop();
+    await proxy?.stop();
     if (emulateHarness) await emulateHarness.close();
     for (const pt of passThroughs.values()) await pt.stop();
   }
