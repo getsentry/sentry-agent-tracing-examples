@@ -1,10 +1,20 @@
 // Decodes GitHub repository webhooks into what intake needs (PRD 6.3).
+
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { asDeliveryId, type DeliveryId } from "../core/factory-types.ts";
+
+import { asDeliveryId } from "../core/factory-types.ts";
+import type { DeliveryId } from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
 
 /** The events each stage's repository webhook subscribes to (infra/github.ts). */
-export const GITHUB_WEBHOOK_EVENTS = ["pull_request", "check_suite", "issue_comment", "pull_request_review"] as const;
+export const GITHUB_WEBHOOK_EVENTS = [
+  "pull_request",
+  "check_suite",
+  "issue_comment",
+  "pull_request_review",
+] as const;
 
 /** A person's words on a pull request. GitHub is asked for the branch and whether they may steer it. */
 export interface GitHubFeedback {
@@ -19,7 +29,10 @@ export interface GitHubFeedback {
 }
 
 export type DecodedGitHubWebhook =
-  | { readonly route: "ticket"; readonly webhook: Exclude<VerifiedForgeWebhook, { kind: "pr_feedback" }> }
+  | {
+      readonly route: "ticket";
+      readonly webhook: Exclude<VerifiedForgeWebhook, { kind: "pr_feedback" }>;
+    }
   | { readonly route: "feedback"; readonly feedback: GitHubFeedback }
   | { readonly route: "drop"; readonly reason: string };
 
@@ -53,7 +66,10 @@ const CheckSuiteEvent = Schema.Struct({
 const CommentEvent = Schema.Struct({
   action: Schema.String,
   repository: Repo,
-  issue: Schema.Struct({ number: Schema.Number, pull_request: Schema.optional(Schema.Unknown) }),
+  issue: Schema.Struct({
+    number: Schema.Number,
+    pull_request: Schema.optional(Schema.Unknown),
+  }),
   comment: Schema.Struct({ body: Schema.NullOr(Schema.String), user: User }),
 });
 
@@ -61,35 +77,73 @@ const ReviewEvent = Schema.Struct({
   action: Schema.String,
   repository: Repo,
   pull_request: Schema.Struct({ number: Schema.Number }),
-  review: Schema.Struct({ id: Schema.Number, state: Schema.String, body: Schema.NullOr(Schema.String), user: User }),
+  review: Schema.Struct({
+    id: Schema.Number,
+    state: Schema.String,
+    body: Schema.NullOr(Schema.String),
+    user: User,
+  }),
 });
 
-const drop = (reason: string): DecodedGitHubWebhook => ({ route: "drop", reason });
+const drop = (reason: string): DecodedGitHubWebhook => ({
+  route: "drop",
+  reason,
+});
 
-export function decodeGitHubWebhook(event: string, delivery: string, payload: unknown): DecodedGitHubWebhook {
+export const decodeGitHubWebhook = (
+  event: string,
+  delivery: string,
+  payload: unknown
+): DecodedGitHubWebhook => {
   const deliveryId = asDeliveryId(delivery);
+  const pullRequest = (): DecodedGitHubWebhook => {
+    const decoded = Schema.decodeUnknownOption(PullRequestEvent)(payload);
+    if (Option.isNone(decoded)) {
+      return drop("unexpected_body");
+    }
+    const { action, repository, pull_request: pr } = decoded.value;
+    if (action !== "closed") {
+      return drop(`pull_request ${action}`);
+    }
+    // A fork's branch can have any name, a ticket's included.
+    if (pr.head.repo?.full_name !== repository.full_name) {
+      return drop("from_a_fork");
+    }
+    const common = {
+      deliveryId,
+      branch: pr.head.ref,
+      prNumber: pr.number,
+      repo: repository.full_name,
+    };
+    return {
+      route: "ticket",
+      webhook: pr.merged
+        ? {
+            kind: "pr_merged",
+            ...common,
+            mergeCommitSha: pr.merge_commit_sha ?? undefined,
+            mergedAt: pr.merged_at ?? undefined,
+          }
+        : { kind: "pr_closed", ...common },
+    };
+  };
+
   switch (event) {
     case "pull_request": {
-      const decoded = Schema.decodeUnknownOption(PullRequestEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
-      const { action, repository, pull_request: pr } = decoded.value;
-      if (action !== "closed") return drop(`pull_request ${action}`);
-      // A fork's branch can have any name, a ticket's included.
-      if (pr.head.repo?.full_name !== repository.full_name) return drop("from_a_fork");
-      const common = { deliveryId, branch: pr.head.ref, prNumber: pr.number, repo: repository.full_name };
-      return {
-        route: "ticket",
-        webhook: pr.merged
-          ? { kind: "pr_merged", ...common, mergeCommitSha: pr.merge_commit_sha ?? undefined, mergedAt: pr.merged_at ?? undefined }
-          : { kind: "pr_closed", ...common },
-      };
+      return pullRequest();
     }
     case "check_suite": {
       const decoded = Schema.decodeUnknownOption(CheckSuiteEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (Option.isNone(decoded)) {
+        return drop("unexpected_body");
+      }
       const { action, repository, check_suite: suite } = decoded.value;
-      if (action !== "completed") return drop(`check_suite ${action}`);
-      if (!suite.head_branch) return drop("no_branch");
+      if (action !== "completed") {
+        return drop(`check_suite ${action}`);
+      }
+      if (!hasText(suite.head_branch)) {
+        return drop("no_branch");
+      }
       return {
         route: "ticket",
         webhook: {
@@ -105,10 +159,16 @@ export function decodeGitHubWebhook(event: string, delivery: string, payload: un
     }
     case "issue_comment": {
       const decoded = Schema.decodeUnknownOption(CommentEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (Option.isNone(decoded)) {
+        return drop("unexpected_body");
+      }
       const { action, repository, issue, comment } = decoded.value;
-      if (action !== "created") return drop(`issue_comment ${action}`);
-      if (!issue.pull_request) return drop("not_a_pull_request");
+      if (action !== "created") {
+        return drop(`issue_comment ${action}`);
+      }
+      if (issue.pull_request === undefined || issue.pull_request === null) {
+        return drop("not_a_pull_request");
+      }
       return {
         route: "feedback",
         feedback: {
@@ -123,10 +183,16 @@ export function decodeGitHubWebhook(event: string, delivery: string, payload: un
     }
     case "pull_request_review": {
       const decoded = Schema.decodeUnknownOption(ReviewEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (Option.isNone(decoded)) {
+        return drop("unexpected_body");
+      }
       const { action, repository, pull_request: pr, review } = decoded.value;
-      if (action !== "submitted") return drop(`pull_request_review ${action}`);
-      if (review.state !== "changes_requested") return drop(`review_${review.state}`);
+      if (action !== "submitted") {
+        return drop(`pull_request_review ${action}`);
+      }
+      if (review.state !== "changes_requested") {
+        return drop(`review_${review.state}`);
+      }
       return {
         route: "feedback",
         feedback: {
@@ -140,20 +206,26 @@ export function decodeGitHubWebhook(event: string, delivery: string, payload: un
         },
       };
     }
-    default:
+    default: {
       return drop(`event ${event}`);
+    }
   }
-}
+};
 
-function conclusionOf(conclusion: string | null): "success" | "failure" | "cancelled" {
-  switch (conclusion) {
+const conclusionOf = (
+  conclusion: string | null
+): "success" | "failure" | "cancelled" => {
+  switch (conclusion ?? "cancelled") {
     case "failure":
     case "timed_out":
-    case "startup_failure":
+    case "startup_failure": {
       return "failure";
-    case "success":
+    }
+    case "success": {
       return "success";
-    default:
+    }
+    default: {
       return "cancelled";
+    }
   }
-}
+};

@@ -1,4 +1,5 @@
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Whether the fix loop is implementing a code fix or adding missing telemetry. */
 export type FixLoopGoal = "fix" | "instrument";
@@ -39,43 +40,56 @@ export type FixLoopEvent =
 
 /** Commands requested by the inner fix loop for the ticket machine to schedule or gate via Capacity. */
 export type FixLoopCommand =
-  | { readonly kind: "push_branch"; readonly commitSha: string; readonly round: number }
-  | { readonly kind: "run_reviewer"; readonly commitSha: string; readonly round: number }
+  | {
+      readonly kind: "push_branch";
+      readonly commitSha: string;
+      readonly round: number;
+    }
+  | {
+      readonly kind: "run_reviewer";
+      readonly commitSha: string;
+      readonly round: number;
+    }
   | {
       readonly kind: "run_fixer";
       readonly goal: FixLoopGoal;
       readonly round: number;
       readonly review?: string;
     }
-  | { readonly kind: "emit_fix_loop_done"; readonly outcome: "fix_loop_passed" | "budget_spent" };
+  | {
+      readonly kind: "emit_fix_loop_done";
+      readonly outcome: "fix_loop_passed" | "budget_spent";
+    };
 
 /** Creates the initial writing state for a fix loop round. */
-export function createFixLoopState(
+export const createFixLoopState = (
   goal: FixLoopGoal,
   round = 1,
-  feedback?: string,
-): FixLoopState {
-  return {
-    kind: "writing",
-    round,
-    goal,
-    feedback,
-  };
-}
+  feedback?: string
+): FixLoopState => ({
+  kind: "writing",
+  round,
+  goal,
+  feedback,
+});
 
-function stopForBudget(state: FixLoopState): MachineTransition<FixLoopState, FixLoopCommand> {
-  return {
-    next: {
-      kind: "done",
-      round: state.round,
-      outcome: "budget_spent",
-    },
-    commands: [{ kind: "emit_fix_loop_done", outcome: "budget_spent" }],
-  };
-}
+const stopForBudget = (
+  state: FixLoopState
+): MachineTransition<FixLoopState, FixLoopCommand> => ({
+  next: {
+    kind: "done",
+    round: state.round,
+    outcome: "budget_spent",
+  },
+  commands: [{ kind: "emit_fix_loop_done", outcome: "budget_spent" }],
+});
 
 /** Pure state machine implementing the Fix loop table in PRD section 6.2 and section 9.5. */
-export const fixLoopMachine = createStateMachine<FixLoopState, FixLoopEvent, FixLoopCommand>({
+export const fixLoopMachine = createStateMachine<
+  FixLoopState,
+  FixLoopEvent,
+  FixLoopCommand
+>({
   table: {
     writing: {
       change_submitted: (state, event) => ({
@@ -85,7 +99,13 @@ export const fixLoopMachine = createStateMachine<FixLoopState, FixLoopEvent, Fix
           goal: state.goal,
           commitSha: event.commitSha,
         },
-        commands: [{ kind: "push_branch", commitSha: event.commitSha, round: state.round }],
+        commands: [
+          {
+            kind: "push_branch",
+            commitSha: event.commitSha,
+            round: state.round,
+          },
+        ],
       }),
       budget_spent: (state) => stopForBudget(state),
     },
@@ -97,7 +117,13 @@ export const fixLoopMachine = createStateMachine<FixLoopState, FixLoopEvent, Fix
           goal: state.goal,
           commitSha: state.commitSha,
         },
-        commands: [{ kind: "run_reviewer", commitSha: state.commitSha, round: state.round }],
+        commands: [
+          {
+            kind: "run_reviewer",
+            commitSha: state.commitSha,
+            round: state.round,
+          },
+        ],
       }),
       budget_spent: (state) => stopForBudget(state),
     },

@@ -2,7 +2,13 @@
 // (src/runtime/sentry-source.ts); a Linear or GitHub Issues source implements the same interface
 // and gets its own `/api/webhooks/<name>` route. Nothing past this seam knows which source a
 // ticket came from.
-import type { CommandId, DeliveryId, EvidenceBundle, IssueStatus, TicketKey } from "../core/factory-types.ts";
+import type {
+  CommandId,
+  DeliveryId,
+  EvidenceBundle,
+  IssueStatus,
+  TicketKey,
+} from "../core/factory-types.ts";
 
 /** Raw incoming webhook payload and headers prior to signature verification and parsing. */
 export interface RawWebhookRequest {
@@ -104,18 +110,25 @@ export interface TicketSource {
    * Verifies one delivery and hands it on, answering once it's saved (PRD 6.3). The source may
    * keep it first when it can't name the ticket yet, as Sentry's Issue Inbox does.
    */
-  receiveWebhook(request: Request): Promise<Response>;
-  readIssue(ticketKey: TicketKey): Promise<SourceIssue>;
+  receiveWebhook: (request: Request) => Promise<Response>;
+  readIssue: (ticketKey: TicketKey) => Promise<SourceIssue>;
   /** Marks the issue as the factory's, idempotently. */
-  claimIssue(input: { readonly ticketKey: TicketKey; readonly teamSlug: string }): Promise<void>;
+  claimIssue: (input: {
+    readonly ticketKey: TicketKey;
+    readonly teamSlug: string;
+  }) => Promise<void>;
   /** Posts a note on the issue; a second call with the same command id posts nothing. */
-  postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void>;
+  postNote: (input: {
+    readonly ticketKey: TicketKey;
+    readonly body: string;
+    readonly commandId: CommandId;
+  }) => Promise<void>;
   /** What the triager and fixer read about the issue: its latest event and the signals around it (PRD 7.1). */
-  gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle>;
+  gatherEvidence: (ticketKey: TicketKey) => Promise<EvidenceBundle>;
 }
 
 /** Sentry's short IDs carry no prefix; every other source's keys look like `linear:ENG-12` (PRD 2). */
-export function sourceNameOfTicketKey(ticketKey: TicketKey): string {
+export const sourceNameOfTicketKey = (ticketKey: TicketKey): string => {
   const colon = ticketKey.indexOf(":");
   return colon > 0 ? ticketKey.slice(0, colon) : "sentry";
-}
+};

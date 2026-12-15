@@ -1,0 +1,55 @@
+{
+  "entries": [
+    {
+      "type": "exception",
+      "data": {
+        "values": [
+          {
+            "type": "TypeError",
+            "stacktrace": {
+              "frames": [
+                {
+                  "filename": "books.js",
+                  "function": "listBooks",
+                  "lineNo": 15,
+                  "inApp": true,
+                  "context": []
+                },
+                {
+                  "filename": "books.js",
+                  "function": "summarize",
+                  "lineNo": 21,
+                  "inApp": true,
+                  "context": [
+                    [
+                      20,
+                      null
+                    ],
+                    [
+                      21,
+                      "  return { id: book.id, title: book.title, byline: `${book.author}, ${book.year}` };"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "tags": [
+    {
+      "key": "environment",
+      "value": "fixture"
+    },
+    {
+      "key": "level",
+      "value": "error"
+    },
+    {
+      "key": "region",
+      "value": null
+    }
+  ]
+}

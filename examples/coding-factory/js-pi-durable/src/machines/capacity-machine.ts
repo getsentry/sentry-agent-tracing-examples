@@ -2,11 +2,14 @@ import {
   ZERO_USD_MICROS,
   addUsdMicros,
   asUsdMicros,
-  type CapacityRequestId,
-  type TicketKey,
-  type UsdMicros,
 } from "../core/factory-types.ts";
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import type {
+  CapacityRequestId,
+  TicketKey,
+  UsdMicros,
+} from "../core/factory-types.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Shared Capacity limits owned by the single per-stage Capacity Durable Object. */
 export interface CapacityLimitsConfig {
@@ -63,26 +66,33 @@ export interface CapacityState {
 /** Events accepted by the Capacity machine, all keyed by id for idempotent delivery. */
 export type CapacityEvent =
   | { readonly kind: "request"; readonly request: CapacityRequest }
-  | { readonly kind: "settle"; readonly requestId: CapacityRequestId; readonly actualMicros: UsdMicros }
-  | { readonly kind: "release_reservation"; readonly requestId: CapacityRequestId }
+  | {
+      readonly kind: "settle";
+      readonly requestId: CapacityRequestId;
+      readonly actualMicros: UsdMicros;
+    }
+  | {
+      readonly kind: "release_reservation";
+      readonly requestId: CapacityRequestId;
+    }
   | { readonly kind: "release_slot"; readonly slotGrantId: CapacityRequestId }
   | { readonly kind: "cancel"; readonly requestId: CapacityRequestId }
   | { readonly kind: "day_rollover"; readonly dayKey: string };
 
 /** Side-effect notifications emitted when Capacity grants queued or requested capacity. */
-export type CapacityCommand = {
+export interface CapacityCommand {
   readonly kind: "notify_capacity_granted";
   readonly grant: CapacityGrant;
-};
+}
 
 /** Creates an empty initial Capacity state for the given limits and UTC day key (YYYY-MM-DD). */
-export function createCapacityState(
+export const createCapacityState = (
   config: CapacityLimitsConfig,
-  dayKey: string,
-): CapacityState {
+  dayKey: string
+): CapacityState => {
   if (!Number.isSafeInteger(config.reviewSlots) || config.reviewSlots < 1) {
     throw new Error(
-      `Invalid capacity reviewSlots: expected integer >= 1, received ${config.reviewSlots}`,
+      `Invalid capacity reviewSlots: expected integer >= 1, received ${config.reviewSlots}`
     );
   }
   return {
@@ -98,35 +108,42 @@ export function createCapacityState(
     releasedSlotIds: {},
     cancelledRequestIds: {},
   };
-}
+};
 
 /** Computes total microdollars currently reserved across all open command reservations. */
-export function sumOpenReservationsMicros(state: CapacityState): UsdMicros {
+export const sumOpenReservationsMicros = (state: CapacityState): UsdMicros => {
   let total = 0;
   for (const reservation of Object.values(state.openReservations)) {
     total += reservation.estimatedMicros;
   }
   return asUsdMicros(total);
-}
+};
 
 /** Checks whether Capacity can grant a request right now without breaking slot or daily spend limits. */
-export function canGrantCapacityRequest(
+export const canGrantCapacityRequest = (
   state: CapacityState,
-  request: CapacityRequest,
-): boolean {
+  request: CapacityRequest
+): boolean => {
   const heldSlotCount = Object.keys(state.activeSlots).length;
-  const slotAllowed = !request.needsSlot || heldSlotCount + 1 <= state.config.reviewSlots;
+  const slotAllowed =
+    !request.needsSlot || heldSlotCount + 1 <= state.config.reviewSlots;
   if (!slotAllowed) {
     return false;
   }
   if (request.estimatedMicros === 0) {
     return true;
   }
-  const committedSpend = state.spentTodayMicros + sumOpenReservationsMicros(state);
-  return committedSpend + request.estimatedMicros <= state.config.dailySpendMicros;
-}
+  const committedSpend =
+    state.spentTodayMicros + sumOpenReservationsMicros(state);
+  return (
+    committedSpend + request.estimatedMicros <= state.config.dailySpendMicros
+  );
+};
 
-function isGrantStillActive(state: CapacityState, grant: CapacityGrant): boolean {
+const isGrantStillActive = (
+  state: CapacityState,
+  grant: CapacityGrant
+): boolean => {
   if (grant.reservationId && !state.openReservations[grant.reservationId]) {
     return false;
   }
@@ -134,16 +151,20 @@ function isGrantStillActive(state: CapacityState, grant: CapacityGrant): boolean
     return false;
   }
   return true;
-}
+};
 
-function drainCapacityQueue(
-  initialState: CapacityState,
-): MachineTransition<CapacityState, CapacityCommand> {
-  let activeSlots: Record<string, HeldReviewSlot> = { ...initialState.activeSlots };
-  let openReservations: Record<string, OpenSpendReservation> = {
+const drainCapacityQueue = (
+  initialState: CapacityState
+): MachineTransition<CapacityState, CapacityCommand> => {
+  const activeSlots: Record<string, HeldReviewSlot> = {
+    ...initialState.activeSlots,
+  };
+  const openReservations: Record<string, OpenSpendReservation> = {
     ...initialState.openReservations,
   };
-  const activeGrants: Record<string, CapacityGrant> = { ...initialState.activeGrants };
+  const activeGrants: Record<string, CapacityGrant> = {
+    ...initialState.activeGrants,
+  };
   const remainingQueue: CapacityRequest[] = [];
   const commands: CapacityCommand[] = [];
 
@@ -161,24 +182,18 @@ function drainCapacityQueue(
     }
 
     if (request.needsSlot) {
-      activeSlots = {
-        ...activeSlots,
-        [request.requestId]: {
-          ticketKey: request.ticketKey,
-          requestId: request.requestId,
-        },
+      activeSlots[request.requestId] = {
+        ticketKey: request.ticketKey,
+        requestId: request.requestId,
       };
     }
 
     if (request.estimatedMicros > 0) {
-      openReservations = {
-        ...openReservations,
-        [request.requestId]: {
-          ticketKey: request.ticketKey,
-          requestId: request.requestId,
-          estimatedMicros: request.estimatedMicros,
-          dayKey: initialState.dayKey,
-        },
+      openReservations[request.requestId] = {
+        ticketKey: request.ticketKey,
+        requestId: request.requestId,
+        estimatedMicros: request.estimatedMicros,
+        dayKey: initialState.dayKey,
       };
     }
 
@@ -186,7 +201,8 @@ function drainCapacityQueue(
       requestId: request.requestId,
       ticketKey: request.ticketKey,
       slotGrantId: request.needsSlot ? request.requestId : undefined,
-      reservationId: request.estimatedMicros > 0 ? request.requestId : undefined,
+      reservationId:
+        request.estimatedMicros > 0 ? request.requestId : undefined,
       reservedMicros: request.estimatedMicros,
     };
 
@@ -204,10 +220,14 @@ function drainCapacityQueue(
     },
     commands,
   };
-}
+};
 
 /** Pure state machine implementing Capacity slot, spend, queue, settlement, and rollover rules (PRD section 6.6). */
-export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, CapacityCommand>({
+export const capacityMachine = createStateMachine<
+  CapacityState,
+  CapacityEvent,
+  CapacityCommand
+>({
   table: {
     capacity: {
       request: (state, event) => {
@@ -220,7 +240,9 @@ export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, 
           if (isGrantStillActive(state, existingGrant)) {
             return {
               next: state,
-              commands: [{ kind: "notify_capacity_granted", grant: existingGrant }],
+              commands: [
+                { kind: "notify_capacity_granted", grant: existingGrant },
+              ],
             };
           }
           return { next: state, commands: [] };
@@ -231,7 +253,11 @@ export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, 
         ) {
           return { next: state, commands: [] };
         }
-        if (state.waitingQueue.some((item) => item.requestId === request.requestId)) {
+        if (
+          state.waitingQueue.some(
+            (item) => item.requestId === request.requestId
+          )
+        ) {
           return { next: state, commands: [] };
         }
         return drainCapacityQueue({
@@ -245,11 +271,17 @@ export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, 
         if (!existing) {
           return { next: state, commands: [] };
         }
-        const nextOpenReservations = { ...state.openReservations };
-        delete nextOpenReservations[event.requestId];
+        const {
+          [event.requestId]: removedopenReservations,
+          ...nextOpenReservations
+        } = state.openReservations;
+
         return drainCapacityQueue({
           ...state,
-          spentTodayMicros: addUsdMicros(state.spentTodayMicros, event.actualMicros),
+          spentTodayMicros: addUsdMicros(
+            state.spentTodayMicros,
+            event.actualMicros
+          ),
           openReservations: nextOpenReservations,
           closedReservationIds: {
             ...state.closedReservationIds,
@@ -263,8 +295,11 @@ export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, 
         if (!existing) {
           return { next: state, commands: [] };
         }
-        const nextOpenReservations = { ...state.openReservations };
-        delete nextOpenReservations[event.requestId];
+        const {
+          [event.requestId]: removedopenReservations,
+          ...nextOpenReservations
+        } = state.openReservations;
+
         return drainCapacityQueue({
           ...state,
           openReservations: nextOpenReservations,
@@ -280,8 +315,9 @@ export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, 
         if (!existing) {
           return { next: state, commands: [] };
         }
-        const nextActiveSlots = { ...state.activeSlots };
-        delete nextActiveSlots[event.slotGrantId];
+        const { [event.slotGrantId]: removedactiveSlots, ...nextActiveSlots } =
+          state.activeSlots;
+
         return drainCapacityQueue({
           ...state,
           activeSlots: nextActiveSlots,
@@ -301,29 +337,31 @@ export const capacityMachine = createStateMachine<CapacityState, CapacityEvent, 
           [event.requestId]: true as const,
         };
         const nextQueue = state.waitingQueue.filter(
-          (item) => item.requestId !== event.requestId,
+          (item) => item.requestId !== event.requestId
         );
-        const nextActiveGrants = { ...state.activeGrants };
-        delete nextActiveGrants[event.requestId];
+        const { [event.requestId]: removedactiveGrants, ...nextActiveGrants } =
+          state.activeGrants;
 
-        let nextActiveSlots: Record<string, HeldReviewSlot> = { ...state.activeSlots };
-        let nextReleasedSlotIds: Record<string, true> = { ...state.releasedSlotIds };
-        if (nextActiveSlots[event.requestId]) {
-          delete nextActiveSlots[event.requestId];
+        const { [event.requestId]: previousactiveSlots, ...nextActiveSlots } =
+          state.activeSlots;
+        let nextReleasedSlotIds: Record<string, true> = {
+          ...state.releasedSlotIds,
+        };
+        if (previousactiveSlots) {
           nextReleasedSlotIds = {
             ...nextReleasedSlotIds,
             [event.requestId]: true as const,
           };
         }
 
-        let nextOpenReservations: Record<string, OpenSpendReservation> = {
-          ...state.openReservations,
-        };
+        const {
+          [event.requestId]: previousopenReservations,
+          ...nextOpenReservations
+        } = state.openReservations;
         let nextClosedReservationIds: Record<string, true> = {
           ...state.closedReservationIds,
         };
-        if (nextOpenReservations[event.requestId]) {
-          delete nextOpenReservations[event.requestId];
+        if (previousopenReservations) {
           nextClosedReservationIds = {
             ...nextClosedReservationIds,
             [event.requestId]: true as const,

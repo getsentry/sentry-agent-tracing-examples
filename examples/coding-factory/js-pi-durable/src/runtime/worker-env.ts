@@ -1,13 +1,16 @@
 import type { ModelEnv } from "../agents/models.ts";
-import type { FixerAgent, ReviewerAgent, TriagerAgent } from "./agent-object.ts";
 import type { CapacityObject } from "./capacity-object.ts";
+import type { FixerAgent } from "./fixer-agent.ts";
 import type { IssueInboxObject } from "./issue-inbox-object.ts";
+import type { ReviewerAgent } from "./reviewer-agent.ts";
 import type { SandboxObject } from "./sandbox-object.ts";
 import type { SetupObject } from "./setup-object.ts";
 import type { TicketObject } from "./ticket-object.ts";
+import type { TriagerAgent } from "./triager-agent.ts";
 
 /** The bindings `alchemy.run.ts` gives the factory Worker and its Durable Objects. */
 export interface FactoryWorkerEnv extends ModelEnv {
+  readonly [key: `FACTORY_EXT_${string}`]: string | undefined;
   readonly SETUP: DurableObjectNamespace<SetupObject>;
   readonly FACTORY_ORIGIN: string;
   readonly FACTORY_OPERATOR_ID?: string;

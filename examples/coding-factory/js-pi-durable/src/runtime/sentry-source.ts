@@ -1,13 +1,31 @@
 // Sentry as a ticket source: its internal integration's webhooks, and the issue reads and
 // writes a ticket asks for. Sentry's short ID is the ticket key.
 import { SentryApiError } from "../adapters/sentry-api.ts";
+import {
+  evidenceBundle,
+  monitorOf,
+  traceIdOf,
+} from "../adapters/sentry-evidence.ts";
 import { decodeSentryWebhook, inboxId } from "../adapters/sentry-webhooks.ts";
-import { readLimited, validWebhookSignature } from "../adapters/webhook-request.ts";
-import { evidenceBundle, monitorOf, traceIdOf } from "../adapters/sentry-evidence.ts";
-import type { CommandId, EvidenceBundle, TicketKey } from "../core/factory-types.ts";
-import { SourceCallError, type SourceIssue, type TicketSource } from "../seams/ticket-source.ts";
+import {
+  readLimited,
+  validWebhookSignature,
+} from "../adapters/webhook-request.ts";
+import type {
+  CommandId,
+  EvidenceBundle,
+  TicketKey,
+} from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
+import { SourceCallError } from "../seams/ticket-source.ts";
+import type { SourceIssue, TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
-import { sentryApiOf, configuredStage, setupStateOf, watchedProjectsOf } from "./stage.ts";
+import {
+  sentryApiOf,
+  configuredStage,
+  setupStateOf,
+  watchedProjectsOf,
+} from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 /** Sentry's largest issue and alert payloads are a few kilobytes. */
@@ -28,7 +46,7 @@ export class SentryTicketSource implements TicketSource {
   async receiveWebhook(request: Request): Promise<Response> {
     const env = this.#env;
     const signature = request.headers.get("sentry-hook-signature") ?? "";
-    if (!/^[0-9a-f]{64}$/.test(signature)) {
+    if (!/^[0-9a-f]{64}$/u.test(signature)) {
       return new Response("bad signature", { status: 401 });
     }
     const body = await readLimited(request, MAX_WEBHOOK_BYTES);
@@ -36,13 +54,19 @@ export class SentryTicketSource implements TicketSource {
       return new Response("body too large", { status: 413 });
     }
     // The signature covers the bytes Sentry sent, so check them before decoding.
-    if (!(await validWebhookSignature(body, signature, env.SENTRY_WEBHOOK_SECRET ?? ""))) {
+    if (
+      !(await validWebhookSignature(
+        body,
+        signature,
+        env.SENTRY_WEBHOOK_SECRET ?? ""
+      ))
+    ) {
       return new Response("bad signature", { status: 401 });
     }
 
     const resource = request.headers.get("sentry-hook-resource") ?? "";
     const requestId = request.headers.get("request-id");
-    if (!requestId) {
+    if (!hasText(requestId)) {
       return new Response("missing request-id", { status: 400 });
     }
     markDelivery(requestId, resource);
@@ -58,61 +82,118 @@ export class SentryTicketSource implements TicketSource {
     } catch {
       return new Response("body is not JSON", { status: 400 });
     }
-    const decoded = decodeSentryWebhook(resource, requestId, payload, watchedProjectsOf(env));
+    const decoded = decodeSentryWebhook(
+      resource,
+      requestId,
+      payload,
+      watchedProjectsOf(env)
+    );
     switch (decoded.route) {
-      case "drop":
+      case "drop": {
         recordDrop(`sentry ${resource}`, decoded.reason);
         break;
-      case "inbox":
+      }
+      case "inbox": {
         // An incident and a numeric issue may share a number. Only the inbox looks up the ticket key.
-        await env.INBOX.getByName(inboxId(decoded.webhook)).receive(decoded.webhook);
+        await env.INBOX.getByName(inboxId(decoded.webhook)).receive(
+          decoded.webhook
+        );
         break;
-      case "ticket":
-        await env.TICKET.getByName(decoded.webhook.ticketKey).receive(decoded.webhook);
+      }
+      case "ticket": {
+        await env.TICKET.getByName(decoded.webhook.ticketKey).receive(
+          decoded.webhook
+        );
         break;
+      }
+      default: {
+        throw new Error("Unknown webhook route");
+      }
     }
     return new Response(null, { status: 204 });
   }
 
   async readIssue(ticketKey: TicketKey): Promise<SourceIssue> {
-    const issue = await this.#call(() => sentryApiOf(this.#env).getIssueByShortId(ticketKey));
-    return { ticketKey, status: issue.status, issueUrl: issue.url, title: issue.title, projectSlug: issue.projectSlug };
+    const issue = await SentryTicketSource.#call(() =>
+      sentryApiOf(this.#env).getIssueByShortId(ticketKey)
+    );
+    return {
+      ticketKey,
+      status: issue.status,
+      issueUrl: issue.url,
+      title: issue.title,
+      projectSlug: issue.projectSlug,
+    };
   }
 
   // Sentry's issue endpoints take the short ID in place of the numeric id, so no lookup.
-  async claimIssue(input: { readonly ticketKey: TicketKey; readonly teamSlug: string }): Promise<void> {
-    await this.#call(() => sentryApiOf(this.#env).assignToTeam(input.ticketKey, input.teamSlug));
+  async claimIssue(input: {
+    readonly ticketKey: TicketKey;
+    readonly teamSlug: string;
+  }): Promise<void> {
+    await SentryTicketSource.#call(() =>
+      sentryApiOf(this.#env).assignToTeam(input.ticketKey, input.teamSlug)
+    );
   }
 
-  async postNote(input: { readonly ticketKey: TicketKey; readonly body: string; readonly commandId: CommandId }): Promise<void> {
-    await this.#call(() => sentryApiOf(this.#env).postNote(input.ticketKey, input.body, input.commandId));
+  async postNote(input: {
+    readonly ticketKey: TicketKey;
+    readonly body: string;
+    readonly commandId: CommandId;
+  }): Promise<void> {
+    await SentryTicketSource.#call(() =>
+      sentryApiOf(this.#env).postNote(
+        input.ticketKey,
+        input.body,
+        input.commandId
+      )
+    );
   }
 
   async gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle> {
     const api = sentryApiOf(this.#env);
     const issue = await this.readIssue(ticketKey);
-    const event = await this.#call(() => api.getLatestEvent(ticketKey));
+    const event = await SentryTicketSource.#call(() =>
+      api.getLatestEvent(ticketKey)
+    );
     const traceId = traceIdOf(event);
     // sentry-manual: monitor-evidence
     const monitor = monitorOf(event);
-    const trend = monitor ? await this.#optional(() => api.getMonitorTrend(issue.projectSlug, monitor)) : null;
+    const trend = monitor
+      ? await SentryTicketSource.#optional(() =>
+          api.getMonitorTrend(issue.projectSlug, monitor)
+        )
+      : null;
     // sentry-manual-end
 
-    const logs = traceId ? await this.#optional(() => api.getTraceLogs(traceId)) : null;
-    return evidenceBundle({ ticketKey, title: issue.title, issueUrl: issue.issueUrl, event, monitor, trend, traceId, logs });
+    const logs = hasText(traceId)
+      ? await SentryTicketSource.#optional(() => api.getTraceLogs(traceId))
+      : null;
+    return evidenceBundle({
+      ticketKey,
+      title: issue.title,
+      issueUrl: issue.issueUrl,
+      event,
+      monitor,
+      trend,
+      traceId,
+      logs,
+    });
   }
 
   // Missing access to optional evidence needn't block triage. Transient errors still retry.
-  async #optional<T>(run: () => Promise<T>): Promise<T | null> {
+  static async #optional<T>(run: () => Promise<T>): Promise<T | null> {
     try {
-      return await this.#call(run);
+      return await SentryTicketSource.#call(run);
     } catch (error) {
-      if (error instanceof SourceCallError && error.retry === "needs_you") return null;
+      if (error instanceof SourceCallError && error.retry === "needs_you") {
+        return null;
+      }
       throw error;
     }
   }
 
-  async #call<T>(run: () => Promise<T>): Promise<T> {
+  static async #call<T>(run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error) {

@@ -43,6 +43,16 @@ pnpm exec vite build
 
 The [Worker test](src/runtime/factory-ui.test.ts) exercises sign-in, setup and a signed issue delivery through to Resume and Ignore in workerd. External provider responses are local fixtures. No account or live agent is needed.
 
+### Lint and format
+
+Run `pnpm format` to apply [RatStack’s Oxfmt preset](https://github.com/joelhooks/rat-stack/blob/main/oxfmt.config.ts). The [formatter](oxfmt.config.ts) leaves recorded responses and the scenario checkout alone so the planted bug stays at the lines in its stack trace.
+
+`pnpm lint` checks formatting and runs [type-aware Oxlint](oxlint.config.ts) with [RatStack’s Ultracite core and native rule settings](https://github.com/joelhooks/rat-stack/blob/main/oxlint.config.ts). Eight [rules adapted from Dillon Mulroy’s anti-slop](https://github.com/nkzw-tech/oxlint-config/blob/main/quality/index.js) also catch chained casts, reflective access, lost type information and repeated array or object copies. The factory keeps its Sentry ledger comments.
+
+Nine [RatStack Effect rules](tools/oxlint/anti-slop/UPSTREAM.md) check tagged data and errors, matching, error causes, service imports and operation spans. Use schema constructors and guards for tagged data. When an Effect operation turns a failure into a domain error, keep its original cause. The service import rule checks relative paths.
+
+CI runs the same `pnpm lint` command. Every warning or error fails the check. Use `pnpm lint:strict` to run Oxlint alone.
+
 ### Hand off a span, log or metric monitor
 
 In [the factory settings](factory.config.ts), put the exact names of existing Sentry monitors in the project’s `takeIssuesFrom` list. Alchemy looks them up during planning and fails if a name is missing or ambiguous. Only the hand-off alert changes. The default still watches Issue Stream and requires three events in an hour.

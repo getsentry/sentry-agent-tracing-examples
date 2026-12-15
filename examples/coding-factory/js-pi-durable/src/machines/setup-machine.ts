@@ -1,4 +1,5 @@
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Explicit setup progress states guarding webhook intake (PRD section 6.5). */
 export type SetupState =
@@ -20,16 +21,29 @@ export type SetupCommand = never;
 export const INITIAL_SETUP_STATE: SetupState = { kind: "new" };
 
 /** Pure state machine implementing the Setup table in PRD section 6.5. */
-export const setupMachine = createStateMachine<SetupState, SetupEvent, SetupCommand>({
+export const setupMachine = createStateMachine<
+  SetupState,
+  SetupEvent,
+  SetupCommand
+>({
   table: {
     new: {
-      first_deploy: () => ({ next: { kind: "needs_github_app" }, commands: [] }),
+      first_deploy: () => ({
+        next: { kind: "needs_github_app" },
+        commands: [],
+      }),
     },
     needs_github_app: {
-      github_app_created: () => ({ next: { kind: "needs_sentry" }, commands: [] }),
+      github_app_created: () => ({
+        next: { kind: "needs_sentry" },
+        commands: [],
+      }),
     },
     needs_sentry: {
-      sentry_integration_configured: () => ({ next: { kind: "ready" }, commands: [] }),
+      sentry_integration_configured: () => ({
+        next: { kind: "ready" },
+        commands: [],
+      }),
     },
     ready: {},
   },
@@ -40,6 +54,5 @@ export const setupMachine = createStateMachine<SetupState, SetupEvent, SetupComm
 });
 
 /** Returns true only when factory setup is complete and incoming webhooks may be accepted. */
-export function isFactoryReadyForWebhooks(state: SetupState): boolean {
-  return state.kind === "ready";
-}
+export const isFactoryReadyForWebhooks = (state: SetupState): boolean =>
+  state.kind === "ready";

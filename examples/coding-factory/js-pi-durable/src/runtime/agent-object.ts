@@ -3,28 +3,49 @@
 // so a resent command finds its run instead of starting another. The ticket polls `start`
 // until the run settles; the run itself goes on in this object, through restarts.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
-import { CodingTools, createBashTool, createReadTool } from "@earendil-works/pi-durable/tools";
-import { unsafe } from "@earendil-works/pi-schema";
+import {
+  createRegistry,
+  defineExtension,
+  defineTool,
+  Harness,
+} from "@earendil-works/pi-durable";
+import {
+  CodingTools,
+  createBashTool,
+  createReadTool,
+} from "@earendil-works/pi-durable/tools";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
+import { unsafe } from "@earendil-works/pi-schema";
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
-import { activeRun } from "../sentry/worker.ts"; // sentry-manual: agent-name-per-role
-import { describeRun, finishRun, type Run, type RunInput } from "../agents/run.ts";
+
 import { agentModels } from "../agents/models.ts";
-import { MAX_TURNS, REPO_DIR, REVIEW_DIR, roleExtension } from "../agents/roles.ts";
+import {
+  MAX_TURNS,
+  REPO_DIR,
+  REVIEW_DIR,
+  roleExtension,
+} from "../agents/roles.ts";
+import { describeRun, finishRun } from "../agents/run.ts";
+import type { Run, RunInput } from "../agents/run.ts";
 import {
   asTicketKey,
   asUsdMicros,
   MICROS_PER_USD,
-  type AgentResultByRole,
-  type AgentRole,
-  type CommandId,
-  type UsdMicros,
 } from "../core/factory-types.ts";
+import type {
+  AgentResultByRole,
+  AgentRole,
+  CommandId,
+  UsdMicros,
+} from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
+// sentry-manual: agent-name-per-role
+import { activeRun } from "../sentry/worker.ts";
+// sentry-manual-end
 import { sandboxTransport } from "./sandbox-transport.ts";
 import { extensionContext, factoryConfig } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
@@ -43,42 +64,67 @@ interface LastSubmission<R extends AgentRole> {
 
 const SUBMISSION_KEY = "submission";
 
-abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWorkerEnv> {
+export abstract class AgentObject<
+  R extends AgentRole,
+> extends DurableObject<FactoryWorkerEnv> {
+  readonly role: R;
   readonly harness: PiHarness;
   readonly #tools: readonly string[];
   readonly #model: { provider: string; id: string };
   readonly lifecycle: unknown;
   #connection: Connection | undefined;
 
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv, readonly role: R) {
+  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv, role: R) {
     super(ctx, env);
+    this.role = role;
     const registry = createRegistry();
     if (role === "fixer") {
       registry.install(CodingTools);
     } else if (role === "reviewer") {
       // The reviewer reads and runs tests in its own clone; it has no tools to edit files.
-      registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
+      registry.install(
+        defineExtension({
+          name: "review-tools",
+          tools: [createReadTool(), createBashTool()],
+        })
+      );
     }
     if (role !== "triager") {
       for (const tool of factoryConfig.tools ?? []) {
-        if (!tool.roles.includes(role)) continue;
-        registry.install(defineExtension({
-          name: "factory-" + tool.name,
-          tools: [defineTool({
-            name: tool.name,
-            description: tool.description,
-            // Pi consumes JSON Schema. defineTool validates the input with the original Zod schema.
-            parameters: unsafe(tool.args.toJSONSchema({ io: "input", target: "draft-7" })),
-            execute: async (args) => {
-              const text = await tool.execute(args, { ...extensionContext(env), ticketKey: asTicketKey(this.#ticketKey()) });
-              return { output: [{ type: "text", text }] };
-            },
-          })],
-        }));
+        if (!tool.roles.includes(role)) {
+          continue;
+        }
+        registry.install(
+          defineExtension({
+            name: `factory-${tool.name}`,
+            tools: [
+              defineTool({
+                name: tool.name,
+                description: tool.description,
+                // Pi consumes JSON Schema. defineTool validates the input with the original Zod schema.
+                parameters: unsafe(
+                  tool.args.toJSONSchema({ io: "input", target: "draft-7" })
+                ),
+                execute: async (args) => {
+                  const text = await tool.execute(args, {
+                    ...extensionContext(env),
+                    ticketKey: asTicketKey(this.#ticketKey()),
+                  });
+                  return { output: [{ type: "text", text }] };
+                },
+              }),
+            ],
+          })
+        );
       }
     }
-    registry.install(roleExtension(role, (result) => this.#recordSubmission(result)));
-    this.#tools = registry.snapshot().tools().map(({ tool }) => tool.name);
+    registry.install(
+      roleExtension(role, (result) => this.#recordSubmission(result))
+    );
+    this.#tools = registry
+      .snapshot()
+      .tools()
+      .map(({ tool }) => tool.name);
     const { model, models } = agentModels(role, env);
     this.#model = { provider: model.provider, id: model.id };
     this.harness = new PiHarness({
@@ -88,10 +134,14 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
           instrument({
             models,
             registry,
-            conversationCreated: useTicketKeyAsConversationId(this.#ticketKey()), // sentry-manual: conversation-id-hook
+            // sentry-manual: conversation-id-hook
+            conversationCreated: useTicketKeyAsConversationId(
+              this.#ticketKey()
+            ),
+            // sentry-manual-end
             ...(role === "triager" ? {} : { env: () => this.#sandboxEnv() }),
           }),
-          context,
+          context
         ),
       defaults: { model: this.#model, maxTurns: MAX_TURNS[role] },
       agentName: role,
@@ -107,28 +157,33 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
       // Pi keeps the model on existing sessions. Apply a stage change between commands,
       // never while polling a command that has already been submitted.
       await this.harness.session().setModel(this.#model);
+      const previous = await this.#lastSubmission();
       start = {
         run: describeRun(this.role, this.#model, this.#tools, input),
         spentBefore: await this.#spentUsd(),
-        submissionsBefore: (await this.#lastSubmission())?.count ?? 0,
+        submissionsBefore: previous?.count ?? 0,
       };
       await this.ctx.storage.put(startKey, start);
     }
-    const submit = () => this.harness.submit(input.prompt, { operationId: input.commandId });
+    const submit = () =>
+      this.harness.submit(input.prompt, { operationId: input.commandId });
     // sentry-manual: agent-name-per-role
     await (start.run ? activeRun.run(start.run, submit) : submit());
-    return this.#state(input.commandId);
+    return await this.#state(input.commandId);
   }
 
   /** Stops the command's run, if it's still going. */
   async stop(commandId: CommandId): Promise<void> {
-    if ((await this.harness.pending()).some((operation) => operation.operationId === commandId)) {
+    const queued = await this.harness.pending();
+    if (queued.some((operation) => operation.operationId === commandId)) {
       await this.harness.abort({ operationId: commandId });
     }
   }
 
   /** What a stopped or lost run finally cost, once it has settled (Capacity's collect, PRD 6.6). */
-  async collect(commandId: CommandId): Promise<{ readonly finished: boolean; readonly costMicros: UsdMicros }> {
+  async collect(
+    commandId: CommandId
+  ): Promise<{ readonly finished: boolean; readonly costMicros: UsdMicros }> {
     const state = await this.#state(commandId);
     return state.status === "running"
       ? { finished: false, costMicros: asUsdMicros(0) }
@@ -152,24 +207,53 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   async #currentState(commandId: CommandId): Promise<AgentRunState<R>> {
     const start = await this.ctx.storage.get<RunStart>(`run:${commandId}`);
     if (!start) {
-      return { status: "failed", reason: "This agent never ran the command", costMicros: asUsdMicros(0) };
+      return {
+        status: "failed",
+        reason: "This agent never ran the command",
+        costMicros: asUsdMicros(0),
+      };
     }
-    if ((await this.harness.pending()).some((operation) => operation.operationId === commandId)) {
+    const queued = await this.harness.pending();
+    if (queued.some((operation) => operation.operationId === commandId)) {
       return { status: "running" };
     }
     const settled = await this.harness.wait(commandId);
-    const costMicros = asUsdMicros(Math.max(0, Math.round(((await this.#spentUsd()) - start.spentBefore) * MICROS_PER_USD)));
+    const costMicros = asUsdMicros(
+      Math.max(
+        0,
+        Math.round(
+          ((await this.#spentUsd()) - start.spentBefore) * MICROS_PER_USD
+        )
+      )
+    );
     const submission = await this.#lastSubmission();
     if (submission && submission.count > start.submissionsBefore) {
-      return { status: "done", result: submission.result, costMicros, run: start.run && finishRun(start.run, costMicros, submission.result) };
+      return {
+        status: "done",
+        result: submission.result,
+        costMicros,
+        run: start.run && finishRun(start.run, costMicros, submission.result),
+      };
     }
-    const why = settled.status === "unanswered" ? (settled.reason ?? "it failed") : "it answered without calling its submit tool";
-    return { status: "failed", run: start.run && finishRun(start.run, costMicros), reason: `The ${this.role} ended without a result: ${why}`, costMicros };
+    const why =
+      settled.status === "unanswered"
+        ? (settled.reason ?? "it failed")
+        : "it answered without calling its submit tool";
+    return {
+      status: "failed",
+      run: start.run && finishRun(start.run, costMicros),
+      reason: `The ${this.role} ended without a result: ${why}`,
+      costMicros,
+    };
   }
 
   async #recordSubmission(result: AgentResultByRole[R]): Promise<void> {
-    const count = ((await this.#lastSubmission())?.count ?? 0) + 1;
-    await this.ctx.storage.put(SUBMISSION_KEY, { count, result } satisfies LastSubmission<R>);
+    const previous = await this.#lastSubmission();
+    const count = (previous?.count ?? 0) + 1;
+    await this.ctx.storage.put(SUBMISSION_KEY, {
+      count,
+      result,
+    } satisfies LastSubmission<R>);
   }
 
   #lastSubmission(): Promise<LastSubmission<R> | undefined> {
@@ -178,11 +262,12 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
 
   /** Dollars this agent has spent on the ticket so far: model responses and tools. */
   async #spentUsd(): Promise<number> {
-    const usage = await (await this.harness.pi()).usage(BACKGROUND_CONTEXT);
-    return [...Object.values(usage.models), ...Object.values(usage.tools)].reduce(
-      (sum, entry) => sum + (entry.cost?.total ?? 0),
-      0,
-    );
+    const pi = await this.harness.pi();
+    const usage = await pi.usage(BACKGROUND_CONTEXT);
+    return [
+      ...Object.values(usage.models),
+      ...Object.values(usage.tools),
+    ].reduce((sum, entry) => sum + (entry.cost?.total ?? 0), 0);
   }
 
   /** The ticket's sandbox as pi-durable's execution environment, over one daemon connection. */
@@ -190,16 +275,32 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
     const key = asTicketKey(this.#ticketKey());
     this.#connection ??= new Connection({
       transport: async (token, events) => {
-        if (Object.values(factoryConfig.loops).some((loop) => loop.runner.kind === "custom")) {
+        if (
+          Object.values(factoryConfig.loops).some(
+            (loop) => loop.runner.kind === "custom"
+          )
+        ) {
           const { meta } = await this.env.TICKET.getByName(key).view();
-          const runner = meta.loop ? factoryConfig.loops[meta.loop]?.runner : undefined;
+          const runner = hasText(meta.loop)
+            ? factoryConfig.loops[meta.loop]?.runner
+            : undefined;
           if (runner?.kind === "custom") {
-            const sandbox = runner.open({ ...extensionContext(this.env), ticketKey: key });
-            if (!sandbox.connect) throw new Error("The pi agents need a runner with a pi-env transport");
-            return sandbox.connect(token, events);
+            const sandbox = runner.open({
+              ...extensionContext(this.env),
+              ticketKey: key,
+            });
+            if (!sandbox.connect) {
+              throw new Error(
+                "The pi agents need a runner with a pi-env transport"
+              );
+            }
+            return await sandbox.connect(token, events);
           }
         }
-        return sandboxTransport(this.env.SANDBOX.getByName(key))(token, events);
+        return await sandboxTransport(this.env.SANDBOX.getByName(key))(
+          token,
+          events
+        );
       },
     });
     return new RemoteExecutionEnv({
@@ -210,28 +311,12 @@ abstract class AgentObject<R extends AgentRole> extends DurableObject<FactoryWor
   }
 
   #ticketKey(): string {
-    const name = this.ctx.id.name;
-    if (!name) {
-      throw new Error(`${this.constructor.name} must be addressed by name (the ticket key)`);
+    const { name } = this.ctx.id;
+    if (!hasText(name)) {
+      throw new Error(
+        `${this.constructor.name} must be addressed by name (the ticket key)`
+      );
     }
     return name;
-  }
-}
-
-export class TriagerAgent extends AgentObject<"triager"> {
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
-    super(ctx, env, "triager");
-  }
-}
-
-export class FixerAgent extends AgentObject<"fixer"> {
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
-    super(ctx, env, "fixer");
-  }
-}
-
-export class ReviewerAgent extends AgentObject<"reviewer"> {
-  constructor(ctx: DurableObjectState, env: FactoryWorkerEnv) {
-    super(ctx, env, "reviewer");
   }
 }

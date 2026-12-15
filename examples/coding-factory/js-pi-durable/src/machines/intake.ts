@@ -1,8 +1,14 @@
-import type { DeliveryId, FactoryStage, TicketKey } from "../core/factory-types.ts";
+import type {
+  DeliveryId,
+  FactoryStage,
+  TicketKey,
+} from "../core/factory-types.ts";
+import { hasText } from "../core/text.ts";
 import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseFactoryBranchName } from "./command-id.ts";
-import { isFactoryReadyForWebhooks, type SetupState } from "./setup-machine.ts";
+import { isFactoryReadyForWebhooks } from "./setup-machine.ts";
+import type { SetupState } from "./setup-machine.ts";
 import type { TicketEvent, TicketStateKind } from "./ticket-machine.ts";
 
 /** Reason logged when webhook intake intentionally drops a delivery. */
@@ -52,25 +58,24 @@ export interface IntakeInput {
     | { readonly from: "forge"; readonly payload: VerifiedForgeWebhook };
 }
 
-function hasExistingTicket(
+const hasExistingTicket = (
   knownTickets: Readonly<Record<string, { readonly kind: TicketStateKind }>>,
-  ticketKey: TicketKey,
-): boolean {
+  ticketKey: TicketKey
+): boolean => {
   const existing = knownTickets[ticketKey];
   return Boolean(existing && existing.kind !== "none");
-}
+};
 
 /** Pure function routing one verified ticket-source or forge webhook to a ticket event or drop reason (PRD section 6.3). */
-export function intakeWebhook(input: IntakeInput): IntakeDecision {
-  const deliveryId = input.webhook.payload.deliveryId;
+export const intakeWebhook = (input: IntakeInput): IntakeDecision => {
+  const { deliveryId } = input.webhook.payload;
   if (!isFactoryReadyForWebhooks(input.setupState)) {
     return { kind: "drop", deliveryId, reason: "setup_not_ready" };
   }
 
   const factoryTeamSlug = input.factoryTeamSlug ?? "factory";
 
-  if (input.webhook.from === "source") {
-    const payload = input.webhook.payload;
+  const sourceDecision = (payload: SourceWebhook): IntakeDecision => {
     if (!input.configuredProjects.includes(payload.projectSlug)) {
       return { kind: "drop", deliveryId, reason: "unconfigured_project" };
     }
@@ -79,7 +84,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
     const target: "new" | "existing" = exists ? "existing" : "new";
 
     switch (payload.kind) {
-      case "handed_off":
+      case "handed_off": {
         return {
           kind: "deliver",
           deliveryId,
@@ -93,10 +98,15 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             handedOffBy: payload.handedOffBy,
           },
         };
+      }
 
-      case "issue_created":
+      case "issue_created": {
         if (payload.assigneeTeam !== factoryTeamSlug) {
-          return { kind: "drop", deliveryId, reason: "issue_created_without_handoff" };
+          return {
+            kind: "drop",
+            deliveryId,
+            reason: "issue_created_without_handoff",
+          };
         }
         return {
           kind: "deliver",
@@ -110,8 +120,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             title: payload.title,
           },
         };
+      }
 
-      case "issue_assigned":
+      case "issue_assigned": {
         if (payload.assigneeTeam !== factoryTeamSlug) {
           return { kind: "drop", deliveryId, reason: "assigned_to_other" };
         }
@@ -127,8 +138,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             title: payload.title,
           },
         };
+      }
 
-      case "issue_resolved":
+      case "issue_resolved": {
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }
@@ -140,8 +152,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           routedOutsideConfig: false,
           event: { kind: "issue_resolved" },
         };
+      }
 
-      case "issue_ignored":
+      case "issue_ignored": {
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }
@@ -153,8 +166,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           routedOutsideConfig: false,
           event: { kind: "issue_ignored" },
         };
+      }
 
-      case "issue_reopened":
+      case "issue_reopened": {
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }
@@ -169,8 +183,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           routedOutsideConfig: false,
           event: { kind: "issue_regressed" },
         };
+      }
 
-      case "issue_comment":
+      case "issue_comment": {
         if (payload.isBotAuthor) {
           return { kind: "drop", deliveryId, reason: "self_comment" };
         }
@@ -188,105 +203,126 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             comment: payload.commentBody,
           },
         };
+      }
+      default: {
+        throw new Error("Unexpected source webhook");
+      }
     }
+  };
+
+  if (input.webhook.from === "source") {
+    return sourceDecision(input.webhook.payload);
   }
 
-  const payload = input.webhook.payload;
-  const parsedBranch = parseFactoryBranchName(payload.branch);
-  if (!parsedBranch) {
-    return { kind: "drop", deliveryId, reason: "not_factory_branch" };
-  }
-  if (parsedBranch.stage !== input.stage) {
-    return { kind: "drop", deliveryId, reason: "wrong_stage" };
-  }
+  const forgeDecision = (payload: VerifiedForgeWebhook): IntakeDecision => {
+    const parsedBranch = parseFactoryBranchName(payload.branch);
+    if (!parsedBranch) {
+      return { kind: "drop", deliveryId, reason: "not_factory_branch" };
+    }
+    if (parsedBranch.stage !== input.stage) {
+      return { kind: "drop", deliveryId, reason: "wrong_stage" };
+    }
 
-  const repoBranchKey = `${payload.repo}:${payload.branch}`;
-  let ticketKey: TicketKey | undefined;
-  if (input.ticketKeyByRepoBranch) {
-    ticketKey = input.ticketKeyByRepoBranch[repoBranchKey];
-    if (!ticketKey && input.ticketKeyByBranch[payload.branch]) {
+    const repoBranchKey = `${payload.repo}:${payload.branch}`;
+    let ticketKey: TicketKey | undefined;
+    if (input.ticketKeyByRepoBranch) {
+      ticketKey = input.ticketKeyByRepoBranch[repoBranchKey];
+      if (!ticketKey && input.ticketKeyByBranch[payload.branch]) {
+        return { kind: "drop", deliveryId, reason: "wrong_repo" };
+      }
+    } else {
+      ticketKey = input.ticketKeyByBranch[payload.branch];
+    }
+    if (!ticketKey || !hasExistingTicket(input.knownTickets, ticketKey)) {
+      return { kind: "drop", deliveryId, reason: "unknown_ticket" };
+    }
+    const existingTicket = input.knownTickets[ticketKey];
+    if (
+      !hasText(existingTicket?.repo) ||
+      existingTicket.repo !== payload.repo
+    ) {
       return { kind: "drop", deliveryId, reason: "wrong_repo" };
     }
-  } else {
-    ticketKey = input.ticketKeyByBranch[payload.branch];
-  }
-  if (!ticketKey || !hasExistingTicket(input.knownTickets, ticketKey)) {
-    return { kind: "drop", deliveryId, reason: "unknown_ticket" };
-  }
-  const existingTicket = input.knownTickets[ticketKey];
-  if (!existingTicket?.repo || existingTicket.repo !== payload.repo) {
-    return { kind: "drop", deliveryId, reason: "wrong_repo" };
-  }
 
-  switch (payload.kind) {
-    case "pr_merged":
-      return {
-        kind: "deliver",
-        deliveryId,
-        ticketKey,
-        target: "existing",
-        routedOutsideConfig: false,
-        event: {
-          kind: "pr_merged",
-          prNumber: payload.prNumber,
-          mergeCommitSha: payload.mergeCommitSha,
-          mergedAt: payload.mergedAt,
-          repo: payload.repo,
-        },
-      };
-
-    case "pr_closed":
-      return {
-        kind: "deliver",
-        deliveryId,
-        ticketKey,
-        target: "existing",
-        routedOutsideConfig: false,
-        event: {
-          kind: "pr_closed",
-          prNumber: payload.prNumber,
-          repo: payload.repo,
-        },
-      };
-
-    case "ci_completed":
-      if (payload.conclusion !== "failure") {
-        return { kind: "drop", deliveryId, reason: "ci_not_failed" };
+    switch (payload.kind) {
+      case "pr_merged": {
+        return {
+          kind: "deliver",
+          deliveryId,
+          ticketKey,
+          target: "existing",
+          routedOutsideConfig: false,
+          event: {
+            kind: "pr_merged",
+            prNumber: payload.prNumber,
+            mergeCommitSha: payload.mergeCommitSha,
+            mergedAt: payload.mergedAt,
+            repo: payload.repo,
+          },
+        };
       }
-      return {
-        kind: "deliver",
-        deliveryId,
-        ticketKey,
-        target: "existing",
-        routedOutsideConfig: false,
-        event: {
-          kind: "ci_failed",
-          logExcerpt: payload.logExcerpt ?? "CI failed",
-          checkSuiteId: payload.checkSuiteId,
-          repo: payload.repo,
-          headSha: payload.headSha,
-        },
-      };
 
-    case "pr_feedback":
-      if (payload.isBotAuthor) {
-        return { kind: "drop", deliveryId, reason: "self_comment" };
+      case "pr_closed": {
+        return {
+          kind: "deliver",
+          deliveryId,
+          ticketKey,
+          target: "existing",
+          routedOutsideConfig: false,
+          event: {
+            kind: "pr_closed",
+            prNumber: payload.prNumber,
+            repo: payload.repo,
+          },
+        };
       }
-      if (!payload.authorHasWriteAccess) {
-        return { kind: "drop", deliveryId, reason: "unauthorized_commenter" };
+
+      case "ci_completed": {
+        if (payload.conclusion !== "failure") {
+          return { kind: "drop", deliveryId, reason: "ci_not_failed" };
+        }
+        return {
+          kind: "deliver",
+          deliveryId,
+          ticketKey,
+          target: "existing",
+          routedOutsideConfig: false,
+          event: {
+            kind: "ci_failed",
+            logExcerpt: payload.logExcerpt ?? "CI failed",
+            checkSuiteId: payload.checkSuiteId,
+            repo: payload.repo,
+            headSha: payload.headSha,
+          },
+        };
       }
-      return {
-        kind: "deliver",
-        deliveryId,
-        ticketKey,
-        target: "existing",
-        routedOutsideConfig: false,
-        event: {
-          kind: "changes_requested",
-          comment: payload.commentBody,
-          prNumber: payload.prNumber,
-          repo: payload.repo,
-        },
-      };
-  }
-}
+
+      case "pr_feedback": {
+        if (payload.isBotAuthor) {
+          return { kind: "drop", deliveryId, reason: "self_comment" };
+        }
+        if (!payload.authorHasWriteAccess) {
+          return { kind: "drop", deliveryId, reason: "unauthorized_commenter" };
+        }
+        return {
+          kind: "deliver",
+          deliveryId,
+          ticketKey,
+          target: "existing",
+          routedOutsideConfig: false,
+          event: {
+            kind: "changes_requested",
+            comment: payload.commentBody,
+            prNumber: payload.prNumber,
+            repo: payload.repo,
+          },
+        };
+      }
+      default: {
+        throw new Error("Unexpected forge webhook");
+      }
+    }
+  };
+
+  return forgeDecision(input.webhook.payload);
+};

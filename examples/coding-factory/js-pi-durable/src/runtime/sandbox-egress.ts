@@ -2,8 +2,10 @@
 // requests to the two hosts below come here instead. Git gets the GitHub App's token added
 // here, so the sandbox never holds one, and may push only the ticket's branch.
 import { WorkerEntrypoint } from "cloudflare:workers";
+
 import { pushesOnlyBranch } from "../adapters/git-receive-pack.ts";
 import { readLimited } from "../adapters/webhook-request.ts";
+import { hasText } from "../core/text.ts";
 import { configuredStage, gitHubApiOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
@@ -21,56 +23,91 @@ export interface SandboxEgressProps {
   readonly branch: string;
 }
 
-export class SandboxEgress extends WorkerEntrypoint<FactoryWorkerEnv, SandboxEgressProps> {
+export class SandboxEgress extends WorkerEntrypoint<
+  FactoryWorkerEnv,
+  SandboxEgressProps
+> {
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.hostname === GIT_PROXY_HOST) {
-      return this.#git(request, url);
+      return await this.#git(request, url);
     }
-    if (url.hostname === NPM_REGISTRY_HOST && (request.method === "GET" || request.method === "HEAD")) {
-      return fetch(`https://${NPM_REGISTRY_HOST}${url.pathname}${url.search}`, {
-        method: request.method,
-        headers: copied(request.headers, ["accept", "if-none-match"]),
-      });
+    if (
+      url.hostname === NPM_REGISTRY_HOST &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return await fetch(
+        `https://${NPM_REGISTRY_HOST}${url.pathname}${url.search}`,
+        {
+          method: request.method,
+          headers: copied(request.headers, ["accept", "if-none-match"]),
+        }
+      );
     }
     return refused(`${request.method} ${url.hostname}`);
   }
 
   async #git(request: Request, url: URL): Promise<Response> {
     const { repo, branch } = this.ctx.props;
-    const path = url.pathname.startsWith(`/${repo}.git/`) ? url.pathname.slice(`/${repo}.git/`.length) : undefined;
+    const path = url.pathname.startsWith(`/${repo}.git/`)
+      ? url.pathname.slice(`/${repo}.git/`.length)
+      : undefined;
     const service = url.searchParams.get("service") ?? "";
     let body: Uint8Array | ReadableStream | null = null;
-    if (request.method === "GET" && path === "info/refs" && /^git-(upload|receive)-pack$/.test(service)) {
+    if (
+      request.method === "GET" &&
+      path === "info/refs" &&
+      /^git-(?:upload|receive)-pack$/u.test(service)
+    ) {
       // Lists the repository's refs, before a fetch or a push.
     } else if (request.method === "POST" && path === "git-upload-pack") {
-      body = request.body;
+      ({ body } = request);
     } else if (request.method === "POST" && path === "git-receive-pack") {
       const push = await readLimited(request, MAX_PUSH_BYTES);
-      if (!push || request.headers.has("content-encoding") || !pushesOnlyBranch(push, branch)) {
+      if (
+        !push ||
+        request.headers.has("content-encoding") ||
+        !pushesOnlyBranch(push, branch)
+      ) {
         return refused(`push to anything but ${branch}`);
       }
       body = push;
     } else {
       return refused(`${request.method} ${url.pathname}`);
     }
-    const token = await gitHubApiOf(await configuredStage(this.env)).repoToken(repo);
-    const headers = copied(request.headers, ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"]);
+    const token = await gitHubApiOf(await configuredStage(this.env)).repoToken(
+      repo
+    );
+    const headers = copied(request.headers, [
+      "accept",
+      "content-type",
+      "content-encoding",
+      "git-protocol",
+      "user-agent",
+    ]);
     headers.set("authorization", `Basic ${btoa(`x-access-token:${token}`)}`);
     const target = `https://github.com/${repo}.git/${path}${path === "info/refs" ? `?service=${service}` : ""}`;
-    return fetch(target, { method: request.method, headers, body, redirect: "manual" });
+    return await fetch(target, {
+      method: request.method,
+      headers,
+      body,
+      redirect: "manual",
+    });
   }
 }
 
-function copied(headers: Headers, names: readonly string[]): Headers {
+const copied = (headers: Headers, names: readonly string[]): Headers => {
   const kept = new Headers();
   for (const name of names) {
     const value = headers.get(name);
-    if (value) kept.set(name, value);
+    if (hasText(value)) {
+      kept.set(name, value);
+    }
   }
   return kept;
-}
+};
 
-function refused(what: string): Response {
-  return new Response(`The sandbox may not do this: ${what}\n`, { status: 403 });
-}
+const refused = (what: string): Response =>
+  new Response(`The sandbox may not do this: ${what}\n`, {
+    status: 403,
+  });
