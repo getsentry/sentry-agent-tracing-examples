@@ -120,14 +120,14 @@ ticket-restart:
 tool-failure:
   rules:
     - *triage
-    - id: fail-command
+    - *fix
+    - id: retry-commit
       times: 1
-      match: { model: anthropic/claude-sonnet-5.5 }
+      match: { model: anthropic/claude-sonnet-5.5, hasToolResult: true }
       reply:
         - type: tool_call
           name: bash
-          arguments: { command: "node --test missing.test.ts" }
-    - *fix
+          arguments: { command: "git commit -m 'Stop at the last book'" }
     - *submit
     - *review
     - *pass

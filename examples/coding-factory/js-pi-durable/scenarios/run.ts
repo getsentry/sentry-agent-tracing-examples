@@ -107,7 +107,7 @@ const bundle = await build({
 assert.ok("output" in bundle);
 const [chunk] = bundle.output;
 assert.ok(chunk.type === "chunk");
-const sandbox = new Docker(github);
+const sandbox = new Docker(github, scenario === "tool-failure");
 const storage = mkdtempSync(paths.join(tmpdir(), "factory-"));
 const interrupted = Promise.withResolvers<true>();
 const release = Promise.withResolvers<true>();

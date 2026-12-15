@@ -17,13 +17,15 @@ const docker = (...args: string[]) =>
 export class Docker {
   readonly name = `factory-${randomUUID()}`;
   readonly github: string;
+  readonly rejectFirstCommit: boolean;
   running = false;
   initialized = false;
   volume = false;
   pushes: string[] = [];
 
-  constructor(github: string) {
+  constructor(github: string, rejectFirstCommit: boolean) {
     this.github = `${github}/repos/${repo}`;
+    this.rejectFirstCommit = rejectFirstCommit;
   }
 
   start() {
@@ -68,6 +70,19 @@ export class Docker {
         git tag baseline
         git clone -q --bare . /remote/${repo}.git`
       );
+      if (this.rejectFirstCommit) {
+        docker(
+          "exec",
+          this.name,
+          "sh",
+          "-ec",
+          `
+          mkdir /remote/hooks
+          git config --global core.hooksPath /remote/hooks
+          printf '%s\\n' '#!/bin/sh' 'mv "$0" "$0.rejected"' 'echo "Pre-commit check unavailable. Retry the commit." >&2' 'exit 1' > /remote/hooks/pre-commit
+          chmod +x /remote/hooks/pre-commit`
+        );
+      }
       this.initialized = true;
     }
   }
@@ -107,6 +122,15 @@ export class Docker {
   // Run the proposed tests against both versions, independently of the model's verdict.
   checkFix() {
     this.start();
+    if (this.rejectFirstCommit) {
+      docker(
+        "exec",
+        this.name,
+        "test",
+        "-f",
+        "/remote/hooks/pre-commit.rejected"
+      );
+    }
     const head = this.pushes.at(-1);
     assert.ok(hasText(head));
     docker(
