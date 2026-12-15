@@ -1,0 +1,32 @@
+answer:
+  rules:
+    - id: search
+      times: 1
+      match: { textContains: "hold my repaired bike", tool: lookupArticle }
+      reply: [{ type: tool_call, name: lookupArticle, arguments: {} }]
+    - id: answer
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "The shop will hold your repaired bike for 17 days." }]
+
+tool-failure:
+  rules:
+    - id: search
+      times: 1
+      match: { textContains: "hold my repaired bike", tool: lookupArticle }
+      reply: [{ type: tool_call, name: lookupArticle, arguments: {} }]
+    - id: answer
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "The shop records are unavailable. Please call the shop." }]
+
+public-article:
+  rules:
+    - id: search
+      times: 1
+      match: { textContains: "does the shop open", tool: lookupArticle }
+      reply: [{ type: tool_call, name: lookupArticle, arguments: {} }]
+    - id: answer
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "The shop opens at 10 am." }]
