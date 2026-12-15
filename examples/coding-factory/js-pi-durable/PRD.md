@@ -80,7 +80,7 @@ It exists for four reasons:
 | **Limits are about cost and your time**: review slots, a daily spending cap, a budget per attempt, all granted by one capacity object. | Those are what you actually care about, and one owner is the only way to keep shared limits. |
 | **Running out of budget pauses, never discards.** | You never pay twice for the same work. |
 | **Code does every side effect; agents only think.** Agents return typed results; factory code claims, notes, pushes and opens PRs. | Side effects can be made safe to repeat; no tokens in the agents' sandbox. |
-| **Agents are written in Standard Agents' shapes and run on pi-durable.** | Portable agent files; pi-durable has Sentry's tracing integration. Their runtime is licensed for their hosting only, so we don't use it. |
+| **Agents run on pi-durable.** | Each [role](src/agents/roles.ts) has its own tools and submits a typed result. Sentry traces the pi-durable runtime. |
 | **Three agents, `triager`, `fixer`, `reviewer`, used by both loops.** | Loop 2 is the same work on a different repo; one fewer agent to build, tune and trace. |
 | **Each role has a [model and prices](src/agents/models.ts).** | Review model changes alongside the role's prompt and cost. |
 | **Sentry internal integration, created by hand once.** | Sentry's API to create one is private. It is one form to fill. |
@@ -871,8 +871,11 @@ Each step stops for your review before the next.
    `SKILL-STUDIO-API-2`. Shipped as PRs 3a to 3e (section 22).
 4. **Issues from span, log and metric monitors.** Evidence without a stack
    trace, and the `report` and `instrument` decisions.
-5. **Production verification and agent evaluation.** Start with one path in
-   the fixture. Measure correct responses on the merged release. Review the
+5. **Production verification and agent evaluation.** A loop can specify a
+   [release check](factory.config.ts) for one project and repository. The
+   application defines which spans to read, how to judge responses, and
+   what to show on the board and in the draft. The factory schedules checks
+   for production fixes and records the result. Review the
    previous seven days of agent runs by version, investigate one failed trace
    and replay the failure with an improvement (test 7). A person reviews
    changes to the factory. The automatic self-repair loop described in 7.3
@@ -969,8 +972,8 @@ Skipped as rare (overrule if you disagree):
 - **pi-durable is experimental.** Pinned to 1.8.0. Writing its session id
   (section 14) is not documented use; fallback: rewrite the attribute in
   `beforeSendSpan`.
-- **The Standard Agents spec is at 0.2.0.** We pin the package and use only
-  the shapes; if it changes, our agent files change, not our runtime.
+- **The Standard Agents spec informed the design.** The factory uses
+  pi-durable's tool registrations directly and has no dependency on the spec.
 - **New Monitors and Alerts is in beta** in Sentry. Prototype P1 checks its
   API; the fallback is the older, documented alert rules API, whose metric
   alerts also create issues.

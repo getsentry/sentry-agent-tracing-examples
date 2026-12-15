@@ -39,6 +39,7 @@ export type {
   AgentSession,
   AgentRunState,
 } from "./seams/agent-runtime.ts";
+export type { ReleaseCheck } from "./core/production.ts";
 export type { SandboxRunner } from "./seams/sandbox-runner.ts";
 export {
   ForgeCallError,

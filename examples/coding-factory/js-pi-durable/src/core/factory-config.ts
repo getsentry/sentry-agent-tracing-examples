@@ -9,6 +9,7 @@ import type {
 } from "./extensions.ts";
 import { MICROS_PER_USD, asUsdMicros } from "./factory-types.ts";
 import type { UsdAmountString, UsdMicros } from "./factory-types.ts";
+import type { ReleaseCheck } from "./production.ts";
 
 /** Cost, concurrency, and review limits enforced by the factory Capacity object. */
 export interface FactoryRulesConfig {
@@ -52,6 +53,7 @@ export interface LoopConfig {
   readonly forge: GitHubForgeConfig | ReturnType<typeof defineForge>;
   readonly runner: CloudflareSandboxConfig | ReturnType<typeof defineRunner>;
   readonly runtime?: ReturnType<typeof defineAgentRuntime>;
+  readonly releaseCheck?: ReleaseCheck;
   readonly afterFix?: readonly Step[];
   readonly reactions?: readonly Reaction[];
 }

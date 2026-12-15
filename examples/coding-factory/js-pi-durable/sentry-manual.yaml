@@ -117,8 +117,8 @@
   since: 2026-12-15
 
 - id: operator-evidence
-  what: Reads Sentry source links, page outcomes by release, ticket conversations and model costs by agent.
-  why: Agents need the repository path for an application error. Operators need to know when a source lookup failed and how a release performed. Counting only model spans avoids counting parent spans twice.
+  what: Reads Sentry source links, grouped spans for each configured release check, ticket conversations and model costs by agent.
+  why: Agents need the repository path for an application error. Operators need to know when a source lookup failed and whether their application returned the expected results after a release. Counting only model spans avoids counting parent spans twice.
   class: app
   owner: this-repo
   status: app-choice
