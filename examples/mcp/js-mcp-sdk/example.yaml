@@ -1,0 +1,31 @@
+row: mcp
+column: js
+framework: mcp-sdk
+sdk: "@sentry/node"
+sentry-project: mcp-js-mcp-sdk
+agents: [order-tracker]
+entry: cli
+baseline: [instrument.mjs]
+scenarios:
+  call-tools:
+    run: pnpm scenario call-tools
+    turns: 1
+  tool-failure:
+    run: pnpm scenario tool-failure
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: secrets-in-mcp-arguments
+    off: tool-failure
+    on: call-tools
+    seeded: ["demo-known-7R4", "demo-missing-4P2"]
+expected-failures:
+  - check: agents-named
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name

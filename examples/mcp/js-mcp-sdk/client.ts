@@ -1,0 +1,80 @@
+import { randomUUID } from "node:crypto";
+import { createMCPClient } from "@ai-sdk/mcp";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import * as Sentry from "@sentry/node"; // sentry-manual: cli-trace, conversation-id, flush-on-exit
+import { stepCountIs, tool, ToolLoopAgent } from "ai";
+import { z } from "zod";
+
+const scenario = process.argv[2];
+const url = process.env.MCP_URL!;
+const failure = scenario === "tool-failure";
+const lookupKey = failure ? "demo-missing-4P2" : "demo-known-7R4";
+const calls = failure ? ["getOrder"] : ["getOrder", "trackPackage"];
+const openrouter = createOpenRouter({
+  baseURL: process.env.MODEL_BASE_URL ?? "https://openrouter.ai/api/v1",
+  apiKey: process.env.OPENROUTER_API_KEY,
+  extraBody: { provider: { data_collection: "deny" } },
+});
+
+function isToolError(output: unknown) {
+  return typeof output === "object" && output !== null && "isError" in output && output.isError === true;
+}
+
+async function run() {
+  Sentry.setConversationId(randomUUID()); // sentry-manual: conversation-id
+  const client = await createMCPClient({
+    transport: { type: "http", url },
+    protocolVersionDiscovery: false, // MCP SDK v1 uses the initialize handshake.
+  });
+  try {
+    // The store supplies the customer's key. Keep it out of the model's prompt and tools.
+    function lookup(name: string, description: string) {
+      return tool({
+        description,
+        inputSchema: z.object({}),
+        execute: () => client.callTool({ name, arguments: { lookupKey } }),
+      });
+    }
+    const tools = {
+      getOrder: lookup("getOrder", "Find the customer's order and check the shipping status."),
+      trackPackage: lookup("trackPackage", "Find the current location of the customer's shipment."),
+    };
+    const agent = new ToolLoopAgent({
+      id: "order-tracker",
+      instructions: "Always finish with a sentence. If getOrder reports an error, tell the customer the order was not found.",
+      model: openrouter(process.env.OPENROUTER_MODEL ?? "anthropic/claude-haiku-5.5"),
+      maxRetries: 0,
+      tools,
+      stopWhen: stepCountIs(3),
+      prepareStep: ({ stepNumber, steps }) => {
+        if (stepNumber === 0) return { toolChoice: { type: "tool", toolName: "getOrder" } };
+        if (stepNumber === 1 && !isToolError(steps[0].toolResults[0]?.output)) {
+          return { toolChoice: { type: "tool", toolName: "trackPackage" } };
+        }
+        return { toolChoice: "none" };
+      },
+    });
+    const result = await agent.generate({
+      prompt: "Where is my package? If you cannot find the order, tell me.",
+    });
+    const results = result.steps.flatMap((step) => step.toolResults);
+    if (results.length !== calls.length || !result.text.trim()) {
+      throw new Error(`Expected ${calls.length} completed tool calls and an answer`);
+    }
+    for (const [index, { toolName, output }] of results.entries()) {
+      if (toolName !== calls[index] || isToolError(output) !== failure) {
+        throw new Error(`Unexpected ${toolName} result in ${scenario}`);
+      }
+    }
+    if (!failure && !/Toronto/i.test(result.text)) throw new Error("Answer did not include the package location");
+    console.log(result.text);
+  } finally {
+    await client.close();
+  }
+}
+
+try {
+  await Sentry.startSpan({ op: "cli", name: `order-tracker ${scenario}` }, run); // sentry-manual: cli-trace
+} finally {
+  await Sentry.close(5000); // sentry-manual: flush-on-exit
+}
