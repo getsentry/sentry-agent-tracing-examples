@@ -37,7 +37,7 @@ const withoutTracing = (source: string) =>
       'from "$<prefix>telemetry.ts"'
     );
 
-export const stripSentry = (destination: string) => {
+const stripSentry = (destination: string) => {
   // Refuse an existing directory. Stale packages or SDK files would invalidate the eval.
   mkdirSync(destination);
   const write = (name: string, content: string | Buffer) => {
@@ -107,11 +107,9 @@ export const stripSentry = (destination: string) => {
   );
 };
 
-if (import.meta.main) {
-  const [destination] = process.argv.slice(2);
-  assert.ok(
-    destination !== undefined && destination.trim() !== "",
-    "Provide a new directory for the fixture"
-  );
-  stripSentry(path.resolve(destination));
-}
+const [destination] = process.argv.slice(2);
+assert.ok(
+  destination !== undefined && destination.trim() !== "",
+  "Provide a new directory for the fixture"
+);
+stripSentry(path.resolve(destination));

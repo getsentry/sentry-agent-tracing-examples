@@ -11,7 +11,6 @@ import {
   loadEmulateSeeds,
   loadEmulateYaml,
 } from "../../../../tools/checker/src/manifest.ts";
-import { stripSentry } from "../scripts/strip-sentry.ts";
 
 await test("the factory fixes the last page without the Sentry SDK", async (t) => {
   const scratch = mkdtempSync(path.join(tmpdir(), "factory-eval-"));
@@ -19,7 +18,7 @@ await test("the factory fixes the last page without the Sentry SDK", async (t) =
     rmSync(scratch, { recursive: true, force: true });
   });
   const cwd = path.join(scratch, "factory");
-  stripSentry(cwd);
+  execFileSync("pnpm", ["fixture", cwd], { stdio: "inherit" });
   execFileSync("pnpm", ["install", "--frozen-lockfile"], {
     cwd,
     stdio: "inherit",
@@ -29,7 +28,7 @@ await test("the factory fixes the last page without the Sentry SDK", async (t) =
     ["list", "@sentry/*", "--depth", "Infinity", "--parseable"],
     { cwd, encoding: "utf-8" }
   );
-  assert.doesNotMatch(installed, /node_modules\/@sentry\//u);
+  assert.equal(installed.trim(), "", "The fixture installed a Sentry package");
   execFileSync("pnpm", ["typecheck"], { cwd, stdio: "inherit" });
 
   // Host the external services here so the generated app only sees their URLs.
