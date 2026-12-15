@@ -11,6 +11,7 @@ export type VerifiedForgeWebhook =
       readonly prNumber: number;
       readonly repo: string;
       readonly mergeCommitSha?: string;
+      readonly mergedAt?: string;
     }
   | {
       readonly kind: "pr_closed";
@@ -42,6 +43,8 @@ export type VerifiedForgeWebhook =
 
 /** Current pull request status read from the forge during reconcile. */
 export interface ForgePullRequestSnapshot {
+  readonly mergeCommitSha?: string;
+  readonly mergedAt?: string;
   readonly status: PullRequestStatus;
   readonly prNumber?: number;
   readonly prUrl?: string;

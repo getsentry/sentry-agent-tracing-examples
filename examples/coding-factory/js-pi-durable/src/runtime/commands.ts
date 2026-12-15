@@ -1,5 +1,6 @@
 // Runs one ticket command and turns the outcome into a result for the ticket machine
 // (PRD 6.7). Every command here is safe to send twice.
+import { pagination } from "../../factory.config.ts";
 import type { FinishedRun } from "../agents/run.ts";
 import { fixerPrompt, reviewerPrompt, triagerPrompt } from "../agents/roles.ts";
 import {
@@ -298,7 +299,10 @@ function pullRequestText(context: CommandContext, title: string, summary: string
   const issueTitle = evidence.issueTitle.replace(/[[\]]/g, "");
   const issue = `Issue: [${issueTitle}](${evidence.issueUrl})`;
   if (context.writesToSource && context.goal !== "instrument") {
-    return { title, body: `${summary}\n\n${issue}\n\nFixes ${context.ticketKey}` };
+    const check = context.targetRepo === pagination.repo && context.goal === "fix"
+      ? "\n\nEvery fixture fix gets a pagination check. After deployment, probe the first and last book pages on the merge SHA. Both must return the expected books. An empty page with HTTP 200 also fails."
+      : "";
+    return { title, body: `${summary}\n\n${issue}${check}\n\nFixes ${context.ticketKey}` };
   }
   const unlinked = (text: string) => text.replaceAll(context.ticketKey, context.ticketKey.replaceAll("-", "\u2011"));
   const preview = context.writesToSource ? "" : `A rehearsal by the factory's preview stage \`${context.stage}\`. `;

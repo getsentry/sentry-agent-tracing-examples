@@ -13,7 +13,8 @@ find the cause, and write a test and a fix; the factory opens a draft PR for
 you to merge. If the problem comes back, Sentry tells the factory and the
 ticket reopens.
 
-The factory runs two loops on one engine:
+The design has two loops. Step 5 uses a person to investigate failures
+and propose changes in the second loop. The automated version below is the goal.
 
 ```text
 Loop 1: your apps
@@ -459,7 +460,7 @@ apply if Sentry resolves the issue before merge.
 | Logs | One per transition: ticket, attempt, from, to, reason, spend so far |
 | Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
 | Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
-| Monitors, for loop 2 | `factory: too many stuck`, `factory: costly tickets`, webhook failures. Created by Alchemy in the factory's own project. |
+| Planned monitors, for automatic loop 2 intake | `factory: too many stuck`, `factory: costly tickets`, webhook failures. Created by Alchemy in the factory's own project. |
 
 `@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
 Loop 2 reads exactly what this section sends. Prompts and replies follow the
@@ -516,9 +517,9 @@ better ones from real tickets.
 Each target repo can add a `.factory/` folder: setup and test commands, notes
 for the agents, hosts the sandbox may reach. It is read from the default
 branch only, so a factory PR can't change its own rules. The factory repo's
-own `.factory/` tells the agents how to improve the factory, and loop 2 adds
-two read tools: one that reads a whole agent conversation, one that sums cost
-per agent.
+own `.factory/` guide gives operators two read-only inspection commands for a
+conversation and the cost per agent. These run with the operator's Sentry
+CLI outside the sandbox. Loading the guide into autonomous runs is future work.
 
 ### Level 1: customize
 
@@ -876,9 +877,12 @@ Each step stops for your review before the next.
    `SKILL-STUDIO-API-2`. Shipped as PRs 3a to 3e (section 22).
 4. **Issues from span, log and metric monitors.** Evidence without a stack
    trace, and the `report` and `instrument` decisions.
-5. **Loop 2.** The factory's own monitors (7.3), its `.factory/` guide and two
-   read tools; test 7. Needs step 4, because its issues come from metric
-   monitors.
+5. **Production verification and agent evaluation.** Start with one path in
+   the fixture. Measure correct responses on the merged release. Review the
+   previous seven days of agent runs by version, investigate one failed trace
+   and replay the failure with an improvement (test 7). A person reviews
+   changes to the factory. The automatic self-repair loop described in 7.3
+   remains a follow-up.
 6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.
@@ -894,7 +898,8 @@ Each step stops for your review before the next.
 Following the `testing` skill: one test per main flow, against the real thing.
 
 1. **A ticket, from hand-off to regression.** Starts from a known state: the
-   fixture repo's `main` is reset to its `baseline` tag, and the planted bug
+   fixture restores only the planted pagination loop in [the TypeScript book list](https://github.com/getsentry/coding-factory-fixture/blob/49def366e2a2b4b746dcfe3f31b36429e7340134/src/books.ts#L14-L16)
+   and keeps the server telemetry. The planted bug
    fires with a fingerprint that includes the run's id, so each run gets a new
    Sentry issue and a new ticket. The hand-off alert reaches the factory, a
    draft PR opens, CI runs, the test merges the PR as you would, and the issue
@@ -934,15 +939,20 @@ Following the `testing` skill: one test per main flow, against the real thing.
    tickets saved by the previous release, one in each state and one with a
    pending command, handle their next event on the new code and finish the
    command.
-7. **Loop 2, end to end.** In emulated mode, with its own input: the Sentry
-   emulator serves a `factory: too many stuck` issue whose evidence is three
-   stuck tickets' traces, recorded once from test 3. Checks: the factory opens
-   a PR to a copy of the factory repo that changes a prompt or a limit and
-   links those traces. The first real loop-2 PR, which you review, is the live
-   proof. Whether a monitor fires is Sentry's behavior, not the factory's, so
-   no test checks it; what the factory controls, that each of its monitors
-   exists with the query in its config, is checked on every deploy by the
-   provider's read and compare.
+7. **Verify the release and improve triage.** Exercise the fixture over HTTP
+   with the planted crash, the fix and an empty successful response. Query
+   the recorded page outcomes on the exact release. Missing traffic cannot
+   verify a fix. A later failure must override a successful observation.
+   Reproduce the text-only triager reply and require the submission tool.
+   Drive the signed hand-off through merge, observation and the weekly
+   evaluation without spending another ticket budget.
+
+   **Follow-up for automatic intake.** Feed the emulator a factory monitor
+   issue with traces from three stuck tickets recorded in test 3. Require
+   the factory to open a PR against a copy of its repo that changes a prompt
+   or limit and links those traces. Compare each provisioned monitor with
+   its configured query at deploy time. The first such PR from a real
+   monitor will be the live proof.
 8. **The fixture.** The stripped copy runs fixture-app bug B1 to a fix with no
    `@sentry/*` installed.
 

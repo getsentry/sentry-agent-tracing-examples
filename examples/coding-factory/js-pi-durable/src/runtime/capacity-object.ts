@@ -13,6 +13,7 @@ import {
   type CapacityState,
 } from "../machines/capacity-machine.ts";
 import { withRolloverMonitor } from "../sentry/telemetry.ts";
+import { evaluate, type Evaluation } from "../core/evaluation.ts";
 import { capacityLimits } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
@@ -24,6 +25,7 @@ const RETRY_GRANT_AFTER_MS = 10_000;
 
 /** Capacity as the Factory UI reads it. */
 export interface CapacityView {
+  readonly evaluation?: Evaluation;
   readonly ticketKeys: readonly string[];
   readonly total: number;
   readonly dayKey: string;
@@ -79,6 +81,7 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       if (key) keys.add(key);
     }
     return {
+      evaluation: await this.ctx.storage.get<Evaluation>("evaluation"),
       ticketKeys: [...keys].slice(page * size, (page + 1) * size),
       total: keys.size,
       dayKey: state.dayKey,
@@ -90,6 +93,21 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       waiting: state.waitingQueue.length,
       undeliveredGrants: outbox.length,
     };
+  }
+
+  // Bound the daily read independently of how many old tickets the stage has.
+  // Report actual coverage, including tickets we could not reach.
+  async evaluateWeek() {
+    const at = Date.now();
+    const { ticketKeys, total } = await this.view(0, 30);
+    const tickets = [];
+    for (const key of ticketKeys) {
+      const runs = await this.env.TICKET.getByName(key).runsSince(at - 7 * 86_400_000).catch(() => undefined);
+      if (runs) tickets.push({ key, runs });
+    }
+    const report = evaluate(at, total, tickets);
+    await this.ctx.storage.put("evaluation", report);
+    return report;
   }
 
   /** At midnight UTC: start the new day. At any time: deliver grants tickets don't have yet. */
@@ -104,6 +122,7 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
         }
         await this.ctx.storage.put(CHECKED_IN_KEY, today);
       });
+      this.ctx.waitUntil(this.evaluateWeek());
     }
 
     const outbox = (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];

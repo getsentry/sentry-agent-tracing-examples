@@ -123,8 +123,8 @@ select { max-width: 100%; background: white; color: var(--ink); padding: 0 8px; 
 }
 .status { font-size: 13px; font-weight: 490; color: var(--blue); }
 .ticket .status { display: block; margin-bottom: 16px; }
-.stuck .status { color: var(--warm); }
-.merged .status, .resolved .status { color: var(--green); }
+.regressed .status, .insufficient .status, .unavailable .status, .stuck .status { color: var(--warm); }
+.verified .status, .merged .status, .resolved .status { color: var(--green); }
 .declined .status, .reported .status, .abandoned .status { color: var(--secondary); }
 footer { color: var(--secondary); font-size: 12px; margin-top: 14px; }
 nav a { color: var(--ink); font-weight: 550; }
@@ -252,3 +252,10 @@ form[aria-busy="true"] { cursor: progress; }
 @media (prefers-reduced-motion:reduce) {
   button, .button { transition: none; }
 }
+
+.evaluation { margin: -12px 0 12px; font-size: 13px; }
+.evaluation summary { width: fit-content; padding: 12px 0; cursor: pointer; color: var(--secondary); }
+.evaluation p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.evaluation a { color: var(--blue); }
+.regressed .reading, .insufficient .reading, .unavailable .reading { border-color: var(--warm); }
+.verified .reading { border-color: var(--green); }

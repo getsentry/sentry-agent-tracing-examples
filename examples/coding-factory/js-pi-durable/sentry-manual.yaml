@@ -115,3 +115,13 @@
   status: app-choice
   checks: [conversation-is-ticket]
   since: 2026-12-14
+
+- id: operator-evidence
+  what: Reads Sentry evidence for the board and operator commands, including page outcomes by release, ticket conversations and model costs by agent.
+  why: Operators need both the actual responses after a merge and the agent calls that produced it. Counting only model spans avoids counting parent spans twice.
+  class: app
+  owner: this-repo
+  status: app-choice
+  # The contract covers ticket conversation identity. The Worker integration test checks the separate page counts.
+  checks: [conversation-is-ticket, agents-named]
+  since: 2026-12-15

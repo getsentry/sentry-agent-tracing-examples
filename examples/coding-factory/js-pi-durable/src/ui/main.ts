@@ -3,6 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
+import { needsAcknowledgment, type Verification } from "../core/production.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import { ActivityPage, FactoryScreen, type TicketRow } from "../core/factory-screen.ts";
 
@@ -249,6 +250,10 @@ const money = (n: number) => n > 0 && n < 10_000 ? "<$0.01" : "$" + (n / 1e6).to
 
 const lanes = ["Needs you", "In progress", "Finished"] as const;
 function lane(t: TicketRow) {
+  const result = t.verification;
+  if (result?.acknowledgedAt) return "Finished";
+  if (result && needsAcknowledgment(result)) return "Needs you";
+  if (result?.status === "waiting" || result?.status === "unavailable") return "In progress";
   switch (t.state) {
     case "stuck": return "Needs you";
     case "pr_open": return t.pull && !t.pull.previous ? "Needs you" : "In progress";
@@ -270,7 +275,13 @@ const paused: Record<string, string> = {
   run_fixer: "Paused while fixing", run_reviewer: "Paused during review", run_triager: "Paused during triage",
 };
 
+const verificationLabels = {
+  verified: "Pagination verified", regressed: "Pagination failed", waiting: "Waiting for traffic",
+  insufficient: "Missing release evidence", unavailable: "Couldn’t check release",
+};
+
 function status(t: TicketRow) {
+  if (t.verification) return verificationLabels[t.verification.status];
   if (t.state === "stuck") {
     if (t.budgetSpentMicros >= t.budgetMicros) return "Budget reached";
     return paused[t.step ?? ""] ?? states.stuck;
@@ -292,7 +303,7 @@ const timestamp = new Intl.DateTimeFormat("en-US", {
 
 function card(h: H, t: TicketRow) {
   const last = t.activity[0];
-  return h.button.key(t.key).class("ticket", t.state).attr("aria-haspopup", "dialog")
+  return h.button.key(t.key).class("ticket", t.verification?.status ?? t.state).attr("aria-haspopup", "dialog")
     .on("click", Message.Select({ key: t.key })).children(
       h.span.class("split").children(h.code(t.key), h.span(t.spendMicros ? money(t.spendMicros) : "No spend")),
       h.span.class("summary").children(t.title),
@@ -302,6 +313,22 @@ function card(h: H, t: TicketRow) {
         last && h.time.attr("datetime", new Date(last.at).toISOString()).children(timestamp.format(last.at)),
       ),
     );
+}
+
+function weekly(h: H, { capacity, org }: Floor) {
+  const summary = capacity.evaluation;
+  if (!summary || !summary.total) return null;
+  const stopped = summary.roles.reduce((sum, role) => sum + role.failed, 0);
+  return h.details.class("evaluation").children(
+    h.summary("Agent runs · Last 7 days" + (stopped ? ` · ${stopped} needed help` : "")),
+    h.p.class("fine").children(`Through ${timestamp.format(summary.at)} UTC · ${summary.covered} of ${summary.total} tickets checked`),
+    ...summary.roles.map((r) => h.p(
+      h.b(r.role), " ", h.code(r.version.slice(0, 7)),
+      ` · ${r.runs} runs · ${money(r.costMicros)} · ${Math.round(r.durationMs / r.runs / 1000)}s avg · ${r.failed} needed help `,
+      r.example && external(h, `https://${org}.sentry.io/explore/agents/conversations/${encodeURIComponent(r.example)}/`).children("Inspect run", icon(h, "external")),
+    )),
+    !summary.roles.length && h.p("No recorded runs in this window."),
+  );
 }
 
 function capacity(h: H, { capacity: c, modelRoute }: Floor) {
@@ -343,6 +370,7 @@ function floor(h: H, data: Floor, model: typeof Model.Type, offline: boolean, hi
         h.input.attrs({ type: "search", placeholder: data.pages > 1 ? "Filter this page" : "Find a ticket", "aria-label": "Filter tickets" })
           .value(model.search).on("input", ({ value }) => Message.Filter({ value }))),
     ),
+    weekly(h, data),
     data.total === 0 ? h.section.class("empty").children(
       h.h2("No tickets yet"),
       h.p("Assign an issue in ", h.b(data.projects.join(", ")), " to ", h.b("#" + data.team), " to start the first run."),
@@ -432,6 +460,29 @@ function activity(h: H, ticket: TicketRow, older: boolean, result: AsyncResult.A
   );
 }
 
+function releaseResult(h: H, v: Verification, ticket: TicketRow, sentry: string, offline: boolean) {
+  return h.section.class("reading").children(
+    h.b("GET /books · "), external(h, `${sentry}/releases/${encodeURIComponent(v.release)}/`).children(
+      "Release " + v.release.slice(0, 8), icon(h, "external"),
+    ),
+    v.checkedAt !== undefined && h.p(`First page ${v.first} correct · Last page ${v.last} correct`),
+    h.p.class("fine").children(
+      v.status === "regressed" ? `${v.failures} ${v.failures === 1 ? "request failed" : "requests failed"} or returned the wrong books. Inspect the release in Sentry.` :
+      v.status === "unavailable" ? "Sentry could not return the release data. Check project access." :
+      v.status === "insufficient" ? "The 24-hour window closed without both pages. Check the deployed release and run the probe manually." :
+      v.status === "verified" ? "Both requests returned the expected books." :
+      "Both the first and last page need a correct response on this release.",
+      v.checkedAt ? ` Last read ${timestamp.format(v.checkedAt)} UTC.` : "",
+      v.nextCheck ? ` Next check ${timestamp.format(v.nextCheck)} UTC.` : "",
+    ),
+    v.acknowledgedAt !== undefined && h.p.class("fine").children(`Acknowledged ${timestamp.format(v.acknowledgedAt)} UTC.`),
+    !offline && needsAcknowledgment(v) && post(h, "control").children(
+      ...controlFields(h, ticket),
+      h.button.class("secondary").attrs(actionButton("acknowledge")).children("Acknowledge and move to Finished"),
+    ),
+  );
+}
+
 function monitorDetails(h: H, ticket: TicketRow) {
   const m = ticket.monitor;
   if (!m) return null;
@@ -459,7 +510,7 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
   const pull = ticket.pull;
   const url = pull && `https://github.com/${pull.repo}/pull/${pull.number}`;
   const review = ticket.state === "pr_open" && lane(ticket) === "Needs you";
-  return h.article.class("detail", ticket.state).key(ticket.key).children(
+  return h.article.class("detail", ticket.verification?.status ?? ticket.state).key(ticket.key).children(
     ticket.state !== "stuck" && h.span.class("status").children(status(ticket)),
     h.h1(ticket.title),
     h.div.class("metadata").children(
@@ -468,11 +519,12 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
       h.span("Total spent ", h.b(money(ticket.spendMicros))),
     ),
     monitorDetails(h, ticket),
+    ticket.verification && releaseResult(h, ticket.verification, ticket, sentry, offline),
     ticket.goal === "instrument" && h.p.class("fine").children(
       "This change adds telemetry to investigate the cause. Merging leaves the issue open.",
     ),
     ticket.state === "reported" && h.p.class("fine").children("Triage chose to share findings without a code change."),
-    lane(ticket) !== "Finished" && workflow(h, ticket),
+    !ticket.verification && lane(ticket) !== "Finished" && workflow(h, ticket),
     ticket.state === "stuck" && controls(h, ticket, model, offline),
     h.div.class("resources").children(
       pull && url && external(h, url).class(review && "button primary").children(
@@ -489,12 +541,15 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
 
 const actionButton = (value: TicketControl["action"]) => ({ name: "action", value });
 
+function controlFields(h: H, ticket: TicketRow) {
+  return [hidden(h, "ticket", ticket.key), hidden(h, "revision", ticket.revision), hidden(h, "page", params.get("page") ?? "0")];
+}
+
 function controls(h: H, ticket: TicketRow, model: typeof Model.Type, offline: boolean) {
   const choice = ticket.key + ":" + ticket.revision;
   const ignoring = choice === model.confirm;
   return post(h, "control").key(choice).class("controls").children(
-    hidden(h, "ticket", ticket.key), hidden(h, "revision", ticket.revision),
-    hidden(h, "page", params.get("page") ?? "0"),
+    ...controlFields(h, ticket),
     h.div.class("reason").children(
       h.span.class("signal").children(icon(h, "pause")),
       h.div(h.h2(status(ticket)),

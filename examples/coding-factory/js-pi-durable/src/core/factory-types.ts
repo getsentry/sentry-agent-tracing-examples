@@ -113,6 +113,8 @@ export interface EvidenceBundle {
 
 /** Current external issue and pull request state read during ticket reconciliation. */
 export interface ReconcileSnapshot {
+  readonly mergeCommitSha?: string;
+  readonly mergedAt?: string;
   readonly issueStatus: IssueStatus;
   readonly prStatus: PullRequestStatus;
   readonly prNumber?: number;

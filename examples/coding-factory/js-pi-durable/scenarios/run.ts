@@ -39,8 +39,8 @@ const event = {
       type: "AbortError", value: "The caller cancelled their own request. This is expected, with no app error.",
     } : {
       type: "TypeError", value: issue.title, stacktrace: { frames: [
-        { filename: "src/books.js", function: "listBooks", lineNo: 15, inApp: true },
-        { filename: "src/books.js", function: "summarize", lineNo: 21, inApp: true },
+        { filename: "src/books.ts", function: "listBooks", lineNo: 15, inApp: true },
+        { filename: "src/books.ts", function: "summarize", lineNo: 21, inApp: true },
       ] },
     },
   ] } }],

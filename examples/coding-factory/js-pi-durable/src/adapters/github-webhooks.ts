@@ -34,6 +34,7 @@ const PullRequestEvent = Schema.Struct({
     number: Schema.Number,
     merged: Schema.Boolean,
     merge_commit_sha: Schema.NullOr(Schema.String),
+    merged_at: Schema.optional(Schema.NullOr(Schema.String)),
     head: Head,
   }),
 });
@@ -79,7 +80,7 @@ export function decodeGitHubWebhook(event: string, delivery: string, payload: un
       return {
         route: "ticket",
         webhook: pr.merged
-          ? { kind: "pr_merged", ...common, ...(pr.merge_commit_sha ? { mergeCommitSha: pr.merge_commit_sha } : {}) }
+          ? { kind: "pr_merged", ...common, mergeCommitSha: pr.merge_commit_sha ?? undefined, mergedAt: pr.merged_at ?? undefined }
           : { kind: "pr_closed", ...common },
       };
     }

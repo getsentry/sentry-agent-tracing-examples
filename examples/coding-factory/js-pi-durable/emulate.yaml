@@ -37,14 +37,14 @@ ticket:
           arguments:
             command: |
               set -eu
-              sed -i 's/i < offset + limit/i < books.length \&\& i < offset + limit/' src/books.js
-              cat > page.test.js <<'TEST'
+              sed -i 's/i < offset + limit/i < books.length \&\& i < offset + limit/' src/books.ts
+              cat > page.test.ts <<'TEST'
               import assert from "node:assert/strict";
-              import { listBooks } from "./src/books.js";
+              import { listBooks } from "./src/books.ts";
               assert.equal(listBooks({offset: 4, limit: 2}).items.length, 1);
               TEST
               node --test
-              git add src/books.js page.test.js
+              git add src/books.ts page.test.ts
               git commit -m 'Stop at the last book'
     - &submit
       id: submit
@@ -99,7 +99,7 @@ ticket-restart:
           name: bash
           arguments:
             command: |
-              echo 'assert.equal(listBooks({offset: 6}).items.length, 0);' >>page.test.js
+              echo 'assert.equal(listBooks({offset: 6}).items.length, 0);' >>page.test.ts
               node --test && git commit -am 'Cover empty pages'
     - id: submit-second
       match: { model: anthropic/claude-sonnet-5.5, hasToolResult: true }
@@ -119,7 +119,7 @@ tool-failure:
       reply:
         - type: tool_call
           name: bash
-          arguments: { command: "node --test missing.test.js" }
+          arguments: { command: "node --test missing.test.ts" }
     - *fix
     - *submit
     - *review

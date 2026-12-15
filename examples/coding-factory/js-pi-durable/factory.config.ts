@@ -1,5 +1,6 @@
 // The factory's settings (PRD section 8). Changed by pull request; read by `alchemy.run.ts`
 // at deploy time and bundled into the Worker.
+import type { CriticalPath } from "./src/core/production.ts";
 import {
   cloudflareSandbox,
   defineFactory,
@@ -31,7 +32,14 @@ export default defineFactory({
   },
 });
 
-// Step 3 checks the input to the "factory: too many stuck" monitor before loop 2 enables it.
+export const pagination = {
+  project: "coding-factory-fixture-prod",
+  repo: "getsentry/coding-factory-fixture",
+  environment: "production",
+  operation: "books.page",
+} satisfies CriticalPath;
+
+// Read-only diagnostic for the hand-off rule proposed for a future self-repair loop.
 // sentry-manual: transition-logs
 export const stuckTicketQuery = {
   dataset: "logs",

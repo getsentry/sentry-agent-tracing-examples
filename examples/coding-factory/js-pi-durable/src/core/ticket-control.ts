@@ -12,6 +12,7 @@ export const TicketControl = Schema.Union([
     hint: Schema.optional(Schema.String.check(Schema.isMaxLength(1000))),
   }),
   Schema.Struct({ ...target, action: Schema.Literal("ignore") }),
+  Schema.Struct({ ...target, action: Schema.Literal("acknowledge") }),
 ]);
 export type TicketControl = typeof TicketControl.Type;
 
