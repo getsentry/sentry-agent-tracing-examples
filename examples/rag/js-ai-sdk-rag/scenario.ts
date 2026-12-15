@@ -48,8 +48,10 @@ async function nearestNote() {
 async function answer() {
   const conversationId = randomUUID();
   Sentry.setConversationId(conversationId); // sentry-manual: conversation-id
+  const agentId = "bike-support";
   const agent = new ToolLoopAgent({
-    id: "bike-support",
+    id: agentId,
+    telemetry: { functionId: agentId }, // sentry-manual: function-id
     model: router("openai/gpt-4o-mini"),
     instructions: "Use the lookup to answer briefly with digits. Omit work order IDs. If lookup fails, say records are unavailable and do not guess.",
     tools: {

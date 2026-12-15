@@ -7,15 +7,24 @@
   checks: [conversation-on-ai-spans, conversation-boundary, judge-after-agent]
   since: 2026-12-11
 
+- id: function-id
+  what: Passes the ToolLoopAgent ID as telemetry.functionId.
+  why: Distinguishes the billing and technical agents in Sentry. The AI SDK does not use the agent ID as the function ID automatically.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [agents-named]
+  since: 2026-12-15
+
 - id: no-agent-name
-  what: Leaves gen_ai.agent.name unset on the agents' spans.
-  why: "@sentry/node 11.26.0 does not read the id of an AI SDK ToolLoopAgent, so the billing and technical agents look the same."
+  what: Leaves gen_ai.agent.name unset on the agent and its children.
+  why: "@sentry/node 11.26.0 records telemetry.functionId as gen_ai.function_id on the agent span only."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
   status: visible
   checks: [agents-named, agent-name-on-children]
-  since: 2026-12-11
+  since: 2026-12-15
 
 - id: flush-on-exit
   what: Calls Sentry.close when the process is told to stop.

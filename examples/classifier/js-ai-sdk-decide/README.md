@@ -2,7 +2,7 @@
 
 ## What it is
 
-A Fastify app that sorts customer emails (`classifier` row, `js` column), with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. A decision API is used because it is what gives a `gen_ai.decide` span; a classifier built on structured output, such as `Output.choice`, shows up as an ordinary chat span. The only Sentry code is `instrument.mjs`, one line that names the conversation, and a few that send the last spans when the app stops.
+A Fastify app sorts customer emails with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. The decision API produces a `gen_ai.decide` span. A classifier built on structured output such as `Output.choice` shows up as an ordinary chat span.
 
 ## Scenarios
 
@@ -36,13 +36,13 @@ Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail
 
 Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` check may fail. Each live scenario prints two trace ids; the first is only the startup health check. What each trace holds:
 
-- `route`: `http.server POST /emails` → `decide typesafe/jev-1.13`, then `invoke_agent`, then a second `decide`. In Sentry, **Explore → Conversations** shows both decisions with their probabilities.
+- `route`: `http.server POST /emails` → `decide typesafe/jev-1.13`, then `invoke_agent billing-agent`, then a second `decide`. Look for `gen_ai.function_id=billing-agent` on the agent span.
 - `out-of-scope`: one `decide` span with ok status, no agent span, no error.
 - `provider-error`: the `decide` span has error status, and the error is an issue in the same trace.
 
 ## Gaps
 
-- **No agent names** (`no-agent-name`, visible). The billing and technical agents both show as `invoke_agent`. [Why the function ID is separate](../../../docs/system/drafts/ai-sdk-agent-name.md).
+[Each team](team.ts) passes its agent ID as `telemetry.functionId`. The live check requires Sentry to identify the agent. The SDK leaves `gen_ai.agent.name` empty and omits the [function ID on model and tool spans](../../../docs/system/drafts/ai-sdk-agent-name.md), so both raw name checks remain expected failures.
 
 ## Gotchas
 

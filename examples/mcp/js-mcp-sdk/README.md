@@ -31,7 +31,7 @@ For a real model and Sentry, the [live command](../../../docs/system/checker.md#
 pnpm --dir tools/checker run live mcp/js-mcp-sdk --max-cost 0.75
 ```
 
-Look for a `PASS` summary covering both scenarios and open the traces in **Sentry → Explore → Traces**. Each `cli` trace starts one agent run.
+Look for a `PASS` summary covering both scenarios and open the traces in **Sentry → Explore → Traces**. Each `cli` trace starts one `invoke_agent order-tracker` run. The live check requires Sentry to identify that agent.
 
 - `call-tools` has three model calls. Expand both `execute_tool` spans to see the matching `mcp.server` spans and their results, “Shipped” and “Toronto sorting centre”.
 - `tool-failure` has two model calls and one tool call. Both sides of `getOrder` show error status and `error.type = tool_error` even though HTTP succeeded.
@@ -40,7 +40,8 @@ The checker searches the entire capture for both synthetic lookup keys. [The Sen
 
 ## Gaps
 
-- The AI SDK's `ToolLoopAgent.id` does not populate `gen_ai.agent.name`. The name checks for the agent and its children are expected failures. The SDK also sends the older `mcp.request.id`, `mcp.tool.name` and `mcp.tool.result.*` fields.
+- [The client](client.ts) sets `telemetry.functionId` to `order-tracker`. The SDK sends `gen_ai.function_id` only on the agent span and leaves `gen_ai.agent.name` empty, so both raw name checks remain expected failures.
+- The SDK also sends the older `mcp.request.id`, `mcp.tool.name` and `mcp.tool.result.*` fields.
 - The AI SDK treats an MCP error result as a normal return. The [span hook](instrument.mjs) marks that client tool span as failed. The server does this automatically.
 
 See [the ledger](sentry-manual.yaml) for the checks and workarounds.

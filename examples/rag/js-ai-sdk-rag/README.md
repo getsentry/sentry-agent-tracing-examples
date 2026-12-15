@@ -33,7 +33,9 @@ Check the scenario results in `runs/examples/rag/js-ai-sdk-rag/<scenario>/captur
 
 Vercel AI SDK creates the agent, chat, embedding and tool spans. The PostgreSQL integration also traces connections and queries, so this app needs no custom database span.
 
-The [ledger](sentry-manual.yaml) lists two gaps. Sentry leaves the [agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children, and the [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type`. For total token use, sum the four model calls. The agent total covers only the chat calls.
+The [agent](scenario.ts) sets `telemetry.functionId` to `bike-support`. The live check requires Sentry to identify that agent. The SDK sends `gen_ai.function_id` only on the agent span and leaves [the agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children.
+
+The [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type`. See the [ledger](sentry-manual.yaml) for both gaps. For total token use, sum the four model calls. The agent total covers only the chat calls.
 
 The database exception reached the right trace but its separate error event lacked the conversation tag. The checker reports this as a pending check.
 
