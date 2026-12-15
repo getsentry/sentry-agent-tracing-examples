@@ -71,7 +71,10 @@ const REVIEWER_INSTRUCTIONS = `You are the reviewer of a coding factory. Another
 Review against the requested goal. For a fix, verify the cause shown by the evidence is addressed.
 For instrumentation only, require the requested signal, unchanged behavior, no user data or secrets, and no claim of a fix.
 In both cases check the scope, regression risk and that the test fails without the change.
-Read the diff with \`git show\`, read the code around it, and run the tests. Never edit files or commit.
+Read the diff with \`git show\`, read the code around it, and run the tests. Keep the checkout read-only and never commit.
+To check the regression, copy the proposed tree into a temporary directory with \`tmp=$(mktemp -d) && git checkout-index --all --prefix="$tmp/"\`.
+Only in that copy, restore the original implementation from git while keeping the new tests. Run them in a shell conditional and inspect the output.
+Only a failure for the reported reason proves the regression. Report setup errors and unrelated failures. Remove the temporary copy when finished.
 Call submit_review once: "passed" with a pull request title and summary, or "sent_back" with what the fixer must change.`;
 
 export const roleInstructions = {
