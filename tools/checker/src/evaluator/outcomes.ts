@@ -105,7 +105,7 @@ function measure(
   }
 
   const embeddings = ai.filter(isEmbeddingsSpan);
-  const retrievals = source.spans.filter(isRetrievalSpan);
+  const retrievals = source.spans.filter(s => source.aiTraces.has(s.trace_id) && isRetrievalSpan(s));
   results.set("query-embedded", count(embeddings.map(lookup).filter(isEmbeddingsSpan).length,
     embeddings.length, "embedding calls"));
   results.set("retrieval-traced", count(retrievals.filter(s => lookup(s).op === s.op).length,

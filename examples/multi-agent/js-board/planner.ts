@@ -11,6 +11,7 @@ import { local } from "@vercel/board/backend-local";
 import { stepCountIs, tool, ToolLoopAgent } from "ai";
 import { z } from "zod";
 import { model } from "./model.ts";
+import { traceLabels } from "./trace-labels.ts";
 
 const scenario = process.argv[2];
 if (scenario !== "delegate" && scenario !== "tool-failure") throw new Error("Use delegate or tool-failure");
@@ -28,7 +29,7 @@ const planner = new ToolLoopAgent({
       description: "Ask the venue and catering desks to check availability.",
       inputSchema: z.object({ venue: z.string(), catering: z.string() }),
       async execute(questions) {
-        const headers = Sentry.getTraceData(); // sentry-manual: task-context
+        const headers = traceLabels({ ...Sentry.getTraceData() }); // sentry-manual: task-context
         for (const [role, text] of Object.entries(questions)) {
           await team.tasks.create("meetup", {
             text,

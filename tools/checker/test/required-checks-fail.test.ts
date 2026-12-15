@@ -89,6 +89,9 @@ test("a missing hosted function ID fails the run even when the SDK omission is e
       "gen_ai.input.messages": '[{"role":"user","content":"private example"}]',
     }, span),
   ]));
+  capture.spans.push({
+    ...capture.spans[0], trace_id: "session-setup", op: "db", data: { "db.system.name": "sqlite" },
+  });
   const run = () => {
     const result = evalFixture(manifest, "two-turns", capture, calls, { mode: "live" });
     attachOutcomes(result, manifest, capture.spans, [], stored);

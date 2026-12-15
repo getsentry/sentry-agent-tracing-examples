@@ -5,6 +5,7 @@ import { local } from "@vercel/board/backend-local";
 import { stepCountIs, tool, ToolLoopAgent } from "ai";
 import { z } from "zod";
 import { model } from "./model.ts";
+import { traceContext } from "./trace-labels.ts";
 
 const dir = process.argv[2];
 const role = process.env.MEETUP_DESK;
@@ -38,7 +39,7 @@ try {
   const { labels, text } = claim.task;
   Sentry.setConversationId(labels.conversation); // sentry-manual: conversation-id
   // sentry-manual: task-context, cli-trace
-  await Sentry.continueTrace({ sentryTrace: labels["sentry-trace"], baggage: labels.baggage }, () =>
+  await Sentry.continueTrace(traceContext(labels), () =>
     Sentry.startSpan({ op: "cli", name: role }, async () => {
       const result = await desk.generate({ prompt: text });
       const failure = result.steps[0].content.find(part => part.type === "tool-error");

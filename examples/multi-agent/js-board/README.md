@@ -30,7 +30,7 @@ Expect two passing scenarios. In Sentry, open **Explore → Traces** and follow 
 
 ## Gaps
 
-Board does not carry trace context for us. We copy `sentry-trace` and `baggage` into task labels and continue the trace on claim. The SDK hooks add agent names and the failed tool's exception type. See the [manual instrumentation ledger](sentry-manual.yaml). No required check is expected to fail. The exception appears on the right trace, but its event lacks the conversation tag. That check is advisory.
+Board does not carry trace context for us. We copy `sentry-trace` and `baggage` into task labels and continue the trace on claim. Board limits each label to 256 characters, so the planner splits baggage across numbered labels and the worker joins them. The SDK hooks add agent names and the failed tool's exception type. See the [manual instrumentation ledger](sentry-manual.yaml). No required check is expected to fail. The exception appears on the right trace, but its event lacks the conversation tag. That check is advisory.
 
 ## Gotchas
 
