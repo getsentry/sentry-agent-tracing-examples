@@ -33,7 +33,7 @@ Check the scenario results in `runs/examples/rag/python-langchain/<scenario>/cap
 
 LangChain traces the agent and tool. The OpenAI integration traces the embeddings. The app adds a span for its psycopg query, including the connection attempt.
 
-The [ledger](sentry-manual.yaml) lists two expected failures. The [embedding spans](../../../docs/system/drafts/langchain-embedding-agent-name.md) lack the agent name, and the [failed tool](../../../docs/system/drafts/python-tool-error-type.md) has error status but no `error.type`. The [span hook](instrument.py) translates the SDK’s [old message fields](https://github.com/getsentry/sentry-python/issues/8426) so the transcript keeps a readable answer.
+The [ledger](sentry-manual.yaml) lists two expected failures. The [embedding spans](../../../docs/system/drafts/langchain-embedding-agent-name.md) lack the agent name in the outgoing data. Filtering by `bike-support` in hosted Sentry returned all six sampled embeddings and their costs. The [failed tool](../../../docs/system/drafts/python-tool-error-type.md) has error status but no `error.type`. The [span hook](instrument.py) translates the SDK’s [old message fields](https://github.com/getsentry/sentry-python/issues/8426) so the transcript keeps a readable answer.
 
 ## Gotchas
 

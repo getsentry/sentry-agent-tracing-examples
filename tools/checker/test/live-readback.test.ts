@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { spanKey } from "../src/evaluator/tree.ts";
 import { verifyLiveTracesInSentry } from "../src/runner.ts";
 import { checkerFixturesDir } from "./fixture-loader.ts";
 
@@ -77,4 +78,16 @@ test("live readback finds all three traces and still fails on a missing provider
   const failedSpan = await replay(lostSpan);
   assert.equal(failedSpan.ok, false);
   assert.match(failedSpan.detail, /spans: 1 of 142 captured span\(s\) not stored/);
+});
+
+test("live checks distinguish a searchable agent from its unlabelled model calls", async () => {
+  const recording = loadRecording();
+  const result = await replay(recording);
+  assert.equal(result.ok, true, result.detail);
+  assert.ok(result.stored);
+  const spans = recording.capture.spans;
+  const agent = spans.find((s) => s.op === "gen_ai.invoke_agent")!;
+  const chat = spans.find((s) => s.op === "gen_ai.generate_content")!;
+  assert.equal(result.stored.get(spanKey(agent.trace_id, agent.span_id))?.data["gen_ai.agent.name"], "shopping-assistant");
+  assert.equal(result.stored.get(spanKey(chat.trace_id, chat.span_id))?.data["gen_ai.agent.name"], undefined);
 });

@@ -4,7 +4,7 @@
 
 ---
 
-The `venue-agent` agent and chat spans both carry `gen_ai.agent.name`. The nested `execute_tool findVenue` span has no agent name. When agents share a tool, its calls cannot be filtered by caller.
+The `venue-agent` agent and chat spans both carry `gen_ai.agent.name`. The nested `execute_tool findVenue` span has no agent name. Hosted Sentry already supplied the correct caller for all six sampled tools. This change brings the outgoing data into line with the SDK specification.
 
 Set [the calling agent’s name](https://github.com/getsentry/sentry-docs/blob/master/develop-docs/sdk/telemetry/traces/modules/ai-agents.mdx#execute-tool-span) from the closest `agent_run` ancestor, including when agents delegate.
 

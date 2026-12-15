@@ -1,6 +1,6 @@
 # How should user_info affect IDs set explicitly by the app?
 
-> **Question** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python).
+> [Question posted to the Python SDK team](https://github.com/getsentry/sentry-python/discussions/8526).
 > Agree on the privacy contract before changing the behavior of any signal.
 
 ---

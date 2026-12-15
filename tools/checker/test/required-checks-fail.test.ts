@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { attachOutcomes, recoveredChecks, storedSpan } from "../src/evaluator/outcomes.ts";
+import { spanKey } from "../src/evaluator/tree.ts";
 import { evaluateScenario } from "../src/evaluator/index.ts";
 import { CONTENT_ATTRIBUTES } from "../src/evaluator/privacy-checks.ts";
 import type { EvaluationContext, ServerScrubReadback } from "../src/evaluator/types.ts";
@@ -78,6 +80,35 @@ test("unconfirmed or empty run marks required checks inconclusive and fails scen
   assert.equal(checkStatus(evaluation, "app-spans-under-tool").status, "inconclusive");
 });
 
+test("a missing hosted function ID fails the run even when the SDK omission is expected", () => {
+  const { manifest, capture, calls } = loadJsSpanV2Fixture("two-turns");
+  const stored = new Map(capture.spans.map(span => [
+    spanKey(span.trace_id, span.span_id),
+    storedSpan({
+      ...span.data, id: span.span_id, trace: span.trace_id, parent_span: span.parent_span_id,
+      "span.op": span.op, "gen_ai.function_id": isAgentSpan(span) ? "shopping-assistant" : null,
+      "gen_ai.input.messages": '[{"role":"user","content":"private example"}]',
+    }, span),
+  ]));
+  const run = () => {
+    const result = evalFixture(manifest, "two-turns", capture, calls, { mode: "live" });
+    attachOutcomes(result, manifest, capture.spans, [], stored);
+    return result;
+  };
+  const ok = run();
+  assert.equal(ok.passed, true);
+  assert.equal(checkStatus(ok, "agents-named").status, "fail");
+  assert.equal(checkStatus(ok, "agents-named").hosted?.status, "pass");
+  assert.equal(checkStatus(ok, "agent-name-on-children").hosted?.status, "gap");
+  assert.equal(checkStatus(ok, "transcript-has-user-message").hosted?.status, "pass");
+  assert.doesNotMatch(JSON.stringify([...stored.values()]), /private example/);
+  const agent = [...stored.values()].find(isAgentSpan)!;
+  agent.data["gen_ai.agent.name"] = undefined;
+  const broken = run();
+  assert.equal(broken.passed, false);
+  assert.deepEqual(broken.unexpectedFailures, ["hosted/agents-named"]);
+});
+
 test("expected failure that now passes yields passed:true and populates unexpectedPasses", () => {
   const fx = loadJsSpanV2Fixture("two-turns");
   for (const s of fx.capture.spans) {
@@ -89,6 +120,12 @@ test("expected failure that now passes yields passed:true and populates unexpect
   assert.equal(res.passed, true);
   assert.equal(res.unexpectedPasses.includes("agents-named"), true);
   assert.equal(res.unexpectedPasses.includes("agent-name-on-children"), true);
+
+  assert.deepEqual(recoveredChecks([res]).sort(), ["agent-name-on-children", "agents-named"]);
+  const failedCall = loadJsSpanV2Fixture("provider-error");
+  const partial = evalFixture(failedCall.manifest, "provider-error", failedCall.capture, failedCall.calls);
+  assert.equal(partial.passed, true);
+  assert.deepEqual(recoveredChecks([res, partial]), []);
 
   // expected-failures must NOT exempt inconclusive required checks from failing the scenario.
   const fxInconclusive = loadJsSpanV2Fixture("provider-error");
