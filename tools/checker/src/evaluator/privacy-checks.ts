@@ -561,7 +561,8 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
       const candidateSpans = isMcpArgsPattern || isRetrievedPattern ? ctx.tree.spans : aiSpans;
       const mcpSpans = ctx.tree.spans.filter((s) => s.op.startsWith("mcp."));
 
-      if (spec.off === ctx.scenarioName) {
+      // MCP arguments stay private even in the run that proves results are visible.
+      if (spec.off === ctx.scenarioName || isMcpArgsPattern) {
         const hasRequiredSpans = isMcpArgsPattern
           ? aiSpans.length > 0 || mcpSpans.length > 0
           : aiSpans.length > 0 && modelSpans.length > 0;
@@ -657,7 +658,10 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
       }
 
       if (spec.on === ctx.scenarioName) {
-        const spansWithContent = candidateSpans.filter((s) => attrFinder(s).length > 0);
+        const spansWithContent = candidateSpans.filter((s) => isMcpArgsPattern
+          ? (!isEmptyContentValue(s.data["gen_ai.tool.name"]) || !isEmptyContentValue(s.data["mcp.tool.name"])) &&
+            (!isEmptyContentValue(s.data["gen_ai.tool.call.result"]) || !isEmptyContentValue(s.data["mcp.tool.result.content"]))
+          : attrFinder(s).length > 0);
         results.push(
           spansWithContent.length > 0
             ? makePrivacyResult(
@@ -678,11 +682,11 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
       }
     }
 
-    // Seeded values absent (applies on `off` scenario, all scenarios for pii-redaction including scrub-probe outside AI content attrs, or drop-opted-out `on`)
     const shouldCheckSeeded =
       Array.isArray(spec.seeded) &&
       spec.seeded.length > 0 &&
       (spec.off === ctx.scenarioName ||
+        spec.pattern === "secrets-in-mcp-arguments" ||
         spec.pattern === "pii-redaction" ||
         (spec.pattern === "drop-opted-out" && spec.on === ctx.scenarioName));
 

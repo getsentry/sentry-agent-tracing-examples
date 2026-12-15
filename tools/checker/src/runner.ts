@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
+import { startPgvector } from "./pgvector.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
@@ -721,6 +722,7 @@ export async function checkCell(
       childEnv.SENTRY_DSN = dsn;
       childEnv.NEXT_PUBLIC_SENTRY_DSN = dsn;
       childEnv.SENTRY_LARAVEL_DSN = dsn;
+      if (manifest.row === "rag") childEnv.DATABASE_URL = await startPgvector(resources);
       if ("otlpEndpoint" in receiver) {
         childEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = receiver.otlpEndpoint;
         childEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS = receiver.otlpHeaders;

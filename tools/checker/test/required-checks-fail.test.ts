@@ -535,7 +535,7 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     const fxMcp = loadJsSpanV2Fixture("regular-tenant");
     withPatchedAgentNames(fxMcp);
     fxMcp.manifest.privacy = [
-      { pattern: "secrets-in-mcp-arguments", off: "regular-tenant", on: "zdr-tenant" },
+      { pattern: "secrets-in-mcp-arguments", off: "regular-tenant", on: "zdr-tenant", seeded: ["secret-tok"] },
     ];
     for (const s of fxMcp.capture.spans) {
       delete s.data["gen_ai.tool.call.arguments"];
@@ -543,6 +543,11 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     // Regular prompt messages stay allowed when tool/mcp arguments are redacted.
     const mcpPass = evalFixture(fxMcp.manifest, "regular-tenant", fxMcp.capture, fxMcp.calls);
     assert.equal(checkStatus(mcpPass, "content-off-keeps-spans").status, "pass");
+    const mcpSuccess = () => evalFixture(fxMcp.manifest, "zdr-tenant", fxMcp.capture, fxMcp.calls);
+    assert.equal(checkStatus(mcpSuccess(), "content-on-elsewhere").status, "pass");
+    const noResults = structuredClone(fxMcp.capture);
+    for (const s of noResults.spans) delete s.data["gen_ai.tool.call.result"];
+    assert.equal(checkStatus(evalFixture(fxMcp.manifest, "zdr-tenant", noResults, fxMcp.calls), "content-on-elsewhere").status, "fail");
 
     // Argument leaked on an mcp.server span (not a gen_ai span) must fail!
     const mcpSpan = structuredClone(fxMcp.capture.spans.find(isToolSpan)!);
@@ -553,6 +558,9 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     fxMcp.capture.spans.push(mcpSpan);
     const mcpFail = evalFixture(fxMcp.manifest, "regular-tenant", fxMcp.capture, fxMcp.calls);
     assert.equal(checkStatus(mcpFail, "content-off-keeps-spans").status, "fail");
+    fxMcp.capture.rawTexts.push('{"breadcrumb":"secret-tok"}');
+    assert.equal(checkStatus(mcpSuccess(), "content-off-keeps-spans").status, "fail");
+    assert.equal(checkStatus(mcpSuccess(), "seeded-values-absent").status, "fail");
 
     // Pattern 7: redact-retrieved-records keeps ordinary prompts and fails only when tool results stay.
     const fxRag = loadJsSpanV2Fixture("regular-tenant");
@@ -1323,6 +1331,24 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(boardFail, "cross-process-link").status, "fail");
 
+    // A Board worker continues the lead's trace but still runs its own CLI turn.
+    const continued = (workerCount: number) => {
+      const spans = [{ ...root1, op: "cli" }, { ...agent1, parent_span_id: root1.span_id }];
+      for (let index = 0; index < workerCount; index++) {
+        const workerCli = { ...root1, op: "cli", span_id: `abcdef012345678${index}`, parent_span_id: agent1.span_id };
+        spans.push(workerCli, { ...nestedWorker, span_id: `9876543210abcde${index}`, parent_span_id: workerCli.span_id });
+      }
+      return evalFixture(
+        { ...multiManifest, entry: "cli", framework: "board",
+          scenarios: { delegate: { name: "delegate", run: "", turns: 3 } } },
+        "delegate",
+        { spans, ...emptyExtras },
+        base.calls.slice(0, 1),
+      );
+    };
+    assert.equal(checkStatus(continued(2), "turn-is-one-trace").status, "pass");
+    assert.equal(checkStatus(continued(1), "turn-is-one-trace").status, "fail");
+
     // Board worker under an unrelated local parent (no link to lead) + partial-linkage mix both fail; valid link passes.
     const leadAgent = structuredClone(agent1);
     leadAgent.data["gen_ai.agent.name"] = "orchestrator";
@@ -1649,6 +1675,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     const listToolsMcpServer = structuredClone(secondMcpServer);
     listToolsMcpServer.span_id = "3333333333333335";
     listToolsMcpServer.data["mcp.method.name"] = "tools/list";
+    listToolsMcpServer.parent_span_id = turn1.roots[0].span_id;
     const mcpWithListPass = evalFixture(
       mcpManifest,
       "ask",
@@ -1656,6 +1683,14 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       base.calls.slice(0, 1),
     );
     assert.equal(checkStatus(mcpWithListPass, "client-tool-span").status, "pass");
+    assert.equal(checkStatus(mcpWithListPass, "server-in-client-trace").status, "pass");
+    const discoveryOnly = evalFixture(
+      mcpManifest,
+      "ask",
+      { spans: [...turn1.spans, listToolsMcpServer], ...emptyExtras },
+      base.calls.slice(0, 1),
+    );
+    assert.equal(checkStatus(discoveryOnly, "server-in-client-trace").status, "fail");
 
     separateMcpServer.trace_id = turn1.roots[0].trace_id;
     separateMcpServer.status = "ok";

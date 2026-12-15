@@ -610,8 +610,18 @@ export function evaluateSharedChecks(
         const issues: string[] = [];
         const rootIds: string[] = [];
 
-        if (tree.turns.length !== expectedTurns) {
-          issues.push(`expected ${expectedTurns} turn(s), got ${tree.turns.length}`);
+        // Each Board worker runs its own CLI turn. A continued trace shares the
+        // lead's root, while a worker connected by a link already has its own.
+        const continuedWorkers = new Set<CapturedSpan>();
+        if (manifest.framework === "board") {
+          for (const agent of agentSpans) {
+            const cli = nearestAncestor(agent, tree.byKey, (span) => span.op === "cli");
+            if (cli && nearestAncestor(cli, tree.byKey, isAgentSpan)) continuedWorkers.add(cli);
+          }
+        }
+        const actualTurns = tree.turns.length + continuedWorkers.size;
+        if (actualTurns !== expectedTurns) {
+          issues.push(`expected ${expectedTurns} turn(s), got ${actualTurns}`);
         }
 
         for (let i = 0; i < tree.turns.length; i++) {
@@ -690,7 +700,7 @@ export function evaluateSharedChecks(
 
         results.push(
           issues.length === 0
-            ? makeResult(def, "pass", `${tree.turns.length} turn(s) match entry "${manifest.entry}".`, rootIds)
+            ? makeResult(def, "pass", `${actualTurns} turn(s) match entry "${manifest.entry}".`, rootIds)
             : makeResult(def, "fail", issues.join("; "), rootIds),
         );
         break;
