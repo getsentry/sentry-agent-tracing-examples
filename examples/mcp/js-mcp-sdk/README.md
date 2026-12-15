@@ -51,7 +51,7 @@ Load [the Sentry setup](instrument.mjs) with `node --import` before importing ei
 
 ## Last live run
 
-On 2026-12-14 the author ran this working tree with `@sentry/node` 11.27.0. Both scenarios passed. OpenRouter charged $0.000437 and Sentry stored all 50 spans.
+An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/266249377761922fadba1b5729b36f1112756f7c) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 50 captured spans. OpenRouter charged $0.000464.
 
-- [`call-tools` · 28 spans](https://sentry-developer-experience.sentry.io/explore/traces/trace/5d86fa0a46f7429eaae678438516205e/)
-- [`tool-failure` · 22 spans](https://sentry-developer-experience.sentry.io/explore/traces/trace/3c308e6d62854361805e38c56949b0f4/)
+- [call-tools](https://sentry-developer-experience.sentry.io/explore/traces/trace/d429b0f7bb234e2991d8fb2134ae7b28/) (28 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/d381619527814b17851b6a2a2554a317/) (22 spans)

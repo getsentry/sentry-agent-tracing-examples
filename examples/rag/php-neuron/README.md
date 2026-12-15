@@ -43,9 +43,11 @@ The checker starts a fresh PostgreSQL container for each scenario. Its first run
 
 ## Last live run
 
-2026-12-14 · sentry/sentry 4.40.0 · `PASS` for all three scenarios on the local working tree before commit. OpenRouter cost $0.000089. Sentry returned all 16 spans.
+An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `sentry/sentry` 4.40.0 returned **PASS**. Sentry stored all 16 captured spans. OpenRouter charged $0.000089.
 
-Open the Sentry traces for [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/890453587ba242dd945b673b04eb50aa/) and [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/013a965b162340c991c1d985d6909d96/). The opted-out run made four model requests and sent no spans, errors or logs.
+- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/b657a19493cc4988b6b9e00adf7f2df8/) (8 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/6ab8e0cb6fbf4f058233fbba9660b91c/) (8 spans)
+- `opted-out` made four model requests and sent no spans, errors or logs.
 
 ## Run it for real
 

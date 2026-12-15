@@ -51,7 +51,7 @@ Initialize Sentry **before** constructing the FastMCP server or the tool spans a
 
 ## Last live run
 
-On 2026-12-14 the author ran this working tree with `sentry-sdk` 3.1.0. Both scenarios passed. OpenRouter charged $0.000351 and Sentry stored all 52 spans.
+An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/266249377761922fadba1b5729b36f1112756f7c) with `sentry-sdk` 3.1.0 returned **PASS+NOTES**. Sentry stored all 52 captured spans. OpenRouter charged $0.000353.
 
-- [`call-tools` · 32 spans](https://sentry-developer-experience.sentry.io/explore/traces/trace/a76f25a6bee9419b81b2e3913b7ba425/)
-- [`tool-failure` · 20 spans](https://sentry-developer-experience.sentry.io/explore/traces/trace/8d474f5fed54442d8c0ace2d12cf8077/)
+- [call-tools](https://sentry-developer-experience.sentry.io/explore/traces/trace/1d6665c16aa243e1b305d521b25ad55b/) (32 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/46f25102095845e6bcf2dbb9c2aa13f4/) (20 spans)

@@ -35,6 +35,8 @@ Vercel AI SDK creates the agent, chat, embedding and tool spans. The PostgreSQL 
 
 The [ledger](sentry-manual.yaml) lists two gaps. Sentry leaves the [agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children, and the [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type`. For total token use, sum the four model calls. The agent total covers only the chat calls.
 
+The database exception reached the right trace but its separate error event lacked the conversation tag. The checker reports this as a pending check.
+
 ## Gotchas
 
 The model sees the synthetic work order. The privacy hook removes its tool result from both the tool span and the next model input before they reach Sentry. Local `calls.json` files still contain the original model requests. Use synthetic data only.
@@ -43,9 +45,11 @@ The checker starts a fresh PostgreSQL container for each scenario. Its first run
 
 ## Last live run
 
-2026-12-14 · @sentry/node 11.27.0 · `PASS` for all three scenarios on the local working tree before commit. OpenRouter cost $0.000083. Sentry returned all 44 spans.
+An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 44 captured spans. OpenRouter charged $0.000083.
 
-Open the Sentry traces for [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/9d054dcf786243ffb128692159c80782/), [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/605a3c6e4dd142369a8d2020741e1ba9/), and [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/8dc8c608376546b4bd524cad44cc881e/).
+- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/f4ed0474c3ac4a7b93d30c1cc09d554d/) (16 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/72b4ee5faa5e4a5a9f93410ccb4589e1/) (12 spans)
+- [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/8daeee729d294d1eb9292bcd9c8e0190/) (16 spans)
 
 ## Run it for real
 

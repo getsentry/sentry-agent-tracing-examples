@@ -45,7 +45,7 @@ Plain PHP does not load a dotenv file here. The checker sets the environment for
 
 ## Last live run
 
-On 2026-12-14, the initial working tree passed both scenarios with `sentry/sentry` 4.40.0 and `openai-php/client` 0.22.0. Sentry stored all 15 spans from six model calls. OpenRouter charged $0.000529.
+An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/266249377761922fadba1b5729b36f1112756f7c) with `sentry/sentry` 4.40.0 returned **PASS**. Sentry stored all 15 captured spans. OpenRouter charged $0.000550.
 
-- `run` — [first parcel](https://sentry-developer-experience.sentry.io/explore/traces/trace/c2d2b005dae840d69926271a9e2809db/) and [second parcel](https://sentry-developer-experience.sentry.io/explore/traces/trace/14ae795b442b471d9c0849f2665640c8/)
-- `tool-failure` — [missing parcel](https://sentry-developer-experience.sentry.io/explore/traces/trace/8e5b98cc995f48e28a616e61259f5ca2/)
+- [run job 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/9ed3d1b1f3da47778c0eaf0f3d09c654/) and [run job 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/bcc0be4f4b394827a8319c384912230c/) (10 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/60b261fb7f404b6aba8ceeeff34a2965/) (5 spans)

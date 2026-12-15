@@ -50,8 +50,8 @@ Each scenario creates and removes a temporary SQLite database. Only the worker t
 
 ## Last live run
 
-On 2026-12-14, the initial working tree passed all three scenarios with `sentry/sentry-laravel` 4.31.0 and `laravel/ai` 1.6.0. Sentry stored all 47 spans from nine model calls and the expected exception. OpenRouter charged $0.000881.
+An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/266249377761922fadba1b5729b36f1112756f7c) with `sentry/sentry-laravel` 4.31.0 returned **PASS+NOTES**. Sentry stored all 47 captured spans. OpenRouter charged $0.000839.
 
-- `run` — [first job](https://sentry-developer-experience.sentry.io/explore/traces/trace/5d5b271739384cea9213e53643800d5e/) and [second job](https://sentry-developer-experience.sentry.io/explore/traces/trace/4bfde3f882f64eeaaad8ee7132662366/)
-- `tool-failure` — [missing substitute](https://sentry-developer-experience.sentry.io/explore/traces/trace/82fe79f6f1ca4ebdba01c302a1be23c4/)
-- `production` — [stock report without content](https://sentry-developer-experience.sentry.io/explore/traces/trace/f04b999f40134383b052e1317ee20525/)
+- [run job 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/b107ad83575a4696978e25535b9299fb/) and [run job 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/e4405ec8912240bcb2b6195466b552b0/) (22 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/efd3f596c5534410b20d4eb4dd374369/) (14 spans)
+- [production](https://sentry-developer-experience.sentry.io/explore/traces/trace/dd58e95ad18e447fbcea9e93aa86fd57/) (11 spans)

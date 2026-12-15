@@ -9,6 +9,6 @@ With `@vercel/board@0.80.1` and the local backend, we used task labels to pass `
 <details>
 <summary>Try it with a local board</summary>
 
-In the [meetup example](https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/multi-agent/js-board), run `pnpm scenario delegate`. Compare the parent IDs on the venue and catering CLI spans with and without copying the trace labels. The workers start separate traces without the labels.
+In the [meetup example](https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/multi-agent/js-board), run `pnpm scenario delegate`. Compare the parent IDs on the venue and catering CLI spans with and without copying the trace labels. With the same four model replies replayed against Sentry Local, the run produced one trace with the labels and three without them.
 
 </details>

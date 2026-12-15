@@ -30,7 +30,7 @@ Expect two passing scenarios. In Sentry, open **Explore → Traces** and follow 
 
 ## Gaps
 
-Board does not carry trace context for us. We copy `sentry-trace` and `baggage` into task labels and continue the trace on claim. The SDK hooks add agent names and the failed tool's exception type. See the [manual instrumentation ledger](sentry-manual.yaml). No required check is expected to fail.
+Board does not carry trace context for us. We copy `sentry-trace` and `baggage` into task labels and continue the trace on claim. The SDK hooks add agent names and the failed tool's exception type. See the [manual instrumentation ledger](sentry-manual.yaml). No required check is expected to fail. The exception appears on the right trace, but its event lacks the conversation tag. That check is advisory.
 
 ## Gotchas
 
@@ -38,7 +38,10 @@ This is a live-only example. It exercises the Board SDK's local backend and the 
 
 ## Last live run
 
-The first live run stored all 34 spans across both scenarios. The independent verification below uses the committed example.
+An independent run on 2026-12-15 UTC at [`e2fd7d8`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/e2fd7d8cfd2b7fc717542ed606f5c98df5022e96) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 34 captured spans. OpenRouter charged $0.001067.
+
+- [delegate](https://sentry-developer-experience.sentry.io/explore/traces/trace/fa73ec19d4324ae6a7230d4e72ed1019/) (17 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/61cf649d7cc746a3af58d737d53fa07d/) (17 spans)
 
 ## Run it for real
 
