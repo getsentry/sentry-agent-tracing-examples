@@ -7,7 +7,7 @@ import {
   github,
   openrouter,
   sentry,
-} from "./src/core/factory-config.ts";
+} from "./src/factory.ts";
 
 export default defineFactory({
   sentryOrg: "sentry-developer-experience",

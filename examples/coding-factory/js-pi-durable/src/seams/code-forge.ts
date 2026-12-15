@@ -1,5 +1,4 @@
-// Where the code lives and changes are reviewed (PRD 8, `defineForge`). GitHub is the only
-// forge today (src/runtime/github-forge.ts).
+// Where the code lives and changes are reviewed (PRD 8, `defineForge`). GitHub is built in (src/runtime/github-forge.ts).
 import type { DeliveryId, PullRequestStatus } from "../core/factory-types.ts";
 
 /** Verified pull request or CI webhook decoded by a CodeForge implementation. */

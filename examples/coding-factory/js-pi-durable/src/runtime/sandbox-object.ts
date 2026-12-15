@@ -2,6 +2,7 @@
 // checkout, where the fixer edits and tests and the reviewer reads. pi-env's daemon runs in the
 // container; the agent objects reach it over a WebSocket this object relays to the daemon's
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
+import type { PrepareSandboxInput } from "../seams/sandbox-runner.ts";
 import { DurableObject } from "cloudflare:workers";
 import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
 import { GIT_PROXY_HOST, NPM_REGISTRY_HOST, type SandboxEgress, type SandboxEgressProps } from "./sandbox-egress.ts";
@@ -11,13 +12,6 @@ const PI_ENV = "/usr/local/bin/pi-env";
 /** The ticket's repository and branch, saved so a restarted container gets the same proxy. */
 const TARGET_KEY = "target";
 const decoder = new TextDecoder();
-
-export interface PrepareSandboxInput {
-  readonly repo: string;
-  readonly branch: string;
-  /** The ticket's branch is already on the remote: start from it, not from the default branch. */
-  readonly resumeBranch: boolean;
-}
 
 // A symbol lets the local Docker adapter supply exec without exposing a shell method over RPC.
 export const sandboxExec = Symbol("sandboxExec");
@@ -72,6 +66,17 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
     if (result.exitCode !== 0) {
       throw new Error(`Preparing the review checkout failed (${result.exitCode}): ${result.output.slice(-2000)}`);
     }
+  }
+
+  /** Only the proposed change crosses the runner boundary. Never scan a truncated patch. */
+  async patch(commitSha: string): Promise<string> {
+    if (!/^[0-9a-f]{40}$/.test(commitSha)) throw new Error("Invalid patch commit");
+    const result = await this[sandboxExec](["bash", "-o", "pipefail", "-c",
+      `git -C ${REPO_DIR} diff --no-ext-diff --no-textconv origin/HEAD...${commitSha} | head -c 262145`]);
+    if (result.exitCode !== 0 || new TextEncoder().encode(result.output).length > 262144) {
+      throw new Error("Could not read the proposed patch within 256 KiB");
+    }
+    return result.output;
   }
 
   /**

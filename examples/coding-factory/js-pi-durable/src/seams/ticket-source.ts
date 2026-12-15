@@ -1,4 +1,4 @@
-// Where tickets come from (PRD 8, `defineSource`). Sentry is the only source today
+// Where tickets come from (PRD 8, `defineSource`). Sentry is built in
 // (src/runtime/sentry-source.ts); a Linear or GitHub Issues source implements the same interface
 // and gets its own `/api/webhooks/<name>` route. Nothing past this seam knows which source a
 // ticket came from.

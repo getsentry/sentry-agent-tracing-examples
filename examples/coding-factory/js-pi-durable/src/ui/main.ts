@@ -503,12 +503,14 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
   const id = encodeURIComponent(ticket.key);
   // sentry-manual: factory-sign-in
   const permalink = ticket.issueUrl && URL.parse(ticket.issueUrl);
-  const issue = permalink && permalink.origin === sentry && permalink.pathname.startsWith("/issues/")
+  const sentryIssue = permalink && permalink.origin === sentry && permalink.pathname.startsWith("/issues/")
     ? permalink.href : `${sentry}/issues/?query=${id}`;
   const conversation = `${sentry}/explore/agents/conversations/${id}/`;
   // sentry-manual-end
+  const issue = ticket.key.includes(":") ? (permalink && permalink.protocol === "https:" && permalink.href) : sentryIssue;
   const pull = ticket.pull;
-  const url = pull && `https://github.com/${pull.repo}/pull/${pull.number}`;
+  const url = pull?.url ? (URL.parse(pull.url)?.protocol === "https:" && pull.url)
+    : pull && `https://github.com/${pull.repo}/pull/${pull.number}`;
   const review = ticket.state === "pr_open" && lane(ticket) === "Needs you";
   return h.article.class("detail", ticket.verification?.status ?? ticket.state).key(ticket.key).children(
     ticket.state !== "stuck" && h.span.class("status").children(status(ticket)),
@@ -530,8 +532,8 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
       pull && url && external(h, url).class(review && "button primary").children(
         icon(h, "pull"), `${review ? "Review PR" : pull.previous ? "Last PR" : "PR"} #${pull.number}`, icon(h, "external"),
       ),
-      url && external(h, url + "/files").children(icon(h, "fix"), "Code and tests", icon(h, "external")),
-      external(h, issue).children(icon(h, "sentry"), "Issue", icon(h, "external")),
+      url && !pull?.url && external(h, url + "/files").children(icon(h, "fix"), "Code and tests", icon(h, "external")),
+      issue && external(h, issue).children(!ticket.key.includes(":") && icon(h, "sentry"), "Issue", icon(h, "external")),
       external(h, conversation).children(icon(h, "trace"), "Conversation", icon(h, "external")),
     ),
     activity(h, ticket, model.before > 0, history),

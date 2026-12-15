@@ -15,7 +15,7 @@ pnpm --dir tools/checker check examples/coding-factory/js-pi-durable
 The [checker](../../../docs/system/checker.md) supplies the local endpoints and runs [these scenarios](example.yaml). Add `--scenario ticket` for just the first. The Worker receives signed webhook requests in workerd. The agents run git, pi-env and Node tests in an isolated container against a [small copy](scenarios/fixture/src/books.ts) of the [fixture](https://github.com/getsentry/coding-factory-fixture/blob/49def366e2a2b4b746dcfe3f31b36429e7340134/src/books.ts). GitHub and the Sentry issue API are local. Sentry Local captures SDK envelopes in emulated mode. The checker's `live` command sends model requests and telemetry to the real services and keeps issue and repository writes local.
 
 - **`ticket`** (`pnpm scenario ticket`, 2 turns): Hand-off alert opens a ticket, fixes and opens a draft PR, merges, resolves, and handles a post-merge regression on a new attempt.
-- **`ticket-restart`** (`pnpm scenario ticket-restart`, 1 turn, `modes: [emulated]`): Kills workerd and stops the sandbox mid-`fixer`, restarts, and completes without repeating finished pushes, notes, or PRs.
+- **`ticket-restart`** (`pnpm scenario ticket-restart`, 1 turn, `modes: [emulated]`): Kills workerd and stops the sandbox mid-`fixer`, restarts, and completes without repeating finished pushes, notes, or PRs. The fixer reads a feature flag through pi and both fixes run the scan before push.
 - **`stuck`** (`pnpm scenario stuck`, 2 turns): Hits the per-attempt budget cap, saves state in `stuck` with a note and pushed branch, and resumes in the same conversation on reassignment.
 - **`decline`** (`pnpm scenario decline`, 1 turn): `triager` declines an unactionable issue and posts the reason without error status.
 - **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn): A sandbox command fails inside `fixer` and records the tool error telemetry.
@@ -104,6 +104,49 @@ The ticket key joins all attempts into one Sentry conversation. Each role submis
 The [Ticket object](src/runtime/ticket-object.ts) still wakes from its saved state. Each write appends an accepted delivery, dispatch or result to a [private journal](src/runtime/ticket-journal.ts) in the same transaction. Its first entry saves the previous record, including pending commands and reservations. The [replay function](src/machines/ticket-history.ts) reconstructs that record at the end of the journal without calling an agent, Sentry, GitHub or Capacity. Replay starts at the upgrade for existing tickets. It cannot recover activity already discarded by an older version. The journal can contain comments, hints and agent results and stays in the ticket’s storage.
 
 [Resume and Ignore](src/core/ticket-control.ts) share an Effect schema across the form and Worker. The signed-in operator must send the ticket key and its current revision. The ticket checks both before granting a new budget or abandoning work.
+
+### Extend a loop
+
+Use the [public API](src/factory.ts) from [the factory config](factory.config.ts). The three [examples](extensions/) are opt-in. The same TypeScript check runs locally and in CI. For example, add a read tool to the factory and a check and a notification to the existing `apps` loop.
+
+```ts
+import { on } from "./src/factory.ts";
+import { featureFlag } from "./extensions/feature-flag.ts";
+import { securityScan } from "./extensions/security-scan.ts";
+
+// At the top level of defineFactory
+tools: [featureFlag({ pagination: true })],
+
+// Inside loops.apps
+afterFix: [securityScan],
+reactions: [
+  on("pr_open", "announce", async ({ id, ticketKey, prNumber }) => {
+    console.log("Draft ready", { id, ticketKey, prNumber });
+  }),
+],
+```
+
+- [The scan](extensions/security-scan.ts) checks added lines for a private key header. `defineStep` runs inside the durable fixer command, before the commit becomes eligible for push. A rejection records the cost and stops the ticket. Resume gives the fixer another try with your hint. A thrown error retries the command. Use the supplied `commandId` to deduplicate external calls. The built-in runner reads up to 256 KiB of the proposed text diff. A larger patch fails the read. This example checks the final diff, so keep repository secret protection enabled too.
+- [The flag tool](extensions/feature-flag.ts) reads a snapshot shared by the configured roles across loops. `defineTool` takes a Zod object for the arguments. Use JSON-compatible inputs and return text safe for the model and its trace. Pi gives the fixer and reviewer only the tools selected for their roles. The triager must submit a decision in a single call.
+- `on` runs when a ticket enters the named state. The ticket saves the notification with the transition and continues without waiting for the receiver. Use `id` as the receiver's idempotency key and pass `signal` to fetch. Throw on a failed response. The Worker logs the id and attempt, then tries again up to twice. Replaying history sends nothing.
+
+### Connect another system
+
+Keep the stage's Sentry sign-in and GitHub setup. To **add** [the read-only Linear source](extensions/linear.ts), import `linear` from `./extensions/linear.ts`. Add `extensionSecrets: ["LINEAR_API_KEY", "LINEAR_SIGNING_SECRET"]` to the factory and another loop under `loops`.
+
+```ts
+catalog: {
+  source: linear("ENG", "<assignee UUID>"),
+  forge: github({ repos: ["owner/catalog"] }),
+  runner: cloudflareSandbox(),
+},
+```
+
+Supply the stage's own `FACTORY_EXT_LINEAR_API_KEY` and `FACTORY_EXT_LINEAR_SIGNING_SECRET` to Alchemy. Use a read-only [Linear API key](https://linear.app/developers/graphql) and a team [Issue webhook](https://linear.app/developers/webhooks) at `https://<stage>/api/webhooks/linear`. Assign an issue to that user. The example verifies the signed delivery, reads the current issue and tracks completion or cancellation. It never reassigns or comments on the issue. The ticket `linear:ENG-12` uses branch `factory/linear/ENG-12` in production. GitHub callbacks recover the original key.
+
+The [extension interfaces](src/core/extensions.ts) are plain TypeScript. A source or forge owns signature verification and decoding on its unique webhook route. The factory routes the result to the ticket and checks the project or repository and stage. `defineForge` supplies PR operations and links. Pair it with `defineRunner` for a checkout with the right credentials. A custom runner using the built-in Pi agents also supplies a pi-env connection. `defineAgentRuntime` supplies all three roles, including polling, cancellation and final cost collection. Reopen the same checkout by ticket key and the same agent operation by command id.
+
+Extensions are trusted Worker code. Keep secrets out of the config, tool results and failure reasons. Deploy only reviewed extensions. Stage setup, budgets, journal replay and the board stay with the factory.
 
 ## Gaps
 

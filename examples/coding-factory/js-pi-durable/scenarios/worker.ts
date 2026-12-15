@@ -1,7 +1,15 @@
 // Built only by the scenario command. These inspection routes are never deployed.
+import { securityScan } from "../extensions/security-scan.ts";
+import { featureFlag } from "../extensions/feature-flag.ts";
 import { factoryConfig } from "../src/runtime/stage.ts";
 import worker from "../src/worker.ts";
 import type { FactoryWorkerEnv } from "../src/runtime/worker-env.ts";
+
+declare const WITH_EXTENSIONS: boolean;
+if (WITH_EXTENSIONS) {
+  Object.assign(factoryConfig, { tools: [featureFlag({ pagination: true })] });
+  Object.assign(factoryConfig.loops.apps!, { afterFix: [securityScan] });
+}
 
 export * from "../src/worker.ts";
 export default {

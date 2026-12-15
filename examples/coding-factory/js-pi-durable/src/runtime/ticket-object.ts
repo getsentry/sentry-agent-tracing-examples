@@ -12,6 +12,7 @@ import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import { decide, type TicketInput } from "../machines/ticket-history.ts";
+import { dispatchReactions, enqueueReactions } from "./reactions.ts";
 import { appendDecision, RECORD_KEY, replayHistory } from "./ticket-journal.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
@@ -29,10 +30,10 @@ import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import { markTicket, recordDrop, recordTransition, type TicketAttributes } from "../sentry/telemetry.ts";
 import type { EvidenceBundle } from "../core/factory-types.ts";
-import { codeForgeOf } from "./forges.ts";
+import { codeForgeNamed } from "./forges.ts";
 import { executeCommand, type CommandContext, type TicketNotes } from "./commands.ts";
 import { ticketSourceOf } from "./sources.ts";
-import { configuredStage, factoryConfig, sentryApiOf, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
+import { configuredStage, extensionContext, factoryConfig, sentryApiOf, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 function stepFor(before: TicketRecord, input: Exclude<TicketInput, { kind: "dispatch" }>) {
@@ -115,7 +116,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     if (record.state.kind === "none") {
       await this.#saveMeta({
         projectSlug: webhook.projectSlug,
-        loop: loopOfProject(webhook.projectSlug),
+        loop: loopOfProject(webhook.projectSlug, source.name),
         ...("issueUrl" in webhook ? { issueUrl: webhook.issueUrl } : {}),
         ...("title" in webhook ? { title: webhook.title } : {}),
       });
@@ -131,7 +132,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   }
 
   /** A pull request or CI webhook for this ticket's branch. Returns once the event is saved. */
-  async receiveForge(webhook: VerifiedForgeWebhook): Promise<void> {
+  async receiveForge(webhook: VerifiedForgeWebhook, sender: string): Promise<void> {
+    const meta = await this.ctx.storage.get<TicketMeta>(META_KEY);
+    const forge = meta?.loop ? factoryConfig.loops[meta.loop]?.forge : undefined;
+    if (sender !== (forge?.kind === "custom" ? forge.name : "github")) return;
     const env = await configuredStage(this.env);
     const record = await this.#load();
     const key = this.#key();
@@ -404,6 +408,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
           verification = watchRelease(sha, Number.isFinite(mergedAt) ? mergedAt : entry.at);
           if (!step.record.pendingCommands.length) await txn.setAlarm(verification.nextCheck!);
         }
+        if (transition && saved.loop) {
+          await enqueueReactions(txn, saved.loop, stageOf(this.env), {
+            ticketKey: this.#key(), from: transition.from, to: transition.to, attempt: entry.attempt,
+            repo: step.record.state.targetRepo, prNumber: step.record.state.prNumber,
+          }, count, !step.record.pendingCommands.length);
+        }
         await txn.put(META_KEY, { ...saved, activity, activityCount: count, monitor, missing, verification });
       }
       return saved;
@@ -448,12 +458,14 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   async #scheduleAfterAlarm(agentRunning: boolean): Promise<void> {
     const record = await this.#load();
-    if (record.pendingCommands.length === 0) {
+    const idle = record.pendingCommands.length === 0;
+    if (idle) {
       await this.#observeRelease();
-      return;
+    } else {
+      const retryAt = nextRetryAt(record);
+      await this.ctx.storage.setAlarm(agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt);
     }
-    const retryAt = nextRetryAt(record);
-    await this.ctx.storage.setAlarm(agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt);
+    await dispatchReactions(this.ctx, this.env, idle);
   }
 
   async #commandContext(record: TicketRecord): Promise<CommandContext> {
@@ -461,13 +473,15 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
     const env = await configuredStage(this.env);
     const loop = meta.loop ? factoryConfig.loops[meta.loop] : undefined;
+    const context = { ...extensionContext(env), ticketKey: key };
+    const sandbox = loop?.runner.kind === "custom" ? loop.runner.open(context) : env.SANDBOX.getByName(key);
     return {
-      ticketKey: key,
-      stage: stageOf(this.env),
+      ...context,
+      afterFix: loop?.afterFix ?? [],
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(env, key),
       writesToSource: writesToSource(this.env),
-      forge: codeForgeOf(env),
+      forge: codeForgeNamed(env, loop?.forge.kind === "custom" ? loop.forge.name : "github")!,
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
       ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
@@ -475,12 +489,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       hasBranch: record.state.hasBranch,
       ...(record.state.lastCommitSha ? { lastCommitSha: record.state.lastCommitSha } : {}),
       notes: this.#notes(),
-      agents: {
+      agents: loop?.runtime?.open({ ...context, runner: sandbox, tools: factoryConfig.tools ?? [] }) ?? {
         triager: this.env.TRIAGER.getByName(key),
         fixer: this.env.FIXER.getByName(key),
         reviewer: this.env.REVIEWER.getByName(key),
       },
-      sandbox: this.env.SANDBOX.getByName(key),
+      sandbox,
     };
   }
 

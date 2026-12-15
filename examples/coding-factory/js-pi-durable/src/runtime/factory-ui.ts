@@ -19,6 +19,7 @@ function row(view: TicketView): TicketRow {
   const pull = view.targetRepo && view.prNumber
     ? { repo: view.targetRepo, number: view.prNumber }
     : closed && repo && Number(number) ? { repo, number: Number(number), previous: true } : undefined;
+  const forge = view.meta.loop ? factoryConfig.loops[view.meta.loop]?.forge : undefined;
   const remaining = (view.meta.activityCount ?? 0) - (view.meta.activity?.length ?? 0);
   return {
     key: view.ticketKey,
@@ -40,7 +41,7 @@ function row(view: TicketView): TicketRow {
     goal: view.goal,
     step: view.step,
     reason: view.stuckReason,
-    pull,
+    pull: pull && forge?.kind === "custom" ? { ...pull, url: forge.pullUrl(pull.repo, pull.number) } : pull,
   };
 }
 

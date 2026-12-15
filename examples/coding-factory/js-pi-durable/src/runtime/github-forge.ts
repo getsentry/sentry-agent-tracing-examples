@@ -75,10 +75,8 @@ export class GitHubForge implements CodeForge {
       recordDrop(`github ${event}`, "not_this_stage");
       return new Response(null, { status: 204 });
     }
-    // Sentry's keys are safe in a branch name as they are. A source whose keys have a colon
-    // (`linear:ENG-12`) needs a saved branch-to-ticket index first.
     const ticket = env.TICKET.getByName(asTicketKey(branch.branchKey));
-    await ticket.receiveForge(await this.#withCiOutput(webhook));
+    await ticket.receiveForge(await this.#withCiOutput(webhook), this.name);
     return new Response(null, { status: 204 });
   }
 

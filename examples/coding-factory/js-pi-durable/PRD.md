@@ -46,7 +46,7 @@ It exists for four reasons:
 
 | Word | Meaning |
 | --- | --- |
-| **ticket** | One Sentry issue the factory works on. It lives as long as the issue does. |
+| **ticket** | One issue the factory works on. It lives as long as the issue does. |
 | **ticket key** | The ticket's id: the issue short ID, such as `SKILL-STUDIO-API-2`. Other sources prefix theirs, such as `linear:ENG-12`. |
 | **attempt** | One go at a ticket. A regression or a reassignment after the ticket ended starts a new attempt; a retry does not. |
 | **monitor** | Sentry's rule for when something becomes an issue: a threshold on errors, spans, logs, releases or application metrics, or a cron or uptime check. |
@@ -538,7 +538,11 @@ CLI outside the sandbox. Loading the guide into autonomous runs is future work.
 | `defineRunner` | Where code runs | E2B, Daytona |
 | `defineAgentRuntime` | What runs agents | a future open Standard Agents runtime |
 
-Each is one interface of 3 to 4 `async` functions. A source turns its webhooks
+The [public API](src/factory.ts) accepts plain async functions. The
+[examples and setup](README.md#extend-a-loop) cover a check on the submitted
+fix, read tools for the fixer and reviewer, transition notifications and a
+read-only Linear source. The built-in setup still uses Sentry and GitHub.
+A source turns its webhooks
 into the ticket events in 6.1 and can read an item's current state for
 `reconcile`.
 
@@ -1159,9 +1163,8 @@ What 3a decided and found:
 - **Sentry is one ticket source.** The Worker routes `/api/webhooks/<source>` to
   that source's `TicketSource` (`src/seams/ticket-source.ts`), and tickets
   claim, note and read their issue through the source named by their key, so
-  intake, tickets and commands don't depend on Sentry. A Linear or GitHub
-  Issues source adds one class and one line in `src/runtime/sources.ts`; the
-  config's `source:` is still typed as `sentry()` until `defineSource` (step 6).
+  the same ticket can follow the whole loop from another source. Step 6 adds
+  [a Linear example](extensions/linear.ts) using `defineSource`.
 - **Preview stages don't write to Sentry issues.** Only `prod` claims issues
   and posts notes; a preview stage logs what it would have done.
 - **Checked live on `pr-44`:** assigning `CODING-FACTORY-FIXTURE-PROD-2` to

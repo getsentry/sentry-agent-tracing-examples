@@ -1,3 +1,4 @@
+import type { defineAgentRuntime, defineForge, defineRunner, defineSource, Reaction, Step, Tool } from "./extensions.ts";
 import {
   MICROS_PER_USD,
   asUsdMicros,
@@ -55,9 +56,12 @@ export interface CloudflareSandboxConfig {
 
 /** Configuration for one autonomous loop (e.g. Loop 1 target apps or Loop 2 factory). */
 export interface LoopConfig {
-  readonly source: SentrySourceConfig;
-  readonly forge: GitHubForgeConfig;
-  readonly runner: CloudflareSandboxConfig;
+  readonly source: SentrySourceConfig | ReturnType<typeof defineSource>;
+  readonly forge: GitHubForgeConfig | ReturnType<typeof defineForge>;
+  readonly runner: CloudflareSandboxConfig | ReturnType<typeof defineRunner>;
+  readonly runtime?: ReturnType<typeof defineAgentRuntime>;
+  readonly afterFix?: readonly Step[];
+  readonly reactions?: readonly Reaction[];
 }
 
 /** A loop's Sentry source: the projects to watch and the monitors whose issues to take. */
@@ -92,6 +96,8 @@ export interface FactoryConfig {
   /** The Sentry organization every loop's projects live in, and where the factory reports. */
   readonly sentryOrg: string;
   readonly provider: ModelProviderConfig;
+  readonly extensionSecrets?: readonly string[];
+  readonly tools?: readonly Tool[];
   readonly agents?: Partial<Record<AgentRole, AgentOverrideConfig>>;
   readonly loops: Readonly<Record<string, LoopConfig>>;
   readonly rules: FactoryRulesConfig;
@@ -157,6 +163,32 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
   }
   if (Object.keys(config.loops).length === 0) {
     throw new Error("Invalid factory config: at least one loop must be configured");
+  }
+  const routes = new Set(["sentry", "github"]);
+  const names = (items: readonly { name: string }[], used = new Set<string>()) => {
+    for (const { name } of items) {
+      if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || used.has(name)) {
+        throw new Error(`Invalid or duplicate factory extension name: ${name}`);
+      }
+      used.add(name);
+    }
+  };
+  names(config.tools ?? [], new Set(["read", "bash", "edit", "write", "grep", "find", "ls",
+    "submit_fix", "submit_review", "submit_triage"]));
+  for (const name of config.extensionSecrets ?? []) {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid extension secret name: ${name}`);
+  }
+  for (const loop of Object.values(config.loops)) {
+    names(loop.afterFix ?? []);
+    names(loop.reactions ?? []);
+    for (const adapter of [loop.source, loop.forge]) {
+      if (adapter.kind !== "custom") continue;
+      names([adapter], routes);
+      if (adapter.name.includes("_")) throw new Error(`Invalid webhook route: ${adapter.name}`);
+    }
+    if (loop.forge.kind === "custom" && loop.runner.kind !== "custom") {
+      throw new Error("A custom forge needs a runner that can check out its repositories.");
+    }
   }
   return config;
 }

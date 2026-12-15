@@ -130,8 +130,9 @@ function toTicketWebhook(webhook: IssueIdWebhook, issue: IssueRef): SourceWebhoo
     return { kind: "issue_comment", ...common, commentBody: webhook.commentBody, isBotAuthor: webhook.isBotAuthor };
   }
   const loop = loopOfProject(webhook.projectSlug);
+  const source = loop ? factoryConfig.loops[loop]?.source : undefined;
   const configured = webhook.kind === "metric_alert"
-    ? loop && factoryConfig.loops[loop]?.source.takeIssuesFrom.includes(webhook.ruleName)
+    ? source?.kind === "sentry" && source.takeIssuesFrom.includes(webhook.ruleName)
     : webhook.ruleName.startsWith(HANDOFF_ALERT_PREFIX);
   return {
     kind: "handed_off",

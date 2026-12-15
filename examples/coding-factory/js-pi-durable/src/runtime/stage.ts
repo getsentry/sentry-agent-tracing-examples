@@ -1,3 +1,4 @@
+import type { ExtensionContext } from "../core/extensions.ts";
 import config from "../../factory.config.ts";
 import { GitHubApi } from "../adapters/github-api.ts";
 import { SentryApi } from "../adapters/sentry-api.ts";
@@ -47,9 +48,24 @@ export function watchedProjectsOf(env: FactoryWorkerEnv): WatchedProjects {
   return { slugById, slugs: new Set(Object.values(slugById)) };
 }
 
-/** The loop a project belongs to, from factory.config.ts. */
-export function loopOfProject(projectSlug: string): string | undefined {
-  return Object.entries(config.loops).find(([, loop]) => loop.source.projects.includes(projectSlug))?.[0];
+export function extensionContext(env: FactoryWorkerEnv): ExtensionContext {
+  return {
+    stage: stageOf(env),
+    secret(name) {
+      const value = Reflect.get(env, `FACTORY_EXT_${name}`);
+      if (!config.extensionSecrets?.includes(name) || !value || typeof value !== "string") {
+        throw new Error(`Missing factory extension secret: ${name}`);
+      }
+      return value;
+    },
+  };
+}
+
+/** Project names are scoped to their source. */
+export function loopOfProject(projectSlug: string, source = "sentry"): string | undefined {
+  return Object.entries(config.loops).find(([, loop]) =>
+    (loop.source.kind === "custom" ? loop.source.name : loop.source.kind) === source &&
+    loop.source.projects.includes(projectSlug))?.[0];
 }
 
 export function capacityLimits(): CapacityLimitsConfig {
@@ -75,9 +91,9 @@ export function gitHubApiOf(env: FactoryWorkerEnv): GitHubApi {
   });
 }
 
-/** Every repository any loop may change, from factory.config.ts. */
+/** Repositories served by the stage's GitHub App. */
 export function factoryRepos(): ReadonlySet<string> {
-  return new Set(Object.values(config.loops).flatMap((loop) => loop.forge.repos ?? []));
+  return new Set(Object.values(config.loops).flatMap((loop) => loop.forge.kind === "github" ? loop.forge.repos ?? [] : []));
 }
 
 /**
