@@ -1,3 +1,4 @@
+import { turnSignals } from "./signals.ts";
 import { contentDisabled } from "../evidence.ts";
 import { loadConventions } from "../conventions/load.ts";
 import type { ContractCheckDef } from "../contracts/schema.ts";
@@ -706,33 +707,6 @@ export function evaluateSharedChecks(
         break;
       }
 
-      case "errors-carry-conversation": {
-        if (capture.events.length === 0) {
-          results.push(makeResult(def, "skipped", "No error events captured."));
-          break;
-        }
-        const missing: string[] = [];
-        for (const event of capture.events) {
-          const turn = tree.turns.find((t) => event.trace_id && t.traceIds.has(event.trace_id));
-          const turnConv = turn
-            ? turn.spans
-                .filter(isAiSpan)
-                .map((s) => asNonEmptyString(s.data["gen_ai.conversation.id"]))
-                .find(Boolean)
-            : undefined;
-          const eventConv = asNonEmptyString(event.tags["gen_ai.conversation.id"]);
-          if (!eventConv || (turnConv && eventConv !== turnConv)) {
-            missing.push(event.event_id ?? "event");
-          }
-        }
-        results.push(
-          missing.length === 0
-            ? makeResult(def, "pass", `All ${capture.events.length} error event(s) carry gen_ai.conversation.id tag.`)
-            : makeResult(def, "fail", `${missing.length} error event(s) missing or mismatched gen_ai.conversation.id tag.`),
-        );
-        break;
-      }
-
       case "logs-delivered": {
         if (!isProviderErrorScenario(scenarioName) || capture.events.length === 0) {
           results.push(makeResult(def, "skipped", "Applies only to a provider-error scenario that captured an error."));
@@ -746,30 +720,27 @@ export function evaluateSharedChecks(
         break;
       }
 
+      case "errors-carry-conversation":
       case "logs-carry-conversation": {
-        if (capture.logs.length === 0) {
-          results.push(makeResult(def, "skipped", "No logs captured."));
+        const errors = def.id === "errors-carry-conversation";
+        const records = errors ? capture.events : capture.logs;
+        const label = errors ? "errors" : "logs";
+        if (!records.length) {
+          results.push(makeResult(def, "skipped", `No ${label} captured.`));
           break;
         }
-        const missing: string[] = [];
-        for (const log of capture.logs) {
-          const turn = tree.turns.find((t) => log.trace_id && t.traceIds.has(log.trace_id));
-          const turnConv = turn
-            ? turn.spans
-                .filter(isAiSpan)
-                .map((s) => asNonEmptyString(s.data["gen_ai.conversation.id"]))
-                .find(Boolean)
-            : undefined;
-          const logConv = asNonEmptyString(log.attributes["gen_ai.conversation.id"]);
-          if (!logConv || (turnConv && logConv !== turnConv)) {
-            missing.push(log.body ?? "log");
-          }
+        const signals = turnSignals(tree, records);
+        if (!signals.length) {
+          results.push(makeResult(def, "inconclusive", `All ${records.length} ${label} were outside turn traces.`));
+          break;
         }
-        results.push(
-          missing.length === 0
-            ? makeResult(def, "pass", `All ${capture.logs.length} log(s) carry gen_ai.conversation.id attribute.`)
-            : makeResult(def, "fail", `${missing.length} log(s) missing or mismatched gen_ai.conversation.id attribute: ${missing.join(", ")}`),
-        );
+        const matched = signals.filter(s => s.expected && s.sent === s.expected).length;
+        const outside = records.length - signals.length;
+        const missing = signals.some(s => !s.sent || (s.expected && s.sent !== s.expected));
+        const status = missing ? "fail" : matched === signals.length ? "pass" : "inconclusive";
+        results.push(makeResult(def, status,
+          `${matched}/${signals.length} ${label} on turn traces match the conversation ID.` +
+          (outside ? ` ${outside} outside turn traces.` : "")));
         break;
       }
 

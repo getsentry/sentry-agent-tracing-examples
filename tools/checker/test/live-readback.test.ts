@@ -13,6 +13,7 @@ interface Recording {
   capture: Parameters<typeof verifyLiveTracesInSentry>[1];
   responses: Array<{ dataset: string; query: string; data: Array<Record<string, unknown>> }>;
   conversation?: { turn: Omit<Turn, "kind">; url: string; spans: Record<string, string>[] };
+  logItem?: { url: string; itemId: string; attributes: Record<string, string>[] };
 }
 
 // Sentry's per-trace responses on Dec 15 for the Dec 10 chat/js-ai-sdk two-turns run.
@@ -31,6 +32,7 @@ async function replay(recording: Recording, { indexedAt, usage }: {
     if (recording.conversation?.url === url.pathname + url.search) {
       return Response.json({ spans: recording.conversation.spans });
     }
+    if (recording.logItem?.url === url.pathname + url.search) return Response.json(recording.logItem);
     const hit = recording.responses.find(
       (r) => r.dataset === url.searchParams.get("dataset") && r.query === url.searchParams.get("query"),
     );
@@ -58,6 +60,33 @@ async function replay(recording: Recording, { indexedAt, usage }: {
     else process.env.SENTRY_AUTH_TOKEN = savedToken;
   }
 }
+
+test("a traced error can be searchable by conversation while a log only shows the ID in its details", async () => {
+  // The Dec 15 Eve public-channel and tool-failure runs, reduced to one log and one error.
+  const recording = loadRecording("eve-signals");
+  const errors = "errors-carry-conversation";
+  const logs = "logs-carry-conversation";
+  const observed = await replay(recording);
+  assert.equal(observed.ok, true, observed.detail);
+  assert.equal(observed.signals?.get(errors)?.status, "pass");
+  assert.equal(observed.signals?.get(logs)?.status, "gap");
+  assert.match(observed.signals!.get(logs)!.detail, /1 with the ID only in log details/);
+
+  const traceRows = recording.responses.find(r => r.dataset === "logs" && r.data.length)!.data;
+  const hits = recording.responses.find(r => r.dataset === "logs" && !r.data.length)!.data;
+  hits.push(...traceRows.filter(row => row.id !== recording.logItem!.itemId));
+  assert.equal((await replay(recording)).signals?.get(logs)?.status, "gap");
+  hits.push(...traceRows.filter(row => row.id === recording.logItem!.itemId));
+  assert.equal((await replay(recording)).signals?.get(logs)?.status, "pass");
+
+  const errorHits = recording.responses.find(r => r.dataset === "errors" && r.query.includes("gen_ai.conversation.id"))!;
+  errorHits.data = [];
+  recording.capture.logs![0].timestamp = 1;
+  const missing = await replay(recording);
+  assert.equal(missing.ok, true);
+  assert.equal(missing.signals?.get(errors)?.status, "gap");
+  assert.equal(missing.signals?.get(logs)?.status, "inconclusive");
+});
 
 test("the Conversations API must return the planner's own question and final answer", async () => {
   // Reduced to the planner span from the Dec 15 Mastra delegation run.

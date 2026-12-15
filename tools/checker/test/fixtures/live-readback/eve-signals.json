@@ -1,0 +1,152 @@
+{
+  "projectId": "4511872415760384",
+  "capture": {
+    "spans": [
+      {
+        "trace_id": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+        "span_id": "bc40eca18f43ca7c",
+        "op": "gen_ai.invoke_agent",
+        "data": {
+          "gen_ai.conversation.id": "wrun_01M9W8HQQVPHBYVWWX3F44Z7NQ"
+        }
+      },
+      {
+        "trace_id": "ee8dce2be3814138a6f864603a78bf12",
+        "span_id": "9a556981ee3e759d",
+        "op": "gen_ai.invoke_agent",
+        "data": {
+          "gen_ai.conversation.id": "wrun_01M9W8AKJ6CQY6CCFX2W6Q66YT"
+        }
+      }
+    ],
+    "events": [
+      {
+        "trace_id": "ee8dce2be3814138a6f864603a78bf12",
+        "event_id": "87252ee1759243dc9cf3515e01e0cf76",
+        "tags": {
+          "gen_ai.conversation.id": "wrun_01M9W8AKJ6CQY6CCFX2W6Q66YT"
+        }
+      }
+    ],
+    "logs": [
+      {
+        "trace_id": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+        "timestamp": 1797318572.8227868,
+        "attributes": {
+          "gen_ai.conversation.id": "wrun_01M9W8HQQVPHBYVWWX3F44Z7NQ"
+        }
+      }
+    ]
+  },
+  "responses": [
+    {
+      "dataset": "spans",
+      "query": "trace:bd36c0cc43544ce9afa61ae4bd04b7e0 id:[bc40eca18f43ca7c]",
+      "data": [
+        {
+          "id": "bc40eca18f43ca7c",
+          "trace": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+          "gen_ai.conversation.id": "wrun_01M9W8HQQVPHBYVWWX3F44Z7NQ"
+        }
+      ]
+    },
+    {
+      "dataset": "spans",
+      "query": "trace:ee8dce2be3814138a6f864603a78bf12 id:[9a556981ee3e759d]",
+      "data": [
+        {
+          "id": "9a556981ee3e759d",
+          "trace": "ee8dce2be3814138a6f864603a78bf12",
+          "gen_ai.conversation.id": "wrun_01M9W8AKJ6CQY6CCFX2W6Q66YT"
+        }
+      ]
+    },
+    {
+      "dataset": "spans",
+      "query": "trace:bd36c0cc43544ce9afa61ae4bd04b7e0 has:gen_ai.conversation.id",
+      "data": [
+        {
+          "trace": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+          "gen_ai.conversation.id": "wrun_01M9W8HQQVPHBYVWWX3F44Z7NQ"
+        }
+      ]
+    },
+    {
+      "dataset": "spans",
+      "query": "trace:ee8dce2be3814138a6f864603a78bf12 has:gen_ai.conversation.id",
+      "data": [
+        {
+          "trace": "ee8dce2be3814138a6f864603a78bf12",
+          "gen_ai.conversation.id": "wrun_01M9W8AKJ6CQY6CCFX2W6Q66YT"
+        }
+      ]
+    },
+    {
+      "dataset": "errors",
+      "query": "id:[87252ee1759243dc9cf3515e01e0cf76]",
+      "data": [
+        {
+          "id": "87252ee1759243dc9cf3515e01e0cf76",
+          "trace": "ee8dce2be3814138a6f864603a78bf12"
+        }
+      ]
+    },
+    {
+      "dataset": "errors",
+      "query": "trace:ee8dce2be3814138a6f864603a78bf12",
+      "data": [
+        {
+          "id": "87252ee1759243dc9cf3515e01e0cf76",
+          "trace": "ee8dce2be3814138a6f864603a78bf12"
+        }
+      ]
+    },
+    {
+      "dataset": "errors",
+      "query": "trace:ee8dce2be3814138a6f864603a78bf12 gen_ai.conversation.id:\"wrun_01M9W8AKJ6CQY6CCFX2W6Q66YT\"",
+      "data": [
+        {
+          "trace": "ee8dce2be3814138a6f864603a78bf12",
+          "id": "87252ee1759243dc9cf3515e01e0cf76"
+        }
+      ]
+    },
+    {
+      "dataset": "logs",
+      "query": "trace:bd36c0cc43544ce9afa61ae4bd04b7e0",
+      "data": [
+        {
+          "id": "01a27888fb1678a28fc2fbd5dbf90fd7",
+          "trace": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+          "timestamp_precise": 1797318572822787000
+        },
+        {
+          "id": "01a27888fb1774b4b19903ade546d0d3",
+          "trace": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+          "timestamp_precise": 1797318572823016000
+        },
+        {
+          "id": "01a27888fb177fc682ab2796326510d4",
+          "trace": "bd36c0cc43544ce9afa61ae4bd04b7e0",
+          "timestamp_precise": 1797318572823050000
+        }
+      ]
+    },
+    {
+      "dataset": "logs",
+      "query": "trace:bd36c0cc43544ce9afa61ae4bd04b7e0 gen_ai.conversation.id:\"wrun_01M9W8HQQVPHBYVWWX3F44Z7NQ\"",
+      "data": []
+    }
+  ],
+  "logItem": {
+    "url": "/api/0/projects/sentry-developer-experience/4511872415760384/trace-items/01a27888fb1678a28fc2fbd5dbf90fd7/?trace_id=bd36c0cc43544ce9afa61ae4bd04b7e0&item_type=logs",
+    "itemId": "01a27888fb1678a28fc2fbd5dbf90fd7",
+    "attributes": [
+      {
+        "name": "gen_ai.conversation.id",
+        "type": "str",
+        "value": "wrun_01M9W8HQQVPHBYVWWX3F44Z7NQ"
+      }
+    ]
+  }
+}
