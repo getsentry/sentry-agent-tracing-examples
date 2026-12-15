@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import type { ExpectedTurn } from "../src/conversation.ts";
+import type { Turn } from "../src/evidence.ts";
 import { spanKey } from "../src/evaluator/tree.ts";
 import { verifyLiveTracesInSentry } from "../src/runner.ts";
 import { checkerFixturesDir } from "./fixture-loader.ts";
@@ -12,7 +12,7 @@ interface Recording {
   projectId: string;
   capture: Parameters<typeof verifyLiveTracesInSentry>[1];
   responses: Array<{ dataset: string; query: string; data: Array<Record<string, unknown>> }>;
-  conversation?: { turn: ExpectedTurn; url: string; spans: Record<string, string>[] };
+  conversation?: { turn: Omit<Turn, "kind">; url: string; spans: Record<string, string>[] };
 }
 
 // Sentry's per-trace responses on Dec 15 for the Dec 10 chat/js-ai-sdk two-turns run.
@@ -45,7 +45,7 @@ async function replay(recording: Recording, indexedAt?: number) {
     return await verifyLiveTracesInSentry(
       `https://public@o1.ingest.us.sentry.io/${recording.projectId}`,
       recording.capture,
-      indexedAt === undefined ? { attempts: 1, turn: recording.conversation?.turn } : {},
+      indexedAt === undefined ? { attempts: 1, turns: recording.conversation && [{ kind: "turn", ...recording.conversation.turn }] } : {},
     );
   } finally {
     globalThis.fetch = realFetch;

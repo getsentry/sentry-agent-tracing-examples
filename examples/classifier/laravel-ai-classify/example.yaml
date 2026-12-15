@@ -6,6 +6,7 @@ sentry-project: classifier-laravel-ai-classify
 agents: [BillingAgent, TechnicalAgent]
 entry: http
 baseline: [config/sentry.php, bootstrap/app.php]
+evidence: decision
 scenarios:
   route:
     run: php scenario.php route

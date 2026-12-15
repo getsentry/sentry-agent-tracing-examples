@@ -6,6 +6,7 @@ sentry-project: classifier-js-ai-sdk-decide
 agents: [billing-agent, technical-agent]
 entry: http
 baseline: [instrument.mjs]
+evidence: decision
 scenarios:
   route:
     run: pnpm scenario route

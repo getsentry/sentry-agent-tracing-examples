@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -44,11 +44,10 @@ try {
   });
   const { reply } = await response.json();
   if (response.status !== 200 || typeof reply !== "string" || !reply.trim()) throw new Error("Expected HTTP 200 and a reply.");
-  if (process.env.CHECKER_TURN_FILE) {
+  if (process.env.CHECKER_EVIDENCE_FILE) {
     const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-    writeFileSync(process.env.CHECKER_TURN_FILE, JSON.stringify({
-      id: eventId, prompt: hash(message), reply: hash(reply),
-    }));
+    const turn = { kind: "turn", prompt: hash(message), reply: hash(reply), id: eventId };
+    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify(turn)}\n`);
   } else {
     console.log(`${eventId}: ${response.status} ${reply}`);
   }

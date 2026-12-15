@@ -6,6 +6,7 @@ sentry-project: rag-php-neuron
 agents: [bike-support]
 entry: cli
 baseline: [instrument.php]
+evidence: turn
 scenarios:
   answer: { run: php scenario.php answer, turns: 1 }
   tool-failure: { run: php scenario.php tool-failure, turns: 1 }

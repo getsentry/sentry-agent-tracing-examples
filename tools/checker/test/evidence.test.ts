@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { readEvidence, type Observation } from "../src/evidence.ts";
+import { evaluateScenario } from "../src/evaluator/index.ts";
+import { attachOutcomes, storedSpan } from "../src/evaluator/outcomes.ts";
+import { isAgentSpan, spanKey } from "../src/evaluator/tree.ts";
+import { loadJsFlueRunCapture, loadJsSpanV2Fixture } from "./fixture-loader.ts";
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+const confirmed = { didHappen: true, blocked: false, exitCode: 0, strictModeMisses: 0, costUsd: 0 };
+
+test("chat evidence binds the app's answer to the right thread and turn without saving either message", t => {
+  const { manifest, capture, calls } = loadJsSpanV2Fixture("two-turns");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-evidence-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, "actions");
+  const records = [
+    ["chat-a-mxdg780e", "Find me a hoodie", "Here is the Acme Hoodie from our storefront catalog."],
+    ["chat-a-mxdg780e", "Tell me more about the acme-hoodie", "The Acme Hoodie is a heavyweight fleece hoodie priced at $50.00."],
+    ["chat-b-mxdg780e", "Show me my recent orders", "You have three recent orders, including orders 1042, 1036, and 1029."],
+  ].map(([id, prompt, reply]) => ({ kind: "turn", id, prompt: hash(prompt), reply: hash(reply) }));
+  const run = () => evaluateScenario({
+    cell: "chat/js-ai-sdk", manifest, capture, scenarioName: "two-turns", mode: "emulated", recordedCalls: calls,
+    evidence: readEvidence(file, manifest, manifest.scenarios["two-turns"]),
+  }, { ...confirmed, recordedModelCalls: calls.length });
+  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  const write = (rows: unknown[]) => fs.writeFileSync(file, rows.map(row => JSON.stringify(row)).join("\n"));
+  write(records.slice(1));
+  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  write(records);
+  const ok = run();
+  assert.equal(ok.passed, true);
+  assert.doesNotMatch(JSON.stringify(ok), /hoodie/i);
+  assert.ok(!JSON.stringify(ok).includes(records[0].reply));
+  write([records[1], records[0], records[2]]);
+  assert.ok(run().unexpectedFailures.includes("conversation-text"));
+  write([records[0], records[1], { ...records[2], id: records[0].id }]);
+  assert.ok(run().unexpectedFailures.includes("conversation-text"));
+  write([{ kind: "private", prompt: records[0].prompt }]);
+  assert.ok(readEvidence(file, manifest, manifest.scenarios["zdr-tenant"]).problem);
+});
+
+test("a missing reviewer name is a known gap, a missing reviewer run is a regression", () => {
+  const { manifest, capture } = loadJsFlueRunCapture();
+  const records: Observation[] = [1, 2].map(() => ({ kind: "task", agents: manifest.agents }));
+  const run = () => evaluateScenario({
+    cell: "background/js-flue", manifest, capture, scenarioName: "run", mode: "emulated",
+    recordedCalls: [], evidence: { records },
+  }, { ...confirmed, recordedModelCalls: capture.spans.filter(s => s.op === "gen_ai.chat").length });
+  const result = run();
+  const stored = new Map(capture.spans.map(s => [
+    spanKey(s.trace_id, s.span_id),
+    storedSpan({ ...s.data, trace: s.trace_id, id: s.span_id, "span.op": s.op }, s),
+  ]));
+  attachOutcomes(result, manifest, capture.spans, [], stored, records);
+  const names = result.checks.find(c => c.id === "agents-named");
+  assert.equal(names?.status, "fail");
+  assert.equal(names?.expectedFailure, true);
+  assert.equal(names?.hosted?.status, "gap");
+  assert.equal(result.checks.find(c => c.id === "task-runs")?.status, "pass");
+  const agent = capture.spans.find(isAgentSpan)!;
+  capture.spans = capture.spans.filter(s => s.span_id !== agent.span_id);
+  assert.ok(run().unexpectedFailures.includes("task-runs"));
+});

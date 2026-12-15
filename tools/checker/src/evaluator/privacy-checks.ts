@@ -691,7 +691,7 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
         (spec.pattern === "drop-opted-out" && spec.on === ctx.scenarioName));
 
     if (shouldCheckSeeded && spec.seeded) {
-      if (spec.pattern === "pii-redaction" && ctx.scenarioName === "scrub-probe") {
+      if (spec.pattern === "pii-redaction" && ctx.scenarioName === spec.on) {
         const strippedRawTexts = ctx.capture.rawTexts.map(stripExemptAiContentFromRawPayload);
         const leakedOutsideRaw = spec.seeded.filter((val) => rawContainsSeededValue(strippedRawTexts, val));
         const leakedOutsideNormalized = spec.seeded.filter((val) => nonExemptFieldsContainSeeded(ctx, val));
@@ -736,7 +736,7 @@ export function evaluatePrivacyChecks(ctx: EvaluationContext): CheckResult[] {
       }
     }
 
-    if (spec.pattern === "pii-redaction" && ctx.scenarioName === "scrub-probe") {
+    if (spec.pattern === "pii-redaction" && ctx.scenarioName === spec.on) {
       if (ctx.mode !== "live") {
         results.push(
           makePrivacyResult(

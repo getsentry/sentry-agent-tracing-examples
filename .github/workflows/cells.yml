@@ -306,7 +306,8 @@ jobs:
             );
           }
           const rows = summary.scenarios.flatMap(s => s.checks
-            .filter(c => c.id === "conversations-frontend" || (c.status !== "skipped" && (c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length)))
+            .filter(c => c.id === "conversations-frontend" || (c.status !== "skipped" &&
+              (c.observation || c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length)))
             .map(c => {
               const code = [...(c.workarounds ?? []).map(id => "Workaround " + id), ...(c.app ?? []).map(id => "App choice " + id)];
               const hosted = c.id === "conversations-frontend" && c.expectedFailure

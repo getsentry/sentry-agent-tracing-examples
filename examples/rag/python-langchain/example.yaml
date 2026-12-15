@@ -6,6 +6,7 @@ sentry-project: rag-python-langchain
 agents: [bike-support]
 entry: cli
 baseline: [instrument.py]
+evidence: turn
 scenarios:
   answer: { run: uv run --no-sync python scenario.py answer, turns: 1 }
   tool-failure: { run: uv run --no-sync python scenario.py tool-failure, turns: 1 }
@@ -20,5 +21,5 @@ privacy:
     on: public-article
     seeded: ["RG-9173"]
 expected-failures:
-  - { check: agent-name-on-children, ledger: embedding-agent-name, missing: gen_ai.agent.name }
+  - { check: agent-name-on-children, hosted: required, ledger: embedding-agent-name, missing: gen_ai.agent.name }
   - { check: failed-tool-is-error, ledger: no-tool-error-type, missing: error.type }

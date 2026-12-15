@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +69,9 @@ try {
       throw new Error("Expected a reply from both desks and a summary", { cause: result.steps[0].content.find(part => part.type === "tool-error")?.error });
     }
     console.log(replies, result.text);
+    if (process.env.CHECKER_EVIDENCE_FILE) {
+      appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: ["event-planner"], id: conversation })}\n`);
+    }
   });
 } finally {
   await backend.close();

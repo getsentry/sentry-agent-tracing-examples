@@ -1,5 +1,6 @@
 """Starts the app, plays one scenario through POST /emails, and stops the app."""
 
+import json
 import os
 import socket
 import subprocess
@@ -57,6 +58,10 @@ def main() -> None:
                 sys.exit(f"Expected HTTP {status}.")
             if status == 200 and response.json()["department"] != department:
                 sys.exit(f"Expected department {department}.")
+            if evidence := os.environ.get("CHECKER_EVIDENCE_FILE"):
+                record = {"kind": "decision", "choice": response.json()["department"], "id": ticket_id} if status == 200 else {"kind": "error"}
+                with open(evidence, "a", encoding="utf-8") as file:
+                    file.write(json.dumps(record) + "\n")
     finally:
         server.terminate()
         server.wait(timeout=15)

@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import * as Sentry from "@sentry/node"; // sentry-manual: cli-trace, conversation-id, task-context
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
@@ -49,6 +50,10 @@ try {
       }
     }),
   );
+
+  if (process.env.CHECKER_EVIDENCE_FILE) {
+    appendFileSync(process.env.CHECKER_EVIDENCE_FILE, `${JSON.stringify({ kind: "task", agents: [role], id: labels.conversation })}\n`);
+  }
 } finally {
   await backend.close();
   await Sentry.close(5000); // sentry-manual: cli-trace

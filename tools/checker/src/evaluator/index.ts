@@ -1,3 +1,4 @@
+import { checkObservations } from "./observations.ts";
 import { loadContracts } from "../contracts/schema.ts";
 import { evaluatePrivacyChecks, isOptedOutDropScenario } from "./privacy-checks.ts";
 import { evaluateRequestRules } from "./request-rules.ts";
@@ -68,6 +69,8 @@ export function evaluateScenario(
     const requestRuleResults = evaluateRequestRules(ctx.recordedCalls, ctx.manifest.upstreams);
     checks = [...sharedResults, ...rowResults, ...privacyResults, ...requestRuleResults];
   }
+
+  if (ctx.evidence) checkObservations(fullCtx, ctx.evidence, checks);
 
   const unexpectedFailures: string[] = [];
   const unexpectedPasses: string[] = [];

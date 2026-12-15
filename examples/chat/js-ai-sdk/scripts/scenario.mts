@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -78,8 +79,8 @@ async function stopServer(child: ChildProcess): Promise<void> {
   });
 }
 
-function extractAssistantText(sseBody: string): string {
-  const chunks: string[] = [];
+function extractStepTexts(sseBody: string): string[] {
+  const steps: string[] = [];
   for (const rawLine of sseBody.split("\n")) {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) continue;
@@ -87,15 +88,31 @@ function extractAssistantText(sseBody: string): string {
     if (!data || data === "[DONE]") continue;
     try {
       const parsed = JSON.parse(data) as Record<string, unknown>;
+      if (parsed.type === "start-step") steps.push("");
       if (parsed.type === "text-delta") {
-        if (typeof parsed.delta === "string") chunks.push(parsed.delta);
-        else if (typeof parsed.textDelta === "string") chunks.push(parsed.textDelta);
+        const delta = typeof parsed.delta === "string" ? parsed.delta : parsed.textDelta;
+        if (typeof delta !== "string") continue;
+        if (steps.length === 0) steps.push("");
+        steps[steps.length - 1] += delta;
       }
     } catch {
       // ignore non-json SSE lines
     }
   }
-  return chunks.join("").trim();
+  return steps;
+}
+
+function writeEvidence(record: Record<string, string>): void {
+  const file = process.env.CHECKER_EVIDENCE_FILE;
+  if (file) fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
+}
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function writeTurn(chatId: string, message: UIMessagePayload, res: { lastStepText: string }): void {
+  writeEvidence({ kind: "turn", prompt: sha256(message.parts[0]!.text), reply: sha256(res.lastStepText), id: chatId });
 }
 
 async function postChat(
@@ -105,7 +122,7 @@ async function postChat(
     messages: UIMessagePayload[];
     tenantId?: string;
   },
-): Promise<{ status: number; rawSse: string; text: string }> {
+): Promise<{ status: number; rawSse: string; text: string; lastStepText: string }> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
   };
@@ -124,10 +141,12 @@ async function postChat(
   if (!res.ok) {
     throw new Error(`POST /api/chat failed with HTTP ${res.status}: ${rawSse}`);
   }
+  const steps = extractStepTexts(rawSse);
   return {
     status: res.status,
     rawSse,
-    text: extractAssistantText(rawSse),
+    text: steps.join("").trim(),
+    lastStepText: steps.findLast(Boolean) ?? "",
   };
 }
 
@@ -147,23 +166,22 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
       const chatB = `chat-b-${suffix}`;
       const m1 = userMsg("m1", "Find me a hoodie");
       const r1 = await postChat(baseUrl, { chatId: chatA, messages: [m1] });
+      writeTurn(chatA, m1, r1);
       const m2 = userMsg("m2", "Tell me more about the acme-hoodie");
-      await postChat(baseUrl, {
+      const r2 = await postChat(baseUrl, {
         chatId: chatA,
         messages: [m1, assistantMsg("a1", r1.text || "Here is the Acme Hoodie."), m2],
       });
-      await postChat(baseUrl, {
-        chatId: chatB,
-        messages: [userMsg("m3", "Show me my recent orders")],
-      });
+      writeTurn(chatA, m2, r2);
+      const m3 = userMsg("m3", "Show me my recent orders");
+      writeTurn(chatB, m3, await postChat(baseUrl, { chatId: chatB, messages: [m3] }));
       return;
     }
 
     case "tool-failure": {
-      await postChat(baseUrl, {
-        chatId: `chat-tool-fail-${suffix}`,
-        messages: [userMsg("m1", "Please refund order 1029 in full. I confirm it is the right order, so go ahead without asking me again.")],
-      });
+      const chatId = `chat-tool-fail-${suffix}`;
+      const m1 = userMsg("m1", "Please refund order 1029 in full. I confirm it is the right order, so go ahead without asking me again.");
+      writeTurn(chatId, m1, await postChat(baseUrl, { chatId, messages: [m1] }));
       return;
     }
 
@@ -179,6 +197,7 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
       if (!res.rawSse.includes("error")) {
         throw new Error(`Expected provider error in UI stream, got: ${res.rawSse}`);
       }
+      writeEvidence({ kind: "error" });
       return;
     }
 
@@ -188,15 +207,14 @@ async function runScenario(scenarioName: string, baseUrl: string): Promise<void>
         tenantId: "acme-enterprise-zdr",
         messages: [userMsg("m1", "My email is jane.doe@example.com - find me a hoodie")],
       });
+      writeEvidence({ kind: "private" });
       return;
     }
 
     case "regular-tenant": {
-      await postChat(baseUrl, {
-        chatId: `chat-reg-${suffix}`,
-        tenantId: "acme-retail",
-        messages: [userMsg("m1", "Find me a hoodie")],
-      });
+      const chatId = `chat-reg-${suffix}`;
+      const m1 = userMsg("m1", "Find me a hoodie");
+      writeTurn(chatId, m1, await postChat(baseUrl, { chatId, tenantId: "acme-retail", messages: [m1] }));
       return;
     }
 

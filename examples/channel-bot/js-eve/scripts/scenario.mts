@@ -311,6 +311,17 @@ async function deliverEvent(
   if (!res.ok) throw new Error(`eve refused the relayed event: HTTP ${res.status} ${await res.text()}`);
 }
 
+const evidenceFile = process.env.CHECKER_EVIDENCE_FILE;
+const sha256 = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
+
+function recordTurn(publicChannel: boolean, prompt: string, reply: string, thread: string): void {
+  if (!evidenceFile) return;
+  const record = publicChannel
+    ? { kind: "turn", prompt: sha256(prompt), block: "content", reply: sha256(reply), group: thread }
+    : { kind: "private" };
+  fs.appendFileSync(evidenceFile, `${JSON.stringify(record)}\n`);
+}
+
 /** Posts as the person, then waits for Mealbot's reply in the same thread. */
 async function say(
   bot: Mealbot,
@@ -344,7 +355,11 @@ async function say(
       ts: root,
     });
     const answer = replies.messages.find((m) => Number(m.ts) > Number(posted.ts) && isTurnReply(m, ws));
-    if (answer) return { ts: posted.ts, threadTs: root, reply: answer.text ?? "" };
+    if (answer) {
+      const reply = answer.text ?? "";
+      recordTurn(channel === ws.publicChannel, text, reply, `${channel}:${root}`);
+      return { ts: posted.ts, threadTs: root, reply };
+    }
     await sleep(500);
   }
   throw new Error(`No bot reply to "${text}" within 240s\n${bot.log}`);

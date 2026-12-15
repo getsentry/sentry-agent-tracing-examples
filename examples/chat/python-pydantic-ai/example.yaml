@@ -6,10 +6,12 @@ sentry-project: chat-python-pydantic-ai
 agents: [support-assistant]
 entry: http
 baseline: [instrument.py]
+evidence: turn
 scenarios:
   two-turns:
     run: uv run --no-sync python scenario.py two-turns
     turns: 3
+    conversations: [a, a, b]
   tool-failure:
     run: uv run --no-sync python scenario.py tool-failure
     turns: 1
@@ -25,6 +27,7 @@ upstreams:
     url: https://openrouter.ai/api/v1
 expected-failures:
   - check: transcript-has-user-message
+    hosted: required
     ledger: no-input-messages
   - check: failed-tool-is-error
     ledger: no-tool-error-type

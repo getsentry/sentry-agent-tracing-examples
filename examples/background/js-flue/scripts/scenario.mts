@@ -224,6 +224,13 @@ interface CapturedSpan {
 }
 
 const captureFile = process.env.CHECKER_CAPTURE_FILE;
+const evidenceFile = process.env.CHECKER_EVIDENCE_FILE;
+
+function recordJob(): void {
+  if (!evidenceFile) return;
+  const agents = ["review-lead", "correctness-reviewer", "style-reviewer"];
+  fs.appendFileSync(evidenceFile, `${JSON.stringify({ kind: "task", agents })}\n`);
+}
 
 function capturedSpans(): CapturedSpan[] {
   const text = captureFile && fs.existsSync(captureFile) ? fs.readFileSync(captureFile, "utf8") : "";
@@ -334,10 +341,12 @@ async function runScenario(name: string, created: Created): Promise<void> {
       // The pull request is opened, then its author pushes a fix: one run each.
       const first = await review(pull.number, reviewerToken);
       await expectReviewPosted(pull.number, first, FIRST_PUSH_LINE, 0);
+      recordJob();
       await commitFixtures("second-push", pull.branch, "Check response.ok and retry every attempt");
       const second = await review(pull.number, reviewerToken);
       if (patchesRead(second).some((p) => p.includes(FIRST_PUSH_LINE))) throw new Error("The second run still read the first push");
       await expectReviewPosted(pull.number, second, FIX_LINE, 1);
+      recordJob();
       return;
     }
     case "tool-failure": {
@@ -354,6 +363,7 @@ async function runScenario(name: string, created: Created): Promise<void> {
           throw new Error("no post_review tool span has error status");
         }
       });
+      recordJob();
       return;
     }
     default:

@@ -6,6 +6,7 @@ sentry-project: classifier-python-typesafe
 agents: [billing-agent, technical-agent]
 entry: http
 baseline: [instrument.py]
+evidence: decision
 scenarios:
   route:
     run: uv run --no-sync python scenario.py route
@@ -35,4 +36,5 @@ privacy:
     seeded: ["jane.doe@example.com", "4242 4242 4242 4242", "415-555-0132", "+44\u00a020\u00a07946\u00a00958"]
 expected-failures:
   - check: transcript-has-user-message
+    hosted: required
     ledger: no-input-messages

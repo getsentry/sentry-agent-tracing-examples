@@ -6,6 +6,7 @@ sentry-project: background-php-openai
 agents: [parcel-auditor]
 entry: cli
 baseline: [instrument.php]
+evidence: task
 scenarios:
   run:
     run: php scenario.php run

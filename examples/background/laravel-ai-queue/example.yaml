@@ -6,6 +6,7 @@ sentry-project: background-laravel-ai-queue
 agents: [StockBriefing]
 entry: queue
 baseline: [config/sentry.php, bootstrap/app.php]
+evidence: task
 scenarios:
   run:
     run: php scenario.php run

@@ -1,6 +1,8 @@
 """Look up an order with an OpenAI Agents client over Streamable HTTP."""
 
 import asyncio
+import hashlib
+import json
 import os
 import sys
 from uuid import uuid4
@@ -27,7 +29,7 @@ run_config = RunConfig(
 )
 
 
-async def track(scenario: str, url: str) -> None:
+async def track(scenario: str, url: str, conversation_id: str) -> None:
     missing = scenario == "tool-failure"
     lookup_key = "demo-missing-4P2" if missing else "demo-known-7R4"
     calls = []
@@ -60,21 +62,28 @@ async def track(scenario: str, url: str) -> None:
         ),
         tools=[getOrder, trackPackage],
     )
-    result = await Runner.run(tracker, "Where is my package?", run_config=run_config, max_turns=3)
+    prompt = "Where is my package?"
+    result = await Runner.run(tracker, prompt, run_config=run_config, max_turns=3)
     expected = [("getOrder", True)] if missing else [("getOrder", False), ("trackPackage", False)]
     if calls != expected or not result.final_output.strip():
         raise RuntimeError(f"Expected {expected} and an answer, got {calls}")
     if not missing and "toronto" not in result.final_output.lower():
         raise RuntimeError("Answer did not include the package location")
     print(result.final_output)
+    if evidence := os.environ.get("CHECKER_EVIDENCE_FILE"):
+        prompt_hash, reply_hash = (hashlib.sha256(text.encode()).hexdigest() for text in (prompt, result.final_output))
+        turn = {"kind": "turn", "prompt": prompt_hash, "reply": reply_hash, "id": conversation_id}
+        with open(evidence, "a", encoding="utf-8") as file:
+            file.write(json.dumps(turn) + "\n")
 
 
 def main(scenario: str, url: str) -> None:
     configure(url)  # sentry-manual: cli-trace, private-lookup
-    sentry_sdk.ai.set_conversation_id(str(uuid4()))  # sentry-manual: conversation-id
+    conversation_id = str(uuid4())
+    sentry_sdk.ai.set_conversation_id(conversation_id)  # sentry-manual: conversation-id
     try:
         with sentry_sdk.start_span(name=f"order-tracker {scenario}", attributes={"sentry.op": "cli"}):  # sentry-manual: cli-trace
-            asyncio.run(track(scenario, url))
+            asyncio.run(track(scenario, url, conversation_id))
     finally:
         sentry_sdk.flush()  # sentry-manual: flush-on-exit
 

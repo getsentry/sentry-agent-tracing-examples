@@ -6,6 +6,7 @@ sentry-project: mcp-python-fastmcp
 agents: [order-tracker]
 entry: cli
 baseline: [instrument.py]
+evidence: turn
 scenarios:
   call-tools:
     run: uv run --no-sync python scenario.py call-tools
@@ -26,4 +27,5 @@ privacy:
     seeded: ["demo-known-7R4", "demo-missing-4P2"]
 expected-failures:
   - check: transcript-has-user-message
+    hosted: required
     ledger: no-input-messages

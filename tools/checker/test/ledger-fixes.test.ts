@@ -211,6 +211,7 @@ function writeDemoRepo(tmpRepo: string): string {
     path.join(cellDir, "example.yaml"),
     [
       "row: chat",
+      "evidence: turn",
       "column: js",
       "framework: ai-sdk",
       'sdk: "@sentry/nextjs"',

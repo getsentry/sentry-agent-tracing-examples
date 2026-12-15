@@ -6,10 +6,12 @@ sentry-project: chat-laravel-ai
 agents: [SupportAssistant]
 entry: http
 baseline: [config/sentry.php, bootstrap/app.php]
+evidence: turn
 scenarios:
   two-turns:
     run: php scenario.php two-turns
     turns: 3
+    conversations: [a, a, b]
   tool-failure:
     run: php scenario.php tool-failure
     turns: 1
