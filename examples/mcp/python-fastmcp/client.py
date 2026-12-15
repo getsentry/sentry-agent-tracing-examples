@@ -53,6 +53,7 @@ async def track(scenario: str, url: str) -> None:
 
     tracker = Agent(
         name="order-tracker",
+        model_settings=ModelSettings(tool_choice="getOrder", parallel_tool_calls=False),
         instructions=(
             "Call getOrder first. If the order is missing, stop and say so. "
             "Otherwise call trackPackage once and tell me the location in one sentence."

@@ -12,7 +12,7 @@ For a small SDK reproduction, use [Sentry Local](https://cli.sentry.dev/commands
 
 The [CI workflow](../../.github/workflows/cells.yml) runs affected examples on pull requests and pushes to main. Shared checker changes select all emulated examples. The checker test job includes the chat and MCP tests. New examples start advisory. The separate live-only coding factory has its own service rules. [Monday’s dependency check](../../.github/workflows/latest.yml) uses emulators. On Wednesdays at 09:17 UTC the workflow checks the same locked versions against real OpenRouter and Sentry. Only examples that emulate external services run on the schedule. Board and the software factory require a manual live run with an explicit example ID.
 
-The weekly run stops sending new model requests after the checker observes spending of $0.85 for Eve, $0.12 each for Next.js and Flue, or $0.03 per other example. A request already in progress can exceed that threshold. The hosted job uploads only its summary. Raw local captures can include prompts and replies.
+Scheduled and manual live runs stop sending new model requests after the checker observes spending of $1.00 for Eve, $0.12 each for Next.js and Flue, or $0.03 per other example. A request already in progress can exceed that threshold. A manual run can override it per example. The hosted job uploads only its summary. Raw local captures can include prompts and replies.
 
 Retrieval scenarios need Docker. The checker starts one PostgreSQL container with pgvector per scenario, bound to a random loopback port. It overrides `DATABASE_URL` for the child process and removes the database on exit.
 

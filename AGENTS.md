@@ -10,4 +10,4 @@ Example AI-agent apps, one per agent type and language, that show how Sentry tra
 - **A rule in `docs/system/` looks wrong:** propose the change in your pull request description. The examples-system work owns that folder.
 - **Upstream issues** (getsentry/*, framework repos): draft them under `docs/system/drafts/`. Filing one notifies maintainers, so it waits for the repo owner's OK.
 
-The old demo folders `storefront-commerce`, `slack-agent-eve` and `github-harness-flue` are being moved into `examples/`, and `slack-agent-eve-otel` is being retired. `mistral-support` and `dashboards/` stay where they are.
+The old demo folders `storefront-commerce`, `slack-agent-eve`, `github-harness-flue` and `slack-agent-eve-otel` keep README redirects to the examples. `mistral-support` and `dashboards/` stay where they are.
