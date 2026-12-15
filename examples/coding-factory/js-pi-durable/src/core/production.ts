@@ -12,6 +12,7 @@ export const Verification = Schema.Struct({
   release: Schema.String,
   startedAt: Schema.Number,
   checkedAt: Schema.optional(Schema.Number),
+  acknowledgedAt: Schema.optional(Schema.Number),
   nextCheck: Schema.optional(Schema.Number),
   status: Schema.Literals(["waiting", "verified", "regressed", "insufficient", "unavailable"]),
   first: Schema.Number,
@@ -19,6 +20,11 @@ export const Verification = Schema.Struct({
   failures: Schema.Number,
 });
 export type Verification = typeof Verification.Type;
+
+export function needsAcknowledgment(v: Verification) {
+  return !v.nextCheck && !v.acknowledgedAt &&
+    (v.status === "regressed" || v.status === "insufficient" || v.status === "unavailable");
+}
 
 const minute = 60_000;
 export const observationWindow = 24 * 60 * minute;
@@ -36,7 +42,7 @@ export interface PageCount {
 export function verify(previous: Verification, rows: readonly PageCount[] | undefined, now: number): Verification {
   const until = previous.startedAt + observationWindow;
   const nextCheck = now < until ? Math.min(until, now + (now - previous.startedAt < 60 * minute ? 10 : 60) * minute) : undefined;
-  if (!rows) return { ...previous, nextCheck, status: "unavailable" };
+  if (!rows) return { ...previous, nextCheck, status: previous.status === "verified" ? "verified" : "unavailable" };
   let first = 0, last = 0, failures = 0;
   for (const row of rows) {
     const count = row["count()"];

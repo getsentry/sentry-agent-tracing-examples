@@ -3,6 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
+import { needsAcknowledgment, type Verification } from "../core/production.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import { ActivityPage, FactoryScreen, type TicketRow } from "../core/factory-screen.ts";
 
@@ -250,8 +251,8 @@ const money = (n: number) => n > 0 && n < 10_000 ? "<$0.01" : "$" + (n / 1e6).to
 const lanes = ["Needs you", "In progress", "Finished"] as const;
 function lane(t: TicketRow) {
   const result = t.verification;
-  if (result?.status === "regressed" || result?.status === "insufficient" ||
-    (result?.status === "unavailable" && !result.nextCheck)) return "Needs you";
+  if (result?.acknowledgedAt) return "Finished";
+  if (result && needsAcknowledgment(result)) return "Needs you";
   if (result?.status === "waiting" || result?.status === "unavailable") return "In progress";
   switch (t.state) {
     case "stuck": return "Needs you";
@@ -459,7 +460,7 @@ function activity(h: H, ticket: TicketRow, older: boolean, result: AsyncResult.A
   );
 }
 
-function releaseResult(h: H, v: NonNullable<TicketRow["verification"]>, sentry: string) {
+function releaseResult(h: H, v: Verification, ticket: TicketRow, sentry: string, offline: boolean) {
   return h.section.class("reading").children(
     h.b("GET /books · "), external(h, `${sentry}/releases/${encodeURIComponent(v.release)}/`).children(
       "Release " + v.release.slice(0, 8), icon(h, "external"),
@@ -467,10 +468,17 @@ function releaseResult(h: H, v: NonNullable<TicketRow["verification"]>, sentry: 
     v.checkedAt !== undefined && h.p(`First page ${v.first} correct · Last page ${v.last} correct`),
     h.p.class("fine").children(
       v.status === "regressed" ? `${v.failures} ${v.failures === 1 ? "request failed" : "requests failed"} or returned the wrong books. Inspect the release in Sentry.` :
-      v.status === "unavailable" ? "Sentry could not return the release data." :
+      v.status === "unavailable" ? "Sentry could not return the release data. Check project access." :
+      v.status === "insufficient" ? "The 24-hour window closed without both pages. Check the deployed release and run the probe manually." :
       v.status === "verified" ? "Both requests returned the expected books." :
       "Both the first and last page need a correct response on this release.",
+      v.checkedAt ? ` Last read ${timestamp.format(v.checkedAt)} UTC.` : "",
       v.nextCheck ? ` Next check ${timestamp.format(v.nextCheck)} UTC.` : "",
+    ),
+    v.acknowledgedAt !== undefined && h.p.class("fine").children(`Acknowledged ${timestamp.format(v.acknowledgedAt)} UTC.`),
+    !offline && needsAcknowledgment(v) && post(h, "control").children(
+      ...controlFields(h, ticket),
+      h.button.class("secondary").attrs(actionButton("acknowledge")).children("Acknowledge and move to Finished"),
     ),
   );
 }
@@ -511,7 +519,7 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
       h.span("Total spent ", h.b(money(ticket.spendMicros))),
     ),
     monitorDetails(h, ticket),
-    ticket.verification && releaseResult(h, ticket.verification, sentry),
+    ticket.verification && releaseResult(h, ticket.verification, ticket, sentry, offline),
     ticket.goal === "instrument" && h.p.class("fine").children(
       "This change adds telemetry to investigate the cause. Merging leaves the issue open.",
     ),
@@ -533,12 +541,15 @@ function detail(h: H, ticket: TicketRow, sentry: string, model: typeof Model.Typ
 
 const actionButton = (value: TicketControl["action"]) => ({ name: "action", value });
 
+function controlFields(h: H, ticket: TicketRow) {
+  return [hidden(h, "ticket", ticket.key), hidden(h, "revision", ticket.revision), hidden(h, "page", params.get("page") ?? "0")];
+}
+
 function controls(h: H, ticket: TicketRow, model: typeof Model.Type, offline: boolean) {
   const choice = ticket.key + ":" + ticket.revision;
   const ignoring = choice === model.confirm;
   return post(h, "control").key(choice).class("controls").children(
-    hidden(h, "ticket", ticket.key), hidden(h, "revision", ticket.revision),
-    hidden(h, "page", params.get("page") ?? "0"),
+    ...controlFields(h, ticket),
     h.div.class("reason").children(
       h.span.class("signal").children(icon(h, "pause")),
       h.div(h.h2(status(ticket)),

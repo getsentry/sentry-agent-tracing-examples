@@ -116,20 +116,12 @@
   checks: [conversation-is-ticket]
   since: 2026-12-14
 
-- id: release-verification
-  what: Counts the fixture's page outcomes by release and environment in Sentry Explore.
-  why: A resolved issue or a 200 response does not prove the requested books reached the reader.
+- id: operator-evidence
+  what: Reads Sentry evidence for the board and operator commands, including page outcomes by release, ticket conversations and model costs by agent.
+  why: Operators need both the actual responses after a merge and the agent calls that produced it. Counting only model spans avoids counting parent spans twice.
   class: app
   owner: this-repo
   status: app-choice
-  checks: [conversation-is-ticket]
-  since: 2026-12-15
-
-- id: agent-evaluation
-  what: Reads the ticket conversation and queries the last week of model spans grouped by agent.
-  why: Operators can inspect a stalled run and compare estimated model cost without counting parent spans twice.
-  class: app
-  owner: this-repo
-  status: app-choice
-  checks: [conversation-is-ticket]
+  # The contract covers ticket conversation identity. The Worker integration test checks the separate page counts.
+  checks: [conversation-is-ticket, agents-named]
   since: 2026-12-15

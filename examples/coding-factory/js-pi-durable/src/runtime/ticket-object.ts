@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { DurableObject } from "cloudflare:workers";
 import { pagination } from "../../factory.config.ts";
-import { verify, watchRelease, type Verification } from "../core/production.ts";
+import { needsAcknowledgment, verify, watchRelease, type Verification } from "../core/production.ts";
 import type { MonitorReading } from "../core/monitor.ts";
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
 import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
@@ -177,6 +177,15 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   async control(command: TicketControl): Promise<boolean> {
     const { action, ticket, revision } = command;
     if (ticket !== this.#key()) return false;
+    if (action === "acknowledge") {
+      return this.ctx.storage.transaction(async (txn) => {
+        const record = await txn.get<TicketRecord>(RECORD_KEY);
+        const meta = await txn.get<TicketMeta>(META_KEY);
+        if (!record || revision !== revisionOf(record) || !meta?.verification || !needsAcknowledgment(meta.verification)) return false;
+        await txn.put(META_KEY, { ...meta, verification: { ...meta.verification, acknowledgedAt: Date.now() } });
+        return true;
+      });
+    }
     const record = await this.#load();
     if (record.state.kind !== "stuck" || revision !== revisionOf(record)) return false;
     const event: TicketEvent = action === "resume" ? { kind: "assigned", comment: command.hint } : { kind: "issue_ignored" };

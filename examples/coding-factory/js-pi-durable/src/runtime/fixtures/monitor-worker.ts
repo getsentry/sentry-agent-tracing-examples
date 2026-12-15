@@ -49,6 +49,10 @@ export default {
       await ticket.loadOldTicket();
       return new Response();
     }
+    if (pathname === "/acknowledge") {
+      const { ticketKey, revision } = await ticket.view();
+      return Response.json(await ticket.control({ ticket: ticketKey, revision, action: "acknowledge" }));
+    }
     if (pathname === "/observe") return Response.json(await ticket.checkNow());
     if (pathname === "/week") return Response.json(await env.CAPACITY.getByName("capacity").evaluateWeek());
     if (pathname === "/view") return Response.json(await ticket.view());

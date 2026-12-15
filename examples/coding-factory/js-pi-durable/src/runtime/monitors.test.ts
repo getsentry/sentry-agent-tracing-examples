@@ -198,6 +198,11 @@ test.each([
       expect(await observe()).toMatchObject({ status: "verified", first: 1, last: 1 });
       observations = [...pages.fix, ...pages.silent];
       expect(await observe()).toMatchObject({ status: "regressed", failures: 1 });
+      expect(await (await fetch("/acknowledge")).json()).toBe(true);
+      expect(await (await fetch("/view")).json()).toMatchObject({
+        state: "merged", pendingCommands: [], spendMicros: ticket.spendMicros,
+        meta: { verification: { status: "regressed", acknowledgedAt: expect.any(Number) } },
+      });
       expect(await (await fetch("/week")).json()).toMatchObject({ roles: [{ role: "triager", runs: 1, failed: 0 }] });
       expect(await (await fetch("/replay")).json()).toBe(true);
     } else if (instrument) {

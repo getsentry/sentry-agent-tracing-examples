@@ -151,7 +151,7 @@ export class SentryApi {
   }
   // sentry-manual-end
 
-  // sentry-manual: release-verification
+  // sentry-manual: operator-evidence
   pageCounts(path: CriticalPath, release: string, since: number) {
     const params = new URLSearchParams({
       project: path.project, environment: path.environment, dataset: "spans",

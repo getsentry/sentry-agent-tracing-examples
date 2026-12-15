@@ -300,7 +300,7 @@ function pullRequestText(context: CommandContext, title: string, summary: string
   const issue = `Issue: [${issueTitle}](${evidence.issueUrl})`;
   if (context.writesToSource && context.goal !== "instrument") {
     const check = context.targetRepo === pagination.repo && context.goal === "fix"
-      ? "\n\nAfter deployment, check the first and last book pages on the merge SHA. Both must return the expected books. An empty page with HTTP 200 also fails."
+      ? "\n\nEvery fixture fix gets a pagination check. After deployment, probe the first and last book pages on the merge SHA. Both must return the expected books. An empty page with HTTP 200 also fails."
       : "";
     return { title, body: `${summary}\n\n${issue}${check}\n\nFixes ${context.ticketKey}` };
   }

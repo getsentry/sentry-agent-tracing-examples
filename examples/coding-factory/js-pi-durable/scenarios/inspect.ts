@@ -7,7 +7,7 @@ if (!ticket || !/^[A-Z0-9_-]+-[A-Z0-9]+$/.test(ticket) || !["costs", "conversati
   throw new Error("Use node scenarios/inspect.ts <conversation|costs> <ticket-key>");
 }
 
-// sentry-manual: agent-evaluation
+// sentry-manual: operator-evidence
 if (command === "conversation") {
   execFileSync("sentry", ["agent-conversation", "view", factory.sentryOrg + "/" + ticket], { stdio: "inherit" });
 } else {
