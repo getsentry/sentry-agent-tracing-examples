@@ -44,7 +44,7 @@ Run the reproduction and compare its output with the SDK data. Stop the receiver
 For parent IDs and other fields missing from the summary, use a session in place of `serve`. Start it on a free port and point the app at the DSN printed by `session create`. Replace `SESSION_ID` and `ENVELOPE_ID` with the IDs printed by the preceding commands.
 
 ```sh
-sentry local session create example --host 127.0.0.1 --port 8969
+sentry local session create example --host 127.0.0.1 --port 8970
 # Run the app with the session DSN.
 sentry local envelope list SESSION_ID
 sentry local envelope view SESSION_ID ENVELOPE_ID --json

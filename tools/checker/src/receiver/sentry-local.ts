@@ -73,15 +73,18 @@ export async function startSentryLocal(label: string, capturePath?: string) {
     if (!response.ok || !response.body) throw new Error(`Sentry Local stream returned HTTP ${response.status}`);
     const events = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream());
     let lastDelivery = 0;
-    const streaming = (async () => {
-      for await (const event of events) {
-        if (!event.id) continue;
-        lastDelivery = Date.now();
-        await readEnvelope(event.id);
-      }
-    })().catch((error) => {
+    let reads = Promise.resolve();
+    function streamFailed(error: Error) {
       if (!controller.signal.aborted) capture.failures.push(`Sentry Local stream failed: ${error.message}`);
-    });
+    }
+    const streaming = (async () => {
+      for await (const { id } of events) {
+        if (!id) continue;
+        // A slow CLI read must not hide later arrivals from the quiet-period timer.
+        lastDelivery = Date.now();
+        reads = reads.then(() => readEnvelope(id)).catch(streamFailed);
+      }
+    })().catch(streamFailed);
 
     return {
       dsn: session.dsn,
@@ -97,6 +100,7 @@ export async function startSentryLocal(label: string, capturePath?: string) {
         }
         await local("session", "close", session.id);
         await streaming;
+        await reads;
         // Closing keeps the raw envelopes available. Reconcile any final deliveries with the stream.
         const { envelopes } = await local("envelope", "list", session.id);
         if (envelopes.length >= session.maxEnvelopes) throw new Error("Sentry Local reached its retention limit");
