@@ -1,4 +1,5 @@
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Explicit setup progress states guarding webhook intake (PRD section 6.5). */
 export type SetupState =

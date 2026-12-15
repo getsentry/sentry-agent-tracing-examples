@@ -62,12 +62,15 @@ test("a hand-off plan targets the named monitors in one project and catches a de
   const second = [{ id: "3", name: "Slow checkout" }];
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname, searchParams } = new URL(url);
-    if (pathname.endsWith("/projects/demo/shop/"))
+    if (pathname.endsWith("/projects/demo/shop/")) {
       return Response.json({ id: "42" });
-    if (searchParams.get("project") !== "42")
+    }
+    if (searchParams.get("project") !== "42") {
       return new Response(null, { status: 404 });
-    if (searchParams.get("cursor") === "next-page")
+    }
+    if (searchParams.get("cursor") === "next-page") {
       return Response.json(second);
+    }
     return Response.json([{ id: "2", name: "Issue Stream" }], {
       headers: {
         link: '<https://sentry.io/>; rel="next"; results="true"; cursor="next-page"',

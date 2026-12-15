@@ -28,8 +28,9 @@ const KEY = "setup";
 export class SetupObject extends DurableObject<FactoryWorkerEnv> {
   #key() {
     const secret = this.env.FACTORY_ENCRYPTION_KEY;
-    if (!secret || secret.length < 32)
+    if (!secret || secret.length < 32) {
       throw new Error("Missing factory encryption key");
+    }
     return createHash("sha256")
       .update(secret)
       .update(":" + this.env.FACTORY_STAGE)
@@ -38,7 +39,9 @@ export class SetupObject extends DurableObject<FactoryWorkerEnv> {
 
   async credentials(): Promise<Credentials> {
     const sealed = await this.ctx.storage.get<Uint8Array>(KEY);
-    if (!sealed) return {};
+    if (!sealed) {
+      return {};
+    }
     const decipher = createDecipheriv(
       "aes-256-gcm",
       this.#key(),
@@ -69,17 +72,22 @@ export class SetupObject extends DurableObject<FactoryWorkerEnv> {
   // A second browser window can't replace an already connected App or token.
   async created(app: AppKey) {
     const current = await this.credentials();
-    if (!current.github) await this.#save({ ...current, github: app });
+    if (!current.github) {
+      await this.#save({ ...current, github: app });
+    }
   }
 
   async installed(id: string) {
     const current = await this.credentials();
-    if (current.github?.id === id)
+    if (current.github?.id === id) {
       await this.#save({ ...current, installed: true });
+    }
   }
 
   async connected(token: string) {
     const current = await this.credentials();
-    if (!current.token) await this.#save({ ...current, token });
+    if (!current.token) {
+      await this.#save({ ...current, token });
+    }
   }
 }

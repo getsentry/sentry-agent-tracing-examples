@@ -71,12 +71,13 @@ export function verify(
           now + (now - previous.startedAt < 60 * minute ? 10 : 60) * minute
         )
       : undefined;
-  if (!rows)
+  if (!rows) {
     return {
       ...previous,
       nextCheck,
       status: previous.status === "verified" ? "verified" : "unavailable",
     };
+  }
   let first = 0,
     last = 0,
     failures = 0;
@@ -85,11 +86,18 @@ export function verify(
     if (
       row["books.outcome"] === "error" ||
       row["books.outcome"] === "incorrect"
-    )
+    ) {
       failures += count;
-    if (row["books.outcome"] !== "correct") continue;
-    if (row["books.page"] === "first") first += count;
-    if (row["books.page"] === "last") last += count;
+    }
+    if (row["books.outcome"] !== "correct") {
+      continue;
+    }
+    if (row["books.page"] === "first") {
+      first += count;
+    }
+    if (row["books.page"] === "last") {
+      last += count;
+    }
   }
   const status = failures
     ? "regressed"

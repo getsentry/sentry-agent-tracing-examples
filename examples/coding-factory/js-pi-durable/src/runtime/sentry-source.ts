@@ -16,11 +16,8 @@ import type {
   EvidenceBundle,
   TicketKey,
 } from "../core/factory-types.ts";
-import {
-  SourceCallError,
-  type SourceIssue,
-  type TicketSource,
-} from "../seams/ticket-source.ts";
+import { SourceCallError } from "../seams/ticket-source.ts";
+import type { SourceIssue, TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
 import {
   sentryApiOf,
@@ -91,20 +88,23 @@ export class SentryTicketSource implements TicketSource {
       watchedProjectsOf(env)
     );
     switch (decoded.route) {
-      case "drop":
+      case "drop": {
         recordDrop(`sentry ${resource}`, decoded.reason);
         break;
-      case "inbox":
+      }
+      case "inbox": {
         // An incident and a numeric issue may share a number. Only the inbox looks up the ticket key.
         await env.INBOX.getByName(inboxId(decoded.webhook)).receive(
           decoded.webhook
         );
         break;
-      case "ticket":
+      }
+      case "ticket": {
         await env.TICKET.getByName(decoded.webhook.ticketKey).receive(
           decoded.webhook
         );
         break;
+      }
     }
     return new Response(null, { status: 204 });
   }
@@ -180,8 +180,9 @@ export class SentryTicketSource implements TicketSource {
     try {
       return await this.#call(run);
     } catch (error) {
-      if (error instanceof SourceCallError && error.retry === "needs_you")
+      if (error instanceof SourceCallError && error.retry === "needs_you") {
         return null;
+      }
       throw error;
     }
   }

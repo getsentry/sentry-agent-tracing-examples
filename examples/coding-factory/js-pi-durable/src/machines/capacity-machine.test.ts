@@ -5,14 +5,13 @@ import {
   asCapacityRequestId,
   asTicketKey,
   asUsdMicros,
-  type UsdMicros,
 } from "../core/factory-types.ts";
-import {
-  capacityMachine,
-  createCapacityState,
-  type CapacityEvent,
-  type CapacityRequest,
-  type CapacityState,
+import type { UsdMicros } from "../core/factory-types.ts";
+import { capacityMachine, createCapacityState } from "./capacity-machine.ts";
+import type {
+  CapacityEvent,
+  CapacityRequest,
+  CapacityState,
 } from "./capacity-machine.ts";
 
 type CapacityOpSpec =
@@ -112,23 +111,28 @@ function buildCapacityEvent(
       requestsById.set(requestId, created);
       return { kind: "request", request: created };
     }
-    case "settle":
+    case "settle": {
       return {
         kind: "settle",
         requestId,
         actualMicros: asUsdMicros(op.actualMicros),
       };
-    case "release_reservation":
+    }
+    case "release_reservation": {
       return { kind: "release_reservation", requestId };
-    case "release_slot":
+    }
+    case "release_slot": {
       return { kind: "release_slot", slotGrantId: requestId };
-    case "cancel":
+    }
+    case "cancel": {
       return { kind: "cancel", requestId };
-    case "day_rollover":
+    }
+    case "day_rollover": {
       return {
         kind: "day_rollover",
         dayKey: `2026-12-${String(6 + op.dayOffset).padStart(2, "0")}`,
       };
+    }
   }
 }
 

@@ -1,4 +1,5 @@
-import { ProviderDoc, type HarnessOptions } from "@earendil-works/pi-durable";
+import { ProviderDoc } from "@earendil-works/pi-durable";
+import type { HarnessOptions } from "@earendil-works/pi-durable";
 
 type ConversationCreated = NonNullable<HarnessOptions["conversationCreated"]>;
 

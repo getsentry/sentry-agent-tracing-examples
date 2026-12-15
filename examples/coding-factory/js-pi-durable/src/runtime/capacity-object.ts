@@ -3,19 +3,19 @@
 // delivered to tickets by the alarm until each ticket has them.
 import { DurableObject } from "cloudflare:workers";
 
-import { evaluate, type Evaluation } from "../core/evaluation.ts";
-import {
-  type CapacityRequestId,
-  type UsdMicros,
-} from "../core/factory-types.ts";
+import { evaluate } from "../core/evaluation.ts";
+import type { Evaluation } from "../core/evaluation.ts";
+import type { CapacityRequestId, UsdMicros } from "../core/factory-types.ts";
 import {
   capacityMachine,
   createCapacityState,
   sumOpenReservationsMicros,
-  type CapacityEvent,
-  type CapacityGrant,
-  type CapacityRequest,
-  type CapacityState,
+} from "../machines/capacity-machine.ts";
+import type {
+  CapacityEvent,
+  CapacityGrant,
+  CapacityRequest,
+  CapacityState,
 } from "../machines/capacity-machine.ts";
 import { withRolloverMonitor } from "../sentry/telemetry.ts";
 import { capacityLimits } from "./stage.ts";
@@ -86,13 +86,17 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     // Settling spend and releasing slots preserve grants for deduplication. Only
     // cancellation removes a grant, leaving its formatCapacityRequestId instead.
     const keys = new Set<string>();
-    for (const request of state.waitingQueue.toReversed())
+    for (const request of state.waitingQueue.toReversed()) {
       keys.add(request.ticketKey);
-    for (const grant of Object.values(state.activeGrants).reverse())
+    }
+    for (const grant of Object.values(state.activeGrants).reverse()) {
       keys.add(grant.ticketKey);
+    }
     for (const id of Object.keys(state.cancelledRequestIds)) {
       const key = /^(.+):a\d+:capacity_\w+:\d+$/.exec(id)?.[1];
-      if (key) keys.add(key);
+      if (key) {
+        keys.add(key);
+      }
     }
     return {
       evaluation: await this.ctx.storage.get<Evaluation>("evaluation"),
@@ -119,7 +123,9 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
       const runs = await this.env.TICKET.getByName(key)
         .runsSince(at - 7 * 86_400_000)
         .catch(() => undefined);
-      if (runs) tickets.push({ key, runs });
+      if (runs) {
+        tickets.push({ key, runs });
+      }
     }
     const report = evaluate(at, total, tickets);
     await this.ctx.storage.put("evaluation", report);

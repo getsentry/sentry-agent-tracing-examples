@@ -68,7 +68,9 @@ export const Factory = Effect.gen(function* () {
   const modelKey = (name: string) =>
     Config.Redacted(name).pipe(
       Effect.map((key) => {
-        if (!Redacted.value(key).trim()) throw new Error(`${name} is empty`);
+        if (!Redacted.value(key).trim()) {
+          throw new Error(`${name} is empty`);
+        }
         return key;
       })
     );
@@ -84,8 +86,9 @@ export const Factory = Effect.gen(function* () {
             Config.withDefault(DEFAULT_MODEL_BASE_URL)
           ),
         };
-  if (stage !== "prod")
+  if (stage !== "prod") {
     yield* checkPreviewCleanup(config.sentryOrg).pipe(Effect.orDie);
+  }
   const workerName = `coding-factory-${stage}`;
   // `prod` lives at a fixed custom domain; a preview stage per pull request keeps its
   // workers.dev address and is destroyed when the pull request merges.
@@ -142,7 +145,9 @@ export const Factory = Effect.gen(function* () {
     readonly id: Output.Output<string>;
   }[] = [];
   for (const [loopName, loop] of Object.entries(config.loops)) {
-    if (loop.source.kind !== "sentry") continue;
+    if (loop.source.kind !== "sentry") {
+      continue;
+    }
     for (const project of loop.source.projects) {
       // sentry-manual: monitor-evidence
       const monitors = yield* resolveMonitors(

@@ -61,14 +61,18 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
             },
           });
         }
-        if (url.pathname === "/push") pushes.push(await request.text());
-        else if (url.pathname === "/draft") drafts.push(await request.text());
-        else if (url.pathname === "/notify") {
+        if (url.pathname === "/push") {
+          pushes.push(await request.text());
+        } else if (url.pathname === "/draft") {
+          drafts.push(await request.text());
+        } else if (url.pathname === "/notify") {
           notifications.push(await request.text());
-          if (notifications.length === 1)
+          if (notifications.length === 1) {
             return new Response(null, { status: 503 });
-        } else
+          }
+        } else {
           throw new Error("Unexpected outbound request to " + url.hostname);
+        }
         return new Response();
       },
     })
@@ -84,8 +88,9 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
           ticket.state === "stuck" &&
           state !== "stuck" &&
           !ticket.pendingCommands.length
-        )
+        ) {
           throw new Error(ticket.stuckReason);
+        }
         return ticket.state === state && !ticket.pendingCommands.length
           ? ticket
           : undefined;

@@ -5,10 +5,12 @@ import {
   applyCommandResult,
   markCommandsDispatched,
   receiveTicketEvent,
-  type CommandExecutionResult,
-  type TicketControllerStepResult,
-  type TicketEvent,
-  type TicketRecord,
+} from "./ticket-machine.ts";
+import type {
+  CommandExecutionResult,
+  TicketControllerStepResult,
+  TicketEvent,
+  TicketRecord,
 } from "./ticket-machine.ts";
 
 type Decision =
@@ -46,12 +48,16 @@ export function replay(
   record: TicketRecord,
   entry: JournalEntry
 ): TicketRecord {
-  if (entry.version !== 1) throw new Error("Unknown ticket history version");
+  if (entry.version !== 1) {
+    throw new Error("Unknown ticket history version");
+  }
   const { input } = entry;
-  if (input.kind === "dispatch")
+  if (input.kind === "dispatch") {
     return markCommandsDispatched(record, [input.commandId]);
+  }
   const step = decide(record, input);
-  if (!step.applied)
+  if (!step.applied) {
     throw new Error("Ticket history no longer reproduces an accepted decision");
+  }
   return step.record;
 }

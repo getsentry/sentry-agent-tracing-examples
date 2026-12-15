@@ -1,10 +1,9 @@
-import {
-  asCapacityRequestId,
-  asCommandId,
-  type CapacityRequestId,
-  type CommandId,
-  type FactoryStage,
-  type TicketKey,
+import { asCapacityRequestId, asCommandId } from "../core/factory-types.ts";
+import type {
+  CapacityRequestId,
+  CommandId,
+  FactoryStage,
+  TicketKey,
 } from "../core/factory-types.ts";
 
 /** Formats a deterministic idempotent command id: "<ticketKey>:a<attempt>:<name>:<round>". */

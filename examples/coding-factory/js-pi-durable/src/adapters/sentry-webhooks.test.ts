@@ -7,10 +7,8 @@ import assignedOtherProject from "./fixtures/issue-assigned-other-project.json" 
 import created from "./fixtures/issue-created.json" with { type: "json" };
 import regressed from "./fixtures/issue-regressed.json" with { type: "json" };
 import resolved from "./fixtures/issue-resolved.json" with { type: "json" };
-import {
-  decodeSentryWebhook,
-  type WatchedProjects,
-} from "./sentry-webhooks.ts";
+import { decodeSentryWebhook } from "./sentry-webhooks.ts";
+import type { WatchedProjects } from "./sentry-webhooks.ts";
 import { validWebhookSignature } from "./webhook-request.ts";
 
 const watched: WatchedProjects = {

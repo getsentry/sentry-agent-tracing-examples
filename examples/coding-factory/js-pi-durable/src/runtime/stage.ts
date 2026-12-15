@@ -14,8 +14,8 @@ import type { CapacityLimitsConfig } from "../machines/capacity-machine.ts";
 import {
   INITIAL_SETUP_STATE,
   setupMachine,
-  type SetupState,
 } from "../machines/setup-machine.ts";
+import type { SetupState } from "../machines/setup-machine.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 /** The factory's settings, bundled from factory.config.ts. */

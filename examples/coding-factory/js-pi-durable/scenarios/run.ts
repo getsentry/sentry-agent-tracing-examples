@@ -157,8 +157,9 @@ function start() {
           ),
           url.origin
         );
-        if (url.origin === github && url.pathname.endsWith("/installation"))
+        if (url.origin === github && url.pathname.endsWith("/installation")) {
           return Response.json({ id: 2 });
+        }
         if (url.origin === github && url.pathname.endsWith("/access_tokens")) {
           return Response.json({
             token: "ghp_factory",
@@ -198,8 +199,9 @@ function start() {
           "connection",
           "host",
           "content-length",
-        ])
+        ]) {
           outbound.delete(header);
+        }
         const response = await fetch(request.url, {
           method: request.method,
           headers: outbound,
@@ -209,8 +211,9 @@ function start() {
           console.error(error);
           throw error;
         });
-        if (!response.ok)
+        if (!response.ok) {
           console.error(request.method, url.pathname, response.status);
+        }
         const headers = new Headers(response.headers);
         headers.delete("content-encoding");
         headers.delete("content-length");
@@ -264,11 +267,13 @@ async function waitFor(state: string) {
       current.state,
       ...current.pendingCommands.map((e) => e.kind + "/" + e.retries),
     ].join(" ");
-    if (where !== previous)
+    if (where !== previous) {
       console.log(where, current.spendMicros, current.stuckReason ?? "");
+    }
     previous = where;
-    if (!current.pendingCommands.length && current.state === state)
+    if (!current.pendingCommands.length && current.state === state) {
       return current;
+    }
     const ended = ["stuck", "declined", "reported", "abandoned"].includes(
       current.state
     );
@@ -316,7 +321,7 @@ async function crash() {
   const pid = execFileSync(
     "pgrep",
     ["-P", String(process.pid), "-x", "workerd"],
-    { encoding: "utf8" }
+    { encoding: "utf-8" }
   ).trim();
   assert(/^\d+$/.test(pid));
   process.kill(Number(pid), "SIGKILL");
@@ -418,7 +423,9 @@ async function scenarioRun() {
     await waitFor("abandoned");
     await oneNote(":note_abandoned:");
   }
-  if (scenario !== "ticket") return;
+  if (scenario !== "ticket") {
+    return;
+  }
   await send("check_suite", {
     action: "completed",
     repository,

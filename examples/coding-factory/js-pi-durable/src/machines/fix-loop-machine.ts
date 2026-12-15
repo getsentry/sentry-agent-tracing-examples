@@ -1,4 +1,5 @@
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Whether the fix loop is implementing a code fix or adding missing telemetry. */
 export type FixLoopGoal = "fix" | "instrument";

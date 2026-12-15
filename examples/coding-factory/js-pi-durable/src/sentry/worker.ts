@@ -45,8 +45,12 @@ function isSentryWebhook(context: {
   readonly attributes?: Record<string, unknown>;
   readonly normalizedRequest?: { readonly url?: string };
 }): boolean {
-  if (context.name.endsWith(SENTRY_WEBHOOK_PATH)) return true;
-  if (context.attributes?.["url.path"] === SENTRY_WEBHOOK_PATH) return true;
+  if (context.name.endsWith(SENTRY_WEBHOOK_PATH)) {
+    return true;
+  }
+  if (context.attributes?.["url.path"] === SENTRY_WEBHOOK_PATH) {
+    return true;
+  }
   const url = context.normalizedRequest?.url;
   return (
     url !== undefined &&
@@ -69,23 +73,27 @@ function agentNameIntegration(): Integration {
           Sentry.spanToJSON(span).attributes[
             Sentry.SEMANTIC_ATTRIBUTE_SENTRY_OP
           ];
-        if (typeof op !== "string" || !op.startsWith("gen_ai.")) return;
+        if (typeof op !== "string" || !op.startsWith("gen_ai.")) {
+          return;
+        }
         // After recovery a tool can be dispatched by an alarm in a different async scope.
         const run = activeRun.getStore();
         const role =
           Sentry.spanToJSON(Sentry.getRootSpan(span)).attributes[
             "gen_ai.agent.name"
           ] ?? run?.role;
-        if (typeof role === "string")
+        if (typeof role === "string") {
           span.setAttribute("gen_ai.agent.name", role);
+        }
         // sentry-manual: ticket-attributes
-        if (run && op === "gen_ai.invoke_agent")
+        if (run && op === "gen_ai.invoke_agent") {
           span.setAttributes({
             "factory.run_id": run.id,
             "factory.agent_version": run.version,
             "factory.delivery_id": run.deliveryId,
             "factory.round": run.round,
           });
+        }
       });
     },
   };

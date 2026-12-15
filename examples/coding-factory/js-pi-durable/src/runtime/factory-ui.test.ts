@@ -67,7 +67,9 @@ test(
             const hash = createHash("sha256")
               .update(form.get("code_verifier") ?? "")
               .digest("base64url");
-            if (hash !== challenge) return new Response(null, { status: 400 });
+            if (hash !== challenge) {
+              return new Response(null, { status: 400 });
+            }
             return Response.json({
               access_token: "session",
               user: { id: form.get("code") },
@@ -85,15 +87,18 @@ test(
               pem: privateKey.export({ type: "pkcs1", format: "pem" }),
             });
           }
-          if (pathname.endsWith("/installation"))
+          if (pathname.endsWith("/installation")) {
             return Response.json({ id: 2 });
-          if (pathname.endsWith("/access_tokens"))
+          }
+          if (pathname.endsWith("/access_tokens")) {
             return Response.json({
               token: "installed",
               expires_at: "2030-01-01",
             });
-          if (pathname.startsWith("/repos/"))
+          }
+          if (pathname.startsWith("/repos/")) {
             return Response.json({ default_branch: "main" });
+          }
           if (pathname.endsWith("/chat/completions")) {
             agentRequest = await request.text();
             return Response.json(
@@ -115,8 +120,9 @@ test(
           }
           const token = request.headers.get("authorization");
           if (token === "Bearer read-only" || token === "Bearer personal") {
-            if (pathname.endsWith(`/${project}/`))
+            if (pathname.endsWith(`/${project}/`)) {
               return Response.json({ slug: project });
+            }
             if (issueAccess && pathname.includes("/shortids/")) {
               return Response.json({
                 group: {
@@ -128,8 +134,9 @@ test(
                 },
               });
             }
-            if (issueAccess && pathname.endsWith("/events/latest/"))
+            if (issueAccess && pathname.endsWith("/events/latest/")) {
               return Response.json({ title: "Missing book" });
+            }
             // A revoked permission on the issue stops the ticket at evidence gathering.
             return new Response("No issue access", { status: 403 });
           }
@@ -183,8 +190,9 @@ test(
           },
         });
       const first = await read();
-      if (first._tag !== "Setup" || !first.state)
+      if (first._tag !== "Setup" || !first.state) {
         throw new Error("Missing setup");
+      }
       await get(`/github?code=app&state=${first.state}`, cookie);
       expect(await read()).toMatchObject({ step: "install" });
       await post("installed", {});

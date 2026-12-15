@@ -13,7 +13,7 @@ const { dataset, groupBy, query } = stuckTicketQuery;
 const org = factory.sentryOrg;
 function read(path: string) {
   return JSON.parse(
-    execFileSync("sentry", ["api", path], { encoding: "utf8" })
+    execFileSync("sentry", ["api", path], { encoding: "utf-8" })
   );
 }
 

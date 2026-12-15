@@ -1,13 +1,12 @@
 import { formatMicrosToUsd } from "../core/factory-config.ts";
-import {
-  addUsdMicros,
-  ZERO_USD_MICROS,
-  type CapacityRequestId,
-  type CommandId,
-  type DeliveryId,
-  type ReconcileSnapshot,
-  type TicketKey,
-  type UsdMicros,
+import { addUsdMicros, ZERO_USD_MICROS } from "../core/factory-types.ts";
+import type {
+  CapacityRequestId,
+  CommandId,
+  DeliveryId,
+  ReconcileSnapshot,
+  TicketKey,
+  UsdMicros,
 } from "../core/factory-types.ts";
 import type { CapacityCommand, CapacityRequest } from "./capacity-machine.ts";
 import {
@@ -15,13 +14,10 @@ import {
   formatMoneyCommandId,
   formatTicketCommandId,
 } from "./command-id.ts";
-import {
-  createFixLoopState,
-  fixLoopMachine,
-  type FixLoopGoal,
-  type FixLoopState,
-} from "./fix-loop-machine.ts";
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import { createFixLoopState, fixLoopMachine } from "./fix-loop-machine.ts";
+import type { FixLoopGoal, FixLoopState } from "./fix-loop-machine.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** All persisted lifecycle states of one ticket (PRD section 6.1). */
 export type TicketStateKind =
@@ -429,9 +425,7 @@ function isMoneyCommandKind(kind: TicketCommand["kind"]): boolean {
   );
 }
 
-function isPaidCommand(
-  command: TicketCommand
-): command is Extract<
+function isPaidCommand(command: TicketCommand): command is Extract<
   TicketCommand,
   { readonly reservationId: CapacityRequestId }
 > &
@@ -644,7 +638,7 @@ function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
       : state.stoppedAt;
   }
   switch (state.kind) {
-    case "waiting":
+    case "waiting": {
       if (state.waitingFor === "triage") {
         return { kind: "triage_gather_and_run" };
       }
@@ -656,8 +650,10 @@ function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
         };
       }
       return { kind: "triage_gather_and_run" };
-    case "triaging":
+    }
+    case "triaging": {
       return { kind: "run_triager" };
+    }
     case "fixing": {
       const fixLoop = state.fixLoop;
       if (fixLoop?.kind === "reviewing") {
@@ -690,20 +686,25 @@ function buildStoppedAtFromState(state: TicketState): ResumableCommandSpec {
         review: fixLoop?.kind === "writing" ? fixLoop.feedback : undefined,
       };
     }
-    case "pr_open":
+    case "pr_open": {
       return {
         kind: "open_pr",
         prTitle: state.prTitle ?? `Fixes ${state.ticketKey}`,
         prSummary: state.prSummary ?? "Automated fix",
       };
-    case "reported":
+    }
+    case "reported": {
       return { kind: "note_issue", body: "Factory findings report" };
-    case "declined":
+    }
+    case "declined": {
       return { kind: "note_issue", body: "Factory declined issue" };
-    case "abandoned":
+    }
+    case "abandoned": {
       return { kind: "close_pr" };
-    default:
+    }
+    default: {
       return { kind: "triage_gather_and_run" };
+    }
   }
 }
 
@@ -1249,7 +1250,7 @@ function specToDirectCommand(
   allocateSeq: () => number
 ): TicketCommand | undefined {
   switch (spec.kind) {
-    case "open_pr":
+    case "open_pr": {
       return {
         kind: "open_pr",
         commandId:
@@ -1264,7 +1265,8 @@ function specToDirectCommand(
         prTitle: spec.prTitle || (state.prTitle ?? `Fixes ${state.ticketKey}`),
         prSummary: spec.prSummary || (state.prSummary ?? "Automated fix"),
       };
-    case "note_issue":
+    }
+    case "note_issue": {
       return {
         kind: "note_issue",
         commandId:
@@ -1278,7 +1280,8 @@ function specToDirectCommand(
         ticketKey: state.ticketKey,
         body: spec.body,
       };
-    case "claim_issue":
+    }
+    case "claim_issue": {
       return {
         kind: "claim_issue",
         commandId:
@@ -1291,7 +1294,8 @@ function specToDirectCommand(
           ),
         ticketKey: state.ticketKey,
       };
-    case "close_pr":
+    }
+    case "close_pr": {
       return {
         kind: "close_pr",
         commandId:
@@ -1304,7 +1308,8 @@ function specToDirectCommand(
           ),
         ticketKey: state.ticketKey,
       };
-    case "delete_branch":
+    }
+    case "delete_branch": {
       return {
         kind: "delete_branch",
         commandId:
@@ -1317,7 +1322,8 @@ function specToDirectCommand(
           ),
         ticketKey: state.ticketKey,
       };
-    case "stop_sandbox":
+    }
+    case "stop_sandbox": {
       return {
         kind: "stop_sandbox",
         commandId:
@@ -1330,8 +1336,10 @@ function specToDirectCommand(
           ),
         ticketKey: state.ticketKey,
       };
-    default:
+    }
+    default: {
       return undefined;
+    }
   }
 }
 
@@ -3219,21 +3227,26 @@ function commandToResumableSpec(
   state: TicketState
 ): ResumableCommandSpec | undefined {
   switch (command.kind) {
-    case "gather_evidence":
+    case "gather_evidence": {
       return { kind: "triage_gather_and_run" };
-    case "run_triager":
+    }
+    case "run_triager": {
       return { kind: "run_triager", hint: command.hint };
-    case "claim_issue":
+    }
+    case "claim_issue": {
       return {
         kind: "claim_and_fix",
         goal: state.triageVerdict ?? "fix",
         round: Math.max(1, state.lastFixRound),
       };
-    case "start_sandbox":
+    }
+    case "start_sandbox": {
       return state.afterSandbox ?? buildStoppedAtFromState(state);
-    case "stop_sandbox":
+    }
+    case "stop_sandbox": {
       return { kind: "stop_sandbox", commandId: command.commandId };
-    case "run_fixer":
+    }
+    case "run_fixer": {
       return {
         kind: "run_fixer",
         goal: command.goal,
@@ -3242,14 +3255,16 @@ function commandToResumableSpec(
         ciOrPrFeedback: command.ciOrPrFeedback,
         hint: command.hint,
       };
-    case "run_reviewer":
+    }
+    case "run_reviewer": {
       return {
         kind: "run_reviewer",
         commitSha: command.commitSha,
         round: command.round,
         hint: command.hint,
       };
-    case "push_branch":
+    }
+    case "push_branch": {
       return {
         kind: "push_branch",
         commitSha: command.commitSha ?? "",
@@ -3261,25 +3276,31 @@ function commandToResumableSpec(
             }
           : {}),
       };
-    case "open_pr":
+    }
+    case "open_pr": {
       return {
         kind: "open_pr",
         prTitle: command.prTitle,
         prSummary: command.prSummary,
         commandId: command.commandId,
       };
-    case "note_issue":
+    }
+    case "note_issue": {
       return {
         kind: "note_issue",
         body: command.body,
         commandId: command.commandId,
       };
-    case "close_pr":
+    }
+    case "close_pr": {
       return { kind: "close_pr", commandId: command.commandId };
-    case "delete_branch":
+    }
+    case "delete_branch": {
       return { kind: "delete_branch", commandId: command.commandId };
-    default:
+    }
+    default: {
       return undefined;
+    }
   }
 }
 

@@ -6,11 +6,8 @@ import { REPO_DIR, REVIEW_DIR } from "../agents/roles.ts";
 // container; the agent objects reach it over a WebSocket this object relays to the daemon's
 // stdin and stdout, so pi-durable's RemoteExecutionEnv works without SSH or an open port.
 import type { PrepareSandboxInput } from "../seams/sandbox-runner.ts";
-import {
-  GIT_PROXY_HOST,
-  NPM_REGISTRY_HOST,
-  type SandboxEgressProps,
-} from "./sandbox-egress.ts";
+import { GIT_PROXY_HOST, NPM_REGISTRY_HOST } from "./sandbox-egress.ts";
+import type { SandboxEgressProps } from "./sandbox-egress.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const PI_ENV = "/usr/local/bin/pi-env";
@@ -85,8 +82,9 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
 
   /** Only the proposed change crosses the runner boundary. Never scan a truncated patch. */
   async patch(commitSha: string): Promise<string> {
-    if (!/^[0-9a-f]{40}$/.test(commitSha))
+    if (!/^[0-9a-f]{40}$/.test(commitSha)) {
       throw new Error("Invalid patch commit");
+    }
     const result = await this[sandboxExec]([
       "bash",
       "-o",
@@ -94,11 +92,12 @@ export class SandboxObject extends DurableObject<FactoryWorkerEnv> {
       "-c",
       `git -C ${REPO_DIR} diff --no-ext-diff --no-textconv origin/HEAD...${commitSha} | head -c 262145`,
     ]);
-    if (new TextEncoder().encode(result.output).length > 262144) {
+    if (new TextEncoder().encode(result.output).length > 262_144) {
       throw new Error("The proposed patch exceeds 256 KiB");
     }
-    if (result.exitCode !== 0)
+    if (result.exitCode !== 0) {
       throw new Error("Could not read the proposed commit from the sandbox");
+    }
     return result.output;
   }
 

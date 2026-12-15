@@ -10,14 +10,6 @@ import type { SandboxObject } from "./sandbox-object.ts";
 import type { SetupObject } from "./setup-object.ts";
 import type { TicketObject } from "./ticket-object.ts";
 
-declare global {
-  namespace Cloudflare {
-    interface GlobalProps {
-      mainModule: typeof import("../worker.ts");
-    }
-  }
-}
-
 /** The bindings `alchemy.run.ts` gives the factory Worker and its Durable Objects. */
 export interface FactoryWorkerEnv extends ModelEnv {
   readonly [key: `FACTORY_EXT_${string}`]: string | undefined;

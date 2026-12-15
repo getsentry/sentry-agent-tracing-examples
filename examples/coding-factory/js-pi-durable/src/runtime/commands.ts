@@ -4,11 +4,11 @@ import { pagination } from "../../factory.config.ts";
 import { fixerPrompt, reviewerPrompt, triagerPrompt } from "../agents/roles.ts";
 import type { FinishedRun } from "../agents/run.ts";
 import type { Step, TicketContext } from "../core/extensions.ts";
-import {
-  ZERO_USD_MICROS,
-  type AgentRole,
-  type CommandId,
-  type EvidenceBundle,
+import { ZERO_USD_MICROS } from "../core/factory-types.ts";
+import type {
+  AgentRole,
+  CommandId,
+  EvidenceBundle,
 } from "../core/factory-types.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
 import type { FixLoopGoal } from "../machines/fix-loop-machine.ts";
@@ -18,13 +18,11 @@ import type {
   TicketEvent,
 } from "../machines/ticket-machine.ts";
 import type { AgentRunState, AgentRuntime } from "../seams/agent-runtime.ts";
-import {
-  ForgeCallError,
-  type CodeForge,
-  type TicketBranch,
-} from "../seams/code-forge.ts";
+import { ForgeCallError } from "../seams/code-forge.ts";
+import type { CodeForge, TicketBranch } from "../seams/code-forge.ts";
 import type { SandboxRunner } from "../seams/sandbox-runner.ts";
-import { SourceCallError, type TicketSource } from "../seams/ticket-source.ts";
+import { SourceCallError } from "../seams/ticket-source.ts";
+import type { TicketSource } from "../seams/ticket-source.ts";
 import { markNote, recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
 import type { CapacityObject } from "./capacity-object.ts";
 
@@ -91,24 +89,29 @@ async function run(
   context: CommandContext
 ): Promise<CommandOutcome> {
   switch (command.kind) {
-    case "request_capacity":
+    case "request_capacity": {
       await context.capacity.request(command.request);
       return { kind: "ack" };
-    case "settle_capacity":
+    }
+    case "settle_capacity": {
       await context.capacity.settle(
         command.reservationId,
         command.actualMicros
       );
       return { kind: "ack" };
-    case "release_capacity":
+    }
+    case "release_capacity": {
       await context.capacity.releaseReservation(command.reservationId);
       return { kind: "ack" };
-    case "release_slot":
+    }
+    case "release_slot": {
       await context.capacity.releaseSlot(command.slotGrantId);
       return { kind: "ack" };
-    case "cancel_capacity_request":
+    }
+    case "cancel_capacity_request": {
       await context.capacity.cancel(command.requestId);
       return { kind: "ack" };
+    }
     case "collect_capacity": {
       const role = roleOfCommandId(command.targetCommandId);
       if (!role) {
@@ -125,7 +128,7 @@ async function run(
       return { kind: "collect_result", ...collected };
     }
 
-    case "claim_issue":
+    case "claim_issue": {
       if (!context.writesToSource) {
         recordDrop(
           "claim_issue",
@@ -141,7 +144,8 @@ async function run(
         teamSlug: context.factoryTeamSlug,
       });
       return { kind: "ack" };
-    case "note_issue":
+    }
+    case "note_issue": {
       if (!context.writesToSource) {
         recordDrop(
           "note_issue",
@@ -160,6 +164,7 @@ async function run(
         commandId: command.commandId,
       });
       return { kind: "ack" };
+    }
     case "reconcile": {
       const issue = await context.source.readIssue(context.ticketKey);
       if (!context.targetRepo) {
@@ -181,9 +186,10 @@ async function run(
         },
       };
     }
-    case "report_factory_error":
+    case "report_factory_error": {
       reportNeedsYou(command.ticketKey, command.reason);
       return { kind: "ack" };
+    }
 
     case "stop_agent": {
       const role = roleOfCommandId(command.targetCommandId);
@@ -192,29 +198,33 @@ async function run(
       }
       return { kind: "ack" };
     }
-    case "stop_sandbox":
+    case "stop_sandbox": {
       await context.sandbox.stop();
       return { kind: "ack" };
-    case "close_pr":
+    }
+    case "close_pr": {
       if (context.targetRepo) {
         await context.forge.closePullRequest(
           ticketBranch(context, context.targetRepo)
         );
       }
       return { kind: "ack" };
-    case "delete_branch":
+    }
+    case "delete_branch": {
       if (context.targetRepo) {
         await context.forge.deleteBranch(
           ticketBranch(context, context.targetRepo)
         );
       }
       return { kind: "ack" };
+    }
 
-    case "gather_evidence":
+    case "gather_evidence": {
       await context.notes.saveEvidence(
         await context.source.gatherEvidence(context.ticketKey)
       );
       return { kind: "ack" };
+    }
 
     case "run_triager": {
       const state = await context.agents.triager.start({
@@ -482,29 +492,34 @@ async function settle<R extends AgentRole>(
   ) => Promise<TicketEvent>
 ): Promise<CommandOutcome> {
   switch (state.status) {
-    case "running":
+    case "running": {
       return { kind: "in_progress" };
-    case "failed":
+    }
+    case "failed": {
       return {
         kind: "needs_you_error",
         reason: state.reason,
         costMicros: state.costMicros,
         run: state.run,
       };
-    case "done":
+    }
+    case "done": {
       return {
         kind: "event",
         event: await toEvent(state.result),
         costMicros: state.costMicros,
         run: state.run,
       };
+    }
   }
 }
 
 /** Evidence saved by `gather_evidence`; gathered again if the ticket lost it. */
 async function evidenceOf(context: CommandContext): Promise<EvidenceBundle> {
   const saved = await context.notes.evidence();
-  if (saved) return saved;
+  if (saved) {
+    return saved;
+  }
   const evidence = await context.source.gatherEvidence(context.ticketKey);
   await context.notes.saveEvidence(evidence);
   return evidence;

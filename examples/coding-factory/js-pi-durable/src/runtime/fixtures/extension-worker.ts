@@ -22,7 +22,7 @@ const clean = "c".repeat(40);
 const commits = new Map<string, string>();
 const charged = {
   status: "done",
-  costMicros: asUsdMicros(5_000),
+  costMicros: asUsdMicros(5000),
 } as const;
 const lifecycle = {
   async stop() {},
@@ -129,7 +129,9 @@ const notify = on("pr_open", "announce", async ({ id, prNumber, signal }) => {
     body: JSON.stringify({ id, prNumber }),
     signal,
   });
-  if (!result.ok) throw new Error("Notification unavailable");
+  if (!result.ok) {
+    throw new Error("Notification unavailable");
+  }
 });
 
 Object.assign(
@@ -155,9 +157,13 @@ export default {
   async fetch(request, env, ctx) {
     const ticket = env.TICKET.getByName(key);
     const path = new URL(request.url).pathname;
-    if (path === "/operations") return Response.json([...commits.keys()]);
-    if (path === "/view") return Response.json(await ticket.view());
-    if (path === "/resume")
+    if (path === "/operations") {
+      return Response.json([...commits.keys()]);
+    }
+    if (path === "/view") {
+      return Response.json(await ticket.view());
+    }
+    if (path === "/resume") {
       return Response.json(
         await ticket.control({
           ticket: key,
@@ -166,6 +172,7 @@ export default {
           hint: "use the keychain",
         })
       );
+    }
     return worker.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<FactoryWorkerEnv>;

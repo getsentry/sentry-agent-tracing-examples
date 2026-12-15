@@ -27,20 +27,18 @@ import {
   REVIEW_DIR,
   roleExtension,
 } from "../agents/roles.ts";
-import {
-  describeRun,
-  finishRun,
-  type Run,
-  type RunInput,
-} from "../agents/run.ts";
+import { describeRun, finishRun } from "../agents/run.ts";
+import type { Run, RunInput } from "../agents/run.ts";
 import {
   asTicketKey,
   asUsdMicros,
   MICROS_PER_USD,
-  type AgentResultByRole,
-  type AgentRole,
-  type CommandId,
-  type UsdMicros,
+} from "../core/factory-types.ts";
+import type {
+  AgentResultByRole,
+  AgentRole,
+  CommandId,
+  UsdMicros,
 } from "../core/factory-types.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
@@ -92,7 +90,9 @@ abstract class AgentObject<
     }
     if (role !== "triager") {
       for (const tool of factoryConfig.tools ?? []) {
-        if (!tool.roles.includes(role)) continue;
+        if (!tool.roles.includes(role)) {
+          continue;
+        }
         registry.install(
           defineExtension({
             name: "factory-" + tool.name,
@@ -289,10 +289,11 @@ abstract class AgentObject<
               ...extensionContext(this.env),
               ticketKey: key,
             });
-            if (!sandbox.connect)
+            if (!sandbox.connect) {
               throw new Error(
                 "The pi agents need a runner with a pi-env transport"
               );
+            }
             return sandbox.connect(token, events);
           }
         }

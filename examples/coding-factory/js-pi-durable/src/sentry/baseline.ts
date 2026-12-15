@@ -6,6 +6,6 @@ export function createSentryBaselineOptions(env: {
 }): CloudflareOptions {
   return {
     dsn: env.SENTRY_DSN,
-    tracesSampleRate: 1.0,
+    tracesSampleRate: 1,
   };
 }

@@ -6,7 +6,8 @@ import type {
 import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { parseFactoryBranchName } from "./command-id.ts";
-import { isFactoryReadyForWebhooks, type SetupState } from "./setup-machine.ts";
+import { isFactoryReadyForWebhooks } from "./setup-machine.ts";
+import type { SetupState } from "./setup-machine.ts";
 import type { TicketEvent, TicketStateKind } from "./ticket-machine.ts";
 
 /** Reason logged when webhook intake intentionally drops a delivery. */
@@ -83,7 +84,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
     const target: "new" | "existing" = exists ? "existing" : "new";
 
     switch (payload.kind) {
-      case "handed_off":
+      case "handed_off": {
         return {
           kind: "deliver",
           deliveryId,
@@ -97,8 +98,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             handedOffBy: payload.handedOffBy,
           },
         };
+      }
 
-      case "issue_created":
+      case "issue_created": {
         if (payload.assigneeTeam !== factoryTeamSlug) {
           return {
             kind: "drop",
@@ -118,8 +120,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             title: payload.title,
           },
         };
+      }
 
-      case "issue_assigned":
+      case "issue_assigned": {
         if (payload.assigneeTeam !== factoryTeamSlug) {
           return { kind: "drop", deliveryId, reason: "assigned_to_other" };
         }
@@ -135,8 +138,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             title: payload.title,
           },
         };
+      }
 
-      case "issue_resolved":
+      case "issue_resolved": {
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }
@@ -148,8 +152,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           routedOutsideConfig: false,
           event: { kind: "issue_resolved" },
         };
+      }
 
-      case "issue_ignored":
+      case "issue_ignored": {
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }
@@ -161,8 +166,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           routedOutsideConfig: false,
           event: { kind: "issue_ignored" },
         };
+      }
 
-      case "issue_reopened":
+      case "issue_reopened": {
         if (!exists) {
           return { kind: "drop", deliveryId, reason: "unknown_ticket" };
         }
@@ -177,8 +183,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           routedOutsideConfig: false,
           event: { kind: "issue_regressed" },
         };
+      }
 
-      case "issue_comment":
+      case "issue_comment": {
         if (payload.isBotAuthor) {
           return { kind: "drop", deliveryId, reason: "self_comment" };
         }
@@ -196,6 +203,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
             comment: payload.commentBody,
           },
         };
+      }
     }
   }
 
@@ -227,7 +235,7 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
   }
 
   switch (payload.kind) {
-    case "pr_merged":
+    case "pr_merged": {
       return {
         kind: "deliver",
         deliveryId,
@@ -242,8 +250,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           repo: payload.repo,
         },
       };
+    }
 
-    case "pr_closed":
+    case "pr_closed": {
       return {
         kind: "deliver",
         deliveryId,
@@ -256,8 +265,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           repo: payload.repo,
         },
       };
+    }
 
-    case "ci_completed":
+    case "ci_completed": {
       if (payload.conclusion !== "failure") {
         return { kind: "drop", deliveryId, reason: "ci_not_failed" };
       }
@@ -275,8 +285,9 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           headSha: payload.headSha,
         },
       };
+    }
 
-    case "pr_feedback":
+    case "pr_feedback": {
       if (payload.isBotAuthor) {
         return { kind: "drop", deliveryId, reason: "self_comment" };
       }
@@ -296,5 +307,6 @@ export function intakeWebhook(input: IntakeInput): IntakeDecision {
           repo: payload.repo,
         },
       };
+    }
   }
 }

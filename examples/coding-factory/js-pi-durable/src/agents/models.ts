@@ -45,10 +45,10 @@ function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
     name: spec.name,
     input: ["text"],
     contextWindow: 200_000,
-    maxTokens: role === "triager" ? 8_192 : 16_384,
+    maxTokens: role === "triager" ? 8192 : 16_384,
   } satisfies Partial<FactoryModel>;
   switch (env.FACTORY_MODEL_ROUTE ?? "openrouter") {
-    case "openrouter":
+    case "openrouter": {
       return {
         ...common,
         id: spec.openrouter,
@@ -66,7 +66,8 @@ function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
           openRouterRouting: { data_collection: "deny" },
         },
       };
-    case "direct":
+    }
+    case "direct": {
       if (role === "reviewer") {
         return {
           ...common,
@@ -105,6 +106,7 @@ function modelOf(role: AgentRole, env: ModelEnv): FactoryModel {
               }
             : { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
       };
+    }
   }
 }
 
@@ -130,7 +132,9 @@ export function agentModels(role: AgentRole, env: ModelEnv) {
           name: model.provider,
           resolve: async () => {
             const apiKey = env[source]?.trim();
-            if (!apiKey) throw new Error(`${source} is not set for this stage`);
+            if (!apiKey) {
+              throw new Error(`${source} is not set for this stage`);
+            }
             return { auth: { apiKey }, source };
           },
         },

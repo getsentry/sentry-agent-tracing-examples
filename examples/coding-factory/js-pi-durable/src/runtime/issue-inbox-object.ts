@@ -4,11 +4,8 @@
 import { DurableObject } from "cloudflare:workers";
 
 import { SentryApiError } from "../adapters/sentry-api.ts";
-import {
-  HANDOFF_ALERT_PREFIX,
-  inboxId,
-  type IssueIdWebhook,
-} from "../adapters/sentry-webhooks.ts";
+import { HANDOFF_ALERT_PREFIX, inboxId } from "../adapters/sentry-webhooks.ts";
+import type { IssueIdWebhook } from "../adapters/sentry-webhooks.ts";
 import { asTicketKey } from "../core/factory-types.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 import { recordDrop, reportNeedsYou } from "../sentry/telemetry.ts";
@@ -163,7 +160,9 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
 
   async #issue(webhook: IssueIdWebhook): Promise<IssueRef> {
     const cached = await this.ctx.storage.get<IssueRef>(ISSUE_KEY);
-    if (cached?.projectSlug && webhook.kind === "issue_comment") return cached;
+    if (cached?.projectSlug && webhook.kind === "issue_comment") {
+      return cached;
+    }
     const api = sentryApiOf(await configuredStage(this.env));
     const id =
       webhook.kind === "metric_alert"

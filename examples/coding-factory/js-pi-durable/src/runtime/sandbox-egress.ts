@@ -96,7 +96,9 @@ function copied(headers: Headers, names: readonly string[]): Headers {
   const kept = new Headers();
   for (const name of names) {
     const value = headers.get(name);
-    if (value) kept.set(name, value);
+    if (value) {
+      kept.set(name, value);
+    }
   }
   return kept;
 }

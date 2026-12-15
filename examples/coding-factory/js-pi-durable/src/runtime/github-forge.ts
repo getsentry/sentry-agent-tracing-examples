@@ -1,23 +1,21 @@
 // GitHub as the code forge: its repository webhooks, and the pull requests and branches a
 // ticket asks for, through the factory's GitHub App.
 import type { GitHubPull } from "../adapters/github-api.ts";
-import {
-  decodeGitHubWebhook,
-  type GitHubFeedback,
-} from "../adapters/github-webhooks.ts";
+import { decodeGitHubWebhook } from "../adapters/github-webhooks.ts";
+import type { GitHubFeedback } from "../adapters/github-webhooks.ts";
 import {
   readLimited,
   validWebhookSignature,
 } from "../adapters/webhook-request.ts";
 import { asTicketKey } from "../core/factory-types.ts";
 import { parseFactoryBranchName } from "../machines/command-id.ts";
-import {
-  ForgeCallError,
-  type CodeForge,
-  type ForgePullRequestSnapshot,
-  type OpenPullRequestInput,
-  type TicketBranch,
-  type VerifiedForgeWebhook,
+import { ForgeCallError } from "../seams/code-forge.ts";
+import type {
+  CodeForge,
+  ForgePullRequestSnapshot,
+  OpenPullRequestInput,
+  TicketBranch,
+  VerifiedForgeWebhook,
 } from "../seams/code-forge.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
 import {
@@ -33,7 +31,7 @@ import type { FactoryWorkerEnv } from "./worker-env.ts";
 const MAX_WEBHOOK_BYTES = 2 * 1024 * 1024;
 
 /** How much CI output the fixer is given. */
-const MAX_CI_EXCERPT = 8_000;
+const MAX_CI_EXCERPT = 8000;
 
 export class GitHubForge implements CodeForge {
   readonly name = "github";
@@ -154,7 +152,9 @@ export class GitHubForge implements CodeForge {
         error instanceof ForgeCallError && error.status === 422
           ? await this.#openPull(input)
           : undefined;
-      if (!opened) throw error;
+      if (!opened) {
+        throw error;
+      }
       return { prNumber: opened.number, prUrl: opened.html_url };
     }
   }

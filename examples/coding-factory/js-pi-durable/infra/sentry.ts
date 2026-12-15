@@ -220,7 +220,9 @@ const integrationAttributes = (
 ) =>
   Effect.gen(function* () {
     const app = yield* call<SentryAppBody>("GET", `/sentry-apps/${slug}/`);
-    if (!app) return null;
+    if (!app) {
+      return null;
+    }
     const installations = yield* call<
       { app: { slug: string; sentryAppId: number } }[]
     >("GET", `/organizations/${org}/sentry-app-installations/`);
@@ -254,13 +256,17 @@ export const deleteIntegration = (slug: string) => {
   return call("DELETE", path).pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
-        if (error.status !== 403) return yield* error;
+        if (error.status !== 403) {
+          return yield* error;
+        }
         const disabled = yield* call("PUT", path, {
           events: [],
           isAlertable: false,
           webhookUrl: "",
         });
-        if (disabled === null) return;
+        if (disabled === null) {
+          return;
+        }
         return yield* new SentryProviderError({
           message: `Disabled ${slug}. Retry destroy with org:admin to delete it.`,
         });
@@ -348,7 +354,9 @@ export const resolveMonitors = (
         "GET",
         `/organizations/${org}/detectors/?${params}`
       );
-      if (!page) break;
+      if (!page) {
+        break;
+      }
       detectors.push(...page.data);
       const next = page.links
         ?.split(",")
@@ -357,7 +365,9 @@ export const resolveMonitors = (
             link.includes('rel="next"') && link.includes('results="true"')
         );
       const cursor = next?.match(/cursor="([^"]+)"/)?.[1];
-      if (!cursor) break;
+      if (!cursor) {
+        break;
+      }
       params.set("cursor", cursor);
     }
     const detectorIds: string[] = [];

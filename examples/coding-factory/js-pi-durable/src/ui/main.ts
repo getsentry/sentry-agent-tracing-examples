@@ -4,12 +4,10 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 
-import {
-  ActivityPage,
-  FactoryScreen,
-  type TicketRow,
-} from "../core/factory-screen.ts";
-import { needsAcknowledgment, type Verification } from "../core/production.ts";
+import { ActivityPage, FactoryScreen } from "../core/factory-screen.ts";
+import type { TicketRow } from "../core/factory-screen.ts";
+import { needsAcknowledgment } from "../core/production.ts";
+import type { Verification } from "../core/production.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 
 const params = new URLSearchParams(location.search);
@@ -131,14 +129,16 @@ const FactoryHome = Html.component({
     }),
     update: ({ model }, message) => {
       switch (message._tag) {
-        case "Draft":
+        case "Draft": {
           return {
             ...model,
             drafts: { ...model.drafts, [message.id]: message.text },
           };
-        case "History":
+        }
+        case "History": {
           return { ...model, before: message.before };
-        case "Select":
+        }
+        case "Select": {
           return {
             ...model,
             before: 0,
@@ -146,14 +146,19 @@ const FactoryHome = Html.component({
             confirm: "",
             notice: "",
           };
-        case "Dismiss":
+        }
+        case "Dismiss": {
           return { ...model, notice: "" };
-        case "Project":
+        }
+        case "Project": {
           return { ...model, project: message.value };
-        case "Filter":
+        }
+        case "Filter": {
           return { ...model, search: message.value };
-        case "ConfirmIgnore":
+        }
+        case "ConfirmIgnore": {
           return { ...model, confirm: message.revision };
+        }
       }
     },
     view: (h, model) => {
@@ -302,118 +307,114 @@ function wizard(h: H, setup: Setup) {
   // sentry-manual: factory-sign-in
   const root = `https://${setup.org}.sentry.io/settings/developer-settings/`;
   // sentry-manual-end
-  return h.section
-    .class("setup")
-    .children(
-      h.p.class("eyebrow").children("Factory setup"),
-      h.h1(
-        sentry
-          ? "Connect Sentry"
-          : github
-            ? "Install your GitHub App"
-            : "Connect GitHub"
+  return h.section.class("setup").children(
+    h.p.class("eyebrow").children("Factory setup"),
+    h.h1(
+      sentry
+        ? "Connect Sentry"
+        : github
+          ? "Install your GitHub App"
+          : "Connect GitHub"
+    ),
+    h.ol
+      .class("steps")
+      .children(
+        h.li
+          .class(!sentry && "current")
+          .children(sentry ? "✓ GitHub" : "1  GitHub"),
+        h.li.class(sentry && "current").children("2  Sentry")
       ),
-      h.ol
-        .class("steps")
-        .children(
-          h.li
-            .class(!sentry && "current")
-            .children(sentry ? "✓ GitHub" : "1  GitHub"),
-          h.li.class(sentry && "current").children("2  Sentry")
-        ),
-      h.div
-        .class("setup-body")
-        .children(
-          setup.step === "missing_key"
-            ? h.p(
-                "Deploy with a random FACTORY_ENCRYPTION_KEY of at least 32 characters to save credentials."
+    h.div.class("setup-body").children(
+      setup.step === "missing_key"
+        ? h.p(
+            "Deploy with a random FACTORY_ENCRYPTION_KEY of at least 32 characters to save credentials."
+          )
+        : sentry
+          ? h.div(
+              h.h2("Add the integration token"),
+              h.p(
+                `Your deployment created #${setup.team} and connected alerts for ${setup.projects.join(", ")}.`
+              ),
+              h.p(
+                external(
+                  h,
+                  setup.stage === "prod"
+                    ? root + encodeURIComponent(setup.integration) + "/"
+                    : root
+                ).children("Open Sentry integrations ↗"),
+                setup.stage === "prod"
+                  ? " and create a token for this stage’s internal integration."
+                  : " and use the shared read-only preview integration. A personal token won’t work."
+              ),
+              post(h, "connect").children(
+                h.label.attr("for", "token").children("Integration token"),
+                h.input.attrs({
+                  name: "token",
+                  type: "password",
+                  id: "token",
+                  autocomplete: "off",
+                  required: "",
+                  maxlength: "4096",
+                }),
+                h.p
+                  .class("sub")
+                  .children(
+                    "The Worker checks access before saving the encrypted token."
+                  ),
+                h.button.class("primary").children("Connect Sentry")
               )
-            : sentry
-              ? h.div(
-                  h.h2("Add the integration token"),
-                  h.p(
-                    `Your deployment created #${setup.team} and connected alerts for ${setup.projects.join(", ")}.`
-                  ),
-                  h.p(
-                    external(
-                      h,
-                      setup.stage === "prod"
-                        ? root + encodeURIComponent(setup.integration) + "/"
-                        : root
-                    ).children("Open Sentry integrations ↗"),
-                    setup.stage === "prod"
-                      ? " and create a token for this stage’s internal integration."
-                      : " and use the shared read-only preview integration. A personal token won’t work."
-                  ),
-                  post(h, "connect").children(
-                    h.label.attr("for", "token").children("Integration token"),
-                    h.input.attrs({
-                      name: "token",
-                      type: "password",
-                      id: "token",
-                      autocomplete: "off",
-                      required: "",
-                      maxlength: "4096",
-                    }),
-                    h.p
-                      .class("sub")
-                      .children(
-                        "The Worker checks access before saving the encrypted token."
-                      ),
-                    h.button.class("primary").children("Connect Sentry")
+            )
+          : h.div(
+              h.h2(github ? "Give the app access" : "Create a GitHub App"),
+              h.p(
+                github
+                  ? "Install the app on just the repositories below, then come back to verify access."
+                  : "GitHub will ask you to name the app. It can push fixes, open pull requests, and read checks on the repositories you select."
+              ),
+              h.ul(
+                setup.repos.map((repo) =>
+                  h.li(
+                    external(h, "https://github.com/" + repo).children(
+                      icon(h, "branch"),
+                      repo,
+                      icon(h, "external")
+                    )
                   )
                 )
-              : h.div(
-                  h.h2(github ? "Give the app access" : "Create a GitHub App"),
-                  h.p(
-                    github
-                      ? "Install the app on just the repositories below, then come back to verify access."
-                      : "GitHub will ask you to name the app. It can push fixes, open pull requests, and read checks on the repositories you select."
-                  ),
-                  h.ul(
-                    setup.repos.map((repo) =>
-                      h.li(
-                        external(h, "https://github.com/" + repo).children(
-                          icon(h, "branch"),
-                          repo,
-                          icon(h, "external")
-                        )
+              ),
+              github
+                ? h.div
+                    .class("actions")
+                    .children(
+                      external(
+                        h,
+                        `https://github.com/apps/${setup.app}/installations/new`
+                      )
+                        .class("button")
+                        .children("Install on GitHub ↗"),
+                      post(h, "installed").children(
+                        h.button
+                          .class("primary")
+                          .children("Verify installation")
                       )
                     )
-                  ),
-                  github
-                    ? h.div
-                        .class("actions")
-                        .children(
-                          external(
-                            h,
-                            `https://github.com/apps/${setup.app}/installations/new`
-                          )
-                            .class("button")
-                            .children("Install on GitHub ↗"),
-                          post(h, "installed").children(
-                            h.button
-                              .class("primary")
-                              .children("Verify installation")
-                          )
-                        )
-                    : h.form
-                        .attrs({
-                          method: "post",
-                          action: `https://github.com/settings/apps/new?state=${setup.state}`,
-                        })
-                        .children(
-                          hidden(h, "manifest", setup.manifest!),
-                          h.button
-                            .class("primary")
-                            .children("Continue to GitHub", icon(h, "right"))
-                        )
-                )
-        ),
-      h.p
-        .class("sub")
-        .children("New issues start arriving after both steps are complete.")
-    );
+                : h.form
+                    .attrs({
+                      method: "post",
+                      action: `https://github.com/settings/apps/new?state=${setup.state}`,
+                    })
+                    .children(
+                      hidden(h, "manifest", setup.manifest!),
+                      h.button
+                        .class("primary")
+                        .children("Continue to GitHub", icon(h, "right"))
+                    )
+            )
+    ),
+    h.p
+      .class("sub")
+      .children("New issues start arriving after both steps are complete.")
+  );
 }
 
 const money = (n: number) =>
@@ -422,21 +423,30 @@ const money = (n: number) =>
 const lanes = ["Needs you", "In progress", "Finished"] as const;
 function lane(t: TicketRow) {
   const result = t.verification;
-  if (result?.acknowledgedAt) return "Finished";
-  if (result && needsAcknowledgment(result)) return "Needs you";
-  if (result?.status === "waiting" || result?.status === "unavailable")
+  if (result?.acknowledgedAt) {
+    return "Finished";
+  }
+  if (result && needsAcknowledgment(result)) {
+    return "Needs you";
+  }
+  if (result?.status === "waiting" || result?.status === "unavailable") {
     return "In progress";
+  }
   switch (t.state) {
-    case "stuck":
+    case "stuck": {
       return "Needs you";
-    case "pr_open":
+    }
+    case "pr_open": {
       return t.pull && !t.pull.previous ? "Needs you" : "In progress";
+    }
     case "waiting":
     case "triaging":
-    case "fixing":
+    case "fixing": {
       return "In progress";
-    default:
+    }
+    default: {
       return "Finished";
+    }
   }
 }
 
@@ -471,22 +481,33 @@ const verificationLabels = {
 };
 
 function status(t: TicketRow) {
-  if (t.verification) return verificationLabels[t.verification.status];
+  if (t.verification) {
+    return verificationLabels[t.verification.status];
+  }
   if (t.state === "stuck") {
-    if (t.budgetSpentMicros >= t.budgetMicros) return "Budget reached";
+    if (t.budgetSpentMicros >= t.budgetMicros) {
+      return "Budget reached";
+    }
     return paused[t.step ?? ""] ?? states.stuck;
   }
-  if (t.state === "pr_open" && lane(t) === "Needs you")
+  if (t.state === "pr_open" && lane(t) === "Needs you") {
     return "Ready for review";
+  }
   if (t.goal === "instrument" && t.state === "fixing") {
     return t.step === "reviewing" ? "Checking telemetry" : "Adding telemetry";
   }
-  if (t.goal === "instrument" && t.state === "merged")
+  if (t.goal === "instrument" && t.state === "merged") {
     return "Telemetry merged";
-  if (t.state === "fixing" && t.step === "reviewing") return "Checking the fix";
-  if (t.state === "fixing" && t.step === "pushing") return "Pushing changes";
-  if (t.state === "abandoned" && t.activity[0]?.event === "pr_closed")
+  }
+  if (t.state === "fixing" && t.step === "reviewing") {
+    return "Checking the fix";
+  }
+  if (t.state === "fixing" && t.step === "pushing") {
+    return "Pushing changes";
+  }
+  if (t.state === "abandoned" && t.activity[0]?.event === "pr_closed") {
     return "Closed without merge";
+  }
   return states[t.state] ?? t.state;
 }
 
@@ -529,7 +550,9 @@ function card(h: H, t: TicketRow) {
 
 function weekly(h: H, { capacity, org }: Floor) {
   const summary = capacity.evaluation;
-  if (!summary || !summary.total) return null;
+  if (!summary || !summary.total) {
+    return null;
+  }
   const stopped = summary.roles.reduce((sum, role) => sum + role.failed, 0);
   return h.details
     .class("evaluation")
@@ -934,7 +957,9 @@ function releaseResult(
 
 function monitorDetails(h: H, ticket: TicketRow) {
   const m = ticket.monitor;
-  if (!m) return null;
+  if (!m) {
+    return null;
+  }
   const signal = { spans: "Span", logs: "Log", metrics: "Metric" }[m.signal];
   const window =
     m.windowSeconds % 60
@@ -1184,8 +1209,9 @@ document.addEventListener("keydown", (event) => {
     event.key !== "Enter" ||
     !(event.metaKey || event.ctrlKey) ||
     !(field instanceof HTMLTextAreaElement)
-  )
+  ) {
     return;
+  }
   const resume = field.form?.querySelector<HTMLButtonElement>(
     'button[value="resume"]'
   );
@@ -1197,12 +1223,19 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("submit", (event) => {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement)) return;
-  if (form.ariaBusy === "true") event.preventDefault();
-  else form.ariaBusy = "true";
+  if (!(form instanceof HTMLFormElement)) {
+    return;
+  }
+  if (form.ariaBusy === "true") {
+    event.preventDefault();
+  } else {
+    form.ariaBusy = "true";
+  }
 });
 window.addEventListener("pageshow", () => {
-  for (const form of document.forms) form.ariaBusy = null;
+  for (const form of document.forms) {
+    form.ariaBusy = null;
+  }
 });
 
 Layer.launch(

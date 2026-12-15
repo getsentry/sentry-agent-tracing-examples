@@ -11,7 +11,9 @@ export function featureFlag(flags: Readonly<Record<string, boolean>>) {
     roles: ["fixer", "reviewer"],
     args: z.strictObject({ name: z.string().min(1) }),
     async execute({ name }) {
-      if (!Object.hasOwn(flags, name)) return "unknown";
+      if (!Object.hasOwn(flags, name)) {
+        return "unknown";
+      }
       return flags[name] ? "enabled" : "disabled";
     },
   });

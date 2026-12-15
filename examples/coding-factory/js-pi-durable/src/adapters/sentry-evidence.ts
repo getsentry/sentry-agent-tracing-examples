@@ -20,7 +20,7 @@ const Query = Schema.Struct({
   query: Schema.String.check(Schema.isMaxLength(4096)),
   timeWindow: Schema.Number.check(
     Schema.isInt(),
-    Schema.isBetween({ minimum: 1, maximum: 86400 })
+    Schema.isBetween({ minimum: 1, maximum: 86_400 })
   ),
   environment: Schema.optional(Schema.NullOr(Schema.String)),
 });
@@ -43,7 +43,9 @@ export function monitorOf(
   event: Record<string, unknown>
 ): MonitorEvidence | undefined {
   const decoded = Schema.decodeUnknownOption(Occurrence)(event.occurrence);
-  if (decoded._tag === "None") return undefined;
+  if (decoded._tag === "None") {
+    return undefined;
+  }
   const { detectionTime, subtitle, evidenceData } = decoded.value;
   const { conditions, dataSources, value } = evidenceData;
   const query = dataSources[0]?.queryObj.snubaQuery;
@@ -51,7 +53,9 @@ export function monitorOf(
     typeof detectionTime === "number"
       ? detectionTime * 1000
       : Date.parse(detectionTime ?? String(event.dateCreated));
-  if (!query || !Number.isFinite(time)) return undefined;
+  if (!query || !Number.isFinite(time)) {
+    return undefined;
+  }
   const signal = query.eventTypes.includes("trace_item_log")
     ? "logs"
     : query.eventTypes.includes("trace_item_metric")
@@ -170,10 +174,18 @@ export function evidenceBundle(input: {
   readonly trend?: readonly Record<string, unknown>[] | null;
 }): EvidenceBundle {
   const missingSignals: EvidenceSignalKind[] = ["release", "replay"];
-  if (!input.trend?.length) missingSignals.unshift("trend");
-  if (!input.event) missingSignals.unshift("event");
-  if (!input.traceId) missingSignals.push("trace");
-  if (!input.logs?.length) missingSignals.push("logs");
+  if (!input.trend?.length) {
+    missingSignals.unshift("trend");
+  }
+  if (!input.event) {
+    missingSignals.unshift("event");
+  }
+  if (!input.traceId) {
+    missingSignals.push("trace");
+  }
+  if (!input.logs?.length) {
+    missingSignals.push("logs");
+  }
   return {
     ticketKey: input.ticketKey,
     issueTitle: input.title,

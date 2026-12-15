@@ -14,23 +14,27 @@ if (WITH_EXTENSIONS) {
 export * from "../src/worker.ts";
 export default {
   async fetch(request, env, ctx) {
-    if (env.SCENARIO === "stuck")
+    if (env.SCENARIO === "stuck") {
       Object.assign(factoryConfig.rules, { ticketBudget: "$0.001" });
+    }
     const path = new URL(request.url).pathname;
-    if (path === "/capacity")
+    if (path === "/capacity") {
       return Response.json(await env.CAPACITY.getByName("capacity").view());
-    if (path.startsWith("/replay/"))
+    }
+    if (path.startsWith("/replay/")) {
       return Response.json(
         await env.TICKET.getByName(path.slice(8)).matchesReplay()
       );
+    }
     if (path.startsWith("/activity/")) {
       const before = Number(new URL(request.url).searchParams.get("before"));
       return Response.json(
         await env.TICKET.getByName(path.slice(10)).activityBefore(before)
       );
     }
-    if (path.startsWith("/ticket/"))
+    if (path.startsWith("/ticket/")) {
       return Response.json(await env.TICKET.getByName(path.slice(8)).view());
+    }
     return worker.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<FactoryWorkerEnv & { SCENARIO: string }>;
@@ -52,7 +56,9 @@ export class DockerSandbox extends Sandbox {
       method: "POST",
       body: JSON.stringify(args),
     });
-    if (!response.ok) throw new Error(await response.text());
+    if (!response.ok) {
+      throw new Error(await response.text());
+    }
     return response.json<{ exitCode: number; output: string }>();
   }
 

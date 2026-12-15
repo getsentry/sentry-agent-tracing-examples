@@ -1,5 +1,6 @@
 import type { TicketKey } from "../core/factory-types.ts";
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Sandbox container states for one ticket (PRD section 6.4). */
 export type SandboxState =

@@ -18,8 +18,9 @@ export class InspectableTicket extends TicketObject {
   // Advance the observation alarm without holding a test open for a whole rollout.
   async checkNow() {
     const meta = (await this.view()).meta;
-    if (!meta.verification?.nextCheck)
+    if (!meta.verification?.nextCheck) {
       throw new Error("No release check scheduled");
+    }
     await this.ctx.storage.put("meta", {
       ...meta,
       verification: { ...meta.verification, nextCheck: Date.now() },
@@ -81,16 +82,23 @@ export default {
         })
       );
     }
-    if (pathname === "/observe") return Response.json(await ticket.checkNow());
-    if (pathname === "/week")
+    if (pathname === "/observe") {
+      return Response.json(await ticket.checkNow());
+    }
+    if (pathname === "/week") {
       return Response.json(
         await env.CAPACITY.getByName("capacity").evaluateWeek()
       );
-    if (pathname === "/view") return Response.json(await ticket.view());
-    if (pathname === "/replay")
+    }
+    if (pathname === "/view") {
+      return Response.json(await ticket.view());
+    }
+    if (pathname === "/replay") {
       return Response.json(await ticket.matchesReplay());
-    if (pathname === "/oldest")
+    }
+    if (pathname === "/oldest") {
       return Response.json(await ticket.activityBefore(4));
+    }
     return worker.fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<FactoryWorkerEnv>;

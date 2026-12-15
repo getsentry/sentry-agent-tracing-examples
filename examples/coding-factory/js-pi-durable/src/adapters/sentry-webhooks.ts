@@ -2,11 +2,8 @@
 // Shapes checked against real deliveries recorded on 2026-12-10 (fixtures/).
 import * as Schema from "effect/Schema";
 
-import {
-  asDeliveryId,
-  asTicketKey,
-  type DeliveryId,
-} from "../core/factory-types.ts";
+import { asDeliveryId, asTicketKey } from "../core/factory-types.ts";
+import type { DeliveryId } from "../core/factory-types.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 
 /** The name every hand-off alert the factory creates starts with (alchemy.run.ts). */
@@ -142,8 +139,9 @@ export function decodeSentryWebhook(
   if (resource === "metric_alert") {
     // Resolution comes through issue.resolved, just as for an error issue.
     const alert = Schema.decodeUnknownOption(MetricAlertWebhook)(body);
-    if (alert._tag === "None")
+    if (alert._tag === "None") {
       return { route: "drop", reason: "not_an_open_metric_alert" };
+    }
     const metric = alert.value.data.metric_alert;
     const projectSlug = metric.projects[0];
     if (
@@ -154,8 +152,9 @@ export function decodeSentryWebhook(
       return { route: "drop", reason: "unconfigured_project" };
     }
     const incidentIdentifier = String(metric.identifier);
-    if (!/^\d+$/.test(incidentIdentifier))
+    if (!/^\d+$/.test(incidentIdentifier)) {
       return { route: "drop", reason: "invalid_incident" };
+    }
     return {
       route: "inbox",
       webhook: {
@@ -237,7 +236,7 @@ export function decodeSentryWebhook(
   const issueUrl = issue.permalink ?? issue.web_url ?? "";
 
   switch (action) {
-    case "created":
+    case "created": {
       return {
         route: "ticket",
         webhook: {
@@ -250,7 +249,8 @@ export function decodeSentryWebhook(
             : {}),
         },
       };
-    case "assigned":
+    }
+    case "assigned": {
       if (issue.assignedTo?.type !== "team" || !issue.assignedTo.name) {
         return { route: "drop", reason: "assigned_to_other" };
       }
@@ -264,14 +264,17 @@ export function decodeSentryWebhook(
           title: issue.title,
         },
       };
-    case "resolved":
+    }
+    case "resolved": {
       return {
         route: "ticket",
         webhook: { kind: "issue_resolved", ...common },
       };
-    case "ignored":
+    }
+    case "ignored": {
       return { route: "ticket", webhook: { kind: "issue_ignored", ...common } };
-    case "unresolved":
+    }
+    case "unresolved": {
       return {
         route: "ticket",
         webhook: {
@@ -280,7 +283,9 @@ export function decodeSentryWebhook(
           regressed: issue.substatus === "regressed",
         },
       };
-    default:
+    }
+    default: {
       return { route: "drop", reason: `unhandled_issue_action:${action}` };
+    }
   }
 }

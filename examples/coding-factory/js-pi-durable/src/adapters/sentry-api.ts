@@ -8,7 +8,8 @@ import type { MonitorEvidence } from "../core/monitor.ts";
 // The Sentry REST calls the factory makes with its internal integration's token: read an
 // issue, claim it for the factory team, and leave a note. Effect handles the timeout, the
 // quick retries and the typed failure; callers get a plain Promise.
-import { observationWindow, type CriticalPath } from "../core/production.ts";
+import { observationWindow } from "../core/production.ts";
+import type { CriticalPath } from "../core/production.ts";
 
 /** A failed Sentry call: `retryable` may pass later; `needs_you` won't until a person acts. */
 export class SentryApiError extends Data.TaggedError("SentryApiError")<{
@@ -169,7 +170,9 @@ export class SentryApi {
       start: new Date(start).toISOString(),
       end: new Date(end).toISOString(),
     });
-    if (monitor.environment) params.set("environment", monitor.environment);
+    if (monitor.environment) {
+      params.set("environment", monitor.environment);
+    }
     const path = `/organizations/${this.#options.org}/events-timeseries/?${params}`;
     return this.#run(
       this.#json("GET", path, TrendBody).pipe(
@@ -197,8 +200,9 @@ export class SentryApi {
         Math.min(Date.now(), since + observationWindow)
       ).toISOString(),
     });
-    for (const key of ["books.page", "books.outcome", "count()"])
+    for (const key of ["books.page", "books.outcome", "count()"]) {
       params.append("field", key);
+    }
     const response = Schema.Struct({
       data: Schema.Array(
         Schema.Struct({
@@ -224,8 +228,9 @@ export class SentryApi {
       per_page: "50",
       sort: "timestamp",
     });
-    for (const field of ["timestamp", "severity", "message"])
+    for (const field of ["timestamp", "severity", "message"]) {
       query.append("field", field);
+    }
     const path = `/organizations/${this.#options.org}/events/?${query}`;
     return this.#run(
       this.#json("GET", path, EventsBody).pipe(Effect.map((body) => body.data))

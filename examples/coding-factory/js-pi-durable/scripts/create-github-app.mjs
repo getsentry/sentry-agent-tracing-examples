@@ -19,14 +19,15 @@ const out = join(homedir(), ".config/coding-factory/github-app.json");
 if (existsSync(out)) {
   throw new Error(`${out} already exists; move it away to make another App`);
 }
-const port = Number(process.env.PORT ?? 47831);
+const port = Number(process.env.PORT ?? 47_831);
 const origin = `http://127.0.0.1:${port}`;
 const state = randomBytes(24).toString("hex");
 
 const target = await fetch(`https://api.github.com/repos/${repo}`).then(
   (response) => {
-    if (!response.ok)
+    if (!response.ok) {
       throw new Error(`GitHub repo ${repo}: HTTP ${response.status}`);
+    }
     return response.json();
   }
 );

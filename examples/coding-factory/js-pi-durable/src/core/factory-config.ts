@@ -7,13 +7,8 @@ import type {
   Step,
   Tool,
 } from "./extensions.ts";
-import {
-  MICROS_PER_USD,
-  asUsdMicros,
-  type AgentRole,
-  type UsdAmountString,
-  type UsdMicros,
-} from "./factory-types.ts";
+import { MICROS_PER_USD, asUsdMicros } from "./factory-types.ts";
+import type { AgentRole, UsdAmountString, UsdMicros } from "./factory-types.ts";
 
 /** Model account configuration (separate from individual agent model selection). */
 export interface ModelProviderConfig {
@@ -213,15 +208,20 @@ export function defineFactory(config: FactoryConfig): FactoryConfig {
     ])
   );
   for (const name of config.extensionSecrets ?? []) {
-    if (!/^[A-Z][A-Z0-9_]*$/.test(name))
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name)) {
       throw new Error(`Invalid extension secret name: ${name}`);
+    }
   }
   for (const loop of Object.values(config.loops)) {
     checkNames(loop.afterFix ?? []);
     checkNames(loop.reactions ?? []);
     for (const adapter of [loop.source, loop.forge]) {
-      if (adapter.kind !== "custom") continue;
-      if (adapter === loop.forge && forges.has(adapter)) continue;
+      if (adapter.kind !== "custom") {
+        continue;
+      }
+      if (adapter === loop.forge && forges.has(adapter)) {
+        continue;
+      }
       if (
         !/^[a-z][a-z0-9-]{0,63}$/.test(adapter.name) ||
         routes.has(adapter.name)

@@ -18,7 +18,9 @@ const HOUR = 3600;
 
 export function redirect(path: string, cookie?: string) {
   const headers = new Headers({ location: path });
-  if (cookie) headers.append("set-cookie", cookie);
+  if (cookie) {
+    headers.append("set-cookie", cookie);
+  }
   return new Response(null, { status: 303, headers });
 }
 
@@ -92,8 +94,9 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
     !verifier ||
     !code ||
     !matches(params.get("state"), sign(env, "login", verifier))
-  )
+  ) {
     return denied();
+  }
 
   const response = await fetch("https://sentry.io/oauth/token/", {
     method: "POST",
@@ -108,12 +111,16 @@ export async function callback(req: Request, env: FactoryWorkerEnv) {
       code,
     }),
   });
-  if (!response.ok) return denied();
+  if (!response.ok) {
+    return denied();
+  }
   const { access_token, user } = await response.json<{
     access_token?: string;
     user?: { id: string };
   }>();
-  if (!access_token || user?.id !== env.FACTORY_OPERATOR_ID) return denied();
+  if (!access_token || user?.id !== env.FACTORY_OPERATOR_ID) {
+    return denied();
+  }
   // OAuth grants access to the organization selected during sign-in.
   const org = await fetch(
     `https://sentry.io/api/0/organizations/${factoryConfig.sentryOrg}/`,
@@ -151,9 +158,15 @@ export function githubState(
   env: FactoryWorkerEnv
 ): string | undefined {
   const session = cookie(req, SESSION);
-  if (!session || !signInConfigured(env)) return;
+  if (!session || !signInConfigured(env)) {
+    return;
+  }
   const [expires, nonce, mac] = session.split(".");
-  if (!nonce || !mac || !(Number(expires) > Date.now())) return;
-  if (!matches(mac, sign(env, "session", `${expires}.${nonce}`))) return;
+  if (!nonce || !mac || !(Number(expires) > Date.now())) {
+    return;
+  }
+  if (!matches(mac, sign(env, "session", `${expires}.${nonce}`))) {
+    return;
+  }
   return sign(env, "github", session);
 }

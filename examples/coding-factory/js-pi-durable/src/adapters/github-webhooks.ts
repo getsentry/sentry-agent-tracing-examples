@@ -1,7 +1,8 @@
 // Decodes GitHub repository webhooks into what intake needs (PRD 6.3).
 import * as Schema from "effect/Schema";
 
-import { asDeliveryId, type DeliveryId } from "../core/factory-types.ts";
+import { asDeliveryId } from "../core/factory-types.ts";
+import type { DeliveryId } from "../core/factory-types.ts";
 import type { VerifiedForgeWebhook } from "../seams/code-forge.ts";
 
 /** The events each stage's repository webhook subscribes to (infra/github.ts). */
@@ -95,12 +96,17 @@ export function decodeGitHubWebhook(
   switch (event) {
     case "pull_request": {
       const decoded = Schema.decodeUnknownOption(PullRequestEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (decoded._tag === "None") {
+        return drop("unexpected_body");
+      }
       const { action, repository, pull_request: pr } = decoded.value;
-      if (action !== "closed") return drop(`pull_request ${action}`);
+      if (action !== "closed") {
+        return drop(`pull_request ${action}`);
+      }
       // A fork's branch can have any name, a ticket's included.
-      if (pr.head.repo?.full_name !== repository.full_name)
+      if (pr.head.repo?.full_name !== repository.full_name) {
         return drop("from_a_fork");
+      }
       const common = {
         deliveryId,
         branch: pr.head.ref,
@@ -121,10 +127,16 @@ export function decodeGitHubWebhook(
     }
     case "check_suite": {
       const decoded = Schema.decodeUnknownOption(CheckSuiteEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (decoded._tag === "None") {
+        return drop("unexpected_body");
+      }
       const { action, repository, check_suite: suite } = decoded.value;
-      if (action !== "completed") return drop(`check_suite ${action}`);
-      if (!suite.head_branch) return drop("no_branch");
+      if (action !== "completed") {
+        return drop(`check_suite ${action}`);
+      }
+      if (!suite.head_branch) {
+        return drop("no_branch");
+      }
       return {
         route: "ticket",
         webhook: {
@@ -140,10 +152,16 @@ export function decodeGitHubWebhook(
     }
     case "issue_comment": {
       const decoded = Schema.decodeUnknownOption(CommentEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (decoded._tag === "None") {
+        return drop("unexpected_body");
+      }
       const { action, repository, issue, comment } = decoded.value;
-      if (action !== "created") return drop(`issue_comment ${action}`);
-      if (!issue.pull_request) return drop("not_a_pull_request");
+      if (action !== "created") {
+        return drop(`issue_comment ${action}`);
+      }
+      if (!issue.pull_request) {
+        return drop("not_a_pull_request");
+      }
       return {
         route: "feedback",
         feedback: {
@@ -158,11 +176,16 @@ export function decodeGitHubWebhook(
     }
     case "pull_request_review": {
       const decoded = Schema.decodeUnknownOption(ReviewEvent)(payload);
-      if (decoded._tag === "None") return drop("unexpected_body");
+      if (decoded._tag === "None") {
+        return drop("unexpected_body");
+      }
       const { action, repository, pull_request: pr, review } = decoded.value;
-      if (action !== "submitted") return drop(`pull_request_review ${action}`);
-      if (review.state !== "changes_requested")
+      if (action !== "submitted") {
+        return drop(`pull_request_review ${action}`);
+      }
+      if (review.state !== "changes_requested") {
         return drop(`review_${review.state}`);
+      }
       return {
         route: "feedback",
         feedback: {
@@ -176,8 +199,9 @@ export function decodeGitHubWebhook(
         },
       };
     }
-    default:
+    default: {
       return drop(`event ${event}`);
+    }
   }
 }
 
@@ -187,11 +211,14 @@ function conclusionOf(
   switch (conclusion) {
     case "failure":
     case "timed_out":
-    case "startup_failure":
+    case "startup_failure": {
       return "failure";
-    case "success":
+    }
+    case "success": {
       return "success";
-    default:
+    }
+    default: {
       return "cancelled";
+    }
   }
 }

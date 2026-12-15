@@ -139,11 +139,15 @@ test.each([
             identifiers.push(searchParams.get("incident_identifier")!);
             return Response.json(monitor.period);
           }
-          if (pathname.endsWith("/issues/987/")) return Response.json(issue);
-          if (pathname.includes("/shortids/"))
+          if (pathname.endsWith("/issues/987/")) {
+            return Response.json(issue);
+          }
+          if (pathname.includes("/shortids/")) {
             return Response.json({ group: issue });
-          if (pathname.endsWith("/events/latest/"))
+          }
+          if (pathname.endsWith("/events/latest/")) {
             return Response.json(latest);
+          }
           if (pathname.endsWith("/events/")) {
             if (
               searchParams.get("start") !== mergedAt ||
@@ -151,8 +155,9 @@ test.each([
               searchParams.get("environment") !== "production" ||
               searchParams.get("query") !==
                 `span.op:books.page release:"${release}"`
-            )
+            ) {
               return new Response(null, { status: 400 });
+            }
             return observations
               ? Response.json({ data: observations })
               : new Response(null, { status: 503 });
@@ -163,12 +168,16 @@ test.each([
               ? new Response(null, { status: 403 })
               : Response.json(monitor.trend);
           }
-          if (pathname.endsWith("/factory/"))
+          if (pathname.endsWith("/factory/")) {
             return Response.json({ id: "2", slug: "factory" });
-          if (request.method === "PUT") return Response.json(issue);
+          }
+          if (request.method === "PUT") {
+            return Response.json(issue);
+          }
           if (pathname.endsWith("/comments/")) {
-            if (request.method === "POST")
+            if (request.method === "POST") {
               notes.push(((await request.json()) as { text: string }).text);
+            }
             return Response.json([]);
           }
           if (pathname.endsWith("/chat/completions")) {
@@ -229,12 +238,16 @@ test.each([
                 };
             return Response.json({ status: "done", costMicros: 5000, result });
           }
-          if (pathname.endsWith("/installation"))
+          if (pathname.endsWith("/installation")) {
             return Response.json({ id: 2 });
-          if (pathname.endsWith("/access_tokens"))
+          }
+          if (pathname.endsWith("/access_tokens")) {
             return Response.json({ token: "test", expires_at: "2030-01-01" });
+          }
           if (pathname.endsWith("/pulls")) {
-            if (request.method === "GET") return Response.json([]);
+            if (request.method === "GET") {
+              return Response.json([]);
+            }
             const draft = (await request.json()) as {
               head: string;
               title: string;
@@ -249,8 +262,9 @@ test.each([
               head: { ref: draft.head, repo: { full_name: repo } },
             });
           }
-          if (pathname.endsWith(repo))
+          if (pathname.endsWith(repo)) {
             return Response.json({ default_branch: "main" });
+          }
           return new Response("Unexpected request " + pathname, {
             status: 400,
           });
@@ -294,7 +308,9 @@ test.each([
       const ticket = await vi.waitUntil(
         async () => {
           const view = (await (await fetch("/view")).json()) as TicketView;
-          if (view.state === "stuck") throw new Error(view.stuckReason);
+          if (view.state === "stuck") {
+            throw new Error(view.stuckReason);
+          }
           return view.attempt &&
             view.pendingCommands.length === 0 &&
             view.state !== "waiting"
@@ -326,13 +342,14 @@ test.each([
         },
       ]);
       expect(prompts[0]).toContain(privateFilter);
-      if (value === null) expect(ticket.meta.missing).toContain("trend");
-      else {
+      if (value === null) {
+        expect(ticket.meta.missing).toContain("trend");
+      } else {
         expect(prompts[0]).toContain("1797282000000"); // First of six full intervals.
         expect(prompts[0]).not.toContain("1797303600000"); // Sentry also returns a point past the end.
       }
       if (upgrade) {
-        expect(ticket.budgetMicros).toBe(4200000);
+        expect(ticket.budgetMicros).toBe(4_200_000);
         expect(await (await fetch("/oldest")).json()).toMatchObject({
           entries: [{ at: 83 }, { at: 82 }, { at: 81 }],
         });
@@ -421,8 +438,9 @@ test.each([
           state: "pr_open",
           pendingCommands: [],
         });
-        for (const prompt of prompts.slice(1))
+        for (const prompt of prompts.slice(1)) {
           expect(prompt).toContain("Instrumentation only");
+        }
         expect(drafts).toMatchObject([
           {
             draft: true,

@@ -30,7 +30,9 @@ export async function enqueueReactions(
   idle: boolean
 ) {
   for (const reaction of factoryConfig.loops[loop]?.reactions ?? []) {
-    if (reaction.to !== transition.to) continue;
+    if (reaction.to !== transition.to) {
+      continue;
+    }
     const id = `${stage}:${transition.ticketKey}:${sequence}:${reaction.name}`;
     await txn.put(prefix + id, {
       loop,
@@ -39,7 +41,9 @@ export async function enqueueReactions(
       attempts: 0,
       due: Date.now(),
     } satisfies Pending);
-    if (idle) await txn.setAlarm(Date.now());
+    if (idle) {
+      await txn.setAlarm(Date.now());
+    }
   }
 }
 
@@ -65,11 +69,14 @@ export async function dispatchReactions(
       next = Math.min(next, item.due);
     }
     // Busy tickets already have a command alarm. Never speed up retries to send a notification.
-    if (idle && next < ((await txn.getAlarm()) ?? Infinity))
+    if (idle && next < ((await txn.getAlarm()) ?? Infinity)) {
       await txn.setAlarm(next);
+    }
     return ready;
   });
-  for (const item of batch) ctx.waitUntil(deliver(ctx.storage, env, item));
+  for (const item of batch) {
+    ctx.waitUntil(deliver(ctx.storage, env, item));
+  }
 }
 
 async function deliver(
@@ -81,19 +88,22 @@ async function deliver(
     (r) => r.name === item.name && r.to === item.notice.to
   );
   try {
-    if (reaction)
+    if (reaction) {
       await reaction.run({
         ...item.notice,
         ...extensionContext(env),
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(8000),
       });
+    }
   } catch {
     // A thrown HTTP error can contain headers or a response body. Log identifiers only.
     console.warn("Factory reaction failed", {
       id: item.notice.id,
       attempt: item.attempts,
     });
-    if (item.attempts < 3) return;
+    if (item.attempts < 3) {
+      return;
+    }
   }
   await storage.delete(prefix + item.notice.id);
 }

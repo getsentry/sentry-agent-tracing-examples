@@ -2,11 +2,14 @@ import {
   ZERO_USD_MICROS,
   addUsdMicros,
   asUsdMicros,
-  type CapacityRequestId,
-  type TicketKey,
-  type UsdMicros,
 } from "../core/factory-types.ts";
-import { createStateMachine, type MachineTransition } from "./machine-table.ts";
+import type {
+  CapacityRequestId,
+  TicketKey,
+  UsdMicros,
+} from "../core/factory-types.ts";
+import { createStateMachine } from "./machine-table.ts";
+import type { MachineTransition } from "./machine-table.ts";
 
 /** Shared Capacity limits owned by the single per-stage Capacity Durable Object. */
 export interface CapacityLimitsConfig {
@@ -332,7 +335,7 @@ export const capacityMachine = createStateMachine<
         const nextActiveGrants = { ...state.activeGrants };
         delete nextActiveGrants[event.requestId];
 
-        let nextActiveSlots: Record<string, HeldReviewSlot> = {
+        const nextActiveSlots: Record<string, HeldReviewSlot> = {
           ...state.activeSlots,
         };
         let nextReleasedSlotIds: Record<string, true> = {
@@ -346,7 +349,7 @@ export const capacityMachine = createStateMachine<
           };
         }
 
-        let nextOpenReservations: Record<string, OpenSpendReservation> = {
+        const nextOpenReservations: Record<string, OpenSpendReservation> = {
           ...state.openReservations,
         };
         let nextClosedReservationIds: Record<string, true> = {

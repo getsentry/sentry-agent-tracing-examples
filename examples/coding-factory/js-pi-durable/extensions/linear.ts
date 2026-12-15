@@ -7,9 +7,8 @@ import {
   readLimited,
   SourceCallError,
   validWebhookSignature,
-  type ExtensionContext,
-  type SourceIssue,
 } from "../src/factory.ts";
+import type { ExtensionContext, SourceIssue } from "../src/factory.ts";
 
 const delivery = z.object({
   type: z.literal("Issue"),
@@ -50,13 +49,15 @@ async function read(context: ExtensionContext, id: string) {
       "Check the Linear API key and team access."
     );
   }
-  if (!response.ok)
+  if (!response.ok) {
     throw new SourceCallError("retryable", "Linear issue read failed.");
+  }
   const result = z
     .object({ data: z.object({ issue }), errors: z.tuple([]).optional() })
     .safeParse(await response.json());
-  if (!result.success)
+  if (!result.success) {
     throw new SourceCallError("retryable", "Could not read the Linear issue.");
+  }
   const item = result.data.data.issue;
   const snapshot: SourceIssue = {
     ticketKey: asTicketKey(`linear:${item.identifier}`),
@@ -95,7 +96,9 @@ export function linear(team: string, assigneeId: string) {
       return {
         async decode(request) {
           const bytes = await readLimited(request, 1024 * 1024);
-          if (!bytes) return new Response(null, { status: 413 });
+          if (!bytes) {
+            return new Response(null, { status: 413 });
+          }
           const signature = request.headers.get("Linear-Signature") ?? "";
           if (
             !(await validWebhookSignature(
@@ -109,28 +112,36 @@ export function linear(team: string, assigneeId: string) {
           const parsed = delivery.safeParse(
             JSON.parse(new TextDecoder().decode(bytes))
           );
-          if (!parsed.success) return new Response();
+          if (!parsed.success) {
+            return new Response();
+          }
           const event = parsed.data;
           const id = request.headers.get("Linear-Delivery");
-          if (!id || Math.abs(Date.now() - event.webhookTimestamp) > 60_000)
+          if (!id || Math.abs(Date.now() - event.webhookTimestamp) > 60_000) {
             return new Response(null, { status: 400 });
+          }
           const changed = event.updatedFrom ?? {};
           if (
             event.action === "update" &&
             !("assigneeId" in changed || "stateId" in changed)
-          )
+          ) {
             return new Response();
+          }
           const { snapshot, item } = await read(context, event.data.id);
-          if (snapshot.projectSlug !== team) return new Response();
+          if (snapshot.projectSlug !== team) {
+            return new Response();
+          }
           const common = {
             ticketKey: snapshot.ticketKey,
             projectSlug: team,
             deliveryId: asDeliveryId(id),
           };
-          if (snapshot.status === "resolved")
+          if (snapshot.status === "resolved") {
             return { ...common, kind: "issue_resolved" };
-          if (snapshot.status === "ignored")
+          }
+          if (snapshot.status === "ignored") {
             return { ...common, kind: "issue_ignored" };
+          }
           if (
             item.assignee?.id !== assigneeId ||
             (event.action === "update" && !("assigneeId" in changed))

@@ -5,10 +5,10 @@ import {
   GenerationTask,
   hook,
   section,
-  type Extension,
-  type ToolRegistration,
 } from "@earendil-works/pi-durable";
-import { getOrThrow, type ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { Extension, ToolRegistration } from "@earendil-works/pi-durable";
+import { getOrThrow } from "@earendil-works/pi-durable/env";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 
 import type {
@@ -76,6 +76,79 @@ export const roleInstructions = {
   fixer: FIXER_INSTRUCTIONS,
   reviewer: REVIEWER_INSTRUCTIONS,
 };
+
+function toTriagerResult(args: {
+  readonly verdict: TriagerResult["verdict"];
+  readonly summary: string;
+  readonly targetRepo?: string;
+  readonly rootCauseHypothesis?: string;
+  readonly missingSignal?: "trace" | "logs";
+  readonly findings?: string;
+  readonly reason?: string;
+}): TriagerResult {
+  switch (args.verdict) {
+    case "fix":
+    case "instrument": {
+      if (args.targetRepo === undefined || args.targetRepo === "") {
+        throw new Error(`targetRepo is required for ${args.verdict}`);
+      }
+      if (args.verdict === "fix") {
+        return {
+          verdict: "fix",
+          summary: args.summary,
+          targetRepo: args.targetRepo,
+          rootCauseHypothesis: args.rootCauseHypothesis ?? "",
+        };
+      }
+      if (!args.missingSignal) {
+        throw new Error("For instrument set missingSignal to trace or logs");
+      }
+      return {
+        verdict: "instrument",
+        summary: args.summary,
+        targetRepo: args.targetRepo,
+        missingSignals: [args.missingSignal],
+      };
+    }
+    case "report": {
+      return {
+        verdict: "report",
+        summary: args.summary,
+        findings: args.findings ?? args.summary,
+      };
+    }
+    case "decline": {
+      return {
+        verdict: "decline",
+        summary: args.summary,
+        reason: args.reason ?? args.summary,
+      };
+    }
+  }
+}
+
+async function shell(
+  env: ExecutionEnv,
+  command: string,
+  context: Context
+): Promise<string> {
+  let output = "";
+  const result = getOrThrow(
+    await env.exec(
+      command,
+      {
+        onOutput: (text) => {
+          output += text;
+        },
+      },
+      context
+    )
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(`\`${command}\` exited with ${result.exitCode}: ${output}`);
+  }
+  return output;
+}
 
 type SubmissionTools = {
   [Role in AgentRole]: (
@@ -159,8 +232,10 @@ const submissionTools: SubmissionTools = {
           };
         }
         // The commit is read from git, not from the model, so the reviewer and push get the real one.
-        const env = api.env;
-        if (!env) throw new Error("No sandbox is attached to this run");
+        const { env } = api;
+        if (!env) {
+          throw new Error("No sandbox is attached to this run");
+        }
         const dirty = await shell(
           env,
           `git -C ${REPO_DIR} status --porcelain`,
@@ -251,65 +326,6 @@ const submissionTools: SubmissionTools = {
     }),
 };
 
-function toTriagerResult(args: {
-  readonly verdict: TriagerResult["verdict"];
-  readonly summary: string;
-  readonly targetRepo?: string;
-  readonly rootCauseHypothesis?: string;
-  readonly missingSignal?: "trace" | "logs";
-  readonly findings?: string;
-  readonly reason?: string;
-}): TriagerResult {
-  switch (args.verdict) {
-    case "fix":
-    case "instrument":
-      if (!args.targetRepo)
-        throw new Error(`targetRepo is required for ${args.verdict}`);
-      if (args.verdict === "fix") {
-        return {
-          verdict: "fix",
-          summary: args.summary,
-          targetRepo: args.targetRepo,
-          rootCauseHypothesis: args.rootCauseHypothesis ?? "",
-        };
-      }
-      if (!args.missingSignal)
-        throw new Error("For instrument set missingSignal to trace or logs");
-      return {
-        verdict: "instrument",
-        summary: args.summary,
-        targetRepo: args.targetRepo,
-        missingSignals: [args.missingSignal],
-      };
-    case "report":
-      return {
-        verdict: "report",
-        summary: args.summary,
-        findings: args.findings ?? args.summary,
-      };
-    case "decline":
-      return {
-        verdict: "decline",
-        summary: args.summary,
-        reason: args.reason ?? args.summary,
-      };
-  }
-}
-
-async function shell(
-  env: ExecutionEnv,
-  command: string,
-  context: Context
-): Promise<string> {
-  let output = "";
-  const result = getOrThrow(
-    await env.exec(command, { onOutput: (text) => (output += text) }, context)
-  );
-  if (result.exitCode !== 0)
-    throw new Error(`\`${command}\` exited with ${result.exitCode}: ${output}`);
-  return output;
-}
-
 /**
  * The role's own extension: its instructions and its submit tool. `onSubmit` gets each
  * accepted submission, so the agent object can hand the run's result to the ticket.
@@ -331,8 +347,9 @@ export function roleExtension<R extends AgentRole>(
                   !payload ||
                   typeof payload !== "object" ||
                   !("tools" in payload)
-                )
+                ) {
                   return;
+                }
                 const name = SUBMIT_TOOL.triager;
                 const choice =
                   model.api === "anthropic-messages"

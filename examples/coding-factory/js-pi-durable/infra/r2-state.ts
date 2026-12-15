@@ -10,11 +10,8 @@ import { State, StateStoreError } from "alchemy/State";
 // store uses for its deploy lock are a read followed by a write here: two deploys of one
 // stage that start in the same second can both take the lock. The deploy workflow's
 // per-stage GitHub Actions `concurrency` group is what keeps deploys of a stage apart.
-import {
-  makeBucketState,
-  type BucketObjects,
-  type WriteCondition,
-} from "alchemy/State/BucketState";
+import { makeBucketState } from "alchemy/State/BucketState";
+import type { BucketObjects, WriteCondition } from "alchemy/State/BucketState";
 import * as Config from "effect/Config";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -98,8 +95,12 @@ const makeObjects = Effect.gen(function* () {
         let cursor: string | undefined;
         do {
           const params = new URLSearchParams({ prefix, per_page: "1000" });
-          if (delimiter) params.set("delimiter", "/");
-          if (cursor) params.set("cursor", cursor);
+          if (delimiter) {
+            params.set("delimiter", "/");
+          }
+          if (cursor) {
+            params.set("cursor", cursor);
+          }
           const response = yield* call(`${base}?${params}`);
           if (!response.ok) {
             return yield* fail(`list ${prefix}: HTTP ${response.status}`);
@@ -107,9 +108,12 @@ const makeObjects = Effect.gen(function* () {
           const body = (yield* Effect.promise(() =>
             response.json()
           )) as ListResult;
-          for (const object of body.result) keys.push(object.key);
-          for (const child of body.result_info?.delimited ?? [])
+          for (const object of body.result) {
+            keys.push(object.key);
+          }
+          for (const child of body.result_info?.delimited ?? []) {
             children.add(child);
+          }
           cursor = body.result_info?.is_truncated
             ? body.result_info.cursor
             : undefined;

@@ -95,10 +95,16 @@ async function screen(
       ...stage,
       integration: env.SENTRY_INTEGRATION_SLUG,
     };
-    if (!canSave(env)) return { ...base, step: "missing_key" };
-    if (setup === "needs_sentry") return { ...base, step: "sentry" };
+    if (!canSave(env)) {
+      return { ...base, step: "missing_key" };
+    }
+    if (setup === "needs_sentry") {
+      return { ...base, step: "sentry" };
+    }
     const { github } = await env.SETUP.getByName("setup").credentials();
-    if (github) return { ...base, step: "install", app: github.slug };
+    if (github) {
+      return { ...base, step: "install", app: github.slug };
+    }
     return {
       ...base,
       step: "github",
@@ -139,10 +145,13 @@ async function createApp(
   state: string
 ) {
   const code = params.get("code");
-  if (!code || params.get("state") !== state)
+  if (!code || params.get("state") !== state) {
     return redirect("/?notice=github");
+  }
   const setup = env.SETUP.getByName("setup");
-  if ((await setup.credentials()).github) return redirect("/");
+  if ((await setup.credentials()).github) {
+    return redirect("/");
+  }
   const baseUrl = env.GITHUB_API_BASE_URL || DEFAULT_GITHUB_API_BASE_URL;
   const response = await fetch(
     `${baseUrl}/app-manifests/${encodeURIComponent(code)}/conversions`,
@@ -156,14 +165,17 @@ async function createApp(
       signal: AbortSignal.timeout(10_000),
     }
   );
-  if (!response.ok) return redirect("/?notice=github");
+  if (!response.ok) {
+    return redirect("/?notice=github");
+  }
   const { id, slug, pem } = await response.json<{
     id: number;
     slug: string;
     pem: string;
   }>();
-  if (!Number.isSafeInteger(id) || !slug || !pem)
+  if (!Number.isSafeInteger(id) || !slug || !pem) {
     return redirect("/?notice=github");
+  }
   await setup.created({ id: String(id), slug, pem });
   return redirect("/");
 }
@@ -171,14 +183,18 @@ async function createApp(
 async function checkInstallation(env: FactoryWorkerEnv) {
   const setup = env.SETUP.getByName("setup");
   const { github } = await setup.credentials();
-  if (!github) return redirect("/");
+  if (!github) {
+    return redirect("/");
+  }
   const api = gitHubApiOf({
     ...env,
     GITHUB_APP_ID: github.id,
     GITHUB_APP_PRIVATE_KEY: github.pem,
   });
   try {
-    for (const repo of factoryRepos()) await api.defaultBranch(repo);
+    for (const repo of factoryRepos()) {
+      await api.defaultBranch(repo);
+    }
   } catch {
     return redirect("/?notice=installation");
   }
@@ -190,7 +206,9 @@ async function checkInstallation(env: FactoryWorkerEnv) {
 // sentry-manual: factory-sign-in
 async function connectSentry(env: FactoryWorkerEnv, token: string) {
   const invalid = () => redirect("/?notice=token");
-  if (!token || /\s/.test(token)) return invalid();
+  if (!token || /\s/.test(token)) {
+    return invalid();
+  }
   const baseUrl = env.SENTRY_API_BASE_URL || DEFAULT_SENTRY_API_BASE_URL;
   const get = (path: string) =>
     fetch(`${baseUrl}/${path}`, {
@@ -199,25 +217,36 @@ async function connectSentry(env: FactoryWorkerEnv, token: string) {
       redirect: "manual",
     });
   const auth = await get("");
-  if (!auth.ok) return invalid();
+  if (!auth.ok) {
+    return invalid();
+  }
   // Legacy personal and integration tokens can have the same format and scopes.
   // Only the integration's proxy user should ever post the factory's own notes.
   const identity = await auth.json<{
     user?: { email?: string };
     auth?: { scopes?: string[] };
   }>();
-  if (!identity.user?.email?.endsWith("@proxy-user.sentry.io"))
+  if (!identity.user?.email?.endsWith("@proxy-user.sentry.io")) {
     return invalid();
+  }
   const scopes = identity.auth?.scopes ?? [];
   const needed = ["event:read", "org:read", "project:read"];
-  if (stageOf(env) === "prod") needed.push("event:write", "team:read");
-  if (!needed.every((scope) => scopes.includes(scope))) return invalid();
+  if (stageOf(env) === "prod") {
+    needed.push("event:write", "team:read");
+  }
+  if (!needed.every((scope) => scopes.includes(scope))) {
+    return invalid();
+  }
   // Never retain a personal deployment token or a write token in a preview.
   const allowed = new Set([...needed, "team:read", "member:read"]);
-  if (scopes.some((scope) => !allowed.has(scope))) return invalid();
+  if (scopes.some((scope) => !allowed.has(scope))) {
+    return invalid();
+  }
   for (const slug of watchedProjectsOf(env).slugs) {
     const project = await get(`projects/${factoryConfig.sentryOrg}/${slug}/`);
-    if (!project.ok) return invalid();
+    if (!project.ok) {
+      return invalid();
+    }
     await project.body?.cancel();
   }
   await env.SETUP.getByName("setup").connected(token);
@@ -233,24 +262,34 @@ async function route(
   const url = new URL(req.url);
   const path = url.pathname;
   const missing = () => new Response(null, { status: 404 });
-  if (url.origin !== bindings.FACTORY_ORIGIN) return missing();
+  if (url.origin !== bindings.FACTORY_ORIGIN) {
+    return missing();
+  }
   const configured = signInConfigured(bindings);
   const state = githubState(req, bindings);
   if (req.method === "GET") {
-    if (path === "/api/factory/sign-in" && configured) return signIn(bindings);
-    if (path === "/api/factory/callback" && configured)
+    if (path === "/api/factory/sign-in" && configured) {
+      return signIn(bindings);
+    }
+    if (path === "/api/factory/callback" && configured) {
       return callback(req, bindings);
-    if (path === "/api/factory" && !state)
+    }
+    if (path === "/api/factory" && !state) {
       return Response.json({ _tag: "SignedOut", configured });
+    }
   }
-  if (!state)
+  if (!state) {
     return req.headers.get("sec-fetch-mode") === "navigate"
       ? redirect("/?notice=expired")
       : new Response(null, { status: 401 });
+  }
   if (req.method === "POST") {
-    if (req.headers.get("origin") !== url.origin)
+    if (req.headers.get("origin") !== url.origin) {
       return new Response(null, { status: 403 });
-    if (path === "/api/factory/sign-out") return signOut();
+    }
+    if (path === "/api/factory/sign-out") {
+      return signOut();
+    }
   }
 
   const env = await configuredStage(bindings);
@@ -274,8 +313,9 @@ async function route(
         key.length > 256 ||
         !Number.isSafeInteger(before) ||
         before < 2
-      )
+      ) {
         return missing();
+      }
       return Response.json(
         await env.TICKET.getByName(key).activityBefore(before)
       );
@@ -298,7 +338,9 @@ async function route(
     return missing();
   }
   const bytes = await readLimited(req, 16_384);
-  if (!bytes) return new Response(null, { status: 413 });
+  if (!bytes) {
+    return new Response(null, { status: 413 });
+  }
   const form = new URLSearchParams(new TextDecoder().decode(bytes));
   if (setup === "ready" && path === "/api/factory/control") {
     const control = decodeControl({
@@ -307,17 +349,24 @@ async function route(
       action: form.get("action"),
       hint: form.get("hint")?.trim() || undefined,
     });
-    if (control._tag === "None") return new Response(null, { status: 400 });
+    if (control._tag === "None") {
+      return new Response(null, { status: 400 });
+    }
     const command = control.value;
     const applied = await env.TICKET.getByName(command.ticket).control(command);
     const back = new URLSearchParams({ ticket: command.ticket });
     const page = form.get("page");
-    if (page && /^[1-9]\d*$/.test(page)) back.set("page", page);
-    if (!applied) back.set("notice", "changed");
+    if (page && /^[1-9]\d*$/.test(page)) {
+      back.set("page", page);
+    }
+    if (!applied) {
+      back.set("notice", "changed");
+    }
     return redirect("/?" + back);
   }
-  if (setup === "needs_github_app" && path === "/api/factory/installed")
+  if (setup === "needs_github_app" && path === "/api/factory/installed") {
     return checkInstallation(env);
+  }
   if (
     setup === "needs_sentry" &&
     path === "/api/factory/connect" &&

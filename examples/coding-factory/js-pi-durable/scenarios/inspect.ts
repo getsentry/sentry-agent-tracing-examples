@@ -39,10 +39,11 @@ if (command === "conversation") {
   }
   const path = `organizations/${factory.sentryOrg}/events/?${params}`;
   const { data } = JSON.parse(
-    execFileSync("sentry", ["api", path], { encoding: "utf8" })
+    execFileSync("sentry", ["api", path], { encoding: "utf-8" })
   );
-  if (!data.length)
+  if (!data.length) {
     throw new Error("No recorded model calls in the last seven days");
+  }
   const cost = (value: unknown) =>
     typeof value === "number" ? value.toFixed(6) : "unknown";
   console.table(

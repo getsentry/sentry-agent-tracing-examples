@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import { Request, Response, WebSocket, WebSocketPair } from "miniflare";
+import type { Request } from "miniflare";
+import { Response, WebSocket, WebSocketPair } from "miniflare";
 
 export const repo = "getsentry/coding-factory-fixture";
 const docker = (...args: string[]) =>
-  execFileSync("docker", args, { encoding: "utf8" }).trim();
+  execFileSync("docker", args, { encoding: "utf-8" }).trim();
 
 // A volume holds only the bare remote. The checkout dies with the container.
 // No host filesystem, network, provider credentials or Docker socket inside it.
@@ -23,7 +24,9 @@ export class Docker {
   }
 
   start() {
-    if (this.running) return;
+    if (this.running) {
+      return;
+    }
     const image =
       process.env.FACTORY_SANDBOX_IMAGE ||
       docker("build", "--platform", "linux/amd64", "--quiet", "container");
@@ -67,13 +70,17 @@ export class Docker {
   }
 
   stop() {
-    if (this.running) docker("rm", "-f", this.name);
+    if (this.running) {
+      docker("rm", "-f", this.name);
+    }
     this.running = false;
   }
 
   close() {
     this.stop();
-    if (this.volume) docker("volume", "rm", this.name);
+    if (this.volume) {
+      docker("volume", "rm", this.name);
+    }
   }
 
   async api(path: string, method = "GET", body?: unknown) {
@@ -147,9 +154,11 @@ export class Docker {
       message: this.git("show", "-s", "--format=%s", sha),
       parents: [parent.object.sha],
     });
-    if (this.pushes.length)
+    if (this.pushes.length) {
       await this.api("/git/refs/" + ref.slice(5), "PATCH", { sha: commit.sha });
-    else await this.api("/git/refs", "POST", { sha: commit.sha, ref });
+    } else {
+      await this.api("/git/refs", "POST", { sha: commit.sha, ref });
+    }
     this.pushes.push(sha);
   }
 
@@ -163,11 +172,12 @@ export class Docker {
     if (url.pathname === "/exec") {
       const argv = (await request.json()) as string[];
       const result = spawnSync("docker", ["exec", this.name, ...argv], {
-        encoding: "utf8",
+        encoding: "utf-8",
       });
       const output = result.stdout + result.stderr;
-      if (result.status === 0 && argv[0] === "git" && argv[3] === "push")
+      if (result.status === 0 && argv[0] === "git" && argv[3] === "push") {
         await this.publish(argv.at(-1)!);
+      }
       return Response.json({ exitCode: result.status, output });
     }
     const token = url.searchParams.get("daemonToken");
@@ -187,20 +197,30 @@ export class Docker {
     // Report a transport failure to pi just as the deployed relay does.
     const open = () => socket.readyState === WebSocket.READY_STATE_OPEN;
     daemon.stdin.on("error", () => {
-      if (open()) socket.close(1011, "stdin closed");
+      if (open()) {
+        socket.close(1011, "stdin closed");
+      }
     });
     socket.addEventListener("message", ({ data }) => {
-      if (daemon.stdin.writable) daemon.stdin.write(Buffer.from(data));
+      if (daemon.stdin.writable) {
+        daemon.stdin.write(Buffer.from(data));
+      }
     });
     socket.addEventListener("close", () => daemon.stdin.end());
     daemon.stdout.on("data", (chunk) => {
-      if (open()) socket.send(chunk);
+      if (open()) {
+        socket.send(chunk);
+      }
     });
     daemon.stderr.on("data", (chunk) => {
-      if (open()) socket.send(chunk.toString());
+      if (open()) {
+        socket.send(chunk.toString());
+      }
     });
     daemon.on("close", () => {
-      if (open()) socket.close();
+      if (open()) {
+        socket.close();
+      }
     });
     return new Response(null, { status: 101, webSocket: client });
   }

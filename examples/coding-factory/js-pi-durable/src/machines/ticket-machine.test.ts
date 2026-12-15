@@ -6,31 +6,27 @@ import {
   asDeliveryId,
   asTicketKey,
   asUsdMicros,
-  type CommandId,
-  type DeliveryId,
-  type ReconcileSnapshot,
-  type TicketKey,
-  type UsdMicros,
 } from "../core/factory-types.ts";
-import {
-  capacityMachine,
-  createCapacityState,
-  type CapacityState,
-} from "./capacity-machine.ts";
+import type {
+  CommandId,
+  DeliveryId,
+  ReconcileSnapshot,
+  TicketKey,
+  UsdMicros,
+} from "../core/factory-types.ts";
+import { capacityMachine, createCapacityState } from "./capacity-machine.ts";
+import type { CapacityState } from "./capacity-machine.ts";
 import { parseFactoryBranchName, ticketKeyToBranchName } from "./command-id.ts";
-import { fixLoopMachine, type FixLoopState } from "./fix-loop-machine.ts";
-import { intakeWebhook, type IntakeInput } from "./intake.ts";
-import {
-  INITIAL_SANDBOX_STATE,
-  sandboxMachine,
-  type SandboxState,
-} from "./sandbox-machine.ts";
-import {
-  INITIAL_SETUP_STATE,
-  setupMachine,
-  type SetupState,
-} from "./setup-machine.ts";
-import { replay, type JournalEntry } from "./ticket-history.ts";
+import { fixLoopMachine } from "./fix-loop-machine.ts";
+import type { FixLoopState } from "./fix-loop-machine.ts";
+import { intakeWebhook } from "./intake.ts";
+import type { IntakeInput } from "./intake.ts";
+import { INITIAL_SANDBOX_STATE, sandboxMachine } from "./sandbox-machine.ts";
+import type { SandboxState } from "./sandbox-machine.ts";
+import { INITIAL_SETUP_STATE, setupMachine } from "./setup-machine.ts";
+import type { SetupState } from "./setup-machine.ts";
+import { replay } from "./ticket-history.ts";
+import type { JournalEntry } from "./ticket-history.ts";
 import {
   applyCommandResult,
   capacityGrantToTicketEvent,
@@ -44,10 +40,12 @@ import {
   receiveTicketEvent,
   ticketMachine,
   toCapacityRequestEvent,
-  type CommandExecutionResult,
-  type TicketEvent,
-  type TicketRecord,
-  type TicketState,
+} from "./ticket-machine.ts";
+import type {
+  CommandExecutionResult,
+  TicketEvent,
+  TicketRecord,
+  TicketState,
 } from "./ticket-machine.ts";
 
 interface SimulatedWorld {
@@ -202,11 +200,12 @@ function executeScenario(
     result: CommandExecutionResult
   ) {
     const step = applyCommandResult(record, commandId, attempt, result);
-    if (step.applied)
+    if (step.applied) {
       journal.push({
         version: 1,
         input: { kind: "result", commandId, attempt, result },
       });
+    }
     return step;
   }
   let capacity = createCapacityState(
@@ -461,11 +460,12 @@ function executeScenario(
         : 0;
     const entry = record.pendingCommands[cmdIndex]!;
     const cmd = entry.command;
-    if (!entry.dispatched)
+    if (!entry.dispatched) {
       journal.push({
         version: 1,
         input: { kind: "dispatch", commandId: cmd.commandId },
       });
+    }
     record = markCommandsDispatched(record, [cmd.commandId]);
 
     if (
@@ -636,16 +636,18 @@ function executeScenario(
         };
         break;
       }
-      case "gather_evidence":
+      case "gather_evidence": {
         result = { kind: "ack" };
         break;
-      case "claim_issue":
+      }
+      case "claim_issue": {
         recordOnce(world, cmd.commandId, () => {
           world.claims.push(entry.attempt);
         });
         result = { kind: "ack" };
         break;
-      case "start_sandbox":
+      }
+      case "start_sandbox": {
         world.sandboxRunning = true;
         result = {
           kind: "event",
@@ -653,14 +655,17 @@ function executeScenario(
           costMicros: asUsdMicros(40_000),
         };
         break;
-      case "stop_sandbox":
+      }
+      case "stop_sandbox": {
         world.sandboxRunning = false;
         result = { kind: "ack" };
         break;
+      }
       case "stop_agent":
-      case "report_factory_error":
+      case "report_factory_error": {
         result = { kind: "ack" };
         break;
+      }
       case "run_triager": {
         expect(cmd.deliveryId).toBeDefined();
         recordOnce(world, cmd.commandId, () => {
@@ -790,7 +795,7 @@ function executeScenario(
         };
         break;
       }
-      case "close_pr":
+      case "close_pr": {
         world.prStatus = "closed";
         world.activePrNumber = undefined;
         recordOnce(world, cmd.commandId, () => {
@@ -798,19 +803,22 @@ function executeScenario(
         });
         result = { kind: "ack" };
         break;
-      case "delete_branch":
+      }
+      case "delete_branch": {
         world.hasBranch = false;
         recordOnce(world, cmd.commandId, () => {
           world.branchesDeleted++;
         });
         result = { kind: "ack" };
         break;
-      case "note_issue":
+      }
+      case "note_issue": {
         recordOnce(world, cmd.commandId, () => {
           world.notes.push(cmd.body);
         });
         result = { kind: "ack" };
         break;
+      }
       case "reconcile": {
         const snapshot: ReconcileSnapshot = {
           issueStatus: world.issueStatus,
@@ -1358,7 +1366,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       asDeliveryId("d-abn-first")
     ).record;
     // Also verify when state has branch in abandoned and receives late pr_closed webhook.
-    let abandonedWithBranch: TicketRecord = {
+    const abandonedWithBranch: TicketRecord = {
       ...record,
       pendingCommands: [
         {
@@ -4241,7 +4249,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       }
       const contextual: WalkAction[] = (() => {
         switch (state.kind) {
-          case "none":
+          case "none": {
             return [
               {
                 kind: "alert_fired",
@@ -4250,9 +4258,11 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               },
               { kind: "assigned" },
             ];
-          case "waiting":
+          }
+          case "waiting": {
             return ["grant_pending_capacity", { kind: "issue_ignored" }];
-          case "triaging":
+          }
+          case "triaging": {
             if (state.pendingTriager) {
               return [
                 { kind: "evidence_gathered" },
@@ -4276,7 +4286,8 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               },
               { kind: "budget_spent", summary: "cap" },
             ];
-          case "fixing":
+          }
+          case "fixing": {
             if (state.afterSandbox) {
               return [
                 { kind: "sandbox_ready" },
@@ -4299,7 +4310,8 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               { kind: "change_submitted", commitSha: "deadbeef" },
               { kind: "budget_spent", summary: "cap" },
             ];
-          case "pr_open":
+          }
+          case "pr_open": {
             return [
               { kind: "pr_merged", prNumber: state.prNumber ?? state.attempt },
               {
@@ -4310,17 +4322,20 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               },
               { kind: "pr_closed", prNumber: state.prNumber ?? state.attempt },
             ];
+          }
           case "reported":
-          case "merged":
+          case "merged": {
             return [{ kind: "issue_resolved" }, { kind: "issue_regressed" }];
+          }
           case "resolved":
           case "declined":
           case "abandoned":
-          case "stuck":
+          case "stuck": {
             return [
               { kind: "assigned" },
               { kind: "issue_commented", comment: "resume" },
             ];
+          }
         }
       })();
       return contextual[choiceIndex % contextual.length]!;
