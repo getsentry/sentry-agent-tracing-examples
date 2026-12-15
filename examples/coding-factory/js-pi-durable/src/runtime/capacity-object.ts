@@ -24,6 +24,8 @@ const RETRY_GRANT_AFTER_MS = 10_000;
 
 /** Capacity as the Factory UI reads it. */
 export interface CapacityView {
+  readonly ticketKeys: readonly string[];
+  readonly total: number;
   readonly dayKey: string;
   readonly reviewSlots: number;
   readonly slotsHeld: number;
@@ -64,10 +66,21 @@ export class CapacityObject extends DurableObject<FactoryWorkerEnv> {
     await this.#apply({ kind: "cancel", requestId });
   }
 
-  async view(): Promise<CapacityView> {
+  async view(page = 0, size = 20): Promise<CapacityView> {
     const state = await this.#load();
     const outbox = (await this.ctx.storage.get<CapacityGrant[]>(OUTBOX_KEY)) ?? [];
+    // Settling spend and releasing slots preserve grants for deduplication. Only
+    // cancellation removes a grant, leaving its formatCapacityRequestId instead.
+    const keys = new Set<string>();
+    for (const request of state.waitingQueue.toReversed()) keys.add(request.ticketKey);
+    for (const grant of Object.values(state.activeGrants).reverse()) keys.add(grant.ticketKey);
+    for (const id of Object.keys(state.cancelledRequestIds)) {
+      const key = /^(.+):a\d+:capacity_\w+:\d+$/.exec(id)?.[1];
+      if (key) keys.add(key);
+    }
     return {
+      ticketKeys: [...keys].slice(page * size, (page + 1) * size),
+      total: keys.size,
       dayKey: state.dayKey,
       reviewSlots: state.config.reviewSlots,
       slotsHeld: Object.keys(state.activeSlots).length,

@@ -7,7 +7,7 @@ import { evidenceBundle, traceIdOf } from "../adapters/sentry-evidence.ts";
 import type { CommandId, EvidenceBundle, TicketKey } from "../core/factory-types.ts";
 import { SourceCallError, type SourceIssue, type TicketSource } from "../seams/ticket-source.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
-import { sentryApiOf, setupStateOf, watchedProjectsOf } from "./stage.ts";
+import { sentryApiOf, configuredStage, setupStateOf, watchedProjectsOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 /** Sentry's largest issue and alert payloads are a few kilobytes. */
@@ -47,7 +47,7 @@ export class SentryTicketSource implements TicketSource {
     }
     markDelivery(requestId, resource);
 
-    if (setupStateOf(env).kind !== "ready") {
+    if (setupStateOf(await configuredStage(env)).kind !== "ready") {
       recordDrop(`sentry ${resource}`, "setup_not_ready");
       return new Response(null, { status: 204 });
     }

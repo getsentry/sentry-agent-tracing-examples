@@ -121,6 +121,7 @@ export const SentryTeamProvider = () =>
 // `org:write` token, so it is copied once from Sentry's UI into SENTRY_INTERNAL_TOKEN.
 
 export interface SentryIntegrationProps {
+  readonly readOnly: boolean; // sentry-manual: factory-sign-in
   readonly org: string;
   readonly name: string;
   readonly webhookUrl: string;
@@ -201,6 +202,14 @@ export const SentryIntegrationProvider = () =>
         : Effect.succeed(undefined),
     reconcile: ({ news, output }) =>
       Effect.gen(function* () {
+        // sentry-manual: factory-sign-in
+        const settings = {
+          ...INTEGRATION_SETTINGS,
+          scopes: INTEGRATION_SETTINGS.scopes.filter((scope) => !news.readOnly || scope !== "event:write"),
+          name: news.name,
+          webhookUrl: news.webhookUrl,
+        };
+        // sentry-manual-end
         let slug = output?.slug;
         if (!slug) {
           // Integrations can't be deleted with an `org:write` token, so a stage redeployed
@@ -209,13 +218,11 @@ export const SentryIntegrationProvider = () =>
           slug = apps.find((app) => app.name === news.name)?.slug;
         }
         if (slug) {
-          yield* call("PUT", `/sentry-apps/${slug}/`, { ...INTEGRATION_SETTINGS, name: news.name, webhookUrl: news.webhookUrl });
+          yield* call("PUT", `/sentry-apps/${slug}/`, settings);
         } else {
           const created = yield* call<SentryAppBody>("POST", `/sentry-apps/`, {
-            ...INTEGRATION_SETTINGS,
-            name: news.name,
+            ...settings,
             organization: news.org,
-            webhookUrl: news.webhookUrl,
           }).pipe(Effect.flatMap((app) => must(app, "new integration")));
           slug = created.slug;
         }

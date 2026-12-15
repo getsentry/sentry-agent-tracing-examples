@@ -3,6 +3,7 @@
 // that sends them, in one transaction; the alarm sends the commands and saves each result
 // the same way. A crash after a commit loses nothing: the alarm is part of the commit.
 import { DurableObject } from "cloudflare:workers";
+import type { TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey, type TicketKey } from "../core/factory-types.ts";
 import type { CapacityGrant } from "../machines/capacity-machine.ts";
 import { ticketKeyToBranchName } from "../machines/command-id.ts";
@@ -26,7 +27,7 @@ import type { EvidenceBundle } from "../core/factory-types.ts";
 import { codeForgeOf } from "./forges.ts";
 import { executeCommand, type CommandContext, type TicketNotes } from "./commands.ts";
 import { ticketSourceOf } from "./sources.ts";
-import { factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
+import { configuredStage, factoryConfig, loopOfProject, setupStateOf, stageOf, writesToSource } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const RECORD_KEY = "record";
@@ -50,6 +51,7 @@ function retryDelayMs(retries: number): number {
 
 /** What the ticket knows about its issue beyond the machine's state. */
 interface TicketMeta {
+  readonly activity?: readonly TicketActivity[];
   readonly projectSlug?: string;
   readonly loop?: string;
   readonly issueUrl?: string;
@@ -62,8 +64,15 @@ export interface TicketView {
   readonly state: TicketStateKind;
   readonly attempt: number;
   readonly stuckReason?: string;
+  readonly revision: string;
+  readonly targetRepo?: string;
+  readonly lastPull?: string;
   readonly prNumber?: number;
   readonly spendMicros: number;
+  readonly budgetMicros: number;
+  readonly budgetSpentMicros: number;
+  readonly phase: string;
+  readonly step?: string;
   readonly pendingCommands: readonly { readonly commandId: string; readonly kind: string; readonly retries: number }[];
   readonly alarm: number | null;
   readonly meta: TicketMeta;
@@ -72,10 +81,11 @@ export interface TicketView {
 export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   /** A webhook from this ticket's source. Returns once the event is saved (PRD 6.3). */
   async receive(webhook: SourceWebhook): Promise<{ readonly accepted: boolean; readonly reason?: string }> {
+    const env = await configuredStage(this.env);
     const record = await this.#load();
     const source = ticketSourceOf(this.env, this.#key());
     const decision = intakeWebhook({
-      setupState: setupStateOf(this.env),
+      setupState: setupStateOf(env),
       stage: stageOf(this.env),
       configuredProjects: source.projects,
       knownTickets: { [this.#key()]: { kind: record.state.kind } },
@@ -109,11 +119,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   /** A pull request or CI webhook for this ticket's branch. Returns once the event is saved. */
   async receiveForge(webhook: VerifiedForgeWebhook): Promise<void> {
+    const env = await configuredStage(this.env);
     const record = await this.#load();
     const key = this.#key();
     const { kind, targetRepo } = record.state;
     const decision = intakeWebhook({
-      setupState: setupStateOf(this.env),
+      setupState: setupStateOf(env),
       stage: stageOf(this.env),
       configuredProjects: [],
       knownTickets: { [key]: { kind, ...(targetRepo ? { repo: targetRepo } : {}) } },
@@ -149,6 +160,18 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     await this.#commit(step, "capacity_granted");
   }
 
+  /** An old tab or a double submit must never authorize a later budget or abandon a new attempt. */
+  async control(revision: string, action: "resume" | "ignore", hint?: string): Promise<boolean> {
+    const record = await this.#load();
+    if (record.state.kind !== "stuck" || revision !== revisionOf(record)) return false;
+    const event: TicketEvent = action === "resume" ? { kind: "assigned", comment: hint } : { kind: "issue_ignored" };
+    const id = asDeliveryId(`operator:${revision}:${action}`);
+    const step = receiveTicketEvent(record, event, id);
+    if (!step.applied || step.duplicateDelivery) return false;
+    await this.#commit(step, action, id);
+    return true;
+  }
+
   /** Stored state only; it never sends a command or touches the alarm. */
   async view(): Promise<TicketView> {
     const record = await this.#load();
@@ -156,9 +179,16 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       ticketKey: this.#key(),
       state: record.state.kind,
       attempt: record.state.attempt,
+      revision: revisionOf(record),
+      targetRepo: record.state.targetRepo,
+      lastPull: record.state.retiredPrKeys?.at(-1),
       ...(record.state.stuckReason ? { stuckReason: record.state.stuckReason } : {}),
       ...(record.state.prNumber !== undefined ? { prNumber: record.state.prNumber } : {}),
       spendMicros: record.totalSpendMicros,
+      budgetMicros: record.state.budgetLimitMicros,
+      budgetSpentMicros: record.state.budgetSpentMicros,
+      phase: record.state.resumeState ?? record.state.kind,
+      step: record.state.stoppedAt?.kind ?? record.state.fixLoop?.kind,
       pendingCommands: record.pendingCommands.map((entry) => ({
         commandId: entry.command.commandId,
         kind: entry.command.kind,
@@ -199,7 +229,11 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         });
       }
       const why = "reason" in result && result.reason ? ` - ${String(result.reason).slice(0, 300)}` : "";
-      await this.#commit(step, `${entry.command.kind}: ${result.kind}${why}`, undefined, { fromAlarm: true });
+      const event = result.kind === "event" ? result.event.kind
+        : result.kind === "ack" && result.prOpened ? "draft_opened"
+        : result.kind === "ack" && entry.command.kind === "gather_evidence" ? "evidence_gathered"
+        : "transition";
+      await this.#commit(step, event, undefined, { reason: `${entry.command.kind}: ${result.kind}${why}` });
       if (entry.command.kind === "open_pr" && result.kind === "ack") {
         await this.#deliverEarlyCi();
       }
@@ -217,7 +251,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     if (event) {
       const step = receiveTicketEvent(record, event, asDeliveryId(`early-ci:${event.checkSuiteId}`));
       if (!step.duplicateDelivery) {
-        await this.#commit(step, event.kind, undefined, { fromAlarm: true });
+        await this.#commit(step, event.kind, undefined, { reason: event.kind });
       }
     }
     const saved = await this.ctx.storage.list({ prefix: EARLY_CI_PREFIX });
@@ -252,20 +286,33 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
    */
   async #commit(
     step: TicketControllerStepResult,
-    reason: string,
+    event: TicketEvent["kind"] | "draft_opened" | "resume" | "ignore" | "transition",
     deliveryId?: string,
-    options: { readonly fromAlarm?: boolean } = {},
+    alarm?: { readonly reason: string },
   ): Promise<void> {
-    await this.ctx.storage.transaction(async (txn) => {
+    const transition = step.transition?.from !== step.transition?.to ? step.transition : undefined;
+    const meta = await this.ctx.storage.transaction(async (txn) => {
       await txn.put(RECORD_KEY, step.record);
       if (step.record.pendingCommands.length > 0) {
-        await txn.setAlarm(options.fromAlarm ? nextRetryAt(step.record) : Date.now());
+        await txn.setAlarm(alarm ? nextRetryAt(step.record) : Date.now());
       }
+      const saved = (await txn.get<TicketMeta>(META_KEY)) ?? {};
+      // Keep only event names. Command errors, agent output and hints never enter the timeline.
+      if (step.applied && (transition || (alarm && event !== "transition"))) {
+        const entry: TicketActivity = {
+          at: Date.now(),
+          attempt: step.record.state.attempt,
+          event,
+          state: step.record.state.kind,
+          spendMicros: step.record.totalSpendMicros,
+        };
+        await txn.put(META_KEY, { ...saved, activity: [entry, ...(saved.activity ?? [])].slice(0, 20) });
+      }
+      return saved;
     });
-    const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
     const ticket = this.#attributes(step.record, meta, deliveryId);
-    if (step.transition && step.transition.from !== step.transition.to) {
-      recordTransition(ticket, step.transition.from, reason);
+    if (transition) {
+      recordTransition(ticket, transition.from, alarm?.reason ?? event);
     } else {
       markTicket(ticket);
     }
@@ -291,14 +338,15 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
   async #commandContext(record: TicketRecord): Promise<CommandContext> {
     const key = this.#key();
     const meta = (await this.ctx.storage.get<TicketMeta>(META_KEY)) ?? {};
+    const env = await configuredStage(this.env);
     const loop = meta.loop ? factoryConfig.loops[meta.loop] : undefined;
     return {
       ticketKey: key,
       stage: stageOf(this.env),
       capacity: this.env.CAPACITY.getByName("capacity"),
-      source: ticketSourceOf(this.env, key),
+      source: ticketSourceOf(env, key),
       writesToSource: writesToSource(this.env),
-      forge: codeForgeOf(this.env),
+      forge: codeForgeOf(env),
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,
       repos: loop?.forge.repos ?? [],
       ...(record.state.targetRepo ? { targetRepo: record.state.targetRepo } : {}),
@@ -337,6 +385,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         : {}),
     };
   }
+}
+
+function revisionOf(record: TicketRecord): string {
+  return `${record.state.attempt}-${record.state.commandSeq}`;
 }
 
 function nextRetryAt(record: TicketRecord): number {

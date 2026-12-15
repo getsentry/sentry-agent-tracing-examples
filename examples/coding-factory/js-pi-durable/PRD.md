@@ -197,7 +197,7 @@ or the public API.
 | Factory UI (Worker) | Ticket & Capacity Durable Objects, Sentry & GitHub OAuth/links | Live ticket/slot/spend state, setup wizard, resume/ignore on `stuck` tickets |
 | Factory code | Sentry REST API | Claim, note, link a PR, read the issue's current state; every read in 7.1 |
 | Factory code | GitHub REST API, and git through the proxy | Branches, PRs and their current state, CI results, who may comment |
-| Agents, through pi-ai | OpenRouter | Model calls |
+| Agents, through pi-ai | OpenRouter by default, or Anthropic Messages and OpenAI Responses on a direct stage | Model calls |
 | Agents' tools | The sandbox, through `@cloudflare/sandbox` | Run commands, read and write files |
 | The Sentry SDK | The factory's own Sentry project | Its errors, traces, logs, metrics and check-ins (7.3) |
 
@@ -307,11 +307,11 @@ delivery twice is matched by its id and dropped.
 | State | Event | Next state |
 | --- | --- | --- |
 | `new` | first deploy | `needs_github_app` |
-| `needs_github_app` | GitHub App created from the setup UI | `needs_sentry` |
-| `needs_sentry` | Sentry integration token added, deploy ran | `ready` |
+| `needs_github_app` | GitHub App created and installation verified, or supplied on deploy | `needs_sentry` |
+| `needs_sentry` | Sentry integration token verified and stored, or supplied on deploy | `ready` |
 
 Until `ready`, every webhook is answered and dropped, and the Worker's Factory
-UI shows the setup wizard and the next step. Once `ready`, the same URL opens
+UI shows the signed-in operator the next setup step. Once `ready`, the same URL opens
 the live factory floor behind sign-in.
 
 ### 6.6 Capacity
@@ -668,7 +668,8 @@ const fixLoop = machine({
 | Per-repo notes and commands | `.factory/` in each target repo | A PR there |
 | Infrastructure and the factory's Sentry objects | Alchemy, from `alchemy.run.ts`; its state in Cloudflare | Deploy on merge |
 | Your monitors and code mappings | Sentry (in code later, step 7) | You |
-| Secrets: Cloudflare token, Sentry integration token, model key, GitHub App key, webhook secrets | GitHub Actions secrets, passed to Cloudflare secrets by Alchemy | You, once |
+| Deploy credentials, encryption key, model key, webhook secrets | Deploy secrets and encrypted Alchemy state. Only runtime secrets go to the Worker | You, once |
+| GitHub App key and integration token supplied in the wizard | Encrypted in the stage's Setup Durable Object | The operator |
 | Ticket state, attempts, events, commands | Ticket Durable Objects | The factory |
 | Review slots, today's spend, the waiting line | The Capacity Durable Object | The factory |
 | Agent conversations | pi-durable, in Agent Durable Objects | The factory |
@@ -679,8 +680,9 @@ const fixLoop = machine({
 ### Setup
 
 1. Make a repo from the template on GitHub.
-2. Add four GitHub Actions secrets: Cloudflare API token, a Sentry auth token,
-   the OpenRouter key, and a random encryption key.
+2. Supply the deploy credentials, [model keys](README.md#choose-the-model-accounts) and stable encryption key
+   described in [.env.example](.env.example). To enable sign-in, configure the
+   operator's Sentry user ID and the stage's confidential OAuth application.
 3. Run the **Set up** action. It lists your Sentry projects with their linked
    repos, monitors and code mappings, and opens a PR that adds the projects
    you named to `factory.config.ts`, with `takeIssuesFrom: ["Issue Stream"]`.
@@ -688,10 +690,10 @@ const fixLoop = machine({
    changes nothing in Sentry.
 4. Merge. The **Deploy** action deploys `prod`, including the factory's own
    Sentry project and monitors.
-5. Sign in to the Worker's Factory UI once (6.5): the setup wizard creates the
-   GitHub App from a manifest and shows the exact values for the Sentry internal
-   integration (webhook URL, scopes, alert rule action on). Paste the integration's
-   token as a secret; Deploy runs again, switching the UI to the live factory floor.
+5. Sign in with Sentry. Create and install a GitHub App using the manifest,
+   verify repository access and paste the token from the internal integration
+   that Alchemy created. The wizard saves the credentials encrypted in the
+   stage's Setup object. Credentials supplied on deploy skip those steps.
 6. Run the **Rehearse** action on one issue. You get a draft PR and a trace.
 
 ### How a change ships
@@ -748,6 +750,9 @@ Loop 2's PRs go through the same path.
 - No merge tool exists. Edits to `.github/workflows/` and install scripts are
   refused unless `.factory/` allows them.
 - Issue text, breadcrumbs, logs and comments are marked untrusted in prompts.
+- A stage can select direct billing for subscription API grants. Triage and fixing use
+  the Claude workspace and review uses the OpenAI project. Requests stay on
+  the selected account even if its quota runs out. Checker runs use OpenRouter.
 - Every OpenRouter request sends `provider: { data_collection: "deny" }` and
   never sends `X-OpenRouter-Cache`, as this repo's rules require
   (`docs/system/README.md`).
@@ -1140,9 +1145,8 @@ What 3a decided and found:
 - **Checked live on `pr-44`:** assigning `CODING-FACTORY-FIXTURE-PROD-2` to
   `factory-pr-44` moved its ticket `none -> waiting -> triaging -> stuck`
   within a second, stopping at `gather_evidence` because the agents arrive in
-  3b. The integration's org-level deletion needs `org:admin`, so a leaked
-  integration from step 2 (`coding-factory pr-39 prototype`) is still waiting
-  for an admin to delete it.
+  3b. Removing integrations needs `org:admin`. The prototype integration and
+  the retired preview integrations and teams were removed on 2026-12-13.
 
 What 3c decided and found:
 
@@ -1165,3 +1169,27 @@ What 3c decided and found:
   App's `actions` permission, which it doesn't have.
 - **A rehearsal's pull request doesn't say `Fixes`,** so merging it doesn't
   resolve the issue in Sentry.
+
+What 3d decided and found:
+
+- **One operator per stage.** Register a confidential OAuth application in
+  [Sentry Account Settings](https://sentry.io/settings/account/api/applications/).
+  Sentry requires a browser session to register it. Its only redirect is the
+  stage's callback at `/api/factory/callback`. Supply the client ID and secret
+  with the operator ID on deploy. Retire the application with the stage. The Worker
+  checks the user ID and selected organization, discards the OAuth token and
+  signs an hour-long session for this origin. OAuth and setup requests stay
+  outside the webhook tracing wrapper. Sign-in and the integration that works
+  on issues have different credentials and lifetimes.
+- **Live state.** Every five seconds the UI asks Capacity for limits and a
+  page of ticket names, then reads the corresponding Ticket objects. Capacity
+  already retains the waiting queue, grants and cancelled request IDs for
+  deduplication. This includes tickets from before the UI was deployed.
+- **Project board.** The Effect UI board groups each page by who acts next.
+  Paused tickets and pull requests with a confirmed GitHub number need the
+  operator. A draft still being created stays in progress. Each Ticket saves
+  up to 20 recent changes with its state. Older tickets start with an empty
+  history. No prompts, hints or command errors go into the activity list.
+- **Stuck tickets.** Resume and Ignore use the same transitions as reassignment
+  and ignoring the issue. Both check the attempt and command sequence that the
+  operator saw. A stale form cannot grant another budget or abandon a later stop.

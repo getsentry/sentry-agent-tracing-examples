@@ -16,6 +16,20 @@ export function stageOf(env: FactoryWorkerEnv): FactoryStage {
   return readFactoryEnv({ FACTORY_STAGE: env.FACTORY_STAGE }).factoryStage;
 }
 
+/** Resolve the wizard's credentials only for a stage that needs them. Never mutate shared bindings. */
+export async function configuredStage(env: FactoryWorkerEnv): Promise<FactoryWorkerEnv> {
+  if (!env.FACTORY_ENCRYPTION_KEY || (env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && env.SENTRY_INTERNAL_TOKEN)) {
+    return env;
+  }
+  const saved = await env.SETUP.getByName("setup").credentials();
+  const app = saved.installed && !(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY) ? saved.github : undefined;
+  return {
+    ...env,
+    ...(app ? { GITHUB_APP_ID: app.id, GITHUB_APP_PRIVATE_KEY: app.pem } : {}),
+    SENTRY_INTERNAL_TOKEN: env.SENTRY_INTERNAL_TOKEN || saved.token,
+  };
+}
+
 /** Setup state (PRD 6.5) from what this stage has been given. Until `ready`, webhooks are dropped. */
 export function setupStateOf(env: FactoryWorkerEnv): SetupState {
   let state = setupMachine.transition(INITIAL_SETUP_STATE, { kind: "first_deploy" }).next;

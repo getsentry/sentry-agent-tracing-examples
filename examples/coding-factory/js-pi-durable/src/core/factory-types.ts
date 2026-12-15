@@ -1,3 +1,7 @@
+/** How a stage pays for model calls. */
+export const MODEL_ROUTES = ["openrouter", "direct"] as const;
+export type ModelRoute = typeof MODEL_ROUTES[number];
+
 /** Branded Sentry issue short ID (or prefixed external ticket ID) identifying one ticket. */
 export type TicketKey = string & { readonly __brand: "TicketKey" };
 

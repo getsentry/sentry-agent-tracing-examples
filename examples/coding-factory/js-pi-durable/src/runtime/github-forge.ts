@@ -14,7 +14,7 @@ import {
   type VerifiedForgeWebhook,
 } from "../seams/code-forge.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
-import { factoryRepos, gitHubApiOf, setupStateOf, stageOf } from "./stage.ts";
+import { factoryRepos, gitHubApiOf, configuredStage, setupStateOf, stageOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 /** GitHub's payloads for these events are tens of kilobytes; a long pull request body adds more. */
@@ -47,7 +47,7 @@ export class GitHubForge implements CodeForge {
       return new Response("missing x-github-delivery", { status: 400 });
     }
     markDelivery(delivery, event);
-    if (setupStateOf(env).kind !== "ready") {
+    if (setupStateOf(await configuredStage(env)).kind !== "ready") {
       recordDrop(`github ${event}`, "setup_not_ready");
       return new Response(null, { status: 204 });
     }
@@ -137,7 +137,7 @@ export class GitHubForge implements CodeForge {
 
   /** Adds the branch, and whether the author may steer the factory, to a comment or review. */
   async #feedback(feedback: GitHubFeedback): Promise<VerifiedForgeWebhook | null> {
-    const api = gitHubApiOf(this.#env);
+    const api = gitHubApiOf(await configuredStage(this.#env));
     const { repo, prNumber } = feedback;
     const pull = await api.pull(repo, prNumber);
     if (pull.head.repo?.full_name !== repo || parseFactoryBranchName(pull.head.ref)?.stage !== stageOf(this.#env)) {
@@ -171,7 +171,7 @@ export class GitHubForge implements CodeForge {
   }
 
   async #ciOutput(webhook: Extract<VerifiedForgeWebhook, { kind: "ci_completed" }>): Promise<string> {
-    const api = gitHubApiOf(this.#env);
+    const api = gitHubApiOf(await configuredStage(this.#env));
     const failed = (await api.checkRuns(webhook.repo, webhook.checkSuiteId)).filter(
       (check) => check.conclusion === "failure" || check.conclusion === "timed_out",
     );

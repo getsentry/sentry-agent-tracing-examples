@@ -4,7 +4,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { pushesOnlyBranch } from "../adapters/git-receive-pack.ts";
 import { readLimited } from "../adapters/webhook-request.ts";
-import { gitHubApiOf } from "./stage.ts";
+import { configuredStage, gitHubApiOf } from "./stage.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 /** Where the sandbox's git remote points. It exists only as a route to this entrypoint. */
@@ -54,7 +54,7 @@ export class SandboxEgress extends WorkerEntrypoint<FactoryWorkerEnv, SandboxEgr
     } else {
       return refused(`${request.method} ${url.pathname}`);
     }
-    const token = await gitHubApiOf(this.env).repoToken(repo);
+    const token = await gitHubApiOf(await configuredStage(this.env)).repoToken(repo);
     const headers = copied(request.headers, ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"]);
     headers.set("authorization", `Basic ${btoa(`x-access-token:${token}`)}`);
     const target = `https://github.com/${repo}.git/${path}${path === "info/refs" ? `?service=${service}` : ""}`;

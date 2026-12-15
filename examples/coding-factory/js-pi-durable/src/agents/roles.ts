@@ -240,8 +240,14 @@ export function fixerPrompt(input: {
     .join("\n\n");
 }
 
-export function reviewerPrompt(input: { readonly evidence: EvidenceBundle; readonly commitSha: string; readonly round: number }): string {
+export function reviewerPrompt(input: {
+  readonly evidence: EvidenceBundle;
+  readonly commitSha: string;
+  readonly round: number;
+  readonly hint?: string;
+}): string {
   return [
+    input.hint ? `A person added: ${input.hint}` : "",
     `Review commit ${input.commitSha} for issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
     input.round === 1 ? `Evidence:\n${asJson(input.evidence)}` : "",
   ]

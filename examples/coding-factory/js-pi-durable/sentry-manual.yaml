@@ -87,3 +87,12 @@
   status: worked-around
   checks: [distinct-agent-names]
   since: 2026-12-10
+
+- id: factory-sign-in
+  what: Signs the operator in with Sentry, checks integration access, keeps preview issues read-only and links the ticket to its issue and conversation.
+  why: "The factory chooses who can grant another budget and what each ticket links to. OAuth responses and credentials stay outside instrumented requests."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-is-ticket]
+  since: 2026-12-13

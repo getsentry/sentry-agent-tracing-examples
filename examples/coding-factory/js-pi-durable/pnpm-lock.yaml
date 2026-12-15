@@ -26,6 +26,9 @@ importers:
       '@earendil-works/pi-telemetry':
         specifier: 1.8.0
         version: 1.8.0
+      '@fontsource-variable/geist':
+        specifier: 5.2.8
+        version: 5.2.8
       '@sentry/cloudflare':
         specifier: 11.26.0
         version: 11.26.0(@cloudflare/workers-types@5.20261203.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1))(wrangler@4.171.0(@cloudflare/workers-types@5.20261203.1)(@types/node@24.19.4)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1))))
@@ -54,9 +57,15 @@ importers:
       alchemy:
         specifier: 2.0.0-beta.88
         version: 2.0.0-beta.88(@alchemy.run/frontend-frameworks@2.0.0-beta.88(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.4)(effect@4.2.1)(typescript@7.0.2)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1)))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.1)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.1)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       fast-check:
         specifier: 4.11.0
         version: 4.11.0
+      miniflare:
+        specifier: 5.20261201.0-beta
+        version: 5.20261201.0-beta(@types/node@24.19.4)
       oxlint:
         specifier: 1.96.0
         version: 1.96.0
@@ -768,6 +777,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource-variable/geist@5.2.8':
+    resolution: {integrity: sha512-cJ6m9e+8MQ5dCYJsLylfZrgBh6KkG4bOLckB35Tr9J/EqdkEM6QllH5PxqP1dhTvFup+HtMRPuz9xOjxXJggxw==}
 
   '@google/genai@3.6.1':
     resolution: {integrity: sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg==}
@@ -3763,6 +3775,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@fontsource-variable/geist@5.2.8': {}
 
   '@google/genai@3.6.1(supports-color@10.2.2)':
     dependencies:

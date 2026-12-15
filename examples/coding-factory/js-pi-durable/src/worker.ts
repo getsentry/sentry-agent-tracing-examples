@@ -10,11 +10,13 @@ import { IssueInboxObject as IssueInboxObjectBase } from "./runtime/issue-inbox-
 import { SandboxObject as SandboxObjectBase } from "./runtime/sandbox-object.ts";
 import { codeForgeNamed } from "./runtime/forges.ts";
 import { ticketSourceNamed } from "./runtime/sources.ts";
-import { setupStateOf, stageOf } from "./runtime/stage.ts";
+import { factoryUi } from "./runtime/factory-ui.ts";
+import { configuredStage, setupStateOf, stageOf } from "./runtime/stage.ts";
 import { TicketObject as TicketObjectBase } from "./runtime/ticket-object.ts";
 import type { FactoryWorkerEnv } from "./runtime/worker-env.ts";
 import { instrumentAgentObject, instrumentFactoryDurableObject, withFactorySentry } from "./sentry/worker.ts";
 
+export { SetupObject } from "./runtime/setup-object.ts";
 export { SandboxEgress } from "./runtime/sandbox-egress.ts";
 export const TicketObject = instrumentFactoryDurableObject(TicketObjectBase);
 export const CapacityObject = instrumentFactoryDurableObject(CapacityObjectBase);
@@ -26,7 +28,7 @@ export const ReviewerAgent = instrumentAgentObject(ReviewerAgentBase, "reviewer"
 
 const WEBHOOK = /^\/api\/webhooks\/([a-z][a-z0-9-]*)$/;
 
-export default withFactorySentry<FactoryWorkerEnv>({
+const traced = withFactorySentry<FactoryWorkerEnv>({
   async fetch(request, env) {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
@@ -37,7 +39,7 @@ export default withFactorySentry<FactoryWorkerEnv>({
       return receiver.receiveWebhook(request);
     }
     if (route === "GET /api/health") {
-      return Response.json({ stage: stageOf(env), setup: setupStateOf(env).kind });
+      return Response.json({ stage: stageOf(env), setup: setupStateOf(await configuredStage(env)).kind });
     }
     if (url.pathname.startsWith("/api/")) {
       return new Response("not found", { status: 404 });
@@ -45,3 +47,14 @@ export default withFactorySentry<FactoryWorkerEnv>({
     return env.ASSETS.fetch(request);
   },
 });
+
+// OAuth codes and form values must stay out of request telemetry.
+export default {
+  fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/factory" || pathname.startsWith("/api/factory/")) {
+      return factoryUi(request, env);
+    }
+    return traced.fetch!(request, env, ctx);
+  },
+} satisfies ExportedHandler<FactoryWorkerEnv>;

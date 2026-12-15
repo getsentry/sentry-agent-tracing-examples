@@ -3,6 +3,7 @@
 // ~/.config/coding-factory/github-app.json (readable only by you) and sends you on to install it.
 //
 //   node scripts/create-github-app.mjs <repo, such as getsentry/coding-factory-fixture>
+import { githubManifest } from "../src/core/github-manifest.ts";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -27,15 +28,10 @@ const target = await fetch(`https://api.github.com/repos/${repo}`).then((respons
 });
 
 const manifest = {
+  ...githubManifest("https://factory.sentry.new", "/created"),
+  redirect_url: `${origin}/created`,
   name: "Sergical coding factory",
   url: "https://github.com/getsentry/sentry-agent-tracing-examples",
-  redirect_url: `${origin}/created`,
-  // Each stage has its own repository webhook, so the App's one webhook stays off.
-  hook_attributes: { url: "https://factory.sentry.new/api/webhooks/github", active: false },
-  // Only a public App can be installed on an account other than its owner's.
-  public: true,
-  default_permissions: { contents: "write", pull_requests: "write", checks: "read", metadata: "read" },
-  default_events: [],
 };
 
 const escape = (text) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
