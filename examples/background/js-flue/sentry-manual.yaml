@@ -3,7 +3,7 @@
   why: "flue run (@flue/cli 2.3.1) ends with process.exit() after disposing instrumentations, and the instrumentation from Sentry.createFlueInstrumentation() (@sentry/node 11.24.0) ends its spans in dispose() but never flushes. Without this, a short review run sent 0 envelopes."
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/flue-instrumentation-no-flush.md
+  tracking: https://github.com/getsentry/sentry-javascript/issues/27448
   status: worked-around
   checks: [delivered-before-exit]
   since: 2026-12-10

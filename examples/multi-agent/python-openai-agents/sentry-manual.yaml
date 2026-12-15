@@ -58,7 +58,7 @@
   why: The OpenAI Agents integration still writes the deprecated gen_ai.request.messages (sentry-sdk 3.1.0).
   class: sdk
   owner: sentry-python
-  tracking: draft:docs/system/drafts/python-deprecated-ai-attributes.md
+  tracking: https://github.com/getsentry/sentry-python/issues/8426
   status: visible
   checks: [transcript-has-user-message, no-deprecated-attributes]
   since: 2026-12-11

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import zlib from "node:zlib";
 import { evaluateScenario } from "../src/evaluator/index.ts";
 import type { ScenarioEvaluation } from "../src/evaluator/types.ts";
 import { deduplicateSpans, isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan } from "../src/evaluator/tree.ts";
 import type { ExampleManifest } from "../src/manifest.ts";
-import { LocalReceiver } from "../src/receiver/server.ts";
+import { LocalReceiver, parseSentryDsn } from "../src/receiver/server.ts";
+import { startSentryLocal } from "../src/receiver/sentry-local.ts";
 import { checkerFixturesDir, loadCaptureFile, loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
 function checkStatus(evaluation: ScenarioEvaluation, id: string) {
@@ -43,22 +45,18 @@ function evalCapture(
   );
 }
 
-test("LocalReceiver + evaluator handles real JS span.v2 envelopes (plain and gzip)", async (t) => {
-  const receiver = new LocalReceiver();
-  await receiver.start();
-  t.after(async () => {
-    await receiver.stop();
-  });
+test("Sentry Local + evaluator handles real JS span.v2 envelopes (plain and gzip)", async () => {
+  await using receiver = await startSentryLocal("wire-span-v2");
 
   const fx = loadJsSpanV2Fixture("two-turns");
   const { lines } = loadCaptureFile(path.join(checkerFixturesDir(), "js-span-v2", "two-turns", "capture.ndjson"));
-  const { projectId } = receiver.registerRun("wire-span-v2");
+  const { envelopeUrl } = parseSentryDsn(receiver.dsn);
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i].rawUtf8;
     const useGzip = i % 2 === 1;
     const body = useGzip ? zlib.gzipSync(Buffer.from(raw, "utf8")) : Buffer.from(raw, "utf8");
-    const res = await fetch(`${receiver.baseUrl}/api/${projectId}/envelope/`, {
+    const res = await fetch(envelopeUrl, {
       method: "POST",
       headers: {
         "content-type": "application/x-sentry-envelope",
@@ -69,7 +67,8 @@ test("LocalReceiver + evaluator handles real JS span.v2 envelopes (plain and gzi
     assert.equal(res.status, 200);
   }
 
-  const capture = receiver.getCapture("wire-span-v2");
+  const capture = await receiver.finish();
+  assert.deepEqual(capture.rawTexts, lines.map((line) => line.rawUtf8));
   assert.deepEqual(capture.failures, []);
   assert.ok(capture.spans.some((s) => s.source === "span.v2"));
 
@@ -80,26 +79,24 @@ test("LocalReceiver + evaluator handles real JS span.v2 envelopes (plain and gzi
   assert.equal(checkStatus(evaluation, "turn-is-one-trace").status, "pass");
 });
 
-test("LocalReceiver + evaluator handles real Python 3 sentry-sdk 3.0.2 length-framed envelopes", async (t) => {
-  const receiver = new LocalReceiver();
-  await receiver.start();
-  t.after(async () => {
-    await receiver.stop();
-  });
+test("Sentry Local keeps a length-framed Python envelope delivered after the scenario exits", async () => {
+  await using receiver = await startSentryLocal("wire-python-3");
 
   const pyFixturePath = path.join(checkerFixturesDir(), "wire-formats", "python-sentry.ndjson");
   const { lines } = loadCaptureFile(pyFixturePath);
   assert.equal(lines.length, 1);
 
-  const { projectId } = receiver.registerRun("wire-python-3");
-  const res = await fetch(`${receiver.baseUrl}/api/${projectId}/envelope/`, {
-    method: "POST",
-    headers: { "content-type": "application/x-sentry-envelope" },
-    body: lines[0].rawUtf8,
-  });
+  const { envelopeUrl } = parseSentryDsn(receiver.dsn);
+  const [capture, res] = await Promise.all([
+    receiver.finish(),
+    delay(500).then(() => fetch(envelopeUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-sentry-envelope" },
+      body: lines[0].rawUtf8,
+    })),
+  ]);
   assert.equal(res.status, 200);
-
-  const capture = receiver.getCapture("wire-python-3");
+  assert.deepEqual(capture.rawTexts, lines.map((line) => line.rawUtf8));
   assert.deepEqual(capture.failures, []);
   assert.equal(capture.spans.length, 5);
   assert.equal(capture.spans.some((s) => s.data["sentry.sdk.name"] === "sentry.python"), true);

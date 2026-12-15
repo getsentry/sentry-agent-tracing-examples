@@ -1,25 +1,34 @@
-# Comment for #8426: deprecated AI attribute names let prompts and replies past `before_send_span` hooks
+# Mention both sets of message fields in the Python migration notes
 
-**Target repo:** `getsentry/sentry-python`
-**Status:** draft comment for getsentry/sentry-python#8426, do not post without repo owner approval
-**Kind:** bug
-**Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1), pydantic-ai-slim 2.80.0, openai-agents 0.27.0; checked 2026-12-11
+> **Comment posted** · [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642)
 
-## Comment to post on [#8426](https://github.com/getsentry/sentry-python/issues/8426)
+---
 
-One effect of the deprecated names that this issue doesn't mention yet: privacy hooks written for the documented names miss the content.
+One migration detail for `before_send_span` users. Removing only `gen_ai.input.messages` and `gen_ai.output.messages` left a synthetic email in outgoing data from Pydantic AI, OpenAI Agents and OpenAI. The legacy keys were `gen_ai.request.messages` and `gen_ai.response.text`.
 
-Ingest renames the deprecated attributes, so the Conversations view looks right. But `before_send_span` runs in the SDK, before that rename. A hook that drops `gen_ai.input.messages` and `gen_ai.output.messages`, the names in the docs, lets the prompt and reply through, because the pydantic-ai, OpenAI Agents and OpenAI integrations write them as:
+Removing both sets cleared the test address in all three cases. Could we add this warning to the migration notes?
 
-| Written | Documented name | Integrations |
-| --- | --- | --- |
-| `gen_ai.request.messages` | `gen_ai.input.messages` | pydantic-ai, OpenAI Agents, OpenAI |
-| `gen_ai.response.text` | `gen_ai.output.messages` | pydantic-ai (`invoke_agent` span), OpenAI Agents, OpenAI |
-| `gen_ai.request.available_tools` | `gen_ai.tool.definitions` | pydantic-ai |
+> If you filter AI messages in `before_send_span`, cover both the legacy and current keys until all deployed SDKs have migrated.
 
-pydantic-ai `chat` spans already write `gen_ai.output.messages`, so one hook can work on one span and fail on its parent.
+<details>
+<summary>Minimal Pydantic AI reproduction</summary>
 
-Reproduction (pydantic-ai, no network):
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+python -m pip install sentry-sdk==3.1.0 pydantic-ai-slim==2.80.0
+```
+
+In a clean Python 3.14 environment, save the following as `repro.py` and run `python repro.py`.
+
 ```python
 import os, sentry_sdk
 from pydantic_ai import Agent
@@ -37,21 +46,20 @@ with sentry_sdk.start_span(name="turn"):
     Agent(TestModel(), name="a").run_sync("My email is jane@example.com")
 sentry_sdk.flush()
 ```
-It prints:
-```
-chat test ['gen_ai.request.messages']
-invoke_agent a ['gen_ai.request.messages', 'gen_ai.response.text']
-turn []
-```
-Both AI spans still send the prompt with the email under `gen_ai.request.messages`, and `invoke_agent` still sends the reply under `gen_ai.response.text`.
 
-Until the names change, a hook has to drop both spellings:
+The hook prints the keys that remain. Repeat with this loop in the hook. Check only the seeded address in this fixture. Other content can appear in tool arguments or separate signals.
+
 ```python
 for name in ("gen_ai.input.messages", "gen_ai.request.messages",
              "gen_ai.output.messages", "gen_ai.response.text"):
     span["attributes"].pop(name, None)
 ```
-It would help to call this out in the changelog when the rename ships, since hooks written against the old names will then stop matching.
 
-## Notes for the repo owner (not part of the comment)
-Related open issues per integration: [#5758](https://github.com/getsentry/sentry-python/issues/5758) (pydantic-ai), [#5759](https://github.com/getsentry/sentry-python/issues/5759) (openai-agents), [#5754](https://github.com/getsentry/sentry-python/issues/5754) (openai). Source lines: [`pydantic_ai/spans/invoke_agent.py` L123](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/pydantic_ai/spans/invoke_agent.py#L123), [`openai_agents/utils.py` L123](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/openai_agents/utils.py#L123).
+To inspect fields missing from the terminal summary, copy `envelope_id` from a JSON line into `id`.
+
+```sh
+id=REPLACE_WITH_ENVELOPE_ID
+curl -fsS "http://127.0.0.1:8969/envelope/$id"
+```
+
+</details>

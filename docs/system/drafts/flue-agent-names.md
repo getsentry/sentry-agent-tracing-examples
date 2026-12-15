@@ -1,16 +1,41 @@
-# Flue subagent runs show up under the lead agent's name
+# Flue names the subagent span after its parent
 
-**Target repo:** `getsentry/sentry-javascript`
-**Status:** draft (do not file without repo owner approval)
-**Kind:** bug
-**Versions:** `@sentry/node` 11.24.0 (Flue code unchanged in 11.27.0), `@flue/runtime` and `@flue/cli` 2.3.1; checked 2026-12-11
+> **Fix** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
+> The task names its delegate explicitly. We can test both names in one trace.
 
-## Problem
-When a Flue agent hands work to a subagent (`useSubagent()`, which the model calls through Flue's `task` tool), Sentry names the subagent's `invoke_agent` span after the lead agent. Sentry's AI Agents pages group runs and token use by `gen_ai.agent.name`, so every subagent run and its tokens are counted as the lead's. No existing issue found. Open PR [#27282](https://github.com/getsentry/sentry-javascript/pull/27282) adds agent names to a different integration (Flue 3 on pi-durable) and doesn't touch this code.
+---
 
-## Steps to reproduce
+`review-lead` delegates to `correctness-reviewer`. Both `invoke_agent` spans say `review-lead`, including the span under `execute_tool task`. This attributes the helper’s work to its parent.
+
+Use `task_start.agent` for the nested span’s name and `gen_ai.agent.name`. Keep the parent’s name unchanged.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+npm init -y
+npm pkg set type=module
+npm install @sentry/node@11.27.0 @flue/runtime@2.3.1 @flue/cli@2.3.1 @earendil-works/pi-ai@1.9.0 valibot@1.6.0
+mkdir -p src/agents
+export OPENROUTER_API_KEY=local
+```
+
+Use Node 24 in an empty directory. This fixture intercepts the model request. No provider key is needed.
+
+`src/agents/review.ts`
+
 ```ts
-'use agent'; // src/agents/review.ts, with an OpenRouter provider registered
+'use agent';
 import { instrument, useModel, useSubagent } from '@flue/runtime';
 import * as Sentry from '@sentry/node';
 Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1.0 });
@@ -33,31 +58,34 @@ export function ReviewLead() {
 }
 ReviewLead.agentName = 'review-lead';
 ```
+
+`review.mjs`
+
+```js
+let calls = 0;
+const send = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(input.url ?? input);
+  if (url.hostname !== 'openrouter.ai') return send(input, init);
+  const chunk = (delta, finish_reason = null) => ({
+    id: 'r1', object: 'chat.completion.chunk', model: 'x-ai/grok-4.5', created: 1,
+    choices: [{ index: 0, delta, finish_reason }]
+  });
+  const call = ++calls === 1;
+  const first = chunk(call ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call1',
+    type: 'function', function: { name: 'task', arguments: '{"agent":"correctness-reviewer","prompt":"Review the change."}' } }] }
+    : { role: 'assistant', content: 'Done.' });
+  const last = { ...chunk({}, call ? 'tool_calls' : 'stop'), usage: { prompt_tokens: 11, completion_tokens: 2, total_tokens: 13 } };
+  return Promise.resolve(new Response(
+    [first, last].map(c => 'data: '+JSON.stringify(c)+'\n\n').join('')+'data: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } }));
+};
+```
+
 ```sh
-NODE_OPTIONS='--import=@sentry/node/import' flue run src/agents/review.ts \
-  --message 'Delegate one task to correctness-reviewer, then summarize.'
-```
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/background/js-flue
-
-## Expected
-The subagent's span is `invoke_agent correctness-reviewer` with `gen_ai.agent.name: correctness-reviewer`.
-
-## Actual
-Captured from the run above:
-```text
-invoke_agent review-lead                  gen_ai.agent.name: review-lead
-├─ chat x-ai/grok-4.5
-├─ execute_tool task
-│  └─ invoke_agent review-lead            gen_ai.agent.name: review-lead
-│     └─ chat openai/gpt-5.6-luna
-└─ chat x-ai/grok-4.5
+node --import ./review.mjs --import @sentry/node/import node_modules/@flue/cli/bin/flue.mjs run src/agents/review.ts --message Hi
 ```
 
-## Cause
-The agent span takes its name from `ctx.agentName`, then from `observation.agentName` ([flue/index.ts#L176-L186](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/index.ts#L176-L186), [#L219-L228](https://github.com/getsentry/sentry-javascript/blob/11.24.0/packages/server-utils/src/ai/flue/index.ts#L219-L228)). Inside a task both hold the top-level agent's name. Flue puts the subagent's name only on the `task_start` and `task` observations, as `agent`. Flue's own OpenTelemetry tracing in `@flue/runtime` 2.3.1 names the subagent span from `task_start.agent`.
+Find the two agent spans. The nested call has its own model and instructions, but [the integration reads the lead’s name](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/server-utils/src/ai/flue/index.ts#L176-L186). The explicit flush makes both spans visible.
 
-## Workaround
-None that fixes the subagent name.
-
-## Who it affects
-Flue 2.x apps traced with `createFlueInstrumentation()` that use subagents: every subagent run is misnamed.
+</details>

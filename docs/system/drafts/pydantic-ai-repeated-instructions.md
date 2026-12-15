@@ -1,14 +1,32 @@
-# pydantic-ai: the system prompt is recorded once per past model request, so it repeats and grows through a conversation
+# Pydantic AI repeats system instructions from previous requests
 
-**Target repo:** `getsentry/sentry-python`
-**Status:** draft (do not file without repo owner approval)
-**Kind:** bug
-**Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1), pydantic-ai-slim 2.80.0; checked 2026-12-11
+> **Filed** · [getsentry/sentry-python#8520](https://github.com/getsentry/sentry-python/issues/8520)
 
-## Problem
-On pydantic-ai `chat` spans, `gen_ai.system_instructions` holds the agent's `instructions` once for every model request in the message history, not once. With one tool call per turn, the second model call already shows the prompt twice and the first call of turn two shows it three times. Users reading the span see a system prompt that was never sent, and long chats store the same text many times over. No upstream issue or PR found.
+---
 
-## Steps to reproduce
+The model receives `BE BRIEF.` once per request. Across two turns with one tool call each, the four chat spans contain 1, 2, 3 and 4 copies in `gen_ai.system_instructions`.
+
+Record the instructions effective for the current request once. Replaying message history should leave that field unchanged.
+
+<details>
+<summary>Reproduce locally</summary>
+
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+python -m pip install sentry-sdk==3.1.0 pydantic-ai-slim==2.80.0
+```
+
+In a clean Python 3.14 environment, save the following as `repro.py` and run `python repro.py`.
+
 ```python
 import asyncio, os, sentry_sdk
 from pydantic_ai import Agent
@@ -32,21 +50,9 @@ async def main():
     with sentry_sdk.start_span(name="turn2"):
         await agent.run("again", message_history=r1.all_messages())
 asyncio.run(main())
+sentry_sdk.flush()
 ```
-Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/chat/python-pydantic-ai
 
-## Expected
-Each `gen_ai.chat` span records what that request sent: `gen_ai.system_instructions = [{"type": "text", "content": "BE BRIEF."}]`. The model received `"BE BRIEF."` once per call (the script prints it four times, once per call).
+Compare the four lines printed by the model with `gen_ai.system_instructions` on the four chat spans.
 
-## Actual
-The four `chat` spans record the text 1, 2, 3 and 4 times:
-`[{"type": "text", "content": "BE BRIEF."}, {"type": "text", "content": "BE BRIEF."}, ...]`
-
-## Cause
-[`_get_system_instructions` in `pydantic_ai/spans/ai_client.py` L82-97](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/pydantic_ai/spans/ai_client.py#L82-L97) loops over every message and appends `msg.instructions` from each `ModelRequest`. pydantic-ai stores the instructions on every request in the history, but sends only the current request's. A fix: take `instructions` from the last `ModelRequest` only. (`SystemPromptPart`s collected by the same loop are a separate case, not checked here.)
-
-## Workaround
-None in the SDK. A `before_send_span` could deduplicate the JSON list, but would also merge prompts that really were repeated.
-
-## Who it affects
-Every pydantic-ai agent that uses `instructions` (pydantic-ai's recommended way to set a system prompt) and makes more than one model call per run or per conversation, which is any agent with tools.
+</details>

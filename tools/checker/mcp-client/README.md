@@ -12,7 +12,7 @@ pnpm --dir tools/checker/mcp-client install --frozen-lockfile
 pnpm --dir tools/checker/mcp-client test
 ```
 
-The test starts a local MCP server with the official TypeScript SDK and runs the CLI in a separate process. The checker supplies scripted model replies and receives Sentry envelopes locally. No credentials are needed.
+The test starts a local MCP server with the official TypeScript SDK and runs the client in a separate process. The checker supplies scripted model replies. [Sentry Local](https://cli.sentry.dev/commands/local/) receives the client's envelopes in a temporary session. No credentials or global CLI install are needed.
 
 For each tool request the test follows the incoming `sentry-trace` header back to the named client tool span and the CLI root. It also checks that the model gets the tool result and that each model call has a span.
 
@@ -32,7 +32,7 @@ pnpm --dir tools/checker/mcp-client scenario tool-failure http://127.0.0.1:3000/
 
 The agent uses only the tools listed for the scenario. It exits unsuccessfully if it misses a call, gets an unexpected error or success, or returns no answer.
 
-## What remains to check
+## What each example still checks
 
 With AI SDK 7.1.4 and Sentry Node 11.26.0 the client records named tool spans automatically. A missing order returns an MCP error without throwing. The SDK gives that tool span status `ok`, so a [Sentry hook](instrument.mjs) marks it as failed with `error.type: "tool_error"`. The test checks that the model still gets the explanation and that successful lookups stay successful.
 

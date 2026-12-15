@@ -45,7 +45,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 ## Gaps
 
 - **`user_info: False` drops the app's own user from spans** (`user-on-spans`, worked around). [Draft issue](../../../docs/system/drafts/python-user-info-drops-set-user.md).
-- **No `gen_ai.input.messages`** (`no-input-messages`, visible). [Draft issue](../../../docs/system/drafts/python-deprecated-ai-attributes.md).
+- **No `gen_ai.input.messages`** (`no-input-messages`, visible). [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
 - **No `error.type` on a failed tool** (`no-tool-error-type`, visible). [Draft issue](../../../docs/system/drafts/python-tool-error-type.md).
 
 ## Gotchas

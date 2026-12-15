@@ -11,7 +11,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { EmulateHarness } from "../src/emulate/server.ts";
 import { buildSpanTree, findAncestors, isErrorStatus, isModelCallSpan, isToolSpan, spanKey } from "../src/evaluator/tree.ts";
-import { LocalReceiver } from "../src/receiver/server.ts";
+import { startSentryLocal } from "../src/receiver/sentry-local.ts";
 
 function orderServer() {
   const server = new McpServer({ name: "orders", version: "1.0.0" });
@@ -28,9 +28,7 @@ function orderServer() {
 
 for (const scenario of ["call-tools", "tool-failure"]) {
   test(`${scenario} propagates the client's trace to every MCP request for a tool`, async (t) => {
-    const receiver = new LocalReceiver();
-    await receiver.start();
-    t.after(() => receiver.stop());
+    await using receiver = await startSentryLocal(scenario);
     const model = new EmulateHarness({ services: ["ai"] });
     await model.start();
     t.after(() => model.close());
@@ -72,7 +70,7 @@ for (const scenario of ["call-tools", "tool-failure"]) {
       env: {
         MODEL_BASE_URL: model.modelBaseUrl,
         OPENROUTER_API_KEY: "emulated",
-        SENTRY_DSN: receiver.registerRun(scenario).dsn,
+        SENTRY_DSN: receiver.dsn,
       },
       timeout: 30_000,
     });
@@ -82,7 +80,8 @@ for (const scenario of ["call-tools", "tool-failure"]) {
     assert.equal(turns.length, calls.length + 1);
     assert.ok(turns.every((turn) => !turn.headers["sentry-trace"]));
     assert.match(turns.at(-1)!.rawBody, failure ? /Unknown order/ : /PKG-42 reached Toronto/);
-    const { spans, events, logs } = receiver.getCapture(scenario);
+    const { spans, events, logs, failures } = await receiver.finish();
+    assert.deepEqual(failures, []);
     const tree = buildSpanTree(spans, events, logs);
     const root = tree.spans.find((span) => span.op === "cli");
     assert.ok(root);

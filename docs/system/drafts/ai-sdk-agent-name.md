@@ -1,27 +1,68 @@
-# Comment for #27322: where the fix goes, a workaround, and the `ToolLoopAgent` gap
+# The Vercel AI tool and model events already carry functionId
 
-**Target repo:** `getsentry/sentry-javascript`
-**Status:** draft comment for getsentry/sentry-javascript#27322, do not post without repo owner approval
-**Kind:** feature request
-**Versions:** `@sentry/nextjs` 11.24.0 with `ai` 7.1.3; `@sentry/node` 11.26.0 with `ai` 7.1.4. Source unchanged at 11.27.0 (latest). Checked 2026-12-11.
+> **Comment** · [Set function ID on all Vercel AI spans](https://github.com/getsentry/sentry-javascript/issues/27322).
+> Prefer a patch on the existing issue. Use this comment only if the implementation detail helps.
 
-## Problem
-Already described in [#27322](https://github.com/getsentry/sentry-javascript/issues/27322) ("Set `gen_ai.function_id` on every Vercel AI span"). This comment adds only what the issue lacks: where the value already is, the lines to change, a workaround users can apply today, and one case the fix won't cover.
+---
 
-## Steps to reproduce
-Any `streamText` or `generateText` call with `telemetry: { functionId: "shopping-assistant" }` and one tool call. Running app: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/chat/js-ai-sdk
+`onSpanStart` already receives `event.functionId` for model and tool calls. Copying it to `gen_ai.function_id` in the hook took coverage from one of three spans to all three.
 
-## Expected
-As in #27322.
+[The model and tool builders](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/server-utils/src/integrations/vercel-ai/vercel-ai-dc-subscriber.ts#L707-L744) could reuse the agent builder’s assignment.
 
-## Actual
-As in #27322: only `invoke_agent shopping-assistant` has `gen_ai.function_id`.
+<details>
+<summary>Reproduce locally</summary>
 
-## Cause
-The data is already there. The AI SDK copies `functionId` onto every `ai:telemetry` channel event, including model-call and tool events (`augmentEvent` in `ai` 7.1.4, `dist/default-stop-condition-*.js`). The integration reads it only in [`buildInvokeAgentSpan`](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/server-utils/src/integrations/vercel-ai/vercel-ai-dc-subscriber.ts#L678). [`buildModelCallSpan`](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/server-utils/src/integrations/vercel-ai/vercel-ai-dc-subscriber.ts#L707) and [`buildToolSpan`](https://github.com/getsentry/sentry-javascript/blob/11.27.0/packages/server-utils/src/integrations/vercel-ai/vercel-ai-dc-subscriber.ts#L726) could set `gen_ai.function_id` from `event.functionId` the same way.
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
 
-## Workaround
-```ts
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+```
+
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
+
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+npm install @sentry/node@11.27.0 @openrouter/ai-sdk-provider@3.1.0 ai@7.1.4 zod@4
+```
+
+Use Node 24. The provider returns a scripted reply in memory.
+
+`instrument.mjs`
+
+```js
+import * as Sentry from '@sentry/node';
+Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1 });
+```
+
+`id.mjs`
+
+```js
+import * as Sentry from '@sentry/node';
+import { generateText, tool } from 'ai';
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { z } from 'zod';
+
+const model = createOpenRouter({ apiKey: 'local', fetch: async () =>
+  Response.json({ id: 'r', created: 1, model: 'test', choices: [{ index: 0,
+    finish_reason: 'tool_calls', message: { role: 'assistant', content: null,
+      tool_calls: [{ id: 't', type: 'function',
+        function: { name: 'refund', arguments: '{}' } }] } }] })
+})('openai/gpt-4o-mini');
+await generateText({ model, prompt: 'Refund order 1042.',
+  telemetry: { functionId: 'shop' },
+  tools: { refund: tool({ inputSchema: z.object({}),
+    execute: async () => 'Refund issued' }) } });
+await Sentry.flush(2000);
+```
+
+```sh
+node --import ./instrument.mjs id.mjs
+```
+
+Count `gen_ai.function_id` on the agent, model and tool spans. Repeat with this initialization in `instrument.mjs`.
+
+```js
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
   tracesSampleRate: 1,
@@ -34,7 +75,5 @@ Sentry.init({
   ],
 });
 ```
-Read from the source (the hook gets `{ type, event }` with the channel event); not tried in a run.
 
-## Who it affects
-Same as #27322. One gap the fix won't close: `ToolLoopAgent` passes its `id` to `generateText` but the AI SDK doesn't put it in telemetry, so its span is a bare `invoke_agent` with no `gen_ai.function_id`. Until vercel/ai sends it, users can set `telemetry: { functionId: "billing-agent" }` in the `ToolLoopAgent` settings. Example: https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/classifier/js-ai-sdk-decide
+</details>

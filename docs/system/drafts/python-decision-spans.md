@@ -1,53 +1,44 @@
-# Enable `TypeSafeIntegration` by default, like the other AI integrations
+# TypeSafe tracing works with the documented integration
 
-**Target repo:** `getsentry/sentry-python`
-**Status:** draft (do not file without repo owner approval)
-**Kind:** feature request
-**Versions:** sentry-sdk 3.1.0 (unchanged on `master` and 3.2.0b1), typesafe-sdk 0.7.6; checked 2026-12-11
+> **Drop** · [getsentry/sentry-python](https://github.com/getsentry/sentry-python).
+> Keep this as setup guidance for the example. No upstream request.
 
-## Problem
-TypeSafe answers typed questions (yes/no, pick one, score) instead of writing text; Sentry records each call as a `gen_ai.decide` span. In Python this works only if the app adds `TypeSafeIntegration()` itself, as the [TypeSafe docs page](https://docs.sentry.io/platforms/python/agent-tracing/typesafe/) says. That matches the docs, so this is not a bug, but it is the odd one out:
+---
 
-- The other AI integrations (OpenAI, Anthropic, pydantic-ai, OpenAI Agents, LangChain, ...) are auto-enabled when their library is installed. An app that follows the general setup sees its agents and model calls, but not the TypeSafe decisions that route work to them, and nothing tells it why.
-- The JavaScript SDK already enables its TypeSafe integration by default: `typesafeIntegration()` is in `getTracingIntegrations()` ([`server-utils/src/integrations/index.ts`](https://github.com/getsentry/sentry-javascript/blob/develop/packages/server-utils/src/integrations/index.ts)), which the Node SDK adds whenever tracing is on.
+[The Python setup](https://docs.sentry.io/platforms/python/agent-tracing/typesafe/) requires `TypeSafeIntegration()`. Two identical local provider requests returned HTTP 200. Without the integration there were zero decision spans. Enabling it produced one.
 
-No upstream issue or PR found.
+The setting to add inside `sentry_sdk.init(...)` is `integrations=[TypeSafeIntegration()]`. Keep any integrations the app already uses.
 
-## Steps to reproduce
-```python
-import asyncio, os, sentry_sdk
-from typesafe_sdk import AsyncTypeSafeClient, Noul
+<details>
+<summary>Verify registration locally</summary>
 
-original = AsyncTypeSafeClient.system_one
-sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], traces_sample_rate=1.0)  # no TypeSafeIntegration()
-print("TypeSafe calls traced:", AsyncTypeSafeClient.system_one is not original)
+Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
 
-client = AsyncTypeSafeClient(api_key=os.environ["TYPESAFE_API_KEY"])  # the client's default model
-
-async def main():
-    with sentry_sdk.start_span(name="triage"):
-        await client.system_one({"email": "Where is my refund?"},
-                                {"for_support": Noul(instructions="Is this a support request?")})
-
-asyncio.run(main())
-sentry_sdk.flush()
+```sh
+sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
 ```
-The first print needs no network. The call needs a TypeSafe key.
 
-## Expected
-`TypeSafe calls traced: True`, and a `gen_ai.decide` span (named `decide <model>`) under `triage`, as there is when `TypeSafeIntegration()` is listed.
+In a second terminal, use a local DSN so the SDK sends only to this receiver.
 
-## Actual
-`TypeSafe calls traced: False` (checked offline; with `integrations=[TypeSafeIntegration()]` it prints `True`). The enabled integrations include `OpenAIIntegration` and `PydanticAIIntegration` but not `TypeSafeIntegration`. The `triage` span and the HTTP span for the request (`POST https://api.typesafe.ai/v1/systemone`, from the HTTPX integration) are sent, but no `gen_ai.decide` span.
+```sh
+unset SENTRY_SPOTLIGHT
+export SENTRY_DSN=http://public@127.0.0.1:8969/1
+python -m pip install sentry-sdk==3.1.0 typesafe-sdk==0.7.6
+```
 
-## Cause
-`TypeSafeIntegration` has a minimum version entry (`"typesafe": (0, 7)` in [`integrations/__init__.py` L180](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/__init__.py#L180)) but is not in [`_AUTO_ENABLING_INTEGRATIONS` (L72-112)](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/__init__.py#L72-L112). Adding `"sentry_sdk.integrations.typesafe.TypeSafeIntegration"` there would do it; the integration already raises `DidNotEnable` when `typesafe_sdk` is missing.
+The registration check runs offline. Run this script in two fresh processes, first as shown and then with an empty integrations list.
 
-## Workaround
 ```python
+import os, sentry_sdk
 from sentry_sdk.integrations.typesafe import TypeSafeIntegration
-sentry_sdk.init(..., integrations=[TypeSafeIntegration()])
+from typesafe_sdk import AsyncTypeSafeClient
+
+before = AsyncTypeSafeClient.system_one
+sentry_sdk.init(dsn=os.environ["SENTRY_DSN"], traces_sample_rate=1.0,
+                integrations=[TypeSafeIntegration()])
+print(AsyncTypeSafeClient.system_one is not before)
 ```
 
-## Who it affects
-Python apps that classify or route with TypeSafe and rely on auto-enabling: their decision spans are missing until someone finds the option. Decision APIs from other providers (OpenAI, Google, pydantic-ai decision models) were not checked for this report.
+Expect `True` and then `False`. This checks registration only. For the decision span itself, run the [TypeSafe example](https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/classifier/python-typesafe) against its emulated provider and compare the `gen_ai.decide` counts.
+
+</details>
