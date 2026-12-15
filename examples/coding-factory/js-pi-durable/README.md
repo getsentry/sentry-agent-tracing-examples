@@ -94,6 +94,8 @@ Deploying the Worker never applies this stack. To send the new monitor's issues 
 
 ### Choose the model accounts
 
+The [role table](src/agents/models.ts) sets each agent's model and prices. To upgrade an older configuration, remove `provider: openrouter()`, the `openrouter` import, `agents` overrides and `rules.review`. The factory always runs its reviewer before handing you a draft. Use `MODEL_BASE_URL` for the OpenRouter endpoint.
+
 The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.
 
 To use subscription API grants on a deployed stage, first check the receiving organizations in [Claude billing](https://platform.claude.com/spending/billing) and [OpenAI credit grants](https://platform.openai.com/settings/organization/billing/credit-grants). Create a dedicated Claude workspace and OpenAI project there. Set spend limits on each. Other apps can spend the same credits and usage after expiry or exhaustion can cost money.

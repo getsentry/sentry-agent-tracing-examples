@@ -12,7 +12,7 @@ import {
 import {
   DEFAULT_GITHUB_API_BASE_URL,
   DEFAULT_SENTRY_API_BASE_URL,
-  readFactoryEnv,
+  parseFactoryStage,
 } from "../core/factory-env.ts";
 import type { FactoryStage } from "../core/factory-types.ts";
 import { hasText, nonEmpty } from "../core/text.ts";
@@ -28,7 +28,7 @@ import type { FactoryWorkerEnv } from "./worker-env.ts";
 export { default as factoryConfig } from "../../factory.config.ts";
 
 export const stageOf = (env: FactoryWorkerEnv): FactoryStage =>
-  readFactoryEnv({ FACTORY_STAGE: env.FACTORY_STAGE }).factoryStage;
+  parseFactoryStage(env.FACTORY_STAGE);
 
 /** Resolve the wizard's credentials only for a stage that needs them. Never mutate shared bindings. */
 export const configuredStage = async (

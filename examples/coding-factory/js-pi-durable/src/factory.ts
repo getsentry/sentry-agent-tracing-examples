@@ -3,7 +3,6 @@ export {
   cloudflareSandbox,
   defineFactory,
   github,
-  openrouter,
   sentry,
 } from "./core/factory-config.ts";
 export {

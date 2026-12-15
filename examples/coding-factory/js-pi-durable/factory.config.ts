@@ -5,13 +5,11 @@ import {
   cloudflareSandbox,
   defineFactory,
   github,
-  openrouter,
   sentry,
 } from "./src/factory.ts";
 
 export default defineFactory({
   sentryOrg: "sentry-developer-experience",
-  provider: openrouter(),
   loops: {
     apps: {
       // The fixture app's project for tests against a deployed stage (PRD section 2).
@@ -28,7 +26,6 @@ export default defineFactory({
     reviewSlots: 3,
     dailySpend: "$20",
     ticketBudget: "$5",
-    review: "ai-then-me",
   },
 });
 

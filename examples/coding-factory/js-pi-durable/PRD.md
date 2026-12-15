@@ -82,7 +82,7 @@ It exists for four reasons:
 | **Code does every side effect; agents only think.** Agents return typed results; factory code claims, notes, pushes and opens PRs. | Side effects can be made safe to repeat; no tokens in the agents' sandbox. |
 | **Agents are written in Standard Agents' shapes and run on pi-durable.** | Portable agent files; pi-durable has Sentry's tracing integration. Their runtime is licensed for their hosting only, so we don't use it. |
 | **Three agents, `triager`, `fixer`, `reviewer`, used by both loops.** | Loop 2 is the same work on a different repo; one fewer agent to build, tune and trace. |
-| **Each agent has its own model**, overridable by name in config; no factory-wide model. | A prompt is tuned to its model; agents need different strengths and costs. |
+| **Each role has a [model and prices](src/agents/models.ts).** | Review model changes alongside the role's prompt and cost. |
 | **Sentry internal integration, created by hand once.** | Sentry's API to create one is private. It is one form to fill. |
 
 ## 4. Tools, and what each is for
@@ -477,10 +477,7 @@ never required outside.
 ```ts
 // factory.config.ts
 export default defineFactory({
-  provider: openrouter(),                        // the model account, not a model
-  agents: {
-    fixer: { model: "anthropic/claude-opus-5.5" }, // optional, by agent name
-  },
+  sentryOrg: "your-org",
 
   loops: {
     apps: {                                      // loop 1: your apps
@@ -506,7 +503,6 @@ export default defineFactory({
     reviewSlots: 3,       // PRs waiting for you, at most
     dailySpend: "$20",    // models and sandboxes, all tickets
     ticketBudget: "$5",   // per attempt, before it asks you
-    review: "ai-then-me",
   },
 })
 ```
@@ -553,22 +549,15 @@ is Effect-only; the template owns it and reads your config.
 
 ### Agents and models
 
-Agent files use `defineAgent`, `definePrompt` and `defineModel` from
-`@standardagents/spec` (MIT, pinned to 0.45.14), re-exported by the factory.
-Our runtime runs them on pi-durable. It supports prompts, models, tools, hooks
-and stop rules. It does not support their threads API, users, effects or code
-execution, and we don't claim conformance. Each agent ends by calling a
-`submit_*` tool whose args are its result, so results are typed data, not text
-to parse.
+The [pi-durable runtime](src/runtime/agent-object.ts) runs each role with
+its own [instructions and submission tool](src/agents/roles.ts). The tool
+arguments give the ticket a typed result.
 
-**Models belong to agents.** Each agent file sets its model and a fallback
-with `defineModel`, chosen and tested with its prompt. `triager` uses a cheap,
-fast model because it runs on every candidate; `fixer` the strongest;
-`reviewer` a model from a different maker than `fixer`'s, so they don't share
-blind spots. `agents` in the config overrides a model by agent name, so
-trying another model never means editing an agent file. Spans carry agent
-name and model, so loop 2 can suggest a change for one agent with numbers
-behind it.
+The [model table](src/agents/models.ts) selects Haiku for triage, Sonnet
+for fixes and GPT for independent review. To change a model, update its
+identifiers and prices together. The [deployment](README.md#choose-the-model-accounts)
+chooses OpenRouter or direct billing for the stage. A failed request stays
+on that route. Spans record the role and model so we can compare changes.
 
 ## 9. Pseudo code
 
