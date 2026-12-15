@@ -2,7 +2,7 @@ row: channel-bot
 column: js
 framework: eve
 sdk: "@sentry/node"
-# The workshop project sends spend alerts to Slack and email.
+# The slack-agent-eve workshop project sends spend alerts to Slack and email.
 sentry-project: channel-bot-js-eve
 agents: [mealbot, nutrition-estimator]
 entry: webhook

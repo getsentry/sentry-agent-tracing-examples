@@ -12,6 +12,11 @@ import { LocalReceiver, parseSentryDsn } from "../src/receiver/server.ts";
 import { startSentryLocal } from "../src/receiver/sentry-local.ts";
 import { checkerFixturesDir, loadCaptureFile, loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
+test("live forwarding rejects the Mealbot workshop DSN before sending any telemetry", () => {
+  const forwardDsn = "https://public@o1.ingest.us.sentry.io/4511872415760384";
+  assert.throws(() => new LocalReceiver({ forwardDsn }), /slack-agent-eve/);
+});
+
 function checkStatus(evaluation: ScenarioEvaluation, id: string) {
   const found = evaluation.checks.find((c) => c.id === id);
   assert.ok(found, `Missing check "${id}"`);

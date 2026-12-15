@@ -131,6 +131,12 @@ export class LocalReceiver {
     if (options.forwardDsn) {
       this.forwardDsnRaw = options.forwardDsn;
       this.forwardDsn = parseSentryDsn(options.forwardDsn);
+      // A shell DSN overrides the example's project, even when Slack is emulated.
+      if (this.forwardDsn.projectId === "4511872415760384") {
+        throw new Error(
+          "Live checks cannot send to slack-agent-eve because it sends spend alerts. Unset SENTRY_DSN and run pnpm --dir tools/checker live <cell>.",
+        );
+      }
     }
   }
 
