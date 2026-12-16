@@ -25,8 +25,9 @@ function matrix() {
   const shared = !files.length || files.some(file =>
     file.startsWith("tools/checker/") || file.startsWith(".github/actions/") ||
     file === "docs/system/contracts.md" || file === ".github/workflows/cells.yml");
-  const existing = base
-    ? new Set(gitFiles("ls-tree", "-rz", "--name-only", base, "--", "examples"))
+  const baseline = base ?? (manual && !live ? "origin/main" : undefined);
+  const existing = baseline
+    ? new Set(gitFiles("ls-tree", "-rz", "--name-only", baseline, "--", "examples"))
     : undefined;
 
   const cells = discoverCells().filter(cell => cell.relPath.startsWith("examples/"));
