@@ -122,6 +122,13 @@ export interface EvidenceBundle {
   readonly issueUrl: string;
   readonly mappedSource?: { readonly repo: string; readonly path: string };
   readonly sourceWarning?: string;
+  readonly factoryReview?: {
+    readonly stuckTickets?: readonly {
+      readonly ticket: string;
+      readonly cause: string;
+      readonly traceUrl: string;
+    }[];
+  };
   readonly monitor?: MonitorEvidence;
   readonly latestEvent: Record<string, unknown> | null;
   readonly trace: Record<string, unknown> | null;

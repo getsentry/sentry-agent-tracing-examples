@@ -6,7 +6,11 @@ import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
-import { pagination } from "../../factory.config.ts";
+import {
+  factoryReview,
+  pagination,
+  stuckMonitor,
+} from "../../factory.config.ts";
 // Recorded fixture stack and tags with a missing source line and tag value added.
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 // Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
@@ -17,15 +21,6 @@ import { VerificationSchema } from "../core/production.ts";
 import { readTicket } from "../testing/read-ticket.ts";
 import { required } from "../testing/required.ts";
 
-const repo = "getsentry/coding-factory-fixture";
-const project = "coding-factory-fixture-prod";
-const issue = {
-  id: "987",
-  shortId: "BOOKS-4",
-  title: "Catalog activity",
-  project: { slug: project },
-  status: "unresolved",
-};
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 let script: string;
 beforeAll(async () => {
@@ -64,7 +59,62 @@ const triage = (args: object) => {
   });
 };
 
+const stopped = ["A", "A", "B", "C"].map((id, index) => ({
+  "factory.ticket_key": `APP-${id}`,
+  "factory.reason": "run_fixer: command_needs_you - private detail",
+  trace: String(index + 1).repeat(32),
+}));
+
+const monitorCase = (
+  eventType: string,
+  signal: string,
+  fixing: boolean,
+  value: number | null
+) => {
+  const review = fixing && signal === "logs";
+  const project = review
+    ? required(factoryReview.source.projects[0])
+    : pagination.project;
+  const repo = review
+    ? required(factoryReview.forge.repos[0])
+    : pagination.repo;
+  const issue = {
+    id: "987",
+    shortId: "BOOKS-4",
+    title: review ? stuckMonitor.name : "Catalog activity",
+    project: { slug: project },
+    status: "unresolved",
+  };
+  const upgrade = signal === "logs" && !review;
+  const reading = structuredClone(monitor.occurrence);
+  const query = required(reading.evidenceData.dataSources[0]).queryObj
+    .snubaQuery;
+  query.eventTypes = [eventType];
+  if (review) {
+    Object.assign(query, {
+      query: stuckMonitor.query,
+      aggregate: stuckMonitor.aggregate,
+      environment: null,
+    });
+    required(reading.evidenceData.conditions[0]).comparison =
+      stuckMonitor.threshold;
+  }
+  const privateFilter = query.query;
+  const latest = {
+    occurrence: {
+      ...reading,
+      evidenceData: {
+        ...reading.evidenceData,
+        value: upgrade ? { value } : value,
+      },
+    },
+    ...(fixing && !review ? bookException : { entries: [] }),
+  };
+  return { review, project, repo, issue, upgrade, privateFilter, latest };
+};
+
 test.each([
+  { eventType: "trace_item_log", signal: "logs", verdict: "fix", value: 3 },
   { eventType: "trace_item_span", signal: "spans", verdict: "fix", value: 121 },
   {
     eventType: "trace_item_span",
@@ -84,31 +134,17 @@ test.each([
   async ({ eventType, signal, verdict, value }) => {
     const instrument = verdict === "instrument";
     const fixing = verdict === "fix";
+    const { review, project, repo, issue, upgrade, privateFilter, latest } =
+      monitorCase(eventType, signal, fixing, value);
     const release = "a".repeat(40);
     const mergedAt = new Date(Date.now() - 60_000).toISOString();
     let observations: typeof pages.fix | undefined = [];
-    const upgrade = signal === "logs";
     const notes: string[] = [];
     const drafts: { title: string; body: string; draft: boolean }[] = [];
     const prompts: string[] = [];
     const identifiers: string[] = [];
     const trends: URLSearchParams[] = [];
     let sourceAvailable = false;
-    const reading = structuredClone(monitor.occurrence);
-    const query = required(reading.evidenceData.dataSources[0]).queryObj
-      .snubaQuery;
-    query.eventTypes = [eventType];
-    const privateFilter = query.query;
-    const latest = {
-      occurrence: {
-        ...reading,
-        evidenceData: {
-          ...reading.evidenceData,
-          value: upgrade ? { value } : value,
-        },
-      },
-      ...(fixing ? bookException : { entries: [] }),
-    };
     const instance = new Miniflare(
       convertV4MiniflareOptions({
         script,
@@ -191,6 +227,20 @@ test.each([
               });
             }
             if (pathname.endsWith("/events/")) {
+              if (review) {
+                expect(Object.fromEntries(searchParams)).toMatchObject({
+                  dataset: "logs",
+                  query: stuckMonitor.query,
+                  project,
+                  start: "2026-12-15T02:36:44.518Z",
+                  end: "2026-12-15T03:36:44.518Z",
+                });
+                const fields = searchParams.getAll("field");
+                if (!fields.includes("timestamp")) {
+                  return new Response(null, { status: 400 });
+                }
+                return Response.json({ data: stopped });
+              }
               return pageCounts();
             }
             if (pathname.endsWith("/events-timeseries/")) {
@@ -254,8 +304,12 @@ test.each([
               return triage({
                 verdict,
                 targetRepo: repo,
-                summary: "Fix pagination",
-                rootCauseHypothesis: "Loop reads too far",
+                summary: review
+                  ? "Check the commit before submission"
+                  : "Fix pagination",
+                rootCauseHypothesis: review
+                  ? "Premature submission"
+                  : "Loop reads too far",
               });
             }
             return triage(
@@ -286,8 +340,10 @@ test.each([
               ? { outcome: "change_submitted", commitSha: "sha1" }
               : {
                   decision: "passed",
-                  prTitle: "Add a catalog span",
-                  prSummary: "Fixes BOOKS-4",
+                  prTitle: review ? "Check the commit" : "Add a catalog span",
+                  prSummary: review
+                    ? "Change the fixer prompt"
+                    : "Fixes BOOKS-4",
                 };
             return Response.json({ status: "done", costMicros: 5000, result });
           }
@@ -336,7 +392,7 @@ test.each([
             id: monitor.period.incidentId,
             identifier: monitor.period.incidentIdentifier,
             projects: [project],
-            alert_rule: { name: "Catalog activity" },
+            alert_rule: { name: issue.title },
           },
         },
       });
@@ -377,6 +433,23 @@ test.each([
         { interval: 100, timeout: 35_000 }
       );
       expect(ticket.state).toBe(instrument || fixing ? "pr_open" : "reported");
+      if (review) {
+        expect(drafts).toHaveLength(1);
+        const draft = required(drafts[0]);
+        expect(draft.draft).toBe(true);
+        expect(draft.body).not.toContain("Fixes BOOKS-4");
+        expect(prompts).toHaveLength(3);
+        for (const text of [...prompts, draft.body]) {
+          for (const index of [0, 2, 3]) {
+            expect(text).toContain(required(stopped[index]).trace);
+          }
+          expect(text).not.toContain(required(stopped[1]).trace);
+          expect(text).not.toContain("private detail");
+        }
+        const repeated = await fetch("/replay");
+        expect(await repeated.json()).toBe(true);
+        return;
+      }
       expect(ticket.meta.monitor).toMatchObject({
         value,
         signal,

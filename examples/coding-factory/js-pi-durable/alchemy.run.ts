@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
-import config from "./factory.config.ts";
+import factory, { factoryReview } from "./factory.config.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
 import {
@@ -29,15 +29,6 @@ const WORKERS_DEV_SUBDOMAIN = "sentry-internal";
 /** Where `prod` serves; the `sentry.new` zone is in the Sentry Internal Cloudflare account. */
 const PROD_DOMAIN = "factory.sentry.new";
 
-/** Every Sentry project any loop watches. */
-const watchedProjects = [
-  ...new Set(
-    Object.values(config.loops).flatMap((loop) =>
-      loop.source.kind === "sentry" ? loop.source.projects : []
-    )
-  ),
-];
-
 /** The ticket sandbox: git, Node and pi-env's daemon (container/Dockerfile), one per Sandbox object. */
 export const SandboxImage = Cloudflare.Container("SandboxImage", {
   schedulingPolicy: "durable_object",
@@ -56,6 +47,27 @@ const modelKey = (name: string) =>
 
 export const Factory = Effect.gen(function* deployFactory() {
   const stage = yield* Alchemy.Stage;
+  // Preview alerts must not spend a second ticket budget on production failures.
+  const config =
+    stage === "prod"
+      ? factory
+      : {
+          ...factory,
+          loops: Object.fromEntries(
+            Object.entries(factory.loops).filter(
+              ([, loop]) => loop.source !== factoryReview.source
+            )
+          ),
+        };
+  /** Every Sentry project any loop watches. */
+  const watchedProjects = [
+    ...new Set(
+      Object.values(config.loops).flatMap((loop) =>
+        loop.source.kind === "sentry" ? loop.source.projects : []
+      )
+    ),
+  ];
+
   const directStage = yield* Config.String("FACTORY_DIRECT_STAGE").pipe(
     Config.withDefault("")
   );

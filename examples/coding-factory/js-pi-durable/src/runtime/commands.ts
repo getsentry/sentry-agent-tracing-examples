@@ -538,7 +538,8 @@ const pullRequestText = (
   if (
     context.writesToSource &&
     context.source.name === "sentry" &&
-    context.goal !== "instrument"
+    context.goal !== "instrument" &&
+    !evidence.factoryReview?.stuckTickets
   ) {
     const check =
       context.goal === "fix" && hasText(context.releaseInstructions)
@@ -557,10 +558,14 @@ const pullRequestText = (
   const preview = context.writesToSource
     ? ""
     : `A rehearsal by the factory's preview stage \`${context.stage}\`. `;
+  const links = evidence.factoryReview?.stuckTickets?.map(
+    ({ ticket, cause, traceUrl }) => `- [${ticket}](${traceUrl}) — ${cause}`
+  );
+  const examples = links ? `### Stuck tickets\n\n${links.join("\n")}\n\n` : "";
   const note = context.goal === "instrument" ? "Instrumentation only. " : "";
   return {
     title: unlinked(title),
-    body: `${unlinked(summary)}\n\nIssue: [${unlinked(issueTitle)}](${evidence.issueUrl})\n\n${preview}${note}Merging this change leaves the issue open.`,
+    body: `${unlinked(summary)}\n\nIssue: [${unlinked(issueTitle)}](${evidence.issueUrl})\n\n${examples}${preview}${note}Merging this change leaves the issue open.`,
   };
 };
 

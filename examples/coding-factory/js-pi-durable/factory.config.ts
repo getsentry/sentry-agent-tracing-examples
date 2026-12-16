@@ -6,6 +6,7 @@ import type { ReleaseCheck } from "./src/factory.ts";
 import {
   cloudflareSandbox,
   defineFactory,
+  defineStep,
   github,
   sentry,
 } from "./src/factory.ts";
@@ -55,6 +56,63 @@ export const pagination = {
 } satisfies ReleaseCheck;
 // sentry-manual-end
 
+// sentry-manual: monitor-evidence
+export const stuckMonitor = {
+  name: "factory: too many stuck",
+  enabled: true,
+  event: "trace_item_log",
+  aggregate: "count_unique(factory.ticket_key)",
+  query: "factory.stage:prod factory.loop:apps factory.ticket_state:stuck",
+  environment: null,
+  timeWindow: 3600,
+  trigger: "gt",
+  threshold: 2,
+  extrapolationMode: "unknown",
+} as const;
+// sentry-manual-end
+
+// Opt in by adding factory: factoryReview to loops after installing the GitHub App.
+export const factoryReview = {
+  source: sentry({
+    projects: ["coding-factory-js-pi-durable"],
+    takeIssuesFrom: [stuckMonitor.name],
+    only: { seenAtLeast: 1, within: "1 hour" },
+  }),
+  forge: github({ repos: ["getsentry/sentry-agent-tracing-examples"] }),
+  runner: cloudflareSandbox(),
+  afterFix: [
+    defineStep({
+      name: "agent-files-only",
+      async run({ patch }) {
+        const diff = await patch();
+        const files = diff
+          .split("\n")
+          .filter((line) => line.startsWith("diff --git "));
+        const allowed =
+          /^diff --git a\/(?<path>examples\/coding-factory\/js-pi-durable\/(?:src\/agents\/[\w.-]+\.ts|scenarios\/run\.ts|emulate\.yaml)) b\/\k<path>$/u;
+        if (!files.every((line) => allowed.test(line))) {
+          return {
+            pass: false,
+            reason:
+              "Limit changes to the Factory agent TypeScript files, scenarios/run.ts and emulate.yaml.",
+          };
+        }
+        if (
+          !files.some((line) =>
+            /(?:\.test\.ts|\/scenarios\/run\.ts|\/emulate\.yaml)$/u.test(line)
+          )
+        ) {
+          return {
+            pass: false,
+            reason: "Include a regression test or a replay of the failure.",
+          };
+        }
+        return { pass: true };
+      },
+    }),
+  ],
+};
+
 export default defineFactory({
   sentryOrg: "sentry-developer-experience",
   loops: {
@@ -77,7 +135,7 @@ export default defineFactory({
   },
 });
 
-// Read-only diagnostic for the hand-off rule proposed for a future self-repair loop.
+// The operator diagnostic includes previews too.
 // sentry-manual: transition-logs
 export const stuckTicketQuery = {
   dataset: "logs",

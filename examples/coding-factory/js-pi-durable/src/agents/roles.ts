@@ -383,7 +383,13 @@ export const roleExtension = <R extends AgentRole>(
     tools: [submissionTools[role](onSubmit)],
   });
 
-const asJson = (value: unknown) => JSON.stringify(value, null, 2);
+const evidenceForPrompt = (evidence: EvidenceBundle) => {
+  const data = JSON.stringify(evidence, null, 2);
+  if (!evidence.factoryReview) {
+    return data;
+  }
+  return `Investigate the Factory failure. Only propose a change for a reproducible problem shared by the examples. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
+};
 
 export const triagerPrompt = (input: {
   readonly evidence: EvidenceBundle;
@@ -398,7 +404,7 @@ export const triagerPrompt = (input: {
     hasText(input.previousFixContext)
       ? `An earlier attempt: ${input.previousFixContext}`
       : "",
-    `Evidence:\n${asJson(input.evidence)}`,
+    `Evidence:\n${evidenceForPrompt(input.evidence)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -422,7 +428,7 @@ export const fixerPrompt = (input: {
       ? `Feedback from CI or the pull request:\n${input.ciOrPrFeedback}`
       : "",
     hasText(input.hint) ? `A person added: ${input.hint}` : "",
-    input.round === 1 ? `Evidence:\n${asJson(input.evidence)}` : "",
+    input.round === 1 ? `Evidence:\n${evidenceForPrompt(input.evidence)}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -440,7 +446,7 @@ export const reviewerPrompt = (input: {
       ? `Instrumentation only. Verify the requested signal: ${input.instrumentation}`
       : "",
     `Review commit ${input.commitSha} for issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
-    input.round === 1 ? `Evidence:\n${asJson(input.evidence)}` : "",
+    input.round === 1 ? `Evidence:\n${evidenceForPrompt(input.evidence)}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
