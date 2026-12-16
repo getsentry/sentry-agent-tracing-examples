@@ -539,7 +539,7 @@ const pullRequestText = (
     context.writesToSource &&
     context.source.name === "sentry" &&
     context.goal !== "instrument" &&
-    !evidence.stuckTickets
+    !evidence.factoryReview?.stuckTickets
   ) {
     const check =
       context.goal === "fix" && hasText(context.releaseInstructions)
@@ -558,7 +558,7 @@ const pullRequestText = (
   const preview = context.writesToSource
     ? ""
     : `A rehearsal by the factory's preview stage \`${context.stage}\`. `;
-  const links = evidence.stuckTickets?.map(
+  const links = evidence.factoryReview?.stuckTickets?.map(
     ({ ticket, cause, traceUrl }) => `- [${ticket}](${traceUrl}) — ${cause}`
   );
   const examples = links ? `### Stuck tickets\n\n${links.join("\n")}\n\n` : "";

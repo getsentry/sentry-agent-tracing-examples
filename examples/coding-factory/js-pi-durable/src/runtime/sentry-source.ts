@@ -13,6 +13,7 @@ import {
   readLimited,
   validWebhookSignature,
 } from "../adapters/webhook-request.ts";
+import type { LoopConfig } from "../core/factory-config.ts";
 import type {
   CommandId,
   EvidenceBundle,
@@ -166,7 +167,8 @@ export class SentryTicketSource implements TicketSource {
     const monitor = monitorOf(event);
     const loop = loopOfProject(issue.projectSlug);
     const config = hasText(loop) ? factoryConfig.loops[loop] : undefined;
-    if (config?.source === factoryReview.source && monitor) {
+    const reviewing = config?.source === factoryReview.source;
+    if (reviewing && monitor) {
       return await this.#reviewEvidence(issue, monitor);
     }
     const trend = monitor
@@ -180,27 +182,43 @@ export class SentryTicketSource implements TicketSource {
       ? await SentryTicketSource.#optional(() => api.getTraceLogs(traceId))
       : null;
     const latest = slimEvent(event);
-    const evidence = evidenceBundle({
-      ticketKey,
-      title: issue.title,
-      issueUrl: issue.issueUrl,
-      event: latest,
-      monitor,
-      trend,
-      traceId,
-      logs,
-    });
-    // sentry-manual: operator-evidence
-    const forge = config?.forge;
+    const evidence = {
+      ...evidenceBundle({
+        ticketKey,
+        title: issue.title,
+        issueUrl: issue.issueUrl,
+        event: latest,
+        monitor,
+        trend,
+        traceId,
+        logs,
+      }),
+      ...(reviewing ? { factoryReview: {} } : {}),
+    };
+    return await this.#withSourceFile(
+      evidence,
+      issue.projectSlug,
+      latest,
+      config?.forge
+    );
+  }
+
+  // sentry-manual: operator-evidence
+  async #withSourceFile(
+    evidence: EvidenceBundle,
+    project: string,
+    latest: ReturnType<typeof slimEvent>,
+    forge: LoopConfig["forge"] | undefined
+  ): Promise<EvidenceBundle> {
     const frame = latest.exceptions
       .flatMap((exception) => exception.frames)
       .findLast((entry) => entry.inApp && hasText(entry.file));
     if (forge?.kind !== "github" || !hasText(frame?.file)) {
       return evidence;
     }
-    const source = await api
+    const source = await sentryApiOf(this.#env)
       .sourceForFrame(
-        issue.projectSlug,
+        project,
         frame.file,
         typeof latest.platform === "string" ? latest.platform : "other"
       )
@@ -234,8 +252,8 @@ export class SentryTicketSource implements TicketSource {
       };
     }
     return { ...evidence, mappedSource: { repo, path: source.sourcePath } };
-    // sentry-manual-end
   }
+  // sentry-manual-end
 
   // sentry-manual: monitor-evidence
   async #reviewEvidence(
@@ -273,7 +291,7 @@ export class SentryTicketSource implements TicketSource {
         logs: null,
         trend: null,
       }),
-      stuckTickets: examples.slice(0, minimum),
+      factoryReview: { stuckTickets: examples.slice(0, minimum) },
     };
   }
   // sentry-manual-end

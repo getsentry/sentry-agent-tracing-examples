@@ -257,7 +257,7 @@ The [operator guide](../../../.factory/README.md) shows how to inspect the full 
 
 ### Ask the Factory to investigate stopped work
 
-Automatic intake is **off by default**. The [Factory review loop](factory.config.ts) uses the same triager, fixer, reviewer, budget and draft PR flow as an application ticket. It watches only the production `apps` loop. A stopped Factory review cannot start another review.
+Automatic intake is **off by default**. The [Factory review loop](factory.config.ts) uses the same triager, fixer, reviewer, budget and draft PR flow as an application ticket. Only the production stage registers the review loop. Its monitor watches the production `apps` loop. A stopped Factory review cannot start another review.
 
 1. Install the GitHub App on the Factory repository if it is authorized to push draft branches there. Add `factory: factoryReview,` alongside `apps` under `loops` in [the configuration](factory.config.ts).
 2. [Plan and deploy the production monitors](#manage-production-monitors) before deploying the Worker. The hand-off alert needs the new monitor's ID. To turn the loop off, remove the entry, deploy the Worker, then update the monitor stack.

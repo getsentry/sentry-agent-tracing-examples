@@ -385,10 +385,10 @@ export const roleExtension = <R extends AgentRole>(
 
 const evidenceForPrompt = (evidence: EvidenceBundle) => {
   const data = JSON.stringify(evidence, null, 2);
-  if (!evidence.stuckTickets) {
+  if (!evidence.factoryReview) {
     return data;
   }
-  return `Investigate the stuck tickets below. Only propose a change when the examples point to a shared, reproducible problem. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
+  return `Investigate the Factory failure. Only propose a change for a reproducible problem shared by the examples. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
 };
 
 export const triagerPrompt = (input: {
