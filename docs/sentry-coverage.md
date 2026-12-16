@@ -6,7 +6,7 @@ For each example, this page answers three questions about each of Sentry's four 
 - What did we add, and why?
 - What is still missing?
 
-The first eight examples have a signal-by-signal breakdown. [Ten more examples](#channel-background-retrieval-mcp-and-board) show what changes for Slack, workers, retrieval and cross-process calls. The software factory has a separate verification process.
+The first eight examples have a signal-by-signal breakdown. [Ten more examples](#channel-background-retrieval-mcp-and-board) show what changes for Slack, workers, retrieval and cross-process calls. The [Go and Rust examples](#go-and-rust) cover native OpenTelemetry and cross-language MCP. The software factory has a separate verification process.
 
 Everything we added is also listed, line by line, in the example's `sentry-manual.yaml` (the "ledger"). The entry names below are the ids used there. Counts in the first eight sections come from the offline runs of 2026-12-11, in which the model is faked and Sentry is the checker's local receiver.
 
@@ -113,6 +113,17 @@ These examples exercise a real SDK and their named framework. The links include 
 | [JavaScript MCP](../examples/mcp/js-mcp-sdk/) | Client tools and server requests | Suppress tool arguments and HTTP bodies. Mark returned tool errors on the client. |
 | [Python MCP](../examples/mcp/python-fastmcp/) | Client tools and server requests | Suppress arguments, local variables and bodies. Mark returned errors on both sides. |
 | [Vercel Board](../examples/multi-agent/js-board/) | AI SDK spans in each process | Pass trace context through tasks, name each process's agent and record the tool exception type. |
+
+## Go and Rust
+
+| Example | What comes from the libraries | What the app adds |
+| --- | --- | --- |
+| [Go chat](../examples/chat/go-anthropic/) | Anthropic emits agent, model and tool spans. | Trace the HTTP request and order query, pass the chat ID, opt into content for scripted turns and attach a sanitized provider error and log to the failing trace. |
+| [Go stock checks](../examples/background/go-adk/) | ADK traces model calls and tools. | Give each job a trace, copy the session ID onto child spans, serialize messages for search and keep production prompts private. |
+| [Rust dispatch](../examples/background/rust-rig/) | Rig emits model and tool spans. | Trace each job and its agent. Filter events and use a local Collector to mask personal data, convert token counts and mark failed tools. |
+| [Go MCP](../examples/mcp/go-mcp-sdk/) and [Rust MCP](../examples/mcp/rust-rmcp/) | The shared JavaScript agent traces the client tool calls. | Continue the incoming trace in each server handler. Record a returned tool error on both sides even if the HTTP response succeeds. |
+
+The provider outage is scripted offline. The two workers and both MCP servers exercise failed tools without requiring a separate exception event. None of these examples exercises application metrics.
 
 ## What the checker does and doesn't verify
 

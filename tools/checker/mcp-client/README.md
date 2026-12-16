@@ -1,6 +1,6 @@
 # MCP reference client
 
-This command-line agent asks a local order service about a package. The planned Go and Rust examples will use this same client to check that a trace crosses a language boundary over Streamable HTTP.
+This command-line agent asks a local order service about a package. The [Go MCP SDK](../../../examples/mcp/go-mcp-sdk/) and [Rust rmcp](../../../examples/mcp/rust-rmcp/) examples use this client to check that a trace crosses a language boundary over Streamable HTTP.
 
 ## Try both scenarios offline
 
@@ -16,6 +16,10 @@ The test starts a local MCP server with the official TypeScript SDK and runs the
 
 For each tool request the test follows the incoming `sentry-trace` header back to the named client tool span and the CLI root. It also checks that the model gets the tool result and that each model call has a span.
 
+## Use the client in a server example
+
+Declare `mcp-client: shared` in the manifest and use the [scenario launcher](scenario.ts). It starts the server with a DSN, reads its loopback URL from stdout, runs the agent and closes the server’s stdin when the client exits. The agent writes hashes of the question and final answer plus the observed tool names and success or failure to the checker’s evidence file. Only the client receives the model key.
+
 ## Connect your own local server
 
 Set `OPENROUTER_API_KEY` and `SENTRY_DSN` for the example. These commands make paid model calls and send traces. The checker can override the model endpoint with `MODEL_BASE_URL`.
@@ -27,10 +31,10 @@ pnpm --dir tools/checker/mcp-client scenario tool-failure http://127.0.0.1:3000/
 
 | Scenario | Calls | Expected server reply |
 | --- | --- | --- |
-| `call-tools` | `getOrder({orderId: "1042"})` then `trackPackage({trackingId})` | The first reply supplies a tracking ID. The second gives the package location. |
+| `call-tools` | `getOrder({orderId: "1042"})` then `trackPackage({trackingId})` | The first reply supplies a tracking ID. The second places it in Toronto. |
 | `tool-failure` | `getOrder({orderId: "0000"})` | A tool result with `isError: true` and an explanation. |
 
-The agent uses only the tools listed for the scenario. It exits unsuccessfully if it misses a call, gets an unexpected error or success, or returns no answer.
+The agent uses only the tools listed for the scenario. It exits unsuccessfully if it misses a call, gets an unexpected error or success, returns no answer or omits Toronto on a successful lookup.
 
 ## What each example still checks
 

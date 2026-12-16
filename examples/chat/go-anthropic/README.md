@@ -49,4 +49,11 @@ The scripted orders are synthetic. Only the scenarios opt in to recording messag
 
 ## Last live run
 
-Pending independent verification.
+15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/9550048e254e54bea68e0af1f3f319b895c73d6b). sentry-go v0.50.1 and anthropic-sdk-go v2.18.0. An independent run passed 2 of 2 live scenarios with the known gaps above. OpenRouter cost $0.000660.
+
+| Scenario | Hosted Sentry | Spans stored | Model calls |
+| --- | --- | --- | --- |
+| `two-turns` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/67608603588a9abb3c75a8738ebaf069/), [trace 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/5c244dc4824a46e22d1517ba981fd1de/), [trace 3](https://sentry-developer-experience.sentry.io/explore/traces/trace/d8dda97d2851bd6af703735fa639ae3b/) | 18 | 6 |
+| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/c348faff5629e2787116d7d3908385d3/) | 6 | 2 |
+
+The Conversations API returned all four prompts and final replies in order. The provider outage is offline only.

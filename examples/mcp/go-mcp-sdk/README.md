@@ -49,4 +49,11 @@ Build the server before running the checks. Both processes send envelopes to Sen
 
 ## Last live run
 
-Pending independent verification.
+15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/9550048e254e54bea68e0af1f3f319b895c73d6b). sentry-go v0.50.1, Go MCP SDK v1.9.0 and @sentry/node 11.26.0. An independent run passed 2 of 2 live scenarios with the known gaps above. OpenRouter cost $0.000311.
+
+| Scenario | Hosted Sentry | Spans stored | Model calls |
+| --- | --- | --- | --- |
+| `call-tools` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/de865611f2204d1db1a81ca754e242e7/) | 16 | 3 |
+| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/d964690e4e424b40b8c8e6bd2de4e5e3/) | 11 | 2 |
+
+The server received the client trace on all three tool calls. Both ends marked the missing order as a tool error.

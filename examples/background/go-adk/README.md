@@ -49,4 +49,12 @@ Only `SENTRY_ENVIRONMENT=development` enables span content. The CLI processes th
 
 ## Last live run
 
-Pending independent verification.
+15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/9550048e254e54bea68e0af1f3f319b895c73d6b). sentry-go v0.50.1 and ADK v2.9.0. An independent run passed 3 of 3 live scenarios with the known gaps above. OpenRouter cost $0.000691.
+
+| Scenario | Hosted Sentry | Spans stored | Model calls |
+| --- | --- | --- | --- |
+| `run` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/8ec61c2a17771eedbb492c7c5d71fcb6/), [trace 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/45e676e9a47e2210cfe7879a63959586/) | 12 | 4 |
+| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/572bcbe4edf6676e98f4a9227c5e520f/) | 6 | 2 |
+| `production` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/ff80aa01bd0e3c1025665fc98b4227a7/) | 6 | 2 |
+
+The two jobs had distinct session IDs. The production job kept token counts and excluded the seeded email.
