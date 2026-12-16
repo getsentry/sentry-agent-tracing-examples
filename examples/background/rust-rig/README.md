@@ -52,6 +52,16 @@ Use otelcol-contrib 0.167.0. The installer verifies the download for Linux x86-6
 
 Keep real data out of this example. The probe bypasses local masking on purpose and requires a project with email, phone and card scrubbing. Normal jobs mask all three. The exporter excludes debug events because they can repeat the raw request outside the masked attributes. The Collector sees unmasked spans locally. Its patterns cover these sample formats only.
 
+Provider errors show up as failed spans. The worker reports an HTTP status or error category so the provider response body stays out of logs. It creates no separate Sentry issue. If the job and trace export both fail, the CLI reports the job failure. Use the checker’s delivery result to confirm the trace arrived.
+
 ## Last live run
 
-Pending independent verification.
+15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/b57bb4959adec42c60a3c2f9ac613e1df11e83a2). sentry 0.49.6, rig-core and rig-agent 0.47.2, otelcol-contrib 0.167.0. An independent run passed 3 of 3 live scenarios with the known gaps above. OpenRouter cost $0.000562.
+
+| Scenario | Hosted Sentry | Spans stored | Model calls |
+| --- | --- | --- | --- |
+| `run` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/fd337bc289249c4482ce826d8410ffb8/), [trace 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/71924aa5eb23bfb9cd68e3590d00747e/) | 10 | 4 |
+| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/0136522c416d050294b269554181f4ed/) | 5 | 2 |
+| `scrub-probe` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/b59bccbfc3e28834607a88f383dc1708/) | 5 | 2 |
+
+The raw export excluded the three seeded values on normal jobs. Hosted Sentry masked them in the separate probe. The model outage is offline only.
