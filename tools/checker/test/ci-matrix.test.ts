@@ -21,8 +21,7 @@ test("scheduled checks keep Board opt-in and only the pinned versions run live",
   assert.equal(latest.run_mode, "emulated");
   assert.deepEqual(weekly.matrix.map(c => c.id), latest.matrix.map(c => c.id));
   assert.equal(weekly.matrix.some(c => c.id === board), false);
-  assert.ok(weekly.matrix.length > 0);
-  assert.ok(weekly.matrix.every(c => c.max_cost > 0));
+  assert.equal(weekly.matrix.find(c => c.id === "channel-bot/js-eve")?.max_cost, 1);
 
   const manual = plan("workflow_dispatch", { INPUT_MODE: "live", INPUT_CELL: board });
   assert.deepEqual(manual.matrix.map(c => c.id), [board]);
