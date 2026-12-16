@@ -4,7 +4,7 @@ Migrated from [`slack-agent-eve/`](../../../slack-agent-eve/).
 
 ## What it is
 
-A Slack bot built with [eve](https://eve.dev) 1.10.0 (`channel-bot` row, `js` column, `@sentry/node` 11.23.0, `ai` 7.1.4, `@openrouter/ai-sdk-provider` 3.1.0). A person mentions `@mealbot` in a channel or DMs it ("find me ramen for dinner"); it searches DoorDash through `dd-cli`, shows menus, adds a pick to a personal or group cart inside a budget, and ends at a checkout link. It never submits an order. eve keeps one durable session per Slack thread, and that session id is the Sentry conversation id. The cell also shows [privacy pattern 3](../../../docs/system/privacy.md), per-channel audience: prompts and replies are recorded in public channels, not in DMs.
+A Slack bot built with [eve](https://eve.dev) 1.10.0 (`channel-bot` row, `js` column, `@sentry/node` 11.24.0, `ai` 7.1.4, `@openrouter/ai-sdk-provider` 3.1.0). A person mentions `@mealbot` in a channel or DMs it ("find me ramen for dinner"); it searches DoorDash through `dd-cli`, shows menus, adds a pick to a personal or group cart inside a budget, and ends at a checkout link. It never submits an order. eve keeps one durable session per Slack thread, and that session id is the Sentry conversation id. The cell also shows [privacy pattern 3](../../../docs/system/privacy.md), per-channel audience: prompts and replies are recorded in public channels, not in DMs.
 
 ## Scenarios
 
@@ -110,9 +110,26 @@ Local and scheduled checks use the project in [example.yaml](example.yaml). Leav
 
 The spend cap is $1. The last full run cost $0.72.
 
-## Slack installation status
+## Slack install check
 
-The automated checks use simulated Slack, including the signed event callbacks. They do not verify a real Slack installation. The earlier bot relay tested posting with an existing bot. A separate sandbox install of [the manifest](slack-app-manifest.yaml) has not been verified.
+On 2026-12-15 we installed [the manifest](slack-app-manifest.yaml) as a separate app in Sentry Sandbox with the two request URLs set to a temporary HTTPS endpoint. Slack verified the URL. Eve 1.10.0 accepted the signed mention and posted a card with three choices and a reply in the same private thread. DoorDash used fixture data. The model and Sentry were real.
+
+The [hosted trace](https://sentry-developer-experience.sentry.io/explore/traces/trace/04e3097b77db4b509e8def7c4a6cf2eb/) had eight AI spans on one conversation, including `find_restaurants` and `present_restaurant_options`. All three model spans retained model and token information. No AI span had input or output messages. There were three logs and zero error events. This checks real delivery and replies. It does not exercise button clicks, DMs or checkout.
+
+Repeat monthly and after changing the manifest or Eve. Automated live checks always simulate Slack.
+
+1. Use a dedicated sandbox app and a muted private channel with no other people. Leave the workshop app alone. Install from the manifest or update the existing sandbox app. Replace **both** URLs before saving.
+2. Build as above. In this folder, set `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `OPENROUTER_API_KEY` and the `channel-bot-js-eve` project’s `SENTRY_DSN`. Leave `SLACK_API_BASE_URL` unset. Start the built app with a fresh store.
+
+   ```sh
+   server="$PWD/.output/server/index.mjs"
+   state=$(mktemp -d)
+   (cd "$state" && NITRO_HOST=127.0.0.1 NITRO_PORT=3000 DD_CLI_FIXTURES=1 DD_CLI_SANDBOX=0 node "$server")
+   ```
+
+3. Route only `POST /eve/v1/slack` through the temporary HTTPS endpoint to port 3000. Restrict delivery to Slack’s signed URL challenge and one mention in the test channel. Check **Event Subscriptions → Verified** and save.
+4. Invite Mealbot to the test channel. In Slack, mention the bot with “find me ramen for dinner”. Verify the two replies and the private trace described above. This manual check needs no Slack user token.
+5. Remove `settings.event_subscriptions` and `settings.interactivity` from the sandbox app manifest, save and reload. Confirm neither request URL remains. Stop the tunnel and server, then remove the temporary store.
 
 ## Run it for real
 
@@ -120,7 +137,7 @@ For a demo or a workshop, in a real Slack workspace. The checker is not involved
 
 - `OPENROUTER_API_KEY`
 - `SENTRY_DSN`: the `slack-agent-eve` project's DSN, `sentry dsn list sentry-developer-experience/slack-agent-eve --json | jq -r '.data[0].dsn'`
-- `SLACK_BOT_TOKEN`: the bot token (`xoxb-…`). The bot needs `chat:write`, `channels:read`, `channels:history`, `im:write`, `im:history` and `assistant:write`; with `users:read` too, the User column gets display names, and without it each turn also sends one `users.info failed: missing_scope` error event.
+- `SLACK_BOT_TOKEN` from the installed app. Use the scopes in [the manifest](slack-app-manifest.yaml). The channel read scopes let Eve distinguish public and private channels. The `users:read` scope lets it load display names.
 - `SLACK_CHANNEL_ID`: the public channel (or `SLACK_CHANNEL_NAME`)
 
 **Bot relay.** No user token and no public URL. Add `SLACK_ACTING_USER_ID`, the Slack user the bot speaks for and DMs. Leave `SLACK_USER_TOKEN` and `SLACK_SIGNING_SECRET` unset: the script picks its own signing secret, gives it to eve, posts each message as the bot with the `🧪 scenario, as <@user>` label, and sends eve the signed `app_mention` (channel, no `channel_type`) or `message.im` (DM) event with that message's real `ts`. It proves everything after Slack's delivery; it does not prove Slack can reach your deployment. The person you name gets the DM.

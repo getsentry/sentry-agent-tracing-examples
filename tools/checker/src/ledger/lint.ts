@@ -150,7 +150,7 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
       const check = spawnSync("git", [
         "apply", "--check", "--no-index", `--directory=examples/${cell.id}`, path.join(patches, patch),
       ], { cwd: repoRoot, encoding: "utf8" });
-      if (check.status !== 0) errors.push(`${patch} no longer applies. ${check.stderr?.trim() || check.error?.message}`);
+      if (check.status !== 0) errors.push(`Regenerate tools/checker/ledger/without/${cell.id}/${patch} against the current example. ${check.stderr?.trim() || check.error?.message}`);
     }
   }
 

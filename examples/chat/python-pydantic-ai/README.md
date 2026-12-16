@@ -50,7 +50,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 ## Gotchas
 
 - `import instrument` must come before the module that builds the agent: Sentry patches `Agent.__init__`.
-- Don't name a module `agents.py`. Sentry's OpenAI Agents integration imports it during `init`, which builds your agent too early and loses its spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Proposed fix](https://github.com/getsentry/sentry-python/pull/8521).
+- Don't name a module `agents.py`. Sentry's OpenAI Agents integration imports it during `init`, which builds your agent too early and loses its spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Closed proposal](https://github.com/getsentry/sentry-python/pull/8521), no replacement yet.
 
 ## Last live run
 

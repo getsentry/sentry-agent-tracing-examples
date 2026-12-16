@@ -598,16 +598,17 @@ export async function verifyLiveTracesInSentry(
     if (!records?.length) continue;
     const id = dataset + "-carry-conversation";
     const { signals: scoped, unbound } = turnSignals(tree, records);
-    if (unbound) {
-      signals.set(id, { status: "inconclusive", detail: `${unbound} ${dataset} may belong to a turn but lack a matching trace.` });
-      continue;
-    }
     if (denied || !scoped.length || !results.get("conversations")?.ok) {
       signals.set(id, { status: "inconclusive", detail: "No verified turn to compare." });
       continue;
     }
     try {
-      signals.set(id, await searchSignals(dataset, scoped, query, logHasId));
+      const outcome = await searchSignals(dataset, scoped, query, logHasId);
+      if (unbound) {
+        if (outcome.status === "pass") outcome.status = "inconclusive";
+        outcome.detail += `. ${unbound} ${dataset} may belong to a turn but lack a matching trace.`;
+      }
+      signals.set(id, outcome);
     } catch {
       signals.set(id, { status: "inconclusive", detail: `Could not query ${dataset} by trace and conversation ID.` });
     }

@@ -1,13 +1,12 @@
 # SDK fixes with no tracking link on an example's ledger entry.
 # `pnpm --dir tools/checker ledger watch` reports these next to the ledger links.
 # In `retest`, {version} and {tag} become the latest stable release once it contains the fix.
-- tracking: https://github.com/getsentry/sentry-python/pull/8521
-  issue: https://github.com/getsentry/sentry-python/issues/8519
+- tracking: https://github.com/getsentry/sentry-python/issues/8519
   what: sentry_sdk.init() runs the app's own agents.py when openai-agents is not installed
   retest: >-
     In a new virtualenv without openai-agents, `pip install 'sentry-sdk=={version}'`, add an agents.py
     that raises on import, and call `sentry_sdk.init()` from a script in the same folder: startup must not
-    raise. Upstream test: tests/test_shadowed_module.py at {tag}.
+    raise. The earlier proposal https://github.com/getsentry/sentry-python/pull/8521 closed without merging.
 - tracking: https://github.com/getsentry/sentry-python/pull/8535
   replaces: https://github.com/getsentry/sentry-python/pull/8522
   probe: { cell: chat/python-pydantic-ai, scenario: two-turns, check: current-instructions }

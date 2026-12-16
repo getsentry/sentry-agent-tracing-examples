@@ -6,6 +6,7 @@ import YAML from "yaml";
 import { isAgentSpan, isDecideSpan, isErrorStatus, isModelCallSpan, isToolSpan } from "../evaluator/tree.ts";
 import { loadExampleManifest, readInstalledSdkVersion, type ExampleManifest } from "../manifest.ts";
 import type { CaptureLine } from "../receiver/types.ts";
+import { lintCell } from "./lint.ts";
 import type { FixUse } from "./watch.ts";
 
 export type Probe =
@@ -55,6 +56,8 @@ export function retestRelease(repo: string, version: string, columns: string[], 
         const ledger = path.join(dir, "sentry-manual.yaml");
         const entries = YAML.parse(fs.readFileSync(ledger, "utf8"));
         fs.writeFileSync(ledger, YAML.stringify(entries.filter((e: { id: string }) => e.id !== remove)));
+        const lint = lintCell({ id: cell, relPath: rel, absPath: dir, manifest: loadExampleManifest(dir) }, repo);
+        if (!lint.ok) throw new Error(lint.errors.join(" "));
       }
     }
     const candidate: Candidate = { cell, version, checks, probe };

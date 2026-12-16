@@ -1,6 +1,6 @@
 # SDK initialization executes an application’s agents.py
 
-> **Filed** · [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Proposed fix in sentry-python#8521](https://github.com/getsentry/sentry-python/pull/8521)
+> **Filed** · [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · No replacement yet · [Closed proposal in sentry-python#8521](https://github.com/getsentry/sentry-python/pull/8521)
 
 ---
 

@@ -76,12 +76,12 @@ test("a traced error can be searchable by conversation while a log only shows th
   const hits = recording.responses.find(r => r.dataset === "logs" && !r.data.length)!.data;
   hits.push(...traceRows.filter(row => row.id !== recording.logItem!.itemId));
   assert.equal((await replay(recording)).signals?.get(logs)?.status, "gap");
-  hits.push(...traceRows.filter(row => row.id === recording.logItem!.itemId));
-  assert.equal((await replay(recording)).signals?.get(logs)?.status, "pass");
-
   recording.capture.logs!.push({ ...recording.capture.logs![0], trace_id: undefined });
+  assert.equal((await replay(recording)).signals?.get(logs)?.status, "gap");
+  hits.push(...traceRows.filter(row => row.id === recording.logItem!.itemId));
   assert.equal((await replay(recording)).signals?.get(logs)?.status, "inconclusive");
   recording.capture.logs!.pop();
+  assert.equal((await replay(recording)).signals?.get(logs)?.status, "pass");
 
   const errorHits = recording.responses.find(r => r.dataset === "errors" && r.query.includes("gen_ai.conversation.id"))!;
   errorHits.data = [];

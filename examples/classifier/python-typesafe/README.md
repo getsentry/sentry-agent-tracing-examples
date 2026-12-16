@@ -58,7 +58,7 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
   - Method: Replace, with `[phone]`
   - Data type: Regex, `(\+1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b`
   - Source: `attributes.'gen_ai.input.messages'.value || attributes.'gen_ai.request.messages'.value`
-- Don't name a module `agents.py` (here it is `team.py`). Sentry's OpenAI Agents integration imports it during `init`, which builds your agents too early and loses their spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Proposed fix](https://github.com/getsentry/sentry-python/pull/8521).
+- Don't name a module `agents.py` (here it is `team.py`). Sentry's OpenAI Agents integration imports it during `init`, which builds your agents too early and loses their spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Closed proposal](https://github.com/getsentry/sentry-python/pull/8521), no replacement yet.
 
 ## Last live run
 

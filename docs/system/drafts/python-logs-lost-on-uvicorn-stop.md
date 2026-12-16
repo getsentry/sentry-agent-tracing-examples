@@ -1,6 +1,6 @@
 # Pending logs are lost on Uvicorn SIGTERM shutdown
 
-> [Proposed fix in sentry-python#8524](https://github.com/getsentry/sentry-python/pull/8524)
+> [Open issue](https://github.com/getsentry/sentry-python/issues/8523) · No replacement yet · [Closed proposal in sentry-python#8524](https://github.com/getsentry/sentry-python/pull/8524)
 
 ---
 
