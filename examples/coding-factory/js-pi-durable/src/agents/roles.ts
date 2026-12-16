@@ -383,12 +383,12 @@ export const roleExtension = <R extends AgentRole>(
     tools: [submissionTools[role](onSubmit)],
   });
 
-const asJson = (evidence: EvidenceBundle) => {
+const evidenceForPrompt = (evidence: EvidenceBundle) => {
   const data = JSON.stringify(evidence, null, 2);
   if (!evidence.stuckTickets) {
     return data;
   }
-  return `Investigate the stuck tickets below. Only propose a change when the examples point to a shared, reproducible problem. For unrelated causes or an infrastructure failure, report the findings. Limit edits to the agent TypeScript files and tests in examples/coding-factory/js-pi-durable/src/agents. Never include private inputs or transcripts.\n${data}`;
+  return `Investigate the stuck tickets below. Only propose a change when the examples point to a shared, reproducible problem. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
 };
 
 export const triagerPrompt = (input: {
@@ -404,7 +404,7 @@ export const triagerPrompt = (input: {
     hasText(input.previousFixContext)
       ? `An earlier attempt: ${input.previousFixContext}`
       : "",
-    `Evidence:\n${asJson(input.evidence)}`,
+    `Evidence:\n${evidenceForPrompt(input.evidence)}`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -428,7 +428,7 @@ export const fixerPrompt = (input: {
       ? `Feedback from CI or the pull request:\n${input.ciOrPrFeedback}`
       : "",
     hasText(input.hint) ? `A person added: ${input.hint}` : "",
-    input.round === 1 ? `Evidence:\n${asJson(input.evidence)}` : "",
+    input.round === 1 ? `Evidence:\n${evidenceForPrompt(input.evidence)}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -446,7 +446,7 @@ export const reviewerPrompt = (input: {
       ? `Instrumentation only. Verify the requested signal: ${input.instrumentation}`
       : "",
     `Review commit ${input.commitSha} for issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
-    input.round === 1 ? `Evidence:\n${asJson(input.evidence)}` : "",
+    input.round === 1 ? `Evidence:\n${evidenceForPrompt(input.evidence)}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

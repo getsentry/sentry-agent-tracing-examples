@@ -88,13 +88,23 @@ export const factoryReview = {
         const files = diff
           .split("\n")
           .filter((line) => line.startsWith("diff --git "));
-        const agent =
-          /^diff --git a\/(?<path>examples\/coding-factory\/js-pi-durable\/src\/agents\/[\w.-]+\.ts) b\/\k<path>$/u;
-        if (!files.length || !files.every((line) => agent.test(line))) {
+        const allowed =
+          /^diff --git a\/(?<path>examples\/coding-factory\/js-pi-durable\/(?:src\/agents\/[\w.-]+\.ts|scenarios\/run\.ts|emulate\.yaml)) b\/\k<path>$/u;
+        if (!files.every((line) => allowed.test(line))) {
           return {
             pass: false,
             reason:
-              "Limit Factory proposals to TypeScript files in the cell’s src/agents directory.",
+              "Limit changes to the Factory agent TypeScript files, scenarios/run.ts and emulate.yaml.",
+          };
+        }
+        if (
+          !files.some((line) =>
+            /(?:\.test\.ts|\/scenarios\/run\.ts|\/emulate\.yaml)$/u.test(line)
+          )
+        ) {
+          return {
+            pass: false,
+            reason: "Include a regression test or a replay of the failure.",
           };
         }
         return { pass: true };
