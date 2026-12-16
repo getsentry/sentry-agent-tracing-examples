@@ -121,6 +121,13 @@ tool-failure:
   rules:
     - *triage
     - *fix
+    - id: submit-before-commit
+      times: 1
+      match: { model: anthropic/claude-sonnet-5.5, hasToolResult: true }
+      reply:
+        - type: tool_call
+          name: submit_fix
+          arguments: { outcome: change_submitted, summary: "Bound the final page.", testCommand: "node --test" }
     - id: retry-commit
       times: 1
       match: { model: anthropic/claude-sonnet-5.5, hasToolResult: true }

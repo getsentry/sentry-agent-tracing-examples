@@ -160,6 +160,11 @@ const shell = async (
   return output;
 };
 
+const recoverableError = (message: string) => ({
+  output: [{ type: "text" as const, text: message }],
+  isError: true,
+});
+
 type SubmissionTools = {
   [Role in AgentRole]: (
     onSubmit: (result: AgentResultByRole[Role]) => Promise<void>
@@ -252,8 +257,9 @@ const submissionTools: SubmissionTools = {
           context
         );
         if (dirty.trim()) {
-          throw new Error(
-            `Uncommitted changes remain; commit them first:\n${dirty}`
+          // Keep the file list in the sandbox. Tool results can appear in telemetry.
+          return recoverableError(
+            "Run `git status`, commit your remaining changes, then call submit_fix again."
           );
         }
         const head = await shell(
@@ -272,8 +278,8 @@ const submissionTools: SubmissionTools = {
         );
         const status = /status=(?<exit>\d+)\s*$/u.exec(check)?.groups?.exit;
         if (status === "0") {
-          throw new Error(
-            "HEAD is the default branch's commit; commit your change first"
+          return recoverableError(
+            "HEAD is already on the default branch. Commit your change before calling submit_fix again."
           );
         }
         if (status !== "1") {

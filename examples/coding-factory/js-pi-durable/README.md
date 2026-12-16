@@ -18,7 +18,7 @@ The [checker](../../../docs/system/checker.md) supplies the local endpoints and 
 - **`ticket-restart`** (`pnpm scenario ticket-restart`, 1 turn, `modes: [emulated]`): Kills workerd and stops the sandbox mid-`fixer`, restarts, and completes without repeating finished pushes, notes, or PRs. The fixer reads a feature flag through pi and both fixes run the scan before push.
 - **`stuck`** (`pnpm scenario stuck`, 2 turns): Hits the per-attempt budget cap, saves state in `stuck` with a note and pushed branch, and resumes in the same conversation on reassignment.
 - **`decline`** (`pnpm scenario decline`, 1 turn): `triager` declines an unactionable issue and posts the reason without error status.
-- **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn) rejects the first commit with a temporary Git hook in the isolated sandbox. The fixer must recover and the failed command must still appear as a tool error.
+- **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn) rejects the first commit with a temporary Git hook in the isolated sandbox. The scripted fixer tries to submit before committing, retries the commit and submits again. Both submissions appear in the trace. Only the second succeeds, and the first creates no Factory issue.
 
 ## Run the factory without tracing
 
