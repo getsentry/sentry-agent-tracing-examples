@@ -539,7 +539,10 @@ const scenarioRun = async () => {
   assert.deepEqual(await sandbox.api("/pulls?state=open"), []);
 };
 
-const checkSubmissions = (file: string) => {
+const checkSubmissions = async (
+  file: string,
+  deadline = Date.now() + 30_000
+): Promise<void> => {
   // The checker records both tool spans and exceptions. A rejected submission
   // should be visible in the agent trace without opening a Factory issue.
   const delivery = z.object({
@@ -552,8 +555,8 @@ const checkSubmissions = (file: string) => {
     ),
   });
   const capture = readFileSync(file, "utf-8")
-    .trim()
     .split("\n")
+    .slice(0, -1)
     .map((line) => delivery.parse(JSON.parse(line)));
   assert.equal(
     capture.flatMap((part) => part.events).length,
@@ -563,6 +566,13 @@ const checkSubmissions = (file: string) => {
   const submissions = capture
     .flatMap((part) => part.spans)
     .filter((span) => span.data["gen_ai.tool.name"] === "submit_fix");
+  // Sentry Local reads one envelope at a time. The draft can open before
+  // the checker writes both submissions to the capture.
+  if (submissions.length < 2 && Date.now() < deadline) {
+    await delay(300);
+    await checkSubmissions(file, deadline);
+    return;
+  }
   assert.deepEqual(
     submissions
       .map((span) => span.status)
@@ -575,7 +585,7 @@ try {
   await scenarioRun();
   const capture = process.env.CHECKER_CAPTURE_FILE;
   if (scenario === "tool-failure" && apiKey === "emulate" && hasText(capture)) {
-    checkSubmissions(capture);
+    await checkSubmissions(capture);
   }
 } finally {
   release.resolve(true);
