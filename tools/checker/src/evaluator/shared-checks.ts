@@ -729,7 +729,7 @@ export function evaluateSharedChecks(
           results.push(makeResult(def, "skipped", `No ${label} captured.`));
           break;
         }
-        const signals = turnSignals(tree, records);
+        const { signals, unbound } = turnSignals(tree, records);
         if (!signals.length) {
           results.push(makeResult(def, "inconclusive", `All ${records.length} ${label} were outside turn traces.`));
           break;
@@ -737,10 +737,10 @@ export function evaluateSharedChecks(
         const matched = signals.filter(s => s.expected && s.sent === s.expected).length;
         const outside = records.length - signals.length;
         const missing = signals.some(s => !s.sent || (s.expected && s.sent !== s.expected));
-        const status = missing ? "fail" : matched === signals.length ? "pass" : "inconclusive";
+        const status = missing ? "fail" : !unbound && matched === signals.length ? "pass" : "inconclusive";
         results.push(makeResult(def, status,
           `${matched}/${signals.length} ${label} on turn traces match the conversation ID.` +
-          (outside ? ` ${outside} outside turn traces.` : "")));
+          (outside ? ` ${outside} outside turn traces, ${unbound} possibly during a turn.` : "")));
         break;
       }
 

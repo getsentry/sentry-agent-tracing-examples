@@ -258,9 +258,13 @@ test("LocalReceiver + evaluator handles @sentry/node static transaction envelope
   assert.equal(checkStatus(legacyEval, "errors-carry-conversation").status, "pass");
   assert.equal(checkStatus(legacyEval, "logs-carry-conversation").status, "pass");
 
-  legacyCapture.logs.push({ trace_id: "startup", body: "service started", attributes: {} });
+  legacyCapture.logs.push({ timestamp: rootSpan.start_timestamp - 1, trace_id: "startup", body: "service started", attributes: {} });
   const withStartup = evalCapture(oneTurnManifest, "one-turn", legacyCapture, [], 1);
   assert.equal(checkStatus(withStartup, "logs-carry-conversation").status, "pass");
+  legacyCapture.logs.push({ timestamp: rootSpan.timestamp, body: "lost context", attributes: {} });
+  const lostTrace = evalCapture(oneTurnManifest, "one-turn", legacyCapture, [], 1);
+  assert.equal(checkStatus(lostTrace, "logs-carry-conversation").status, "inconclusive");
+  legacyCapture.logs.pop();
   legacyCapture.logs[0].attributes["gen_ai.conversation.id"] = "another-turn";
   const wrongTurn = evalCapture(oneTurnManifest, "one-turn", legacyCapture, [], 1);
   assert.equal(checkStatus(wrongTurn, "logs-carry-conversation").status, "fail");

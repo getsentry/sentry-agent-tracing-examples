@@ -8,7 +8,7 @@ import { runLedgerLint } from "../src/ledger/lint.ts";
 import { parseManualMarkers } from "../src/ledger/markers.ts";
 import { scanFileSentryPatterns } from "../src/ledger/patterns.ts";
 import { checkProbe } from "../src/ledger/retest.ts";
-import { buildUpstreamReport, runLedgerWatch } from "../src/ledger/watch.ts";
+import { buildUpstreamReport, formatUpstreamReport, runLedgerWatch } from "../src/ledger/watch.ts";
 import { loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
 test("ledger marker and pattern scanners handle block comments, inner trailing markers, multiline withSentryConfig, and Laravel env rates", () => {
@@ -260,9 +260,19 @@ test("ledger lint accepts the demo cell, warns on todo entries, and fails on an 
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-lint-test-"));
   try {
     const cellDir = writeDemoRepo(tmpRepo);
+    const patches = path.join(tmpRepo, "tools/checker/ledger/without/chat/demo");
+    fs.mkdirSync(patches, { recursive: true });
+    fs.writeFileSync(path.join(patches, "pr-merged.patch"), [
+      "--- a/app.ts", "+++ b/app.ts", "@@ -1,3 +1,2 @@", " export class Tracker {",
+      "-  #client = Sentry.getClient(); // sentry-manual: pr-merged", " }", "",
+    ].join("\n"));
     const lint = runLedgerLint({ repoRoot: tmpRepo });
     assert.equal(lint.ok, true);
     assert.equal(lint.results[0].warnings.some((w) => w.includes("wip-todo-gap")), true);
+
+    const app = path.join(cellDir, "app.ts");
+    fs.writeFileSync(app, fs.readFileSync(app, "utf8").replace("Tracker", "RenamedTracker"));
+    assert.ok(runLedgerLint({ repoRoot: tmpRepo }).results[0].errors.some(e => e.includes("pr-merged.patch")));
 
     fs.appendFileSync(path.join(cellDir, "app.ts"), "// sentry-manual: unknown-empty\n", "utf8");
     const badMarkerLint = runLedgerLint({ repoRoot: tmpRepo });
@@ -322,11 +332,8 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
     assert.equal(byNumber.get("102")?.state, "merged-awaiting-release");
     assert.equal(byNumber.get("102")?.retest, undefined);
     assert.equal(byNumber.get("103")?.state, "open");
-    assert.equal(byNumber.get("103")?.draft, true);
-    const replacement = byNumber.get("103")?.uses[0];
-    assert.ok(replacement?.kind === "upstream");
-    assert.equal(replacement.probe?.cell, "chat/demo");
-    assert.equal(replacement.replaces, "https://github.com/getsentry/sentry-javascript/pull/99");
+    const rendered = formatUpstreamReport(report);
+    assert.ok(rendered.includes("| draft | replacement ([replaces closed PR](https://github.com/getsentry/sentry-javascript/pull/99))"));
     assert.equal(byNumber.get("202")?.state, "lookup-failed");
     assert.equal(report.failures.length, 1);
 

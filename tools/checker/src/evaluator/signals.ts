@@ -8,15 +8,24 @@ type Event = Partial<CapturedEvent>;
 type Log = Partial<CapturedLog>;
 
 export function turnSignals(tree: SpanTree, records: (Event | Log)[]) {
+  const windows = tree.turns.map(turn => ({
+    start: Math.min(...turn.spans.map(s => s.start_timestamp)),
+    end: Math.max(...turn.spans.map(s => s.timestamp)),
+  }));
   const conversations = new Map<string, string | undefined>();
   for (const turn of tree.turns) {
     const ids = new Set(turn.spans.filter(isAiSpan).map(s => s.data[conversationKey])
       .filter((id): id is string => typeof id === "string" && id.trim() !== ""));
     for (const trace of turn.traceIds) conversations.set(trace, ids.size === 1 ? [...ids][0] : undefined);
   }
-  return records.flatMap(record => {
+  let unbound = 0;
+  const signals = records.flatMap(record => {
     const trace = record.trace_id;
-    if (!trace || !conversations.has(trace)) return [];
+    if (!trace || !conversations.has(trace)) {
+      const time = record.timestamp;
+      if (time === undefined || windows.some(w => !(time < w.start || time > w.end))) unbound++;
+      return [];
+    }
     const sent = "tags" in record ? record.tags?.[conversationKey] : "attributes" in record ? record.attributes?.[conversationKey] : undefined;
     return [{
       trace, expected: conversations.get(trace), sent,
@@ -24,6 +33,7 @@ export function turnSignals(tree: SpanTree, records: (Event | Log)[]) {
       timestamp: record.timestamp,
     }];
   });
+  return { signals, unbound };
 }
 
 type Row = Record<string, unknown>;
@@ -31,7 +41,7 @@ type Query = (dataset: Dataset, fields: string[], search: string) => Promise<Row
 
 export async function searchSignals(
   dataset: Dataset,
-  signals: ReturnType<typeof turnSignals>,
+  signals: ReturnType<typeof turnSignals>["signals"],
   query: Query,
   logHasId: (trace: string, id: string, expected: string) => Promise<boolean>,
 ): Promise<HostedOutcome> {

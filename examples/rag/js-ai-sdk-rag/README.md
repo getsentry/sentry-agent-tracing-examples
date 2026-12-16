@@ -47,6 +47,14 @@ The checker starts a fresh PostgreSQL container for each scenario. Its first run
 
 ## Last live run
 
+On 2026-12-15 the [explicit function ID change](https://github.com/getsentry/sentry-agent-tracing-examples/commit/62a647e880145af2ec612c37bd315b9431ef982b) passed all 3 live scenarios with `@sentry/node` 11.27.0. Sentry identified the bike support agent by function ID in all three traces. Model and tool spans still lacked the ID. OpenRouter charged $0.000083.
+
+- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/5f5187d94dfd4f99a9119805cb8c4ac4/) (16 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/efbd69e5b39740e99d776ea0f190ce8f/) (12 spans)
+- [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/0bc350c479e245b7988a2e34540cd356/) (16 spans)
+
+### Previous independent run
+
 An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 44 captured spans. OpenRouter charged $0.000083.
 
 - [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/f4ed0474c3ac4a7b93d30c1cc09d554d/) (16 spans)

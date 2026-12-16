@@ -72,8 +72,8 @@ export function retestRelease(repo: string, version: string, columns: string[], 
       return { detail: `Emulated checks passed (${probe?.check ?? checks.join(", ")}). Verify hosted behavior separately.` };
     }
     return { failed: true, detail: child.status === 2 ? "Emulated checks did not pass." : "Could not complete the retest." };
-  } catch {
-    return { failed: true, detail: "Could not prepare the isolated example." };
+  } catch (error) {
+    return { failed: true, detail: `Could not prepare the isolated example. ${error instanceof Error ? error.message : String(error)}` };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
   }

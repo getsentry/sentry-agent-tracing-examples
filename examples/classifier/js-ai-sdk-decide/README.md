@@ -51,6 +51,13 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 
 ## Last live run
 
+On 2026-12-15 the [explicit function ID change](https://github.com/getsentry/sentry-agent-tracing-examples/commit/62a647e880145af2ec612c37bd315b9431ef982b) passed all 2 live scenarios with `@sentry/node` 11.26.0. Sentry identified the billing agent by function ID. The out-of-scope ticket ran no agent. Model and tool spans still lacked the ID. OpenRouter charged $0.000334.
+
+- [route](https://sentry-developer-experience.sentry.io/explore/traces/trace/4fb9230c70b644bc87921bda78e3b8cc/) (13 spans)
+- [out-of-scope](https://sentry-developer-experience.sentry.io/explore/traces/trace/24557cf149f54c179c740e155848b933/) (5 spans)
+
+### Previous independent run
+
 - **Date:** 2026-12-11
 - **SDK:** `@sentry/node` 11.26.0
 - **Result:** `PASS` (2 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
