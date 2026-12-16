@@ -61,7 +61,11 @@ const triage = (args: object) => {
 
 const stopped = ["A", "A", "B", "C"].map((id, index) => ({
   "factory.ticket_key": `APP-${id}`,
-  "factory.reason": "run_fixer: command_needs_you - private detail",
+  "factory.reason":
+    index === 0
+      ? "run_fixer: change_submitted"
+      : "run_fixer: command_needs_you - private detail",
+  "factory.stop_reason": index === 0 ? "budget_spent" : null,
   trace: String(index + 1).repeat(32),
 }));
 
@@ -145,6 +149,8 @@ test.each([
     const identifiers: string[] = [];
     const trends: URLSearchParams[] = [];
     let sourceAvailable = false;
+    const newDetection = latest.occurrence.detectionTime + 86_400;
+    let latestReads = 0;
     const instance = new Miniflare(
       convertV4MiniflareOptions({
         script,
@@ -207,6 +213,11 @@ test.each([
               return Response.json({ group: issue });
             }
             if (pathname.endsWith("/events/latest/")) {
+              // On regression Sentry returned the preceding incident until the new one was indexed.
+              latestReads += 1;
+              if (signal === "metrics" && latestReads > 2) {
+                latest.occurrence.detectionTime = newDetection;
+              }
               return Response.json(latest);
             }
 
@@ -239,6 +250,7 @@ test.each([
                 if (!fields.includes("timestamp")) {
                   return new Response(null, { status: 400 });
                 }
+                expect(fields).toContain("factory.stop_reason");
                 return Response.json({ data: stopped });
               }
               return pageCounts();
@@ -384,8 +396,27 @@ test.each([
     );
     const fetch = (path: string) =>
       instance.dispatchFetch(`https://factory.test${path}`);
-    const alert = async (action: "critical" | "resolved") => {
-      const body = JSON.stringify({
+    const deliver = async (
+      resource: string,
+      requestId: string,
+      data: unknown
+    ) => {
+      const body = JSON.stringify(data);
+      const headers = {
+        "sentry-hook-signature": createHmac("sha256", "offline")
+          .update(body)
+          .digest("hex"),
+        "sentry-hook-resource": resource,
+        "request-id": requestId,
+      };
+      const response = await instance.dispatchFetch(
+        "https://factory.test/api/webhooks/sentry",
+        { method: "POST", body, headers }
+      );
+      expect(response.status).toBe(204);
+    };
+    const alert = (action: "critical" | "resolved") =>
+      deliver("metric_alert", action, {
         action,
         data: {
           metric_alert: {
@@ -396,19 +427,6 @@ test.each([
           },
         },
       });
-      const headers = {
-        "sentry-hook-signature": createHmac("sha256", "offline")
-          .update(body)
-          .digest("hex"),
-        "sentry-hook-resource": "metric_alert",
-        "request-id": action,
-      };
-      const response = await instance.dispatchFetch(
-        "https://factory.test/api/webhooks/sentry",
-        { method: "POST", body, headers }
-      );
-      expect(response.status).toBe(204);
-    };
     try {
       if (upgrade) {
         await fetch("/upgrade");
@@ -417,21 +435,23 @@ test.each([
         // Repeat delivery.
         await alert("critical");
       }
-      const ticket = await vi.waitUntil(
-        async () => {
-          const response = await fetch("/view");
-          const view = readTicket(await response.json());
-          if (view.state === "stuck") {
-            throw new Error(view.stuckReason);
-          }
-          return view.attempt &&
-            view.pendingCommands.length === 0 &&
-            view.state !== "waiting"
-            ? view
-            : undefined;
-        },
-        { interval: 100, timeout: 35_000 }
-      );
+      const settled = (attempt: number) =>
+        vi.waitUntil(
+          async () => {
+            const response = await fetch("/view");
+            const view = readTicket(await response.json());
+            if (view.state === "stuck") {
+              throw new Error(view.stuckReason);
+            }
+            return view.attempt === attempt &&
+              view.pendingCommands.length === 0 &&
+              view.state !== "waiting"
+              ? view
+              : undefined;
+          },
+          { interval: 100, timeout: 35_000 }
+        );
+      const ticket = await settled(1);
       expect(ticket.state).toBe(instrument || fixing ? "pr_open" : "reported");
       if (review) {
         expect(drafts).toHaveLength(1);
@@ -444,6 +464,10 @@ test.each([
             expect(text).toContain(required(stopped[index]).trace);
           }
           expect(text).not.toContain(required(stopped[1]).trace);
+          expect(text).toContain(
+            "budget_spent after run_fixer: change_submitted"
+          );
+          expect(text).toContain("run_fixer: command_needs_you");
           expect(text).not.toContain("private detail");
         }
         const repeated = await fetch("/replay");
@@ -615,6 +639,28 @@ test.each([
           expect.stringContaining("Check traffic at the origin."),
         ]);
         expect(drafts).toHaveLength(0);
+        if (signal === "metrics") {
+          const regression = {
+            action: "unresolved",
+            data: {
+              issue: {
+                ...issue,
+                project: { id: "123", slug: project },
+                substatus: "regressed",
+              },
+            },
+          };
+          await deliver("issue", "regression", regression);
+          await deliver("issue", "regression", regression);
+          const next = await settled(2);
+          expect(next.state).toBe("reported");
+          expect(prompts).toHaveLength(2);
+          expect(prompts[1]).toContain(
+            new Date(newDetection * 1000).toISOString()
+          );
+          const replayed = await fetch("/replay");
+          expect(await replayed.json()).toBe(true);
+        }
       }
     } finally {
       await instance.dispose();

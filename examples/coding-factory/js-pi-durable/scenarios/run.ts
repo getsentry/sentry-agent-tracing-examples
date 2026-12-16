@@ -539,13 +539,12 @@ const scenarioRun = async () => {
   assert.deepEqual(await sandbox.api("/pulls?state=open"), []);
 };
 
-const checkSubmissions = async (
+const checkCapture = async (
   file: string,
   deadline = Date.now() + 30_000
 ): Promise<void> => {
-  // The checker records both tool spans and exceptions. A rejected submission
-  // should be visible in the agent trace without opening a Factory issue.
   const delivery = z.object({
+    logs: z.array(z.object({ attributes: z.record(z.string(), z.unknown()) })),
     events: z.array(z.unknown()),
     spans: z.array(
       z.object({
@@ -566,11 +565,26 @@ const checkSubmissions = async (
   const submissions = capture
     .flatMap((part) => part.spans)
     .filter((span) => span.data["gen_ai.tool.name"] === "submit_fix");
-  // Sentry Local reads one envelope at a time. The draft can open before
-  // the checker writes both submissions to the capture.
-  if (submissions.length < 2 && Date.now() < deadline) {
+  const pause = capture
+    .flatMap((part) => part.logs)
+    .find(
+      ({ attributes }) =>
+        attributes["factory.ticket_key"] === ticket &&
+        attributes["factory.ticket_state"] === "stuck"
+    );
+  // Sentry Local writes one envelope at a time. Wait for the signal this scenario checks.
+  const pending = scenario === "stuck" ? !pause : submissions.length < 2;
+  if (pending && Date.now() < deadline) {
     await delay(300);
-    await checkSubmissions(file, deadline);
+    await checkCapture(file, deadline);
+    return;
+  }
+  if (scenario === "stuck") {
+    assert.equal(
+      pause?.attributes["factory.reason"],
+      "run_fixer: change_submitted"
+    );
+    assert.equal(pause?.attributes["factory.stop_reason"], "budget_spent");
     return;
   }
   assert.deepEqual(
@@ -584,8 +598,12 @@ const checkSubmissions = async (
 try {
   await scenarioRun();
   const capture = process.env.CHECKER_CAPTURE_FILE;
-  if (scenario === "tool-failure" && apiKey === "emulate" && hasText(capture)) {
-    await checkSubmissions(capture);
+  if (
+    (scenario === "tool-failure" || scenario === "stuck") &&
+    apiKey === "emulate" &&
+    hasText(capture)
+  ) {
+    await checkCapture(capture);
   }
 } finally {
   release.resolve(true);

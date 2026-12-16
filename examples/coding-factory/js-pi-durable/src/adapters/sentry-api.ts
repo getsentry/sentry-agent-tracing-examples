@@ -248,6 +248,7 @@ export class SentryApi {
       "timestamp",
       "factory.ticket_key",
       "factory.reason",
+      "factory.stop_reason",
       "trace",
     ]) {
       params.append("field", key);
@@ -274,10 +275,14 @@ export class SentryApi {
         typeof reason === "string"
           ? /^[a-z_]+(?:: [a-z_]+)?(?= - |$)/u.exec(reason)?.[0]
           : undefined;
+      const result = cause ?? "unknown";
       seen.add(ticket);
       tickets.push({
         ticket,
-        cause: cause ?? "unknown",
+        cause:
+          row["factory.stop_reason"] === "budget_spent"
+            ? `budget_spent after ${result}`
+            : result,
         traceUrl: `https://${this.#options.org}.sentry.io/explore/traces/trace/${trace}/`,
       });
     }

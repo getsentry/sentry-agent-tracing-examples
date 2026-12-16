@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
-import factory, { factoryReview } from "./factory.config.ts";
+import { factoryForStage } from "./factory.config.ts";
 import { GitHubWebhooks, GitHubWebhooksProvider } from "./infra/github.ts";
 import { r2State } from "./infra/r2-state.ts";
 import {
@@ -47,18 +47,7 @@ const modelKey = (name: string) =>
 
 export const Factory = Effect.gen(function* deployFactory() {
   const stage = yield* Alchemy.Stage;
-  // Preview alerts must not spend a second ticket budget on production failures.
-  const config =
-    stage === "prod"
-      ? factory
-      : {
-          ...factory,
-          loops: Object.fromEntries(
-            Object.entries(factory.loops).filter(
-              ([, loop]) => loop.source !== factoryReview.source
-            )
-          ),
-        };
+  const config = factoryForStage(stage);
   /** Every Sentry project any loop watches. */
   const watchedProjects = [
     ...new Set(

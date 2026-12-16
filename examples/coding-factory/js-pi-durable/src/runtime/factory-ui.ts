@@ -21,7 +21,7 @@ import {
 import {
   configuredStage,
   factoryConfig,
-  factoryRepos,
+  factoryReposOf,
   gitHubApiOf,
   setupStateOf,
   stageOf,
@@ -95,7 +95,7 @@ const screen = async (
     stage: stageOf(env),
     org: factoryConfig.sentryOrg,
     team: env.FACTORY_TEAM_SLUG,
-    repos: [...factoryRepos],
+    repos: [...factoryReposOf(env)],
     projects: [...watchedProjectsOf(env).slugs],
   };
   const setup = setupStateOf(env).kind;
@@ -209,7 +209,9 @@ const checkInstallation = async (env: FactoryWorkerEnv) => {
     GITHUB_APP_PRIVATE_KEY: github.pem,
   });
   try {
-    await Promise.all([...factoryRepos].map((repo) => api.defaultBranch(repo)));
+    await Promise.all(
+      [...factoryReposOf(env)].map((repo) => api.defaultBranch(repo))
+    );
   } catch {
     return redirect("/?notice=installation");
   }

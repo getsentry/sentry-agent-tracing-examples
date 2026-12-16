@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import config from "../../factory.config.ts";
+import config, { factoryForStage } from "../../factory.config.ts";
 import { GitHubApi } from "../adapters/github-api.ts";
 import { SentryApi } from "../adapters/sentry-api.ts";
 import type { WatchedProjects } from "../adapters/sentry-webhooks.ts";
@@ -126,7 +126,8 @@ export const gitHubApiOf = (env: FactoryWorkerEnv): GitHubApi =>
     privateKey: nonEmpty(env.GITHUB_APP_PRIVATE_KEY),
   });
 
-export const factoryRepos = githubRepositories(config);
+export const factoryReposOf = (env: FactoryWorkerEnv) =>
+  githubRepositories(factoryForStage(stageOf(env)));
 
 /**
  * A preview stage rehearses: real reads, but no writes to a ticket's source (PRD 2,

@@ -125,6 +125,7 @@ export interface TicketState {
   readonly triageVerdict?: FixLoopGoal;
   readonly targetRepo?: string;
   readonly previousFixContext?: string;
+  readonly previousDetection?: string;
   readonly prNumber?: number;
   readonly prOpenPending?: boolean;
   readonly openPrDispatchedUnconfirmed?: boolean;
@@ -229,7 +230,7 @@ export type TicketEvent =
     }
   | { readonly kind: "issue_resolved" }
   | { readonly kind: "issue_resolved_without_merged_pr" }
-  | { readonly kind: "issue_regressed" }
+  | { readonly kind: "issue_regressed"; readonly previousDetection?: string }
   | { readonly kind: "issue_ignored" }
   | { readonly kind: "issue_commented"; readonly comment: string }
   | {
@@ -1188,7 +1189,8 @@ const transitionToMerged = (
 const startNewAttemptTriage = (
   state: TicketState,
   estimates: AgentCostEstimates,
-  previousFixContext?: string
+  previousFixContext?: string,
+  previousDetection?: string
 ): MachineTransition<TicketState, TicketCommand> => {
   const freshBase: TicketState = {
     kind: "waiting",
@@ -1214,6 +1216,7 @@ const startNewAttemptTriage = (
     retiredPrKeys: state.retiredPrKeys,
     branchMayExist: false,
     previousFixContext,
+    ...(hasText(previousDetection) ? { previousDetection } : {}),
     prTitle: undefined,
     prSummary: undefined,
     pendingTriager: undefined,
@@ -2721,6 +2724,16 @@ const createTicketMachine = (
       },
 
       reported: {
+        // A recovered monitor can regress without an intervening issue.resolved webhook.
+        issue_regressed: (state, event) =>
+          hasText(event.previousDetection)
+            ? startNewAttemptTriage(
+                state,
+                estimates,
+                undefined,
+                event.previousDetection
+              )
+            : null,
         issue_resolved: (state) => ({
           next: { ...state, kind: "resolved" },
           commands: [],
@@ -2749,8 +2762,13 @@ const createTicketMachine = (
       },
 
       resolved: {
-        issue_regressed: (state) =>
-          startNewAttemptTriage(state, estimates, state.previousFixContext),
+        issue_regressed: (state, event) =>
+          startNewAttemptTriage(
+            state,
+            estimates,
+            state.previousFixContext,
+            event.previousDetection
+          ),
         alert_fired: (state) =>
           startNewAttemptTriage(state, estimates, state.previousFixContext),
         assigned: (state) =>
@@ -3238,6 +3256,8 @@ export interface TicketControllerStepResult {
   readonly transition?: {
     readonly from: TicketStateKind;
     readonly to: TicketStateKind;
+    /** The controller can stop a successful command before the next paid step. */
+    readonly stopReason?: "budget_spent";
   };
   readonly retiredCommands: readonly TicketCommand[];
   readonly emittedCommands: readonly TicketCommand[];
@@ -4664,7 +4684,11 @@ export const applyCommandResult = (
       applied: true,
       duplicateDelivery: false,
       rearmAlarm: outcome.nextRecord.pendingCommands.length > 0,
-      transition: { from: outcome.from, to: outcome.to },
+      transition: {
+        from: outcome.from,
+        to: outcome.to,
+        stopReason: budgetEvent.kind,
+      },
       retiredCommands: outcome.retiredCommands,
       emittedCommands: outcome.emittedCommands,
     };

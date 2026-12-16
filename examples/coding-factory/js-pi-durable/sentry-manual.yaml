@@ -52,7 +52,7 @@
   since: 2026-12-10
 
 - id: transition-logs
-  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, one log per dropped webhook or command result with its incident identifier or issue ID when available, and the live query that counts stuck transitions.
+  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, including a separate budget stop code alongside the command outcome, one log per dropped webhook or command result with its incident identifier or issue ID when available, and the live query that counts stuck transitions.
   why: "The ticket machine's states and the reasons it drops input are business events of this app; they are how a person reads what the factory did with an issue."
   class: app
   owner: this-repo
@@ -108,7 +108,7 @@
   since: 2026-12-14
 
 - id: monitor-evidence
-  what: Plans project monitors, resolves hand-off detectors and signed metric alerts, and reads trigger evidence, trends and distinct stuck-ticket traces from Explore.
+  what: Plans project monitors, resolves hand-off detectors and signed metric alerts, and reads trigger evidence, trends and distinct stuck-ticket traces with command outcomes and budget stops from Explore.
   why: The factory links monitor incidents to tickets and the projects where agents investigate them. The conversation check covers the ticket identity. The Alchemy lifecycle test covers creation, name collisions, drift and deletion.
   class: app
   owner: this-repo
