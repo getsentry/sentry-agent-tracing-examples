@@ -271,6 +271,7 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     const hits = scanFileSentryPatterns({
       column: cell.manifest.column,
       framework: cell.manifest.framework,
+      sdk: cell.manifest.sdk,
       relPath: relFromCell,
       content,
       isBaselineFile: baselineSet.has(relFromCell),

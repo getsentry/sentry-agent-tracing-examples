@@ -23,15 +23,6 @@
   checks: [turn-is-one-trace]
   since: 2026-12-09
 
-- id: cloudflare-baseline-wrap
-  what: Wraps the Worker with Sentry.withSentry and each Durable Object class with instrumentDurableObjectWithSentry.
-  why: "This is the @sentry/cloudflare baseline (docs/system/baseline.md), but the ledger lint only recognizes Sentry.init and withSentryConfig as baseline calls, so the lines are marked until the lint learns the Cloudflare wrappers (proposed in the Step 2 pull request)."
-  class: app
-  owner: this-repo
-  status: todo
-  checks: [turn-is-one-trace]
-  since: 2026-12-09
-
 - id: webhook-ignores-unsampled-parent
   what: A tracesSampler samples the Sentry webhook route even when the incoming trace header says not sampled.
   why: "Sentry's integration webhooks carry the trace of the Sentry task that sent them, which runs at sample rate 0 (sentry-sampled=false), so the SDK drops every span of the webhook request and everything it calls; only logs arrive."

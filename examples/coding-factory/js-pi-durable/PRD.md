@@ -1008,8 +1008,7 @@ For the examples-system work, which owns `docs/system/`:
    Wrangler, builds a Worker: the plugin is `sentryCloudflareVitePlugin` from
    `@sentry/cloudflare/vite` (not `@sentry/vite-plugin`), `wrangler` must be
    installed for it to load, and `withSentry` plus
-   `instrumentDurableObjectWithSentry` are the baseline wrap. Teach the ledger
-   lint those two calls (today the cell marks them `cloudflare-baseline-wrap`).
+   `instrumentDurableObjectWithSentry` are the baseline wrap.
 4. Allow the live run for a cell whose owner runs nothing locally to run on a
    GitHub Actions runner with repository secrets, instead of on a
    maintainer's machine. The app still runs next to the checker, as in

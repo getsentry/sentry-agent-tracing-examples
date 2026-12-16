@@ -5,10 +5,6 @@ export interface ParsedMarkers {
   idToCodeLines: Map<string, number[]>;
   /** Every sentry-manual: ID reference found on its marker line, even if covering 0 code lines */
   markerOccurrences: Array<{ line: number; id: string }>;
-  /** 1-based line numbers of standalone/block marker lines themselves */
-  markerCommentLines: Set<number>;
-  /** 1-based lines that are blank or comment-only */
-  nonCodeLines: Set<number>;
 }
 
 const MANUAL_TAG_RE = /sentry-manual:\s*([a-z0-9][a-z0-9-]*(?:\s*,\s*[a-z0-9][a-z0-9-]*)*)/i;
@@ -159,15 +155,12 @@ export function parseManualMarkers(
   const lines = content.split(/\r?\n/);
   const lineToIds = new Map<number, Set<string>>();
   const markerOccurrences: Array<{ line: number; id: string }> = [];
-  const markerCommentLines = new Set<number>();
-  const nonCodeLines = new Set<number>();
 
   const scanned: ScannedLine[] = [];
   let inBlock: BlockDelimiter = null;
   for (let i = 0; i < lines.length; i++) {
     const state = scanLine(lines[i], inBlock, hashComments, i === 0);
     scanned.push(state);
-    if (state.nonCode) nonCodeLines.add(i + 1);
     inBlock = state.nextBlock;
   }
 
@@ -196,9 +189,6 @@ export function parseManualMarkers(
       continue;
     }
 
-    // Standalone marker on its own line: covers following lines.
-    markerCommentLines.add(lineNum);
-
     // Check if there is an explicit sentry-manual-end before another standalone sentry-manual marker.
     let explicitEndIdx = -1;
     for (let j = i + 1; j < lines.length; j++) {
@@ -216,7 +206,6 @@ export function parseManualMarkers(
       for (let j = i + 1; j < explicitEndIdx; j++) {
         addCoverage(j + 1, ids);
       }
-      markerCommentLines.add(explicitEndIdx + 1);
     } else {
       for (let j = i + 1; j < lines.length; j++) {
         if (lines[j].trim() === "") break;
@@ -231,7 +220,7 @@ export function parseManualMarkers(
 
   const idToCodeLines = new Map<string, number[]>();
   for (const [lineNum, ids] of lineToIds.entries()) {
-    if (nonCodeLines.has(lineNum)) continue;
+    if (scanned[lineNum - 1].nonCode) continue;
     for (const id of ids) {
       let arr = idToCodeLines.get(id);
       if (!arr) {
@@ -245,5 +234,5 @@ export function parseManualMarkers(
     arr.sort((a, b) => a - b);
   }
 
-  return { lineToIds, idToCodeLines, markerOccurrences, markerCommentLines, nonCodeLines };
+  return { lineToIds, idToCodeLines, markerOccurrences };
 }

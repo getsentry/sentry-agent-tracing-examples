@@ -139,7 +139,6 @@ test("ledger marker and pattern scanners handle block comments, inner trailing m
     "{/* sentry-manual: jsx-block */}\n<div>{Sentry.foo()}</div>\n",
     { column: "js" },
   );
-  assert.equal(jsxBlockMarkers.nonCodeLines.has(1), true);
   assert.deepEqual(jsxBlockMarkers.idToCodeLines.get("jsx-block"), [2]);
 
   // Baseline JS file ignores Sentry.init( inside trailing // comments.
@@ -342,6 +341,20 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
+});
+
+test("Cloudflare setup allows the two wrappers but still flags custom Sentry calls", () => {
+  const hits = scanFileSentryPatterns({
+    column: "js", framework: "pi-durable", sdk: "@sentry/cloudflare",
+    relPath: "worker.ts", isBaselineFile: true,
+    content: [
+      "export default Sentry.withSentry<Env>(options, handler);",
+      "const Worker = Sentry.instrumentDurableObjectWithSentry(options, Durable);",
+      "Sentry.withSentry(() => Sentry.getClient(), handler);",
+      "Sentry.captureException(err);",
+    ].join("\n"),
+  });
+  assert.deepEqual(hits.map(hit => hit.line), [3, 4]);
 });
 
 test("Python's logs switch is basic setup, but other options on the same line are not", () => {

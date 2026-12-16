@@ -225,7 +225,6 @@ Extensions are trusted Worker code. Keep secrets out of the config, tool results
 - Gaps: `conversation-id-hook` (the ticket key written as pi-durable's provider session id, so it becomes `gen_ai.conversation.id`), `trace-propagation-bindings` (the Durable Object bindings Sentry's Vite plugin can't find without a wrangler config), and `webhook-ignores-unsampled-parent` (Sentry's webhooks arrive with an unsampled trace header, so the cell samples that route itself).
 - App choices include ticket attributes, transition logs, operator errors, the rollover monitor and `factory-sign-in` for operator access and conversation links.
 - The [failed-tool gap](../../../docs/system/drafts/pi-durable-tool-error-type.md) records the missing `error.type` attribute. A missing error status still fails the check.
-- Still to settle: `cloudflare-baseline-wrap` (the baseline `withSentry` wrap, marked until the ledger lint recognizes it).
 
 `agent-name-per-role` distinguishes the three agents in Sentry.
 

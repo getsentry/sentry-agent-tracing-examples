@@ -359,6 +359,7 @@ function scanJsFile(
   content: string,
   isBaselineFile: boolean,
   framework: string,
+  sdk?: string,
 ): PatternHit[] {
   const hits: PatternHit[] = [];
   const lines = content.split(/\r?\n/);
@@ -485,7 +486,10 @@ function scanJsFile(
         continue;
       }
     } else {
-      if (/\bSentry\.[A-Za-z_$]/.test(codeLine) && !allowedBaselineLines.has(lineNum)) {
+      const customCode = sdk === "@sentry/cloudflare"
+        ? codeLine.replace(/\bSentry\.(?:withSentry|instrumentDurableObjectWithSentry)(?=\s*[<(])/g, "")
+        : codeLine;
+      if (/\bSentry\.[A-Za-z_$]/.test(customCode) && !allowedBaselineLines.has(lineNum)) {
         hits.push({ line: lineNum, pattern: "Sentry. outside baseline init", snippet: trimmed });
         continue;
       }
@@ -873,6 +877,7 @@ function scanRustFile(content: string, isBaselineFile: boolean): PatternHit[] {
 export function scanFileSentryPatterns(options: {
   column: string;
   framework: string;
+  sdk?: string;
   relPath: string;
   content: string;
   isBaselineFile: boolean;
@@ -880,7 +885,7 @@ export function scanFileSentryPatterns(options: {
   const { column, framework, relPath, content, isBaselineFile } = options;
   switch (column) {
     case "js":
-      return scanJsFile(relPath, content, isBaselineFile, framework);
+      return scanJsFile(relPath, content, isBaselineFile, framework, options.sdk);
     case "python":
       return scanPythonFile(content, isBaselineFile);
     case "laravel":
