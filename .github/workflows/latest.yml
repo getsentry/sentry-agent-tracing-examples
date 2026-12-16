@@ -42,6 +42,7 @@ jobs:
                 cells.push({
                   id: `${row.name}/${cell.name}`,
                   path: cellPath,
+                  shared_mcp: /^mcp-client:\s*shared\s*$/m.test(raw),
                   column: colMatch ? colMatch[1] : "js",
                 });
               }
@@ -100,10 +101,20 @@ jobs:
         run: |
           composer --working-dir="${{ matrix.path }}" update --no-interaction --prefer-dist --no-progress
 
+      - name: Install shared MCP agent
+        if: matrix.shared_mcp
+        run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
+
+      - name: Install OpenTelemetry Collector
+        if: hashFiles(format('{0}/install-collector.sh', matrix.path)) != ''
+        run: |
+          bash "${{ matrix.path }}/install-collector.sh" "$RUNNER_TEMP/collector"
+          echo "$RUNNER_TEMP/collector" >> "$GITHUB_PATH"
+
       - name: Update cell to latest dependencies (Go)
         if: matrix.column == 'go'
         run: |
-          (cd "${{ matrix.path }}" && go get -u ./... && go mod tidy && go build ./...)
+          (cd "${{ matrix.path }}" && go get -u ./... && go mod tidy && go build .)
 
       - name: Update cell to latest dependencies (Rust)
         if: matrix.column == 'rust'

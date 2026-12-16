@@ -47,6 +47,8 @@ export interface ExampleManifest {
   baseline: string[];
   evidence: "turn" | "decision" | "task";
   delegation?: "cross-process";
+  transport?: "otlp";
+  mcpClient?: "shared";
   routing?: Routing;
   tools?: "all" | "subset";
   scenarios: Record<string, ScenarioSpec>;
@@ -212,6 +214,12 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
   if (tools !== undefined && (evidence === "decision" || (tools !== "all" && tools !== "subset"))) {
     throw new Error("Use tools: all or subset on a turn or task");
   }
+  const transport = raw.transport;
+  if (transport !== undefined && transport !== "otlp") throw new Error("Use transport: otlp or omit it for envelopes");
+  const mcpClient = raw["mcp-client"];
+  if (mcpClient !== undefined && (mcpClient !== "shared" || raw.row !== "mcp")) {
+    throw new Error("Use mcp-client: shared only for MCP servers");
+  }
   const ciRaw = raw.ci ?? "emulated";
   if (ciRaw !== "emulated" && ciRaw !== "live-only") {
     throw new Error(`Invalid ci "${String(ciRaw)}" in ${manifestPath}`);
@@ -228,6 +236,8 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     scenarios,
     evidence,
     delegation,
+    transport,
+    mcpClient,
     routing,
     tools,
     ci: ciRaw,
@@ -515,10 +525,12 @@ export function readInstalledSdkVersion(cellDir: string, manifest: ExampleManife
 
   if (manifest.column === "rust") {
     try {
+      const rustHost = execFileSync("rustc", ["-vV"], { cwd: cellDir, encoding: "utf8" }).match(/^host: (.+)$/m)?.[1];
+      if (!rustHost) return undefined;
       const out = execFileSync(
         "cargo",
-        ["metadata", "--format-version", "1", "--offline", "--locked"],
-        { cwd: cellDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+        ["metadata", "--format-version", "1", "--filter-platform", rustHost, "--offline", "--locked"],
+        { cwd: cellDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024 },
       );
       const parsed = JSON.parse(out) as { packages?: Array<{ name?: string; version?: string }> };
       const match = parsed.packages?.find((p) => p.name === manifest.sdk);

@@ -1,0 +1,38 @@
+run:
+  rules:
+    - id: lookup-A12
+      times: 1
+      match: { textContains: "A12", hasToolResult: false }
+      reply: [{ type: tool_call, name: check_stock, arguments: { sku: "A12" } }]
+    - id: report-A12
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "8 available." }]
+    - id: lookup-B14
+      times: 1
+      match: { textContains: "B14", hasToolResult: false }
+      reply: [{ type: tool_call, name: check_stock, arguments: { sku: "B14" } }]
+    - id: report-B14
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "1 available." }]
+tool-failure:
+  rules:
+    - id: lookup-X99
+      times: 1
+      match: { textContains: "X99", hasToolResult: false }
+      reply: [{ type: tool_call, name: check_stock, arguments: { sku: "X99" } }]
+    - id: unknown
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "Unknown item." }]
+production:
+  rules:
+    - id: lookup-A12
+      times: 1
+      match: { textContains: "A12", hasToolResult: false }
+      reply: [{ type: tool_call, name: check_stock, arguments: { sku: "A12" } }]
+    - id: report-A12
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "8 available." }]

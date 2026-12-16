@@ -1,0 +1,43 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: ${env:COLLECTOR_ADDRESS}
+processors:
+  # sentry-manual: job-context
+  transform:
+    trace_statements:
+      - set(span.attributes["gen_ai.conversation.id"], span.trace_id.string) where span.attributes["gen_ai.operation.name"] != nil
+      # sentry-manual: token-counts
+      - set(span.attributes["gen_ai.usage.input_tokens"], Int(span.attributes["gen_ai.usage.input_tokens"])) where span.attributes["gen_ai.usage.input_tokens"] != nil
+      - set(span.attributes["gen_ai.usage.output_tokens"], Int(span.attributes["gen_ai.usage.output_tokens"])) where span.attributes["gen_ai.usage.output_tokens"] != nil
+      # sentry-manual: tool-status
+      - set(span.status.code, STATUS_CODE_ERROR) where span.attributes["gen_ai.tool.error.type"] != nil
+      - set(span.attributes["error.type"], span.attributes["gen_ai.tool.error.type"]) where span.attributes["gen_ai.tool.error.type"] != nil
+
+  # sentry-manual: redaction
+  redaction:
+    allow_all_keys: true
+    blocked_values:
+      - '(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'
+      - '\b[0-9]{3}[-. ][0-9]{3}[-. ][0-9]{4}\b'
+      - '\b(?:[0-9][ -]?){13,18}[0-9]\b'
+    summary: silent
+
+exporters:
+  otlp_http:
+    traces_endpoint: ${env:OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}
+    headers:
+      x-sentry-auth: ${env:SENTRY_AUTH_HEADER}
+    compression: gzip
+    sending_queue:
+      enabled: false
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [redaction, transform]
+      exporters: [otlp_http]

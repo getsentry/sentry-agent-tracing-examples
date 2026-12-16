@@ -1,0 +1,30 @@
+row: mcp
+column: rust
+framework: rmcp
+sdk: sentry
+sentry-project: mcp-rust-rmcp
+agents: [order-tracker]
+mcp-client: shared
+entry: cli
+baseline: [src/main.rs]
+evidence: turn
+tools: all
+scenarios:
+  call-tools:
+    run: node ../../../tools/checker/mcp-client/scenario.ts call-tools ./target/debug/rust-rmcp
+    turns: 1
+  tool-failure:
+    run: node ../../../tools/checker/mcp-client/scenario.ts tool-failure ./target/debug/rust-rmcp
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name

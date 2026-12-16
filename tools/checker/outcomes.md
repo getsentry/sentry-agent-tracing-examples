@@ -2,7 +2,7 @@
 
 An expected failure records a specific omission in the example's outgoing data. A hosted query can still work. An example that passes may also depend on a workaround. Read the three columns together.
 
-- **SDK with app code** shows what the app actually sent. Sentry Local captures emulated runs. The live receiver keeps a copy while forwarding to hosted Sentry. The [contracts](../../docs/system/contracts.md) and privacy checks still apply.
+- **SDK with app code** shows what the app actually sent. Sentry Local captures envelopes in emulated runs. Examples with `transport: otlp` use the checker’s HTTP receiver for OpenTelemetry and envelopes. The live receiver keeps a copy while forwarding to hosted Sentry. The [contracts](../../docs/system/contracts.md) and privacy checks still apply.
 - **Hosted Sentry** shows what came back for those trace and span IDs. A pass covers only the stated query. It says nothing about how a Sentry page renders the data. The search check reads the user role in a list or a wrapped list. For content-enabled turns the [live check](src/conversation.ts) also compares prompts and replies with the Conversations API. The optional [frontend replay](README.md#check-a-conversation) runs a local copy of the reader. Open the transcript link to verify the deployed page. A missing span fails live readback. An emulated run cannot establish hosted behavior.
 - **Application code** lists related [ledger entries](../../docs/system/ledger.md). An app choice supplies information such as a conversation ID. A workaround compensates for missing behavior. A passing check with a workaround says nothing about an unmodified SDK.
 
@@ -10,7 +10,17 @@ For example, [Mastra](../../examples/multi-agent/js-mastra/README.md) omitted th
 
 The [app evidence guide](evidence.md) describes the checks added since this review. In particular, [Flue](../../examples/background/js-flue/example.yaml) now requires each reviewer to appear under its own name. This makes a previously documented omission an explicit expected failure.
 
-## Review of the examples on 15 December 2026
+## Go and Rust additions
+
+Five examples add eight exceptions to the 33 in the earlier review. Use the [ledger](../../docs/system/ledger-table.md) for current counts.
+
+| Examples | Exceptions in the outgoing spans | What the live check found |
+| --- | --- | --- |
+| [Go chat](../../examples/chat/go-anthropic/) | Two missing names, on the runner and on its children | Neither name is searchable. The conversation still has the question and answer for each turn. |
+| [Go ADK](../../examples/background/go-adk/) and [Rust Rig](../../examples/background/rust-rig/) | One child attribution exception per example | Hosted Sentry resolves the caller from the agent. Both jobs require that result to keep passing. |
+| [Go MCP](../../examples/mcp/go-mcp-sdk/) and [Rust MCP](../../examples/mcp/rust-rmcp/) | Two exceptions per example from the same JavaScript client | The agent is searchable by function ID. Its children still lack a caller. Server spans join the client trace through the handlers in each example. |
+
+## Review of the first 19 examples on 15 December 2026
 
 The 19 examples allow 33 specific exceptions in SDK output, including the coding factory and the Flue reviewer check. Each row counts pairs of one example and one check. Several pairs can share one cause. The [earlier sample](https://github.com/getsentry/sentry-agent-tracing-examples/tree/25d27fd8a066fd1cb08c3ed5b531a6e2bd71aeb5/examples) supplied the baseline. The three JavaScript examples below now provide explicit function IDs.
 

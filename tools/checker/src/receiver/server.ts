@@ -346,8 +346,9 @@ export class LocalReceiver {
           contentType,
         );
       }
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ partialSuccess: {} }));
+      const protobuf = contentType.startsWith("application/x-protobuf");
+      res.writeHead(200, { "content-type": protobuf ? "application/x-protobuf" : "application/json" });
+      res.end(protobuf ? undefined : "{}");
     }
   }
 

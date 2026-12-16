@@ -4,15 +4,15 @@ Run an AI agent, inspect what its Sentry SDK captured and check the trace agains
 
 ## Choose an example
 
-| What the agent does | JavaScript | Python | PHP and Laravel |
-| --- | --- | --- | --- |
-| Answer follow-up questions about a store order | [AI SDK and Next.js](examples/chat/js-ai-sdk/) | [Pydantic AI](examples/chat/python-pydantic-ai/) | [Laravel AI](examples/chat/laravel-ai/) |
-| Classify an email, route it and score the answer | [AI SDK Decide](examples/classifier/js-ai-sdk-decide/) | [TypeSafe](examples/classifier/python-typesafe/) | [Laravel AI Classify](examples/classifier/laravel-ai-classify/) |
-| Hand work to another agent | [Mastra](examples/multi-agent/js-mastra/) or [Vercel Board across processes](examples/multi-agent/js-board/) | [OpenAI Agents](examples/multi-agent/python-openai-agents/) | |
-| Find a repair policy in PostgreSQL with pgvector | [AI SDK](examples/rag/js-ai-sdk-rag/) | [LangChain](examples/rag/python-langchain/) | [Neuron AI](examples/rag/php-neuron/) |
-| Track a shipment through a local MCP server | [AI SDK and MCP SDK](examples/mcp/js-mcp-sdk/) | [OpenAI Agents and FastMCP](examples/mcp/python-fastmcp/) | |
-| Run a background job | [Flue code review](examples/background/js-flue/) | | [Laravel stock queue](examples/background/laravel-ai-queue/) or [plain PHP parcel audit](examples/background/php-openai/) |
-| Plan a meal in a Slack thread | [Eve](examples/channel-bot/js-eve/) | | |
+| What the agent does | JavaScript | Python | PHP and Laravel | Go | Rust |
+| --- | --- | --- | --- | --- | --- |
+| Answer follow-up questions about a store order | [AI SDK and Next.js](examples/chat/js-ai-sdk/) | [Pydantic AI](examples/chat/python-pydantic-ai/) | [Laravel AI](examples/chat/laravel-ai/) | [Anthropic tool runner](examples/chat/go-anthropic/) |  |
+| Classify an email, route it and score the answer | [AI SDK Decide](examples/classifier/js-ai-sdk-decide/) | [TypeSafe](examples/classifier/python-typesafe/) | [Laravel AI Classify](examples/classifier/laravel-ai-classify/) |  |  |
+| Hand work to another agent | [Mastra](examples/multi-agent/js-mastra/) or [Vercel Board across processes](examples/multi-agent/js-board/) | [OpenAI Agents](examples/multi-agent/python-openai-agents/) | |  |  |
+| Find a repair policy in PostgreSQL with pgvector | [AI SDK](examples/rag/js-ai-sdk-rag/) | [LangChain](examples/rag/python-langchain/) | [Neuron AI](examples/rag/php-neuron/) |  |  |
+| Track a shipment through a local MCP server | [AI SDK and MCP SDK](examples/mcp/js-mcp-sdk/) | [OpenAI Agents and FastMCP](examples/mcp/python-fastmcp/) | | [Go MCP SDK](examples/mcp/go-mcp-sdk/) | [rmcp](examples/mcp/rust-rmcp/) |
+| Run a background job | [Flue code review](examples/background/js-flue/) | | [Laravel stock queue](examples/background/laravel-ai-queue/) or [plain PHP parcel audit](examples/background/php-openai/) | [ADK stock check](examples/background/go-adk/) | [Rig dispatch](examples/background/rust-rig/) |
+| Plan a meal in a Slack thread | [Eve](examples/channel-bot/js-eve/) | | |  |  |
 
 The [software factory](examples/coding-factory/js-pi-durable/) is a separate work in progress. It uses Sentry issues to start coding tasks. The [Mistral support agent](mistral-support/) accompanies the Mistral cookbook.
 

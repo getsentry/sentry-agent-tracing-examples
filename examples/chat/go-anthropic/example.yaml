@@ -1,0 +1,34 @@
+row: chat
+column: go
+framework: anthropic
+sdk: github.com/getsentry/sentry-go
+sentry-project: chat-go-anthropic
+agents: [order-assistant]
+transport: otlp
+entry: http
+baseline: [main.go]
+evidence: turn
+tools: all
+scenarios:
+  two-turns:
+    run: ./go-anthropic two-turns
+    turns: 3
+    conversations: [a, a, b]
+  tool-failure:
+    run: ./go-anthropic tool-failure
+    turns: 1
+  provider-error:
+    run: ./go-anthropic provider-error
+    turns: 1
+    modes: [emulated]
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api
+expected-failures:
+  - check: agents-named
+    ledger: runner-name
+  - check: agent-name-on-children
+    ledger: runner-name

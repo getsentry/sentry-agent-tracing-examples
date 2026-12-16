@@ -85,6 +85,7 @@ jobs:
                   id,
                   max_cost: budgets[id] ?? 0.03,
                   path: cellPath,
+                  shared_mcp: /^mcp-client:\s*shared\s*$/m.test(raw),
                   column: colMatch ? colMatch[1] : "js",
                   ci: ciMatch ? ciMatch[1] : "emulated",
                   is_new: isNew,
@@ -246,10 +247,20 @@ jobs:
         run: |
           composer --working-dir="${{ matrix.path }}" install --no-interaction --prefer-dist --no-progress
 
+      - name: Install shared MCP agent
+        if: matrix.shared_mcp
+        run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
+
+      - name: Install OpenTelemetry Collector
+        if: hashFiles(format('{0}/install-collector.sh', matrix.path)) != ''
+        run: |
+          bash "${{ matrix.path }}/install-collector.sh" "$RUNNER_TEMP/collector"
+          echo "$RUNNER_TEMP/collector" >> "$GITHUB_PATH"
+
       - name: Install and build cell (Go)
         if: matrix.column == 'go'
         run: |
-          (cd "${{ matrix.path }}" && go mod download && go build ./...)
+          (cd "${{ matrix.path }}" && go mod download && go build .)
 
       - name: Install and build cell (Rust)
         if: matrix.column == 'rust'

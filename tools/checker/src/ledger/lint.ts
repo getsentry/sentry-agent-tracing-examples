@@ -92,7 +92,7 @@ function collectLintableFiles(cellDir: string, column: string): string[] {
           ? /\.(php|blade\.php)$|^\.env\.example$/
           : column === "go"
             ? /\.go$/
-            : /\.rs$/;
+            : /\.rs$|^collector\.yaml$/;
 
   const walk = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -237,7 +237,7 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     const relFromCell = path.relative(cell.absPath, absFile).replaceAll(path.sep, "/");
     const relFromRepo = path.relative(repoRoot, absFile).replaceAll(path.sep, "/");
     const content = fs.readFileSync(absFile, "utf8");
-    const markers = parseManualMarkers(content, { column: cell.manifest.column });
+    const markers = parseManualMarkers(content, { column: relFromCell.endsWith(".yaml") ? undefined : cell.manifest.column });
 
     // Rule 2: every marker id exists in ledger
     for (const { line: lineNum, id } of markers.markerOccurrences) {

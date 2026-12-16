@@ -1,0 +1,41 @@
+two-turns:
+  rules:
+    - id: order
+      times: 1
+      match: { textContains: "1042", hasToolResult: false }
+      reply: [{ type: tool_call, name: order_status, arguments: { id: "1042" } }]
+    - id: shipped
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "The order shipped to Toronto." }]
+    - id: follow-up
+      times: 1
+      match: { textContains: "same order", hasToolResult: false }
+      reply: [{ type: tool_call, name: order_status, arguments: { id: "1042" } }]
+    - id: confirmed
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "Yes, it shipped." }]
+    - id: other-order
+      times: 1
+      match: { textContains: "1093", hasToolResult: false }
+      reply: [{ type: tool_call, name: order_status, arguments: { id: "1093" } }]
+    - id: collect
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "Ready for pickup." }]
+tool-failure:
+  rules:
+    - id: missing
+      times: 1
+      match: { textContains: "9999", hasToolResult: false }
+      reply: [{ type: tool_call, name: order_status, arguments: { id: "9999" } }]
+    - id: explain
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "I couldn't find that order." }]
+provider-error:
+  rules:
+    - id: upstream-down
+      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
+      match: { model: "*" }

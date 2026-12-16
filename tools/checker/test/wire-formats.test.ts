@@ -331,6 +331,8 @@ test("LocalReceiver + evaluator handles OTLP JSON and real OpenTelemetry OTLP Pr
       body: new Uint8Array(body),
     });
     assert.equal(protoRes.status, 200);
+    assert.equal(protoRes.headers.get("content-type"), "application/x-protobuf");
+    assert.equal((await protoRes.arrayBuffer()).byteLength, 0);
     const protoCapture = receiver.getCapture(runId);
     assert.deepEqual(protoCapture.failures, []);
     assert.equal(protoCapture.spans.length, 5);

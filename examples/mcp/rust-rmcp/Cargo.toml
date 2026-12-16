@@ -1,0 +1,13 @@
+[package]
+name = "rust-rmcp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+sentry = { version = "0.49.6", default-features = false, features = ["reqwest", "rustls"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-std", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+axum = "0.8"
+rmcp = { version = "3.15.0", features = ["transport-streamable-http-server"] }

@@ -711,8 +711,8 @@ export async function checkCell(
     }
   }
 
-  // Local accepts SDK envelopes. Live forwarding and the Go/Rust OTLP route still need the proxy.
-  const proxy = options.mode === "live" || manifest.column === "go" || manifest.column === "rust"
+  // Local accepts SDK envelopes. Live forwarding and OTLP still need the proxy.
+  const proxy = options.mode === "live" || manifest.transport === "otlp"
     ? new LocalReceiver(options.mode === "live" ? { forwardDsn: liveDsnRaw } : {})
     : undefined;
   const realServices = options.mode === "live" && manifest.ci === "live-only";

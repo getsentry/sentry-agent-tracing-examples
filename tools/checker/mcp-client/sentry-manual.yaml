@@ -34,3 +34,12 @@
   status: worked-around
   checks: [mcp-tool-error]
   since: 2026-12-13
+
+- id: function-id
+  what: Passes the ToolLoopAgent ID as telemetry.functionId.
+  why: Identifies the order-tracker agent in Sentry. The AI SDK does not use the agent ID as the function ID automatically.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [agents-named]
+  since: 2026-12-15
