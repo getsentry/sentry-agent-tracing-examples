@@ -42,7 +42,7 @@ import type {
 } from "../core/factory-types.ts";
 import { hasText } from "../core/text.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
-import { useTicketKeyAsConversationId } from "../sentry/conversation-id.ts";
+import { instrumentConversation } from "../sentry/conversation-id.ts";
 // sentry-manual: agent-name-per-role
 import { activeRun } from "../sentry/worker.ts";
 // sentry-manual-end
@@ -135,9 +135,7 @@ export abstract class AgentObject<
             models,
             registry,
             // sentry-manual: conversation-id-hook
-            conversationCreated: useTicketKeyAsConversationId(
-              this.#ticketKey()
-            ),
+            conversationCreated: instrumentConversation(this.#ticketKey()),
             // sentry-manual-end
             ...(role === "triager" ? {} : { env: () => this.#sandboxEnv() }),
           }),

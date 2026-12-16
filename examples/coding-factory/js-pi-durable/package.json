@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && tsc --noEmit -p src/ui/tsconfig.json",
+    "fixture": "node scripts/strip-sentry.ts",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "pnpm run lint:strict && pnpm run format:check",
@@ -14,6 +15,7 @@
     "stage:deploy": "alchemy deploy",
     "stage:destroy": "alchemy destroy",
     "test": "vitest run",
+    "test:fixture": "tsc -p eval && node --test eval/fixture.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/ui/tsconfig.json"
   },
   "dependencies": {

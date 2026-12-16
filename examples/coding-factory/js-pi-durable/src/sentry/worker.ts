@@ -98,7 +98,7 @@ const agentNameIntegration = (): Integration => ({
 type FetchHandler<E> = Required<Pick<ExportedHandler<E>, "fetch">>;
 
 /** Wraps the Worker's default export, as the baseline for `@sentry/cloudflare` does. */
-export const withFactorySentry = <E extends SentryEnv>(
+export const instrumentWorker = <E extends SentryEnv>(
   handler: FetchHandler<E>
 ): FetchHandler<E> =>
   // sentry-manual: cloudflare-baseline-wrap
