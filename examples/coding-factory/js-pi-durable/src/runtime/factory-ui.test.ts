@@ -101,7 +101,7 @@ test(
               expires_at: "2030-01-01",
             });
           }
-          if (pathname.startsWith("/repos/")) {
+          if (pathname === "/repos/getsentry/coding-factory-fixture") {
             return Response.json({ default_branch: "main" });
           }
           if (pathname.endsWith("/chat/completions")) {

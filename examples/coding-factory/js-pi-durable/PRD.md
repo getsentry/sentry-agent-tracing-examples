@@ -247,6 +247,7 @@ where it was, and resumes there when Capacity grants.
 | `fixing`, `pr_open`, `waiting` mid-step, `stuck` with a PR | PR merged | `merged` | stop the fix loop, cancel any Capacity request, release the slot |
 | `fixing`, `pr_open`, `waiting` mid-step, `stuck` with a PR | PR closed | `abandoned` | stop the fix loop, cancel any Capacity request, release the slot, note it on the issue |
 | `merged`, `reported` | Sentry: resolved | `resolved` | — |
+| `reported` with a prior monitor reading | Sentry marks the issue regressed | `waiting` for a new attempt | require a more recent reading before running the triager, even if the resolution webhook never arrived |
 | `merged`, `resolved` | Sentry: regressed, or the alert fires again | `waiting` (for triage), new attempt | ask Capacity for spend; `triager` gets the earlier fix as context |
 | `triaging`, `fixing` | budget spent | `stuck` | release the slot if no PR is open; push the branch if one exists; note on the issue |
 | any but `stuck` | a command needs you (expired credential, no repo access) | `stuck` | save the reason; release the slot if no PR is open; note what is needed |
@@ -457,10 +458,10 @@ apply if Sentry resolves the issue before merge.
 | --- | --- |
 | Errors | Only unexpected failures. `stuck`, `declined` and `reported` are outcomes, not errors. |
 | Traces | One per webhook and one per agent run, joined by the ticket key as the conversation id |
-| Logs | One per transition: ticket, attempt, from, to, reason, spend so far |
+| Logs | One per transition with ticket, attempt, from, to, command outcome, spend so far and a separate stop reason when the controller enforces the budget |
 | Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
 | Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
-| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review when [enabled](README.md#ask-the-factory-to-investigate-stopped-work). Cost and webhook monitors remain planned. |
+| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. This deployment [enables that loop in production](README.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
 
 `@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
 Loop 2 reads exactly what this section sends. Prompts and replies follow the
@@ -878,8 +879,8 @@ Each step stops for your review before the next.
    for production fixes and records the result. Review the
    previous seven days of agent runs by version, investigate one failed trace
    and replay the failure with an improvement (test 7). A person reviews
-   changes to the factory. The [monitor in 7.3](#73-the-factorys-own-telemetry) is opt-in.
-   Its first live hand-off remains a follow-up.
+   changes to the factory. The [monitor in 7.3](#73-the-factorys-own-telemetry) follows the production review loop in [the configuration](factory.config.ts).
+   See [the live hand-off](README.md#last-live-run) for what the triager received.
 6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.

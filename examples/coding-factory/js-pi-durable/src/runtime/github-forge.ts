@@ -20,7 +20,7 @@ import type {
 } from "../seams/code-forge.ts";
 import { markDelivery, recordDrop } from "../sentry/telemetry.ts";
 import {
-  factoryRepos,
+  factoryReposOf,
   gitHubApiOf,
   configuredStage,
   setupStateOf,
@@ -82,7 +82,7 @@ export class GitHubForge implements CodeForge {
     }
     const repo =
       decoded.route === "ticket" ? decoded.webhook.repo : decoded.feedback.repo;
-    if (!factoryRepos.has(repo)) {
+    if (!factoryReposOf(env).has(repo)) {
       recordDrop(`github ${event}`, "wrong_repo");
       return new Response(null, { status: 204 });
     }

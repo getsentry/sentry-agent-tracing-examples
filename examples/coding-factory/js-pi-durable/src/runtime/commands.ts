@@ -43,6 +43,7 @@ export interface CommandContext extends TicketContext {
   readonly capacity: DurableObjectStub<CapacityObject>;
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
+  readonly previousDetection?: string;
   readonly writesToSource: boolean;
   /** Where the ticket's branch and pull request live. */
   readonly forge: CodeForge;
@@ -432,6 +433,25 @@ const pushBranch = async (
       };
 };
 
+const gatherEvidence = async (
+  context: CommandContext
+): Promise<CommandOutcome> => {
+  const evidence = await context.source.gatherEvidence(context.ticketKey);
+  // Sentry can announce a regression before its latest event is readable.
+  if (
+    hasText(context.previousDetection) &&
+    (!evidence.monitor ||
+      evidence.monitor.reading.detectedAt <= context.previousDetection)
+  ) {
+    return {
+      kind: "retryable_error",
+      reason: "Waiting for the new monitor reading",
+    };
+  }
+  await context.notes.saveEvidence(evidence);
+  return { kind: "ack" };
+};
+
 const run = async (
   command: TicketCommand,
   context: CommandContext
@@ -483,10 +503,7 @@ const run = async (
     }
 
     case "gather_evidence": {
-      await context.notes.saveEvidence(
-        await context.source.gatherEvidence(context.ticketKey)
-      );
-      return { kind: "ack" };
+      return await gatherEvidence(context);
     }
 
     case "run_triager": {

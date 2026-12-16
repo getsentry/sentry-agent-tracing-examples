@@ -71,7 +71,7 @@ export const stuckMonitor = {
 } as const;
 // sentry-manual-end
 
-// Opt in by adding factory: factoryReview to loops after installing the GitHub App.
+// Production reviews stopped app tickets. A review cannot trigger another review.
 export const factoryReview = {
   source: sentry({
     projects: ["coding-factory-js-pi-durable"],
@@ -113,9 +113,10 @@ export const factoryReview = {
   ],
 };
 
-export default defineFactory({
+const factory = defineFactory({
   sentryOrg: "sentry-developer-experience",
   loops: {
+    factory: factoryReview,
     apps: {
       // The fixture app's project for tests against a deployed stage (PRD section 2).
       source: sentry({
@@ -134,6 +135,21 @@ export default defineFactory({
     ticketBudget: "$5",
   },
 });
+
+export default factory;
+
+// Preview stages must neither process production stops nor require access to this repository.
+export const factoryForStage = (stage: string) =>
+  stage === "prod"
+    ? factory
+    : {
+        ...factory,
+        loops: Object.fromEntries(
+          Object.entries(factory.loops).filter(
+            ([, loop]) => loop.source !== factoryReview.source
+          )
+        ),
+      };
 
 // The operator diagnostic includes previews too.
 // sentry-manual: transition-logs

@@ -185,9 +185,16 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         ...("title" in webhook ? { title: webhook.title } : {}),
       });
     }
+    let { event } = decision;
+    if (event.kind === "issue_regressed") {
+      const meta = await this.ctx.storage.get<TicketMeta>(META_KEY);
+      if (meta?.monitor) {
+        event = { ...event, previousDetection: meta.monitor.detectedAt };
+      }
+    }
     const step = stepFor(record, {
       kind: "delivery",
-      event: decision.event,
+      event,
       deliveryId: decision.deliveryId,
     });
     if (step.duplicateDelivery) {
@@ -197,7 +204,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.#ensureAlarm(record);
       return { accepted: false, reason: "duplicate_delivery" };
     }
-    await this.#commit(step, decision.event.kind, decision.deliveryId);
+    await this.#commit(step, event.kind, decision.deliveryId);
     return { accepted: true };
   }
 
@@ -709,7 +716,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     });
     const ticket = this.#attributes(step.record, meta, deliveryId);
     if (transition) {
-      recordTransition(ticket, transition.from, alarm?.reason ?? event);
+      recordTransition(
+        ticket,
+        transition.from,
+        alarm?.reason ?? event,
+        transition.stopReason
+      );
     } else {
       markTicket(ticket);
     }
@@ -808,6 +820,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
         ?.instructions,
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(env, key),
+      previousDetection: record.state.previousDetection,
       writesToSource: writesToSource(this.env),
       forge,
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,

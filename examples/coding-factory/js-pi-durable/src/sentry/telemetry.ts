@@ -62,7 +62,8 @@ export const markTicket = (ticket: TicketAttributes): void => {
 export const recordTransition = (
   ticket: TicketAttributes,
   from: string,
-  reason: string
+  reason: string,
+  stopReason?: "budget_spent"
 ): void => {
   markTicket(ticket);
   // sentry-manual: transition-logs
@@ -73,6 +74,7 @@ export const recordTransition = (
       ...attributes(ticket),
       "gen_ai.conversation.id": ticket.ticketKey,
       "factory.from_state": from,
+      ...(stopReason ? { "factory.stop_reason": stopReason } : {}),
       "factory.reason": reason,
     }
   );
