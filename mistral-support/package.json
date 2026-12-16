@@ -7,6 +7,7 @@
   },
   "scripts": {
     "start": "node --env-file=.env --import ./instrument.ts app.ts",
+    "scenario": "node --import ./instrument.ts scenario.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "test": "node --test spans.test.ts"

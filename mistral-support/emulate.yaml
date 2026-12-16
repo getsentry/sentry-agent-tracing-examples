@@ -1,0 +1,37 @@
+two-turns:
+  rules:
+    - id: order
+      times: 1
+      match: { textContains: "ORD-1001", hasToolResult: false }
+      reply: [{ type: tool_call, name: lookup_order, arguments: { orderId: ORD-1001 } }]
+    - id: item
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "You ordered a kettle." }]
+    - id: follow-up
+      times: 1
+      match: { textContains: "same order", hasToolResult: false }
+      reply: [{ type: tool_call, name: lookup_order, arguments: { orderId: ORD-1001 } }]
+    - id: delivery
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "It arrives Thursday." }]
+    - id: other-order
+      times: 1
+      match: { textContains: "ORD-1002", hasToolResult: false }
+      reply: [{ type: tool_call, name: lookup_order, arguments: { orderId: ORD-1002 } }]
+    - id: other-item
+      times: 1
+      match: { hasToolResult: true }
+      reply: [{ type: text, text: "You ordered a mug." }]
+tool-failure:
+  rules:
+    - id: order
+      times: 1
+      match: { textContains: "ORD-1001" }
+      reply: [{ type: tool_call, name: lookup_order, arguments: { orderId: ORD-1001 } }]
+provider-error:
+  rules:
+    - id: unavailable
+      match: { model: "*" }
+      error: { status: 500, type: server_error, message: Upstream OpenRouter failure }

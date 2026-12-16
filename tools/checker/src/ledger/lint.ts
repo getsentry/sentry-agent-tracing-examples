@@ -100,7 +100,7 @@ function collectLintableFiles(cellDir: string, column: string): string[] {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full);
-      } else if (exts.test(entry.name)) {
+      } else if (exts.test(entry.name) && !entry.name.endsWith(".test.ts")) {
         out.push(full);
       }
     }

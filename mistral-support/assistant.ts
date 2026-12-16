@@ -3,7 +3,7 @@ import type { ChatCompletionRequest } from "@mistralai/mistralai/models/componen
 import { orderTool, lookupOrder } from "./orders.ts";
 
 const mistral = new Mistral({ apiKey: process.env.MISTRAL_API_KEY });
-const model = process.env.MISTRAL_MODEL || "mistral-small-latest";
+const defaultModel = process.env.MISTRAL_MODEL || "mistral-small-latest";
 
 export const history: ChatCompletionRequest["messages"] = [{
   role: "system",
@@ -11,9 +11,13 @@ export const history: ChatCompletionRequest["messages"] = [{
     "Use only the returned order data. Keep answers to two short sentences.",
 }];
 
-export async function answer(question: string, failLookup = false): Promise<string> {
+export async function answer(
+  question: string,
+  failLookup = false,
+  { client = mistral, model = defaultModel, lookup = lookupOrder } = {},
+): Promise<string> {
   const messages: ChatCompletionRequest["messages"] = [...history, { role: "user", content: question }];
-  const response = await mistral.chat.complete({
+  const response = await client.chat.complete({
     model, messages, tools: [orderTool],
     toolChoice: "any", parallelToolCalls: false,
   });
@@ -24,10 +28,10 @@ export async function answer(question: string, failLookup = false): Promise<stri
   }
 
   messages.push({ role: "assistant", content: message.content, toolCalls: message.toolCalls });
-  const result = await lookupOrder(call, failLookup);
+  const result = await lookup(call, failLookup);
   messages.push({ role: "tool", toolCallId: call.id, content: result });
 
-  const stream = await mistral.chat.stream({ model, messages });
+  const stream = await client.chat.stream({ model, messages });
   let reply = "";
   for await (const event of stream) {
     const content = event.data.choices?.[0]?.delta.content;

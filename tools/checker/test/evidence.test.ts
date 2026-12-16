@@ -70,3 +70,25 @@ test("a missing reviewer name is a known gap, a missing reviewer run is a regres
   capture.spans = capture.spans.filter(s => s.span_id !== agent.span_id);
   assert.ok(run().unexpectedFailures.includes("task-runs"));
 });
+
+test("a turn aborted by a tool needs the same failed call in the app and trace", () => {
+  using dir = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "tool-error-"));
+  const file = path.join(dir.path, "actions");
+  const { manifest, capture, calls } = loadJsSpanV2Fixture("tool-failure");
+  const scenario = manifest.scenarios["tool-failure"];
+  const run = () => evaluateScenario({
+    cell: "chat/js-ai-sdk", manifest, capture, scenarioName: scenario.name, mode: "emulated",
+    recordedCalls: calls, evidence: readEvidence(file, manifest, scenario),
+  }, { ...confirmed, recordedModelCalls: calls.length });
+  const write = (name: string, failed: boolean) =>
+    fs.writeFileSync(file, JSON.stringify({ kind: "tool-error", tools: [{ name, failed }] }));
+  write("refundOrder", true);
+  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  manifest.tools = "all";
+  scenario.outcome = "tool-error";
+  assert.equal(run().passed, true);
+  write("refundOrder", false);
+  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  write("otherTool", true);
+  assert.ok(run().unexpectedFailures.includes("observed-tools"));
+});

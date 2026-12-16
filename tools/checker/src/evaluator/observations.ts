@@ -103,7 +103,7 @@ export function checkObservations(ctx: EvaluationContext, evidence: Evidence, ch
     const result = compareUsage(usage, models.map(s => s.data));
     add("provider-usage", result.ok, result.detail);
   }
-  if (manifest.tools && records.some(r => r.kind === "task" || r.kind === "turn")) {
+  if (manifest.tools && records.some(r => "tools" in r)) {
     const ok = toolsMatch(tree, records, manifest.tools, manifest.delegation === "cross-process");
     add("observed-tools", ok, ok ? "Tool calls and failures match the app." : "Tool call, order, caller or failure differs from the app.");
   }

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: conversation
 import { answer } from "./assistant.ts";
 
 const terminal = createInterface({ input: process.stdin, output: process.stdout });
 const conversationId = randomUUID();
-Sentry.setConversationId(conversationId);
+Sentry.setConversationId(conversationId); // sentry-manual: conversation
 console.log(`Conversation: ${conversationId}`);
 console.log("Ask about ORD-1001 or ORD-1002. Commands: /fail, /quit");
 let failNextTurn = false;
@@ -28,10 +28,10 @@ try {
       console.error(`\nRequest failed: ${message}. Ask again to retry.`);
     } finally {
       failNextTurn = false;
-      await Sentry.flush(2000);
+      await Sentry.flush(2000); // sentry-manual: conversation
     }
   }
 } finally {
   terminal.close();
-  await Sentry.flush(2000);
+  await Sentry.flush(2000); // sentry-manual: conversation
 }

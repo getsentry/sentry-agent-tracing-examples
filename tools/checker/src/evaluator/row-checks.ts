@@ -683,6 +683,8 @@ export function evaluateRowChecks(
         if (candidateAppSpans.length === 0) {
           if (isProviderErrorScenario(scenarioName)) {
             results.push(makeResult(def, "skipped", "No tool app spans expected in provider-error."));
+          } else if (manifest.toolIO === "in-memory" && toolSpans.length) {
+            results.push(makeResult(def, "skipped", "The lookup runs in memory without database or HTTP calls."));
           } else {
             results.push(makeResult(def, "inconclusive", "No database or app HTTP spans captured while a tool ran."));
           }

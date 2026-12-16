@@ -7,6 +7,8 @@
 
 A two-turn conversation produced seven agent spans and four tool spans. None of the tools had an agent ancestor. Their common parent was the workflow operation.
 
+There is a visible effect in the Conversations reader. On 2026-12-16, the hosted API returned the correct prompts and replies for both public scenarios. The reader in Sentry [at the tested revision](https://github.com/getsentry/sentry/blob/d6c37d8266658b64ebaf7cde67edff4fdf8c1e51/static/app/views/explore/conversations/utils/conversationMessages.ts) also showed the nutrition estimator’s internal prompt as a user message in each scenario. In a local replay, changing only the parent of the nutrition tool to the preceding mealbot agent removed that extra user message. This tests the reader, not the deployed page. No stored span was changed.
+
 If Eve exposes a turn boundary, could the integration group its tools and model calls under the same parent? Keep each model call separately timed.
 
 <details>

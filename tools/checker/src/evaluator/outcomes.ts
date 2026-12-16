@@ -82,7 +82,7 @@ function measure(
       tool.data["gen_ai.tool.name"] === s.data["gen_ai.tool.name"] && isErrorStatus(tool) === isErrorStatus(s);
   }).length, tools.length, "named tools under agents"));
 
-  if (manifest.tools && records.length) {
+  if (manifest.tools && records.some(r => "tools" in r)) {
     const ok = toolsMatch(hosted, records, manifest.tools, manifest.delegation === "cross-process");
     results.set("observed-tools", { status: ok ? "pass" : "gap", detail: ok
       ? "Stored tools match the app." : "Stored tools differ from the app." });

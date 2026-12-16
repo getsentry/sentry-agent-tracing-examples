@@ -32,9 +32,12 @@ The [shared contract](contracts/shared.yaml) lists the checks, when they apply a
 | `decision` | `choice` is the returned route or JSON `null` for a refusal. Include the ticket ID as `id` when available. | [AI SDK](../../examples/classifier/js-ai-sdk-decide/), [Laravel](../../examples/classifier/laravel-ai-classify/), [TypeSafe](../../examples/classifier/python-typesafe/) |
 | `task` | `agents` lists distinct participants in one job, from the action the driver requested or the app's run history. Include `id` when known. | [Flue](../../examples/background/js-flue/), [Laravel queue](../../examples/background/laravel-ai-queue/), [PHP](../../examples/background/php-openai/), [Board](../../examples/multi-agent/js-board/), [coding factory](../../examples/coding-factory/js-pi-durable/) |
 | `private` | Only `kind`. Selected by a content-off or opt-out policy. No ID, prompt, reply or digest. | Direct message, production job, opted-out customer |
+| `tool-error` | A tool threw and the app returned no answer. Set `outcome: tool-error` on `tool-failure` with `tools: all`. The record must contain a failed call, and the sequence and statuses must match the trace. | [Mistral CLI](../../mistral-support/) |
 | `error` | Only `kind`. Used when the provider failed, including when content is also off. | Provider-error scenarios |
 
 In the example manifest, use `routing: { choice: department, gate: { field: for_support, minimum: 0.5 } }` to interpret the first decision. Omit `gate` for unconditional routing. The driver records the department the app returned. The checker applies the declared rule independently to both recorded decisions.
+
+For chat tools that use only local data, `tool-io: in-memory` skips the database and HTTP parent check when the tool ran and no such spans exist. It requires `tools: all`. Any database or HTTP calls still have to sit under the tool.
 
 When a driver observes tool calls, declare `tools: all` for the whole sequence or `tools: subset` for the calls visible to the driver. Each task or turn then needs a `tools` array of `{name, failed}` pairs. Each pair must match a separate span. The [MCP client](../../examples/mcp/js-mcp-sdk/client.ts) checks order, [Board](../../examples/multi-agent/js-board/worker.ts) checks ownership across processes and [Flue](../../examples/background/js-flue/scripts/scenario.mts) observes the result of posting a review. Other examples use their existing scenario and tool-span checks.
 

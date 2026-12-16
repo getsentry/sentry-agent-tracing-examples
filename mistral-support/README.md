@@ -61,6 +61,28 @@ Restart the app. The agent span groups the turn, and the tool span measures the
 local lookup. With `/fail`, the first Mistral call completes, the tool fails,
 and the second model call does not start. The next question retries normally.
 
+## Verify the example
+
+The [scenario driver](scenario.ts) uses the optional helpers without changing the interactive setup. Run these commands from the repository root with Node 24.12 or later.
+
+```bash
+pnpm --dir mistral-support install --frozen-lockfile
+pnpm --dir mistral-support test
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir tools/checker run doctor mistral-support
+pnpm --dir tools/checker check mistral-support --mode emulated
+```
+
+The first test exercises the default setup against a simulated Mistral API. The shared checker sends three questions in two conversations through the native Mistral client. Each question gets its own trace. A failed lookup ends the turn without a second model call. An offline provider failure must produce a failed model span and an error event on the same trace. The tool reads a map, so there is no database or HTTP call to verify inside it.
+
+For a live run with the [checker credentials](../tools/checker/README.md), use the command below. It sends synthetic questions to Mistral Small through OpenRouter and traces to the dedicated `mistral-support` project. The interactive app still connects directly to Mistral.
+
+```bash
+pnpm --dir tools/checker live mistral-support --max-cost 0.03
+```
+
+Sentry Node 11.14.0 leaves the caller name off model spans. Hosted Sentry attributes them to the enclosing Order Support agent. The [instrumentation record](sentry-manual.yaml) tracks this separately from the optional code that creates the agent and tool spans.
+
 ## Privacy
 
 This demo records inputs and outputs because all order data is fictional.

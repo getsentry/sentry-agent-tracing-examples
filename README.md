@@ -14,7 +14,7 @@ Run an AI agent, inspect what the app sent to Sentry and check the trace against
 | Run a background job | [Flue code review](examples/background/js-flue/) | | [Laravel stock queue](examples/background/laravel-ai-queue/) or [plain PHP parcel audit](examples/background/php-openai/) | [ADK stock check](examples/background/go-adk/) | [Rig dispatch](examples/background/rust-rig/) |
 | Plan a meal in a Slack thread | [Eve](examples/channel-bot/js-eve/) | | |  |  |
 
-The [software factory](examples/coding-factory/js-pi-durable/) is a separate work in progress. It uses Sentry issues to start coding tasks. The [Mistral support agent](mistral-support/) accompanies the Mistral cookbook.
+The [software factory](examples/coding-factory/js-pi-durable/) is a separate work in progress. It uses Sentry issues to start coding tasks. The [Mistral support agent](mistral-support/) stays at the path used by the Mistral cookbook. Its [own workflow](.github/workflows/mistral-support.yml) runs the shared checks.
 
 ## How tracing works
 

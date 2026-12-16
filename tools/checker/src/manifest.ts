@@ -10,6 +10,7 @@ export interface ScenarioSpec {
   run: string;
   turns: number;
   conversations?: string[];
+  outcome?: "tool-error";
   modes?: Array<"emulated" | "live">;
 }
 
@@ -51,6 +52,7 @@ export interface ExampleManifest {
   mcpClient?: "shared";
   routing?: Routing;
   tools?: "all" | "subset";
+  toolIO?: "in-memory";
   scenarios: Record<string, ScenarioSpec>;
   ci: "emulated" | "live-only";
   emulate: string[];
@@ -141,7 +143,11 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     if (conversations && conversations.length !== turns) {
       throw new Error(`Expected one conversation label per turn in ${name}`);
     }
+    if (obj.outcome !== undefined && (obj.outcome !== "tool-error" || name !== "tool-failure" || raw.tools !== "all")) {
+      throw new Error("Use outcome: tool-error only for tool-failure with tools: all");
+    }
     scenarios[name] = {
+      outcome: obj.outcome,
       conversations,
       name,
       run: asNonEmptyString(obj.run, `scenarios.${name}.run`),
@@ -210,6 +216,10 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
       routing.gate = { field: asNonEmptyString(field, "routing.gate.field"), minimum };
     }
   }
+  const toolIO = raw["tool-io"];
+  if (toolIO !== undefined && (toolIO !== "in-memory" || raw.row !== "chat" || raw.tools !== "all")) {
+    throw new Error("Only chat examples with tools: all can declare tool-io: in-memory");
+  }
   const tools = raw.tools;
   if (tools !== undefined && (evidence === "decision" || (tools !== "all" && tools !== "subset"))) {
     throw new Error("Use tools: all or subset on a turn or task");
@@ -240,6 +250,7 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     mcpClient,
     routing,
     tools,
+    toolIO,
     ci: ciRaw,
     emulate: Array.isArray(raw.emulate) ? raw.emulate.map(String) : ["ai"],
     upstreams,
