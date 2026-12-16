@@ -39,8 +39,8 @@ It exists for four reasons:
    Sentry Conversation, whose id is the issue's short ID.
 3. **It improves itself** from its own traces, logs and metrics (loop 2).
 4. **It is an example and an eval fixture.** It is the `coding-factory` cell of
-   this repo's examples system, and a copy with Sentry removed becomes a
-   fixture for getsentry/sentry-for-ai-evals.
+   this repo's examples system. A copy without the tracing SDK is the starting
+   point for an instrumentation task in [sentry-for-ai-evals](https://github.com/getsentry/sentry-for-ai-evals).
 
 ## 2. Words used here
 
@@ -743,10 +743,10 @@ Loop 2's PRs go through the same path.
 7. **Handing an issue over by assignment.** Sentry assigns issues only to a
    person or a team, so the stack creates one team, `factory`, with no people.
    A monitor can also set it as the assignee.
-8. **The eval fixture.** The fixture is the factory with its Sentry code
-   removed by `scripts/strip-sentry.ts`, run on tickets from the fixture app.
-   The strip script is the only way the fixture is made, and a test runs its
-   output.
+8. **The eval fixture.** [One script](scripts/strip-sentry.ts) generates the
+   factory without its own tracing. It keeps the Sentry issue client and
+   signed webhooks so the same ticket still exercises the real agents.
+   The [fixture test](eval/fixture.test.ts) runs the generated copy.
 
 ## 13. Security
 
@@ -953,8 +953,10 @@ Following the `testing` skill: one test per main flow, against the real thing.
    or limit and links those traces. Compare each provisioned monitor with
    its configured query at deploy time. The first such PR from a real
    monitor will be the live proof.
-8. **The fixture.** The stripped copy runs fixture-app bug B1 to a fix with no
-   `@sentry/*` installed.
+8. **The fixture.** [Run the factory without tracing](README.md#run-the-factory-without-tracing).
+   A new install has no `@sentry/*` packages. The generated factory opens
+   a draft for the last-page crash (B1). The proposed regression test passes
+   on the fix and fails on the original implementation.
 
 Skipped as rare (overrule if you disagree):
 

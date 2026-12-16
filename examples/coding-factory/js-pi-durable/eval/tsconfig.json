@@ -1,0 +1,4 @@
+{
+  "extends": "../../../../tools/checker/tsconfig.json",
+  "include": ["fixture.test.ts"]
+}

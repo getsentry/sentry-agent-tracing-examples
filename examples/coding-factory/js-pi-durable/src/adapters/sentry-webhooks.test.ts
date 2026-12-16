@@ -1,5 +1,7 @@
 // Real deliveries from Sentry, recorded on 2026-12-09 and 2026-12-10 with personal details removed.
 // The first recorder kept only two headers, so the resolved and regressed fixtures have a made-up request-id.
+import { createHmac } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import eventAlert from "./fixtures/event-alert.json" with { type: "json" };
@@ -98,15 +100,7 @@ describe("validWebhookSignature", () => {
   it("accepts the HMAC of the exact bytes and rejects any other bytes", async () => {
     const secret = "test-client-secret";
     const body = new TextEncoder().encode(JSON.stringify(created.body));
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"]
-    );
-    const mac = await crypto.subtle.sign("HMAC", key, body);
-    const signature = new Uint8Array(mac).toHex();
+    const signature = createHmac("sha256", secret).update(body).digest("hex");
 
     expect(await validWebhookSignature(body, signature, secret)).toBe(true);
     expect(
