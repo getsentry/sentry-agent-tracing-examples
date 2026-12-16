@@ -1,8 +1,6 @@
-# Examples issue review, 15 December 2026
+# Examples to investigate
 
-Of 22 open reports, six were resolved for the current examples and two concerned retired setups. Fourteen remain open. [Hosted observations](outcomes.md) distinguish what users can find from the fields an SDK sends. The [release checks](ledger/retests.md) test fixes separately from application workarounds.
-
-## Still open
+[Open reports](https://github.com/getsentry/sentry-agent-tracing-examples/issues?q=is%3Aissue+is%3Aopen) track the current status. Use the [hosted evidence](outcomes.md) to check user impact and the [release checks](ledger/retests.md) to verify fixes without workarounds.
 
 | Report | Evidence or next check |
 | --- | --- |
@@ -21,17 +19,6 @@ Of 22 open reports, six were resolved for the current examples and two concerned
 | [Cloudflare build workarounds](https://github.com/getsentry/sentry-agent-tracing-examples/issues/40) | Retest the [Vite integration](https://github.com/getsentry/sentry-javascript/pull/27317) on a disposable factory build. |
 | [Who pays for a factory run](https://github.com/getsentry/sentry-agent-tracing-examples/issues/61) | This needs a product decision about shared and individual model accounts. Trace checks cannot decide it. |
 
-## Closed
+## Previous decisions
 
-These decisions cover this repository. Each issue preserves the original report and links to the verification or reason for retirement.
-
-| Report | Reason |
-| --- | --- |
-| [Eve duplicate spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/4) | Ten calls produced ten model spans with the single SDK integration. |
-| [Eve agent labels](https://github.com/getsentry/sentry-agent-tracing-examples/issues/6) | The function ID identifies all 13 agent calls in the sampled thread. Child calls remain separate. |
-| [Flue string tool results](https://github.com/getsentry/sentry-agent-tracing-examples/issues/9) | The current integration sent the string on the standard result field. |
-| [Browser streaming setup](https://github.com/getsentry/sentry-agent-tracing-examples/issues/18) | The v11 browser control delivered a span without an extra integration. No v10 backport is planned here. |
-| [OpenTelemetry provider setup](https://github.com/getsentry/sentry-agent-tracing-examples/issues/20) | The [v11 migration guide](https://github.com/getsentry/sentry-javascript/blob/11.27.0/MIGRATION.md#L88-L156) documents the provider choices. |
-| [Partial data collection settings](https://github.com/getsentry/sentry-agent-tracing-examples/issues/21) | Changing only user information left all 11 other categories unchanged in the v11 control. |
-| [Unwrapped span callback](https://github.com/getsentry/sentry-agent-tracing-examples/issues/22) | The v11 control delivered the callback’s attribute on a streamed span. |
-| [Eve versus OTLP](https://github.com/getsentry/sentry-agent-tracing-examples/issues/27) | The separate comparison app was retired. Its observations remain historical. |
+The [original review](https://github.com/getsentry/sentry-agent-tracing-examples/blob/0680c9a7e54afcd5b30e21acf1d62812b14f42ab/tools/checker/backlog.md#closed) records the eight resolved or retired reports. The [archived reproductions](https://github.com/getsentry/sentry-agent-tracing-examples/tree/0680c9a7e54afcd5b30e21acf1d62812b14f42ab/docs/system/drafts) include the three setup questions we dropped (Python masking, Next.js error boundaries and TypeSafe registration) and the merged fixes for [Flue shutdown](https://github.com/getsentry/sentry-javascript/pull/27449), [Laravel classification failures](https://github.com/getsentry/sentry-laravel/pull/1315) and [Laravel model failures](https://github.com/getsentry/sentry-laravel/pull/1316).

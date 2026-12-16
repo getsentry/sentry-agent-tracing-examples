@@ -1,13 +1,13 @@
 # Sentry agent tracing examples
 
-Example AI-agent apps, one per agent type and language, that show how Sentry traces them with as little Sentry code as possible. The rules live in [`docs/system/`](docs/system/README.md); the reasons live in [`docs/examples-prd.md`](docs/examples-prd.md).
+Keep each example standalone and minimize the Sentry code a user must copy. See [why](docs/examples-prd.md).
 
-- **Adding or changing an example** under `examples/`: follow [Adding a cell](docs/system/README.md#adding-a-cell). Each step ends on a check; move on only when it is green.
-- **Writing Sentry code beyond the baseline** ([`baseline.md`](docs/system/baseline.md)): mark the line and write its ledger entry ([`ledger.md`](docs/system/ledger.md)). The lint fails on an unmarked line.
-- **Running or reading a check:** [`checker.md`](docs/system/checker.md). Start with `doctor` when a result looks wrong.
-- **Running live:** `pnpm --dir tools/checker live <cell>`. It fetches the OpenRouter key and the Sentry credentials itself; don't ask for them ([where they come from](docs/system/checker.md#3-live-mode)).
-- **Picking a library, provider or model:** [`coverage.md`](docs/system/coverage.md).
-- **A rule in `docs/system/` looks wrong:** propose the change in your pull request description. The examples-system work owns that folder.
-- **Upstream issues** (getsentry/*, framework repos): draft them under `docs/system/drafts/`. Filing one notifies maintainers, so it waits for the repo owner's OK.
+- When changing an example, follow [Adding a cell](docs/system/README.md#adding-a-cell). Pass each check before moving on.
+- Mark instrumentation beyond the [baseline](docs/system/baseline.md) and [record why](docs/system/ledger.md).
+- Start with [doctor](tools/checker/README.md#reading-a-run) for unexpected results. See the [checker guide](docs/system/checker.md).
+- Run `pnpm --dir tools/checker live <cell>` for [live checks](docs/system/checker.md#3-live-mode). It fetches its own credentials. Don't ask for keys.
+- Choose libraries, providers and models using [coverage](docs/system/coverage.md).
+- The examples-system team owns [the rules](docs/system/README.md). Propose rule changes in the PR description.
+- [Verify user impact](tools/checker/outcomes.md#before-asking-a-maintainer-to-act) before drafting SDK or framework issues in [drafts](docs/system/drafts/). Get the repo owner's OK before filing.
 
-The old demo folders `storefront-commerce`, `slack-agent-eve`, `github-harness-flue` and `slack-agent-eve-otel` keep README redirects to the examples. `mistral-support` and `dashboards/` stay where they are.
+Keep `storefront-commerce`, `slack-agent-eve`, `github-harness-flue` and `slack-agent-eve-otel` as redirects. Leave `mistral-support` and `dashboards/` in place.
