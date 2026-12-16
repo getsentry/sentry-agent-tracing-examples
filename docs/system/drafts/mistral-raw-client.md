@@ -4,4 +4,4 @@
 
 With Node SDK 11.14.0 and Mistral SDK 3.5.0, the default setup records the two model calls. The optional helpers connect the calls and the lookup under one agent per question. On a failed lookup only the first model call runs, and the trace contains a failed tool span and an error event.
 
-The model spans omit the caller name on the wire. In a live three-question run, hosted Sentry attributed all nine child calls to Order Support. Keep the hosted check required. Neither observation establishes a defect to file.
+The model spans omit the caller name on the wire. In a [live three-question run](../../../mistral-support/README.md#last-live-run), hosted Sentry attributed all nine child calls to Order Support. Keep the hosted check required. Neither observation establishes a defect to file.

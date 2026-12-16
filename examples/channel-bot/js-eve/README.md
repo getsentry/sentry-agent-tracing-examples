@@ -71,6 +71,8 @@ http.server POST /eve/v1/slack                       Slack's event callback
 | `tools-under-agent` | `tools-outside-agent` (visible) | eve runs one `streamText` per model step and executes tools between steps, so each turn has one `invoke_agent` per model call and the `execute_tool` spans have no agent parent. | [`eve-tools-outside-agent-span.md`](../../../docs/system/drafts/eve-tools-outside-agent-span.md) |
 | `failed-tool-is-error` | `no-tool-error-type` (visible, `missing: error.type`) | The failed `execute_tool` span has error status but no `error.type`. Same gap as `chat/js-ai-sdk`. Only a missing `error.type` is expected; a tool span without error status still fails. | [`vercel-ai-tool-error-type.md`](../../../docs/system/drafts/vercel-ai-tool-error-type.md) |
 
+In the two public conversation checks, Sentry stored the right questions and replies. Replaying those spans through the Conversations reader also showed [the nutrition estimator’s internal prompt as a user message](../../../docs/system/drafts/eve-tools-outside-agent-span.md). The private message check kept both prompts and replies out of the capture.
+
 Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
 
 - **Channel privacy.** With Eve 1.10 the Sentry integration requests content even in DMs. [Our audience policy](agent/instrumentation/sentry.ts) allows content only for public channels. HTTP request bodies are disabled separately.

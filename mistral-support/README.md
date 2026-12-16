@@ -63,7 +63,7 @@ and the second model call does not start. The next question retries normally.
 
 ## Verify the example
 
-The [scenario driver](scenario.ts) uses the optional helpers without changing the interactive setup. Run these commands from the repository root with Node 24.12 or later.
+The [scenario driver](scenario.ts) feeds questions and the `/fail` command through the [same conversation loop as the terminal](app.ts). It enables the optional helpers for the checks. Run these commands from the repository root with Node 24.12 or later.
 
 ```bash
 pnpm --dir mistral-support install --frozen-lockfile
@@ -83,6 +83,13 @@ pnpm --dir tools/checker live mistral-support --max-cost 0.03
 
 Sentry Node 11.14.0 leaves the caller name off model spans. Hosted Sentry attributes them to the enclosing Order Support agent. The [instrumentation record](sentry-manual.yaml) tracks this separately from the optional code that creates the agent and tool spans.
 
+## Last live run
+
+On December 16, 2026, an independent run of the [cookbook check](https://github.com/getsentry/sentry-agent-tracing-examples/commit/4ae4f5ea39f7fbf5739285855466dbcfcf016ebd) passed both live scenarios with Sentry Node 11.14.0 and Mistral SDK 3.5.0. The model calls cost $0.000400.
+
+- The [first question](https://sentry-developer-experience.sentry.io/explore/traces/trace/efe024858a1742ea9b1d8beb7de80cf1/), [follow-up](https://sentry-developer-experience.sentry.io/explore/traces/trace/1c0aa54c389b4c6cb6b17a30fbd43af2/) and [separate conversation](https://sentry-developer-experience.sentry.io/explore/traces/trace/d755083d9ad54a1698a515cd919f860b/) had distinct traces. Hosted Sentry attributed all nine model and tool calls to Order Support. The Conversations reader matched all three questions and answers.
+- The [failed lookup](https://sentry-developer-experience.sentry.io/explore/traces/trace/44a1038998394e239ec43b9244348a70/) had a failed tool span and an error event on the same trace. Searching for that event by conversation ID still returned no match.
+
 ## Privacy
 
 This demo records inputs and outputs because all order data is fictional.
@@ -98,7 +105,9 @@ result attributes separately; the integration options do not control them.
 - `assistant.ts` makes the two native Mistral calls.
 - `app.ts` runs the terminal conversation.
 - `tracing.ts` contains the optional agent and tool helpers.
-- `spans.test.ts` checks the spans against a mocked Mistral API.
+- [The SDK tests](spans.test.ts) check the spans against a simulated Mistral API.
+- [The scenario driver](scenario.ts) runs the [declared cases](example.yaml) with a real or [emulated provider](emulate.yaml).
+- [The instrumentation record](sentry-manual.yaml) explains each manual tracing step and known gap.
 
 ## Versions
 

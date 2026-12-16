@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { Mistral } from "@mistralai/mistralai";
 import { HTTPClient } from "@mistralai/mistralai/lib/http";
-import * as Sentry from "@sentry/node"; // sentry-manual: conversation
-import { answer, history } from "./assistant.ts";
+import { runSession } from "./app.ts";
+import { answer } from "./assistant.ts";
 import { lookupOrder, traceTurn } from "./tracing.ts";
 
 const scenario = process.argv[2];
@@ -27,41 +27,45 @@ const model = "mistralai/mistral-small-2603";
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const record = (row: object) => appendFileSync(file, JSON.stringify(row) + "\n");
 
-async function ask(id: string, prompt: string, expected: RegExp) {
-  Sentry.setConversationId(id); // sentry-manual: conversation
-  const tools: { name: string; failed: boolean }[] = [];
-  const lookup: typeof lookupOrder = async (call, fail) => {
-    const tool = { name: call.function.name, failed: false };
-    tools.push(tool);
-    try {
-      return await lookupOrder(call, fail);
-    } catch (error) {
-      tool.failed = true;
-      throw error;
+type Tool = { name: string; failed: boolean };
+
+async function session(questions: string[], expected: RegExp[]) {
+  const actions: { prompt: string; reply: Promise<string>; tools: Tool[] }[] = [];
+  const id = await runSession(async () => questions.shift() ?? "/quit", (prompt, fail) => {
+    const tools: Tool[] = [];
+    const lookup: typeof lookupOrder = async (call, shouldFail) => {
+      const tool = { name: call.function.name, failed: false };
+      tools.push(tool);
+      try {
+        return await lookupOrder(call, shouldFail);
+      } catch (error) {
+        tool.failed = true;
+        throw error;
+      }
+    };
+    const reply = traceTurn(() => answer(prompt, fail, { client, model, lookup }));
+    actions.push({ prompt, reply, tools });
+    return reply;
+  });
+  for (const [i, { prompt, reply, tools }] of actions.entries()) {
+    if (scenario === "tool-failure") {
+      await assert.rejects(reply, /Order service unavailable \(demo\)/);
+      record({ kind: "tool-error", tools });
+    } else if (scenario === "provider-error") {
+      await assert.rejects(reply, { statusCode: 500 });
+      record({ kind: "error" });
+    } else {
+      const text = await reply;
+      assert.match(text, expected[i]);
+      record({ kind: "turn", id, prompt: digest(prompt), reply: digest(text), tools });
     }
-  };
-  const run = () => traceTurn(() => answer(prompt, scenario === "tool-failure", { client, model, lookup }));
-  if (scenario === "tool-failure") {
-    await assert.rejects(run, /Order service unavailable \(demo\)/);
-    record({ kind: "tool-error", tools });
-  } else if (scenario === "provider-error") {
-    await assert.rejects(run, { statusCode: 500 });
-    record({ kind: "error" });
-  } else {
-    const reply = await run();
-    assert.match(reply, expected);
-    record({ kind: "turn", id, prompt: digest(prompt), reply: digest(reply), tools });
   }
 }
 
-try {
-  const id = randomUUID();
-  await ask(id, "What item did I order in ORD-1001?", /kettle/i);
-  if (scenario === "two-turns") {
-    await ask(id, "What day will that same order arrive?", /thursday/i);
-    history.splice(1);
-    await ask(randomUUID(), "What item did I order in ORD-1002?", /mug/i);
-  }
-} finally {
-  await Sentry.flush(2000); // sentry-manual: conversation
+const first = "What item did I order in ORD-1001?";
+if (scenario === "two-turns") {
+  await session([first, "What day will that same order arrive?"], [/kettle/i, /thursday/i]);
+  await session(["What item did I order in ORD-1002?"], [/mug/i]);
+} else {
+  await session(scenario === "tool-failure" ? ["/fail", first] : [first], []);
 }
