@@ -14,10 +14,18 @@
 | [Conversation on errors](https://github.com/getsentry/sentry-agent-tracing-examples/issues/17) | Tagged errors were searchable. Compare an unmodified SDK with the explicit tag on the same example. |
 | [Browser timing](https://github.com/getsentry/sentry-agent-tracing-examples/issues/19) | Reproduce missing labels and parentage in a browser. Proving a streamed span arrived does not test those timings. |
 | [Ignored spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/23) | Compare filters at span creation and completion with a name that changes during the request. |
-| [Content recording override](https://github.com/getsentry/sentry-agent-tracing-examples/issues/24) | Rerun the OpenTelemetry path separately. AI SDK 7’s native events alone cannot establish what the older path does. |
-| [Manually created AI spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/25) | Check the outgoing envelope with content disabled and manual attributes before recommending a privacy setting. |
+| [Content recording override](https://github.com/getsentry/sentry-agent-tracing-examples/issues/24) | With SDK-wide content off, [AI SDK 6 sent text when telemetry was enabled](#content-recording). The AI SDK 7 run kept it off. Limit the report to the affected versions. |
+| [Manually created AI spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/25) | The [manual OpenTelemetry span](#content-recording) kept the text supplied by the app. Omit sensitive attributes where the span is created. |
 | [Cloudflare build workarounds](https://github.com/getsentry/sentry-agent-tracing-examples/issues/40) | Retest the [Vite integration](https://github.com/getsentry/sentry-javascript/pull/27317) on a disposable factory build. |
 | [Who pays for a factory run](https://github.com/getsentry/sentry-agent-tracing-examples/issues/61) | This needs a product decision about shared and individual model accounts. Trace checks cannot decide it. |
+
+## Content recording
+
+On 16 December 2026 we ran a synthetic streaming model inside a parent span and inspected the envelopes in Sentry Local. With `dataCollection.genAI` set to `{ inputs: false, outputs: false }`, we checked for both the prompt and reply before hosted scrubbing. Enabling both options made the two strings visible in every version tested.
+
+- With `ai@6.0.347` and `@sentry/node` 10.70.0 or 11.27.0, `streamText` sent both strings with `experimental_telemetry: { isEnabled: true }`. Omitting the option or setting `recordInputs` and `recordOutputs` to false on the call kept both out. The original report's `telemetry` spelling did not reproduce this on v6.
+- With `ai@7.1.5` and `@sentry/node` 11.27.0, `telemetry: { isEnabled: true }` kept both strings out. The model and agent spans still arrived.
+- On both Node SDK versions, writing message attributes directly on an OpenTelemetry span sent both strings. Omitting the attributes kept the span and dropped the text. The v11 run enabled OpenTelemetry setup explicitly. Treat the SDK option as a control for integrations. Check custom spans separately.
 
 ## Previous decisions
 
