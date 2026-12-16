@@ -43,7 +43,7 @@
   since: 2026-12-10
 
 - id: ticket-attributes
-  what: Puts factory.ticket_key, factory.attempt, factory.ticket_state, factory.ticket_spend, factory.loop, factory.repo and factory.trigger_delivery_id on ticket spans. Links the webhook and agent roots with factory.delivery_id. Records run id, agent version and round on agent roots, and the command id on note writes.
+  what: Puts factory.stage, factory.ticket_key, factory.attempt, factory.ticket_state, factory.ticket_spend, factory.loop, factory.repo and factory.trigger_delivery_id on ticket spans. Links the webhook and agent roots with factory.delivery_id. Records run id, agent version and round on agent roots, and the command id on note writes.
   why: "Which ticket, loop and webhook delivery a span belongs to is this app's own model; the delivery id is what joins a webhook trace to the agent-run traces it starts (PRD 6.7)."
   class: app
   owner: this-repo
@@ -108,7 +108,7 @@
   since: 2026-12-14
 
 - id: monitor-evidence
-  what: Plans project monitors, resolves hand-off detectors and signed metric alerts, and reads trigger evidence and trends from Explore.
+  what: Plans project monitors, resolves hand-off detectors and signed metric alerts, and reads trigger evidence, trends and distinct stuck-ticket traces from Explore.
   why: The factory links monitor incidents to tickets and the projects where agents investigate them. The conversation check covers the ticket identity. The Alchemy lifecycle test covers creation, name collisions, drift and deletion.
   class: app
   owner: this-repo

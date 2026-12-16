@@ -1,11 +1,15 @@
 // Only bundled by monitors.test.ts. Exercise the actual inbox, ticket, capacity,
 // triager and HTTP adapters. Replace the two container agents and their checkout.
 
+import { factoryReview } from "../../../factory.config.ts";
 import worker from "../../worker.ts";
+import { factoryConfig } from "../stage.ts";
 import { TicketObject } from "../ticket-object.ts";
 import type { FactoryWorkerEnv } from "../worker-env.ts";
 import type { CapacityObject } from "./legacy-capacity.ts";
 import waiting from "./step-3-waiting.json" with { type: "json" };
+
+Object.assign(factoryConfig.loops, { factory: factoryReview });
 
 export { Checkout } from "./checkout.ts";
 

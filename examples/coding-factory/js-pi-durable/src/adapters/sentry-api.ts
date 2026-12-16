@@ -232,6 +232,59 @@ export class SentryApi {
   }
   // sentry-manual-end
 
+  // sentry-manual: monitor-evidence
+  async stuckTickets(project: string, monitor: MonitorEvidence) {
+    const end = Date.parse(monitor.reading.detectedAt);
+    const params = new URLSearchParams({
+      project,
+      dataset: "logs",
+      query: monitor.query,
+      start: new Date(end - monitor.reading.windowSeconds * 1000).toISOString(),
+      end: new Date(end).toISOString(),
+      sort: "-timestamp",
+      per_page: "100",
+    });
+    for (const key of [
+      "timestamp",
+      "factory.ticket_key",
+      "factory.reason",
+      "trace",
+    ]) {
+      params.append("field", key);
+    }
+    const path = `/organizations/${this.#options.org}/events/?${params.toString()}`;
+    const { data } = await SentryApi.#run(this.#json("GET", path, EventsBody));
+    const seen = new Set<string>();
+    const tickets = [];
+    for (const row of data) {
+      const ticket = row["factory.ticket_key"];
+      const reason = row["factory.reason"];
+      const { trace } = row;
+      if (
+        typeof ticket !== "string" ||
+        !/^[A-Z0-9-]+$/u.test(ticket) ||
+        seen.has(ticket) ||
+        typeof trace !== "string" ||
+        !/^[a-f0-9]{32}$/u.test(trace)
+      ) {
+        continue;
+      }
+      // A command result can be followed by an error message with customer data.
+      const cause =
+        typeof reason === "string"
+          ? /^[a-z_]+(?:: [a-z_]+)?(?= - |$)/u.exec(reason)?.[0]
+          : undefined;
+      seen.add(ticket);
+      tickets.push({
+        ticket,
+        cause: cause ?? "unknown",
+        traceUrl: `https://${this.#options.org}.sentry.io/explore/traces/trace/${trace}/`,
+      });
+    }
+    return tickets;
+  }
+  // sentry-manual-end
+
   /** Up to 50 logs of one trace from the last 14 days, oldest first. */
   getTraceLogs(traceId: string): Promise<readonly Record<string, unknown>[]> {
     const query = new URLSearchParams({

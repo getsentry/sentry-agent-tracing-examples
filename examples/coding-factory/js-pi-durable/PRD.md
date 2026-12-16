@@ -460,7 +460,7 @@ apply if Sentry resolves the issue before merge.
 | Logs | One per transition: ticket, attempt, from, to, reason, spend so far |
 | Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
 | Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
-| Planned monitors, for automatic loop 2 intake | `factory: too many stuck`, `factory: costly tickets`, webhook failures. Created by Alchemy in the factory's own project. |
+| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review when [enabled](README.md#ask-the-factory-to-investigate-stopped-work). Cost and webhook monitors remain planned. |
 
 `@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
 Loop 2 reads exactly what this section sends. Prompts and replies follow the
@@ -878,8 +878,8 @@ Each step stops for your review before the next.
    for production fixes and records the result. Review the
    previous seven days of agent runs by version, investigate one failed trace
    and replay the failure with an improvement (test 7). A person reviews
-   changes to the factory. The automatic self-repair loop described in 7.3
-   remains a follow-up.
+   changes to the factory. The [monitor in 7.3](#73-the-factorys-own-telemetry) is opt-in.
+   Its first live hand-off remains a follow-up.
 6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.

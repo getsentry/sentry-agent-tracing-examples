@@ -383,7 +383,13 @@ export const roleExtension = <R extends AgentRole>(
     tools: [submissionTools[role](onSubmit)],
   });
 
-const asJson = (value: unknown) => JSON.stringify(value, null, 2);
+const asJson = (evidence: EvidenceBundle) => {
+  const data = JSON.stringify(evidence, null, 2);
+  if (!evidence.stuckTickets) {
+    return data;
+  }
+  return `Investigate the stuck tickets below. Only propose a change when the examples point to a shared, reproducible problem. For unrelated causes or an infrastructure failure, report the findings. Limit edits to the agent TypeScript files and tests in examples/coding-factory/js-pi-durable/src/agents. Never include private inputs or transcripts.\n${data}`;
+};
 
 export const triagerPrompt = (input: {
   readonly evidence: EvidenceBundle;

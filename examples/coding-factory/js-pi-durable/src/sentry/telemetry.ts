@@ -13,6 +13,7 @@ export interface TicketAttributes {
   readonly attempt: number;
   readonly state: string;
   readonly spendMicros: number;
+  readonly stage?: string;
   readonly loop?: string;
   readonly repo?: string;
   readonly deliveryId?: string;
@@ -25,6 +26,7 @@ const attributes = (
   "factory.attempt": ticket.attempt,
   "factory.ticket_state": ticket.state,
   "factory.ticket_spend": ticket.spendMicros / 1_000_000,
+  ...(hasText(ticket.stage) ? { "factory.stage": ticket.stage } : {}),
   ...(hasText(ticket.loop) ? { "factory.loop": ticket.loop } : {}),
   ...(hasText(ticket.repo) ? { "factory.repo": ticket.repo } : {}),
   ...(hasText(ticket.deliveryId)

@@ -478,7 +478,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       };
       const event = resultEvent();
       await this.#commit(step, event, undefined, {
-        reason: `${entry.command.kind}: ${result.kind}${why}`,
+        reason: `${entry.command.kind}: ${result.kind === "event" ? event : result.kind}${why}`,
         run,
       });
       if (entry.command.kind === "open_pr" && result.kind === "ack") {
@@ -854,6 +854,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       attempt: record.state.attempt,
       state: record.state.kind,
       spendMicros: record.totalSpendMicros,
+      stage: stageOf(this.env),
       ...(hasText(meta.loop) ? { loop: meta.loop } : {}),
       ...(hasText(record.state.targetRepo)
         ? { repo: record.state.targetRepo }

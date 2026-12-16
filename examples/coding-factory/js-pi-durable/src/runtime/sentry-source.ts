@@ -1,5 +1,6 @@
 // Sentry as a ticket source: its internal integration's webhooks, and the issue reads and
 // writes a ticket asks for. Sentry's short ID is the ticket key.
+import { factoryReview, stuckMonitor } from "../../factory.config.ts";
 import { SentryApiError } from "../adapters/sentry-api.ts";
 import {
   evidenceBundle,
@@ -17,6 +18,7 @@ import type {
   EvidenceBundle,
   TicketKey,
 } from "../core/factory-types.ts";
+import type { MonitorEvidence } from "../core/monitor.ts";
 import { hasText } from "../core/text.ts";
 import { SourceCallError } from "../seams/ticket-source.ts";
 import type { SourceIssue, TicketSource } from "../seams/ticket-source.ts";
@@ -162,6 +164,11 @@ export class SentryTicketSource implements TicketSource {
     const traceId = traceIdOf(event);
     // sentry-manual: monitor-evidence
     const monitor = monitorOf(event);
+    const loop = loopOfProject(issue.projectSlug);
+    const config = hasText(loop) ? factoryConfig.loops[loop] : undefined;
+    if (config?.source === factoryReview.source && monitor) {
+      return await this.#reviewEvidence(issue, monitor);
+    }
     const trend = monitor
       ? await SentryTicketSource.#optional(() =>
           api.getMonitorTrend(issue.projectSlug, monitor)
@@ -184,8 +191,7 @@ export class SentryTicketSource implements TicketSource {
       logs,
     });
     // sentry-manual: operator-evidence
-    const loop = loopOfProject(issue.projectSlug);
-    const forge = hasText(loop) ? factoryConfig.loops[loop]?.forge : undefined;
+    const forge = config?.forge;
     const frame = latest.exceptions
       .flatMap((exception) => exception.frames)
       .findLast((entry) => entry.inApp && hasText(entry.file));
@@ -230,6 +236,47 @@ export class SentryTicketSource implements TicketSource {
     return { ...evidence, mappedSource: { repo, path: source.sourcePath } };
     // sentry-manual-end
   }
+
+  // sentry-manual: monitor-evidence
+  async #reviewEvidence(
+    issue: SourceIssue,
+    monitor: MonitorEvidence
+  ): Promise<EvidenceBundle> {
+    if (
+      monitor.reading.signal !== "logs" ||
+      monitor.query !== stuckMonitor.query ||
+      monitor.aggregate !== stuckMonitor.aggregate
+    ) {
+      throw new SourceCallError(
+        "needs_you",
+        "Check the Factory stuck-ticket monitor settings."
+      );
+    }
+    const examples = await SentryTicketSource.#call(() =>
+      sentryApiOf(this.#env).stuckTickets(issue.projectSlug, monitor)
+    );
+    const minimum = stuckMonitor.threshold + 1;
+    if (examples.length < minimum) {
+      throw new SourceCallError(
+        "needs_you",
+        "Not enough distinct ticket traces in the monitor window. Check Explore before resuming."
+      );
+    }
+    return {
+      ...evidenceBundle({
+        ticketKey: issue.ticketKey,
+        title: issue.title,
+        issueUrl: issue.issueUrl,
+        monitor,
+        event: null,
+        traceId: undefined,
+        logs: null,
+        trend: null,
+      }),
+      stuckTickets: examples.slice(0, minimum),
+    };
+  }
+  // sentry-manual-end
 
   // Missing access to optional evidence needn't block triage. Transient errors still retry.
   static async #optional<T>(run: () => Promise<T>): Promise<T | null> {

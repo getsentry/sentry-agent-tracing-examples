@@ -1,7 +1,11 @@
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import { Layer } from "effect";
 
-import config, { pagination } from "./factory.config.ts";
+import config, {
+  factoryReview,
+  pagination,
+  stuckMonitor,
+} from "./factory.config.ts";
 import { r2State } from "./infra/r2-state.ts";
 import { setupStack } from "./infra/sentry-setup.ts";
 import type { Setup } from "./infra/sentry-setup.ts";
@@ -11,6 +15,14 @@ import type { Setup } from "./infra/sentry-setup.ts";
 // coding-factory-fixture-prod
 const projectId = "4512575495143424";
 export const setup = {
+  ...(config.loops.factory?.source === factoryReview.source
+    ? {
+        StuckAppTickets: {
+          projectId: "4512573737336832",
+          settings: stuckMonitor,
+        },
+      }
+    : {}),
   IncorrectBookPages: {
     projectId,
     settings: {
