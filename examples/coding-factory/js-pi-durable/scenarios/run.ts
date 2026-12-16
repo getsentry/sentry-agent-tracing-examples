@@ -94,7 +94,15 @@ const bundle = await build({
   ssr: {
     noExternal: true,
     target: "webworker",
-    resolve: { conditions: ["workerd", "worker", "browser", "module"] },
+    resolve: {
+      conditions: [
+        "factory-scenario",
+        "workerd",
+        "worker",
+        "browser",
+        "module",
+      ],
+    },
   },
   build: {
     ssr: "scenarios/worker.ts",

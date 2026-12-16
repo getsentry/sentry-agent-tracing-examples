@@ -473,6 +473,8 @@ reads no environment variable to change it.
 You write plain TypeScript and `async` functions. Effect is used inside and
 never required outside.
 
+The [starter](factory.starter.ts) shows a complete self-hosted configuration including hosting and an empty monitor list. The [reference loops](reference.ts) include application-specific release verification and Factory review.
+
 ### Level 0: configure
 
 ```ts
@@ -683,41 +685,22 @@ const fixLoop = machine({
 | Agent conversations | pi-durable, in Agent Durable Objects | The factory |
 | Issues, PRs, CI | Sentry and GitHub | Both of you |
 
-## 11. Setup and changes, all remote
+## 11. Setup and changes
 
-### Setup
+### Available today
 
-1. Make a repo from the template on GitHub.
-2. Supply the deploy credentials, [model keys](README.md#choose-the-model-accounts) and stable encryption key
-   described in [.env.example](.env.example). To enable sign-in, configure the
-   operator's Sentry user ID and the stage's confidential OAuth application.
-3. Run the **Set up** action. It lists your Sentry projects with their linked
-   repos, monitors and code mappings, and opens a PR that adds the projects
-   you named to `factory.config.ts`, with `takeIssuesFrom: ["Issue Stream"]`.
-   The PR lists broken code mappings with links to fix them in Sentry; it
-   changes nothing in Sentry.
-4. Merge. The **Deploy** action deploys `prod`, including the factory's own
-   Sentry project and monitors.
-5. Sign in with Sentry. Create and install a GitHub App using the manifest,
-   verify repository access and paste the token from the internal integration
-   that Alchemy created. The wizard saves the credentials encrypted in the
-   stage's Setup object. Credentials supplied on deploy skip those steps.
-6. Run the **Rehearse** action on one issue. You get a draft PR and a trace.
+Follow the [self-hosting guide](SELF_HOSTING.md). Configure an existing Sentry project for agent telemetry and a separate application project. Run `stage:check` locally, inspect `stage:plan` against your accounts and run `stage:deploy`. Use the signed-in wizard to connect GitHub and the Sentry internal integration. Start by assigning one issue to the stage’s team.
 
-### How a change ships
+Ship configuration changes by pull request. Run the checks, rehearse on a [preview stage](README.md#set-up-a-preview), then review the production plan and deploy after merge. Destroy the preview separately. [Production monitors](sentry.run.ts) have their own plan and deploy.
 
-1. Open a PR on the factory repo.
-2. CI type-checks it, runs the tests, comments `alchemy plan` (what will
-   change), and deploys a preview stage `pr-N` that rehearses one issue you
-   chose, with links to the draft PR and its Sentry trace.
-3. Merge: `alchemy deploy` updates `prod`; the preview stage is deleted.
+### Planned automation
+
+A setup action could discover projects, repositories, monitors and missing code mappings and propose configuration by PR. Preview creation, rehearsing a selected issue, posting plan and trace links, deployment on merge and cleanup are still manual.
 
 **Rehearsals are isolated from `prod`.** A preview stage pushes to
 `factory-preview/pr-N/<ticket key>`, never to `factory/<ticket key>`, so it
 can't find or change a `prod` PR. GitHub webhooks for a branch go to the stage
-its name says; `prod` ignores `factory-preview/` branches. The factory repo's
-own preview workflow skips PRs from `factory-preview/` branches, so a
-rehearsal on the factory repo doesn't start another rehearsal. Branch names use the ticket key with `:` replaced by `-`, because git refuses `:` in branch names.
+its name says; `prod` ignores `factory-preview/` branches. Future preview workflows must skip PRs from `factory-preview/` branches to avoid recursion. Branch names use the ticket key with `:` replaced by `-`, because git refuses `:` in branch names.
 
 Loop 2's PRs go through the same path.
 
@@ -873,7 +856,7 @@ Each step stops for your review before the next.
 4. **Issues from span, log and metric monitors.** Evidence without a stack
    trace, and the `report` and `instrument` decisions.
 5. **Production verification and agent evaluation.** A loop can specify a
-   [release check](factory.config.ts) for one project and repository. The
+   [release check](reference.ts) for one project and repository. The
    application defines which spans to read, how to judge responses, and
    what to show on the board and in the draft. The factory schedules checks
    for production fixes and records the result. Review the

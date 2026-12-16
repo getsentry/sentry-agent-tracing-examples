@@ -4,6 +4,8 @@
 
 A `coding-factory` cell built with TypeScript and `@sentry/cloudflare` for the `pi-durable` agent runtime on Cloudflare Durable Objects. Sentry issues arrive by webhook, pass through capacity-gated state machines (`triager`, `fixer`, and `reviewer`), and produce draft pull requests while keeping one Sentry Conversation per ticket key across attempts and restarts.
 
+**[Run your own factory](SELF_HOSTING.md)** with one application, one repository and manual assignment. Start with the [starter](factory.starter.ts). The checked-in [deployment](factory.config.ts) is for the project maintainers. The [reference loops](reference.ts) also power the checker, so you can change your deployment without changing what the scenarios exercise.
+
 ### How tracing works
 
 - **Automatic** — Sentry’s Cloudflare SDK traces Worker requests and Durable Object calls. Its pi-durable integration traces agent runs, model calls and tools.
@@ -59,7 +61,7 @@ The copy's tests exercise the application. The full ticket scenario uses the emu
 - **`GET /api/health`** returns only the stage name and setup state. The stage needs both providers to be ready for intake.
 - **`GET /`** opens the [Effect UI](src/ui/main.ts). [The Worker](src/runtime/factory-ui.ts) serves the dashboard and accepts operator actions under `/api/factory`. Anonymous visitors can see whether sign-in is configured.
 
-- **Prod** serves at `https://factory.sentry.new`; a preview stage `pr-<N>` at `https://coding-factory-pr-<N>.sentry-internal.workers.dev`.
+- **Host** — Run `pnpm stage:check --stage prod` or `pnpm stage:check --stage pr-123` for the exact URL. [The maintainers’ deployment](https://factory.sentry.new/) requires operator sign-in.
 
 ## Driving it
 
@@ -88,7 +90,7 @@ CI runs the same `pnpm lint` command. Every warning or error fails the check. Us
 
 ### Hand off a span, log or metric monitor
 
-In [the factory settings](factory.config.ts), put the exact names of existing Sentry monitors in the project’s `takeIssuesFrom` list. Alchemy looks them up during planning and fails if a name is missing or ambiguous. Only the hand-off alert changes. The default still watches Issue Stream and requires three events in an hour.
+In [the factory settings](factory.config.ts), put the exact names of existing Sentry monitors in the project’s `takeIssuesFrom` list. Alchemy looks them up during planning and fails if a name is missing or ambiguous. Only the hand-off alert changes. Omitting `takeIssuesFrom` selects Issue Stream with three events in an hour. The starter sets an explicit empty list to accept new issues by assignment only.
 
 For a monitor that produces one event when it crosses its threshold, use `only: { seenAtLeast: 1, within: "1 hour" }`. This applies to **every** monitor in that loop. To keep a different threshold for errors, leave the loop’s filter alone and point a separate Sentry alert on that project at the same integration.
 
@@ -110,7 +112,7 @@ If the mapping is missing, the file is unavailable or the repository is outside 
 
 ### Manage production monitors
 
-The [Sentry setup stack](sentry.run.ts) manages only declared monitors. It includes the [Factory review monitor](#ask-the-factory-to-investigate-stopped-work) when that loop is configured. The separate pagination monitor triggers when a production `books.page` span records `books.outcome:incorrect` at least once in an hour, even on HTTP 200. It recovers when the count returns to zero.
+The [Sentry setup stack](sentry.run.ts) manages only the [declared monitors](factory.config.ts). The starter declares none. The reference deployment includes the [Factory review monitor](#ask-the-factory-to-investigate-stopped-work) when that loop is configured. Its separate pagination monitor triggers when a production `books.page` span records `books.outcome:incorrect` at least once in an hour, even on HTTP 200. It recovers when the count returns to zero.
 
 1. Edit the threshold or window in seconds in a pull request. Include the evidence for the change. Keep the logical name, project and monitor name stable.
 2. From this directory run `pnpm sentry:plan --stage prod --detailed` with the [deployer credentials](.env.example). It reads live Sentry and the separate `CodingFactorySentry` state in R2. Compare the proposed changes with the PR.
@@ -123,7 +125,7 @@ Declare one static high-priority threshold with `gt` or `lt` on a span, log or m
 - **Check the reported ID** if someone changed a monitor in Sentry. A missing, replaced or edited monitor blocks updates and deletion. Restore the last deployed settings before applying a reviewed change.
 - **Removing a declaration deletes the monitor** this stack created. Remove its hand-off references first.
 
-Deploying the Worker never applies this stack. To send the new monitor's issues to the factory, [configure the hand-off](#hand-off-a-span-log-or-metric-monitor) after the monitor exists. The default remains Issue Stream.
+Deploying the Worker never applies this stack. To send the new monitor's issues to the factory, [configure the hand-off](#hand-off-a-span-log-or-metric-monitor) after the monitor exists. An empty list turns off automatic intake for that loop.
 
 ### Choose the model accounts
 
@@ -144,18 +146,19 @@ The board shows the route and estimated model spend. Provider balances and reset
 
 ### Set up a preview
 
-For a preview, set the deploy variables in [.env.example](.env.example). Before creating anything, Alchemy checks whether the deployer's `SENTRY_AUTH_TOKEN` has `org:admin` to delete the integration and `team:admin` to delete the team. Keep this credential separate from the read-only preview Worker and checker tokens. Run from this directory.
+Follow the [installation guide](SELF_HOSTING.md) with `--stage pr-123` in place of `--stage prod`. Use your PR number. Set a separate operator encryption key, a read-only internal integration token and the OAuth callback printed for this preview. The Sentry deploy token needs `org:admin` and `team:admin` for cleanup. Alchemy checks for those scopes before creating resources.
 
-1. Supply the deploy credentials in [.env.example](.env.example) and set `FACTORY_OPERATOR_ID` to the numeric Sentry user ID of the person who may grant a fresh budget. To use your own account, read the `id` from `sentry api https://sentry.io/api/0/users/me/`. Only that user can sign in with the organization in [the factory config](factory.config.ts).
-2. Generate `FACTORY_ENCRYPTION_KEY` once with `openssl rand -hex 32`. Keep it in the stage's secret store across deploys. Losing the key makes the wizard's saved credentials unreadable. For a shared preview App, supply `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` and the shared read-only `SENTRY_INTERNAL_TOKEN` to skip setup entirely.
-3. In [Sentry Account Settings](https://sentry.io/settings/account/api/applications/), create a **Confidential** application for the stage. Save its client ID and secret as `SENTRY_OAUTH_CLIENT_ID` and `SENTRY_OAUTH_CLIENT_SECRET` immediately. Sentry only shows the secret briefly. Set the authorized redirect URI to exactly `https://coding-factory-pr-<N>.sentry-internal.workers.dev/api/factory/callback` for a preview or `https://factory.sentry.new/api/factory/callback` for production. Sentry requires a browser session to register an application. To run only webhooks, leave all three sign-in values unset.
-4. Run `pnpm stage:deploy --stage pr-<N> --yes`. Alchemy creates a team, a hand-off alert per project, an internal integration, repository webhooks, and the Worker.
-5. Open the preview and **Sign in with Sentry**. Select the configured organization. Sign-in asks for `org:read` and creates a one-hour session. It never grants issue write access.
-6. For missing credentials, follow the wizard. Name the GitHub App, install it only on the listed repositories and verify the installation. Enter the internal integration token once. A preview needs `org:read`, `project:read` and `event:read`. Use the shared **coding-factory previews (read token)** integration. Production uses its own integration and also requires `team:read` and `event:write`. The wizard rejects personal tokens, checks project access and permissions, and saves both credentials [encrypted in the stage](src/runtime/setup-object.ts). No redeploy is required.
+```sh
+pnpm stage:check --stage pr-123
+pnpm stage:plan --stage pr-123
+pnpm stage:deploy --stage pr-123
+```
+
+Previews use workers.dev and leave out the production review loop. They can spend real model credits and open draft PRs. Only production claims or comments on issues in Sentry. To share a GitHub App across previews, supply its ID and private key on deploy. A preview integration token needs `org:read`, `project:read` and `event:read`.
 
 ### Watch and act
 
-Once health reports `ready`, assign an issue in `coding-factory-fixture-prod` to `factory-pr-<N>` or let its hand-off alert fire. Previews can open draft PRs and spend the model budget. Only production claims issues or posts notes in Sentry.
+Once health reports `ready`, assign an issue in a configured project to `factory` in production or `factory-pr-<N>` in a preview. The starter requires this assignment to open a ticket.
 
 The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next. **Needs you** holds paused tickets and pull requests ready for review. **In progress** includes queued work and drafts still opening on GitHub. **Finished** includes merged, resolved, reported, declined and abandoned tickets. Search and project filters apply to this page. Spend and review slots cover the whole stage.
 
@@ -167,7 +170,7 @@ Open a card for recent activity, budget and links to the issue, agent conversati
 
 On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the same attempt. Press ⌘ Enter or Ctrl Enter in the hint field to resume. **Ignore** asks for confirmation before abandoning the ticket and scheduling branch and PR cleanup. It leaves the Sentry issue unchanged. Rules, models and repositories stay in [git](factory.config.ts).
 
-Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. Shared GitHub Apps and integration tokens are managed separately.
+Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. If you supplied an existing GitHub App or a separate integration token, manage those credentials separately.
 
 The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. The board loads the latest 20 entries. **Earlier activity** reads the next 20 without losing a draft hint. The board omits prompts, input hashes, raw logs and hints.
 
@@ -231,25 +234,25 @@ Extensions are trusted Worker code. Keep secrets out of the config, tool results
 
 ## Gotchas
 
-- **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command. The shared preview token stays in place.
+- **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command.
 - **Incomplete setup drops webhooks.** A delivery received before `ready` is acknowledged and dropped. Assign the issue again after setup.
 - **Alerts fire late:** the hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives, so it fires on the third event of a new issue, not the first.
 - **No content-capture env vars:** Following `docs/system/baseline.md` and `PRD.md` Section 7.3, prompt/completion capture uses the SDK default and reads no environment variable.
 - **Sentry's Vite plugin needs `wrangler`:** `@sentry/cloudflare/vite` imports it even though nothing here runs Wrangler, so it stays a dev dependency.
-- **Alchemy state lives in R2 through a small backend:** Alchemy's own Cloudflare state store needs a Secrets Store role nobody on the team has, so [infra/r2-state.ts](infra/r2-state.ts) keeps state in the R2 bucket `coding-factory-alchemy-state` over the REST API, encrypted with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
+- **Alchemy state lives in R2 through a small backend:** [The state store](infra/r2-state.ts) uses the configured R2 bucket and encrypts secrets with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
 - **Self-contained lockfile:** Always install and run commands inside `examples/coding-factory/js-pi-durable/` rather than at the repository root.
 
 ## Verify a production fix
 
-Set `releaseCheck` on a loop to check a specific Sentry project and repository after production fixes. Omit it to skip this step. If you remove a check during a rollout, the next scheduled observation stops monitoring and the board shows **Release check removed** with the last reading. The [fixture configuration](factory.config.ts) selects span fields, explains how to probe the release in the draft PR and turns grouped counts into a result and a short summary for the board. The [factory](src/core/production.ts) schedules observations and handles missing traffic, failures and acknowledgment.
+Set `releaseCheck` on a loop to check a specific Sentry project and repository after production fixes. Omit it to skip this step. If you remove a check during a rollout, the next scheduled observation stops monitoring and the board shows **Release check removed** with the last reading. The [fixture configuration](reference.ts) selects span fields, explains how to probe the release in the draft PR and turns grouped counts into a result and a short summary for the board. The [factory](src/core/production.ts) schedules observations and handles missing traffic, failures and acknowledgment.
 
 A Sentry issue can resolve when a release is registered. That says nothing about which requests succeeded. The [fixture change](https://github.com/getsentry/coding-factory-fixture/pull/6) adds two independent checks. The server records whether it returned the expected IDs, and a client can probe the HTTP response.
 
 1. Deploy the instrumented fixture with the fixture project's DSN. Set `SENTRY_ENVIRONMENT=production` and `SENTRY_RELEASE` to the full GitHub merge SHA. Run the service with Node 24.2 or newer after `npm ci`. Keep rehearsal traffic on `coding-factory-fixture-check` with a separate environment.
 2. Run `npm run probe -- https://your-fixture.example` from the fixture checkout. The first page is a control. The last request needs the two remaining books. A successful empty response is a failure.
-3. Open the merged ticket on the board. Every new **fix** merge in the production fixture gets the same [pagination check](factory.config.ts), even if the ticket was about another bug. It answers whether this release still serves books correctly. Check the original issue separately. The Ticket alarm queries the exact release, project, environment and span operation in [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-table-format/). The first check runs after two minutes, then every ten minutes for the first hour and hourly until a day after merge. A later deployment or a release named differently needs a separate check.
+3. Open the merged ticket on the board. Every new **fix** merge in the production fixture gets the same [pagination check](reference.ts), even if the ticket was about another bug. It answers whether this release still serves books correctly. Check the original issue separately. The Ticket alarm queries the exact release, project, environment and span operation in [Sentry Explore](https://docs.sentry.io/api/explore/query-explore-events-in-table-format/). The first check runs after two minutes, then every ten minutes for the first hour and hourly until a day after merge. A later deployment or a release named differently needs a separate check.
 
-The [fixture check](factory.config.ts) requires a correct first page and a correct oversized page with no observed failures. This is a smoke check for the fixture. It does not establish a production error rate or latency improvement. A crash or a wrong answer opens **Needs you**, even after an earlier success. No traffic stays pending and missing evidence after a day needs attention. An unavailable query keeps the last verified reading and its time if one exists. Otherwise the board shows that the query failed.
+The [fixture check](reference.ts) requires a correct first page and a correct oversized page with no observed failures. This is a smoke check for the fixture. It does not establish a production error rate or latency improvement. A crash or a wrong answer opens **Needs you**, even after an earlier success. No traffic stays pending and missing evidence after a day needs attention. An unavailable query keeps the last verified reading and its time if one exists. Otherwise the board shows that the query failed.
 
 After investigating a failed or inconclusive result, choose **Acknowledge and move to Finished**. The ticket keeps the original result and acknowledgment time. This action cannot deploy, roll back, resolve an issue or grant a budget.
 
@@ -263,12 +266,12 @@ The [operator guide](../../../.factory/README.md) shows how to inspect the full 
 
 ### Ask the Factory to investigate stopped work
 
-This deployment enables [Factory review](factory.config.ts) in production. Previews only watch the app and require access to the app repository. A review uses the same triager, fixer, reviewer, budget and draft PR flow as an application ticket. Its monitor watches only the production `apps` loop, so a stopped review cannot start another review.
+This deployment enables [Factory review](reference.ts) in production. Previews only watch the app and require access to the app repository. A review uses the same triager, fixer, reviewer, budget and draft PR flow as an application ticket. Its monitor watches only the production `apps` loop, so a stopped review cannot start another review.
 
-1. For a new deployment, install the GitHub App on both repositories or remove `factory: factoryReview,` from `loops` in [the configuration](factory.config.ts) before planning. Production setup stops if the App cannot read a configured repository. Keep credentials in deployment secrets.
+1. The starter omits this loop. To add it, adapt the [reference loop](reference.ts) and [monitor declaration](factory.config.ts) to your agent project, repository and allowed paths. Keep the application loop named `apps` and the review loop named `factory`. The evidence reader matches the [exact monitor query](src/core/stuck-monitor.ts), and the monitor declaration looks for that review loop by name. Production setup requires GitHub App access to both repositories.
 2. [Plan and deploy the production monitors](#manage-production-monitors) before deploying the Worker. To plan and deploy just the review monitor, append `--include StuckAppTickets` to each command. The hand-off alert needs the new monitor's ID. To turn the loop off, remove the entry, deploy the Worker, then update the monitor stack.
 3. Three distinct app tickets entering `stuck` within one hour trigger one monitor incident. The Worker looks at the 100 newest matching transitions in that hour and selects the most recent trace per ticket. If it cannot find three, it pauses for investigation. If Sentry reopens a previously reported monitor issue as a regression, the Factory waits for a newer reading before running the triager again. Operators can also assign a specific Factory error to the team.
-4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem. A [pre-push check](factory.config.ts) requires a test or replay change and limits edits to the cell’s TypeScript agent files, [scenario runner](scenarios/run.ts) and [scripted replies](emulate.yaml). A person reviews and merges any draft and checks the next week's results before resolving the monitor.
+4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem. A [pre-push check](reference.ts) requires a test or replay change and limits edits to the cell’s TypeScript agent files, [scenario runner](scenarios/run.ts) and [scripted replies](emulate.yaml). A person reviews and merges any draft and checks the next week's results before resolving the monitor.
 
 ## Last live run
 

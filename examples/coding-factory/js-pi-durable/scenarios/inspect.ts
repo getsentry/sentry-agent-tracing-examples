@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 
 import { z } from "zod";
 
-import factory from "../factory.config.ts";
+import factory, { hosting } from "../factory.config.ts";
 import { hasText } from "../src/core/text.ts";
 
 const [command, ticket] = process.argv.slice(2);
@@ -31,7 +31,7 @@ if (command === "conversation") {
   // Chat spans are the individual charges. Adding their parent agent spans would count twice.
   const params = new URLSearchParams({
     dataset: "spans",
-    project: "coding-factory-js-pi-durable",
+    project: hosting.telemetryProject,
     statsPeriod: "7d",
     query: `gen_ai.conversation.id:${ticket} span.op:gen_ai.chat`,
   });

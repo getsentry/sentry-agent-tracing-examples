@@ -418,6 +418,31 @@ export const projectDetectors = <T>(
     return items;
   });
 
+const findProject = (org: string, project: string) =>
+  call(
+    z.object({ id: z.string() }),
+    "GET",
+    `/projects/${org}/${project}/`
+  ).pipe(Effect.flatMap((found) => must(found, `project ${project}`)));
+
+// sentry-manual: operator-evidence
+export const checkTelemetryProject = (org: string, project: string) =>
+  Effect.gen(function* checkDestination() {
+    const dsn = Redacted.value(yield* Config.Redacted("SENTRY_DSN"));
+    const { id } = yield* findProject(org, project);
+    const url = URL.canParse(dsn) ? new URL(dsn) : undefined;
+    if (
+      url?.protocol !== "https:" ||
+      !url.username ||
+      url.pathname !== `/${id}`
+    ) {
+      throw new Error(
+        `Use the HTTPS SENTRY_DSN from ${org}/${project} (project ${id}).`
+      );
+    }
+  });
+// sentry-manual-end
+
 // Resolve during planning, including when the workflow was already provisioned.
 // Passing the resolved IDs to Alchemy also detects a monitor recreated under the same name.
 export const resolveMonitors = (
@@ -426,13 +451,12 @@ export const resolveMonitors = (
   names: readonly string[]
 ) =>
   Effect.gen(function* resolveDetectors() {
-    const { id: projectId } = yield* call(
-      z.object({ id: z.string() }),
-      "GET",
-      `/projects/${org}/${project}/`
-    ).pipe(Effect.flatMap((found) => must(found, `project ${project}`)));
-    const detectors = yield* projectDetectors(org, projectId, DetectorSchema);
+    const { id: projectId } = yield* findProject(org, project);
     const detectorIds: string[] = [];
+    if (!names.length) {
+      return { projectId, detectorIds };
+    }
+    const detectors = yield* projectDetectors(org, projectId, DetectorSchema);
     for (const name of names) {
       const matches = detectors.filter((detector) => detector.name === name);
       const [match] = matches;

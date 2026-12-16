@@ -8,8 +8,8 @@ import { State, StateStoreError } from "alchemy/State";
 //
 // R2's REST API ignores If-None-Match and If-Match, so the conditional writes the bucket
 // store uses for its deploy lock are a read followed by a write here: two deploys of one
-// stage that start in the same second can both take the lock. The deploy workflow's
-// per-stage GitHub Actions `concurrency` group is what keeps deploys of a stage apart.
+// stage that start in the same second can both take the lock. Serialize deployments per stage,
+// for example with a GitHub Actions concurrency group.
 import { makeBucketState } from "alchemy/State/BucketState";
 import type { BucketObjects, WriteCondition } from "alchemy/State/BucketState";
 import * as Config from "effect/Config";

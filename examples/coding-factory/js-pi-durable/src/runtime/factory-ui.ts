@@ -1,5 +1,6 @@
 import * as Option from "effect/Option";
 
+import { integrationCanAccess } from "../adapters/sentry-access.ts";
 import { readLimited } from "../adapters/webhook-request.ts";
 import {
   DEFAULT_GITHUB_API_BASE_URL,
@@ -224,51 +225,14 @@ const checkInstallation = async (env: FactoryWorkerEnv) => {
 const invalid = () => redirect("/?notice=token");
 
 const connectSentry = async (env: FactoryWorkerEnv, token: string) => {
-  if (!token || /\s/u.test(token)) {
-    return invalid();
-  }
-  const baseUrl =
-    nonEmpty(env.SENTRY_API_BASE_URL) ?? DEFAULT_SENTRY_API_BASE_URL;
-  const get = (path: string) =>
-    fetch(`${baseUrl}/${path}`, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10_000),
-      redirect: "manual",
-    });
-  const auth = await get("");
-  if (!auth.ok) {
-    return invalid();
-  }
-  // Legacy personal and integration tokens can have the same format and scopes.
-  // Only the integration's proxy user should ever post the factory's own notes.
-  const identity = await auth.json<{
-    user?: { email?: string };
-    auth?: { scopes?: string[] };
-  }>();
-  if (identity.user?.email?.endsWith("@proxy-user.sentry.io") !== true) {
-    return invalid();
-  }
-  const scopes = identity.auth?.scopes ?? [];
-  const needed = ["event:read", "org:read", "project:read"];
-  if (stageOf(env) === "prod") {
-    needed.push("event:write", "team:read");
-  }
-  if (!needed.every((scope) => scopes.includes(scope))) {
-    return invalid();
-  }
-  // Never retain a personal deployment token or a write token in a preview.
-  const allowed = new Set([...needed, "team:read", "member:read"]);
-  if (scopes.some((scope) => !allowed.has(scope))) {
-    return invalid();
-  }
-  const projects = await Promise.all(
-    [...watchedProjectsOf(env).slugs].map(async (slug) => {
-      const project = await get(`projects/${factoryConfig.sentryOrg}/${slug}/`);
-      await project.body?.cancel();
-      return project.ok;
-    })
+  const valid = await integrationCanAccess(
+    nonEmpty(env.SENTRY_API_BASE_URL) ?? DEFAULT_SENTRY_API_BASE_URL,
+    token,
+    stageOf(env),
+    factoryConfig.sentryOrg,
+    [...watchedProjectsOf(env).slugs]
   );
-  if (projects.includes(false)) {
+  if (!valid) {
     return invalid();
   }
   await env.SETUP.getByName("setup").connected(token);

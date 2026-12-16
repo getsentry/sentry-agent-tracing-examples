@@ -21,6 +21,8 @@
     "alchemy.run.ts",
     "sentry.run.ts",
     "factory.config.ts",
+    "factory.starter.ts",
+    "reference.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "oxfmt.config.ts",

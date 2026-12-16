@@ -1,11 +1,13 @@
 import { z } from "zod";
 
-import config, { factoryForStage } from "../../factory.config.ts";
+import config from "#factory";
+
 import { GitHubApi } from "../adapters/github-api.ts";
 import { SentryApi } from "../adapters/sentry-api.ts";
 import type { WatchedProjects } from "../adapters/sentry-webhooks.ts";
 import type { ExtensionContext } from "../core/extensions.ts";
 import {
+  factoryForStage,
   githubRepositories,
   parseUsdToMicros,
 } from "../core/factory-config.ts";
@@ -25,7 +27,7 @@ import type { SetupState } from "../machines/setup-machine.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 /** The factory's settings, bundled from factory.config.ts. */
-export { default as factoryConfig } from "../../factory.config.ts";
+export { default as factoryConfig } from "#factory";
 
 export const stageOf = (env: FactoryWorkerEnv): FactoryStage =>
   parseFactoryStage(env.FACTORY_STAGE);
@@ -82,7 +84,15 @@ export const watchedProjectsOf = (env: FactoryWorkerEnv): WatchedProjects => {
   const slugById = z
     .record(z.string(), z.string())
     .parse(JSON.parse(env.FACTORY_PROJECTS || "{}"));
-  return { slugById, slugs: new Set(Object.values(slugById)) };
+  const alerts = new Set(
+    Object.values(factoryForStage(config, stageOf(env)).loops).flatMap(
+      ({ source }) =>
+        source.kind === "sentry" && source.takeIssuesFrom.length
+          ? source.projects
+          : []
+    )
+  );
+  return { slugById, slugs: new Set(Object.values(slugById)), alerts };
 };
 
 export const extensionContext = (env: FactoryWorkerEnv): ExtensionContext => ({
@@ -127,7 +137,7 @@ export const gitHubApiOf = (env: FactoryWorkerEnv): GitHubApi =>
   });
 
 export const factoryReposOf = (env: FactoryWorkerEnv) =>
-  githubRepositories(factoryForStage(stageOf(env)));
+  githubRepositories(factoryForStage(config, stageOf(env)));
 
 /**
  * A preview stage rehearses: real reads, but no writes to a ticket's source (PRD 2,
