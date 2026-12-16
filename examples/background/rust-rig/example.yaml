@@ -1,0 +1,35 @@
+row: background
+column: rust
+framework: rig
+sdk: sentry
+sentry-project: background-rust-rig
+agents: [dispatch]
+transport: otlp
+entry: cli
+baseline: [src/main.rs]
+evidence: task
+tools: all
+scenarios:
+  run:
+    run: node scenario.mjs run
+    turns: 2
+  tool-failure:
+    run: node scenario.mjs tool-failure
+    turns: 1
+  scrub-probe:
+    run: node scenario.mjs scrub-probe
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: pii-redaction
+    on: scrub-probe
+    seeded: ["jane.doe@example.com", "415-555-0132", "4242 4242 4242 4242"]
+expected-failures:
+  - check: agent-name-on-children
+    hosted: required
+    ledger: tool-name

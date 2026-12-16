@@ -45,7 +45,7 @@ for (const scenario of ["call-tools", "tool-failure"]) {
           match: { model: "*" },
           reply: [{ type: "tool_call", ...call }],
         })),
-        { id: "answer", times: 1, match: { hasToolResult: true }, reply: [{ type: "text", text: "Done" }] },
+        { id: "answer", times: 1, match: { hasToolResult: true }, reply: [{ type: "text", text: failure ? "Order not found" : "Reached Toronto" }] },
       ],
     });
 

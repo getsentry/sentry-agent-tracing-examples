@@ -1,0 +1,30 @@
+row: mcp
+column: go
+framework: mcp-sdk
+sdk: github.com/getsentry/sentry-go
+sentry-project: mcp-go-mcp-sdk
+agents: [order-tracker]
+mcp-client: shared
+entry: cli
+baseline: [main.go]
+evidence: turn
+tools: all
+scenarios:
+  call-tools:
+    run: node ../../../tools/checker/mcp-client/scenario.ts call-tools ./go-mcp-sdk
+    turns: 1
+  tool-failure:
+    run: node ../../../tools/checker/mcp-client/scenario.ts tool-failure ./go-mcp-sdk
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name

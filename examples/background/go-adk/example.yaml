@@ -1,0 +1,36 @@
+row: background
+column: go
+framework: adk
+sdk: github.com/getsentry/sentry-go
+sentry-project: background-go-adk
+agents: [stock-auditor]
+transport: otlp
+entry: cli
+baseline: [main.go]
+evidence: task
+tools: all
+scenarios:
+  run:
+    run: SENTRY_ENVIRONMENT=development ./go-adk A12 B14
+    turns: 2
+  tool-failure:
+    run: SENTRY_ENVIRONMENT=development ./go-adk X99
+    turns: 1
+  production:
+    run: SENTRY_ENVIRONMENT=production ./go-adk A12
+    turns: 1
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api/v1
+privacy:
+  - pattern: content-only-outside-production
+    off: production
+    on: run
+    seeded: ["night-shift@example.com"]
+expected-failures:
+  - check: agent-name-on-children
+    hosted: required
+    ledger: child-context

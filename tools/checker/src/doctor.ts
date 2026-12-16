@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { checkerRootDir } from "./conventions/sync.ts";
 import { loadContracts } from "./contracts/schema.ts";
 import {
   loadEmulateYaml,
@@ -285,6 +286,24 @@ export function doctorInstall(
     envVarsRead.has("SENTRY_DSN") ||
     envVarsRead.has("NEXT_PUBLIC_SENTRY_DSN") ||
     envVarsRead.has("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+  if (manifest.mcpClient === "shared") {
+    const client = path.join(checkerRootDir(), "mcp-client");
+    const installed = fs.existsSync(path.join(client, "node_modules", "@ai-sdk", "mcp"));
+    checks.push({
+      name: "mcp-client-installed",
+      ok: installed,
+      detail: installed ? "Shared agent installed" : "Run pnpm --dir tools/checker/mcp-client install --frozen-lockfile",
+    });
+    for (const key of scanEnvVarsRead(client)) envVarsRead.add(key);
+  }
+  if (fs.existsSync(path.join(cellDir, "collector.yaml"))) {
+    const version = spawnSync("otelcol-contrib", ["--version"], { encoding: "utf8", timeout: 10000 });
+    checks.push({
+      name: "otel-collector",
+      ok: version.status === 0,
+      detail: version.status === 0 ? version.stdout.trim() : "Install otelcol-contrib and add it to PATH (see the example README)",
+    });
+  }
   const requiredModelEnvs =
     Object.values(manifest.upstreams).length > 0
       ? Object.values(manifest.upstreams).map((u) => u.env)
