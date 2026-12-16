@@ -308,50 +308,15 @@ export function loadEmulateYaml(cellDir: string): Record<string, EmulateRulesPay
 }
 
 export function discoverCells(repoRoot = repoRootDir()): DiscoveredCell[] {
-  const cells: DiscoveredCell[] = [];
-  const examplesDir = path.join(repoRoot, "examples");
-  if (fs.existsSync(examplesDir)) {
-    const rowDirs = fs
-      .readdirSync(examplesDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .sort((a, b) => a.name.localeCompare(b.name));
-    for (const rowDir of rowDirs) {
-      const rowPath = path.join(examplesDir, rowDir.name);
-      const cellDirs = fs
-        .readdirSync(rowPath, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .sort((a, b) => a.name.localeCompare(b.name));
-      for (const cellDir of cellDirs) {
-        const absPath = path.join(rowPath, cellDir.name);
-        if (!fs.existsSync(path.join(absPath, "example.yaml"))) continue;
-        const manifest = loadExampleManifest(absPath);
-        cells.push({
-          id: `${rowDir.name}/${cellDir.name}`,
-          relPath: path.posix.join("examples", rowDir.name, cellDir.name),
-          absPath,
-          manifest,
-        });
-      }
-    }
-  }
-
-  // Also check top-level directories with example.yaml (e.g., mistral-support if enrolled).
-  for (const entry of fs.readdirSync(repoRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === "examples" || entry.name === "tools" || entry.name.startsWith(".")) {
-      continue;
-    }
-    const absPath = path.join(repoRoot, entry.name);
-    if (!fs.existsSync(path.join(absPath, "example.yaml"))) continue;
-    const manifest = loadExampleManifest(absPath);
-    cells.push({
-      id: entry.name,
-      relPath: entry.name,
-      absPath,
-      manifest,
+  const manifests = fs.globSync(["examples/*/*/example.yaml", "*/example.yaml"], { cwd: repoRoot });
+  return manifests
+    .map(file => path.dirname(file).replaceAll(path.sep, "/"))
+    .filter(dir => dir !== "examples" && dir !== "tools")
+    .sort((a, b) => a.localeCompare(b))
+    .map(relPath => {
+      const absPath = path.join(repoRoot, relPath);
+      return { id: relPath.replace(/^examples\//, ""), relPath, absPath, manifest: loadExampleManifest(absPath) };
     });
-  }
-
-  return cells;
 }
 
 function normalizePythonPkg(name: string): string {
