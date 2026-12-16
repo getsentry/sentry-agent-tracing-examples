@@ -19,7 +19,7 @@ import { LivePassThrough, SpendBudget } from "../src/proxy/live-passthrough.ts";
 import { LocalReceiver } from "../src/receiver/server.ts";
 import type { RecordedHttpCall } from "../src/receiver/types.ts";
 import { checkCell, isModelInferenceCall, readExtraRecordedCalls, verifyServerScrubbingReadback } from "../src/runner.ts";
-import { checkerFixturesDir, loadCaptureFile, loadJsSpanV2Fixture } from "./fixture-loader.ts";
+import { loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
 test("end-to-end checkCell runs examples/chat/js-ai-sdk in isolated runsDir and writes results.json", async (t) => {
   const root = repoRootDir();
@@ -385,19 +385,19 @@ test("LocalReceiver awaits forwarding and evaluateScenario fails on Sentry forwa
   });
 
   const fx = loadJsSpanV2Fixture("two-turns");
-  const { lines } = loadCaptureFile(path.join(checkerFixturesDir(), "js-span-v2", "two-turns", "capture.ndjson"));
+  const [envelope] = fx.capture.rawTexts;
   const { projectId, finish } = receiver.registerRun("fwd-fail");
 
   const postRes = await fetch(`${receiver.baseUrl}/api/${projectId}/envelope/`, {
     method: "POST",
     headers: { "content-type": "application/x-sentry-envelope", "content-encoding": "gzip" },
-    body: new Uint8Array(gzipSync(lines[0].rawUtf8)),
+    body: new Uint8Array(gzipSync(envelope)),
   });
   assert.equal(postRes.status, 200);
   const capture = await finish();
-  assert.deepEqual(capture.rawTexts, [lines[0].rawUtf8]);
+  assert.deepEqual(capture.rawTexts, [envelope]);
   // Forwarding rewrites the envelope header for the destination project.
-  assert.deepEqual(forwarded.split("\n").slice(1), lines[0].rawUtf8.split("\n").slice(1));
+  assert.deepEqual(forwarded.split("\n").slice(1), envelope.split("\n").slice(1));
   assert.equal(capture.forwardingErrors.length, 1);
 
   const evalRes = evaluateScenario(
@@ -473,7 +473,7 @@ test("LocalReceiver awaits forwarding and evaluateScenario fails on Sentry forwa
   const hangRes = await fetch(`${hangReceiver.baseUrl}/api/${hangProj}/envelope/`, {
     method: "POST",
     headers: { "content-type": "application/x-sentry-envelope" },
-    body: lines[0].rawUtf8,
+    body: envelope,
   });
   assert.equal(hangRes.status, 200);
   await hangReceiver.waitForIdle(10, 20);
