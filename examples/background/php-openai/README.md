@@ -4,6 +4,12 @@
 
 A background CLI job uses [openai-php/client](https://github.com/openai-php/client) to check one parcel against a small carrier manifest and recommend a next step. The job runs twice in separate processes to check that the traces survive PHP exiting.
 
+### How tracing works
+
+- **Automatic** — The OpenAI PHP client makes the model requests. This example uses no automatic AI span instrumentation.
+- **App code** — The [parcel job](parcel.php) wraps both model calls and the lookup in [PHP tracing helpers](instrument.php). They start a transaction per parcel, create the agent span and record messages, token counts and failures.
+- **Delivery** — The Sentry PHP SDK sends the transaction with its child spans when the job finishes.
+
 ## Scenarios
 
 Run these commands from the repository root after the install below.

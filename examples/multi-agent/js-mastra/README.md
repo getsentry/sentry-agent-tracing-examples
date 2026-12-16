@@ -2,7 +2,13 @@
 
 ## What it is
 
-A Fastify app with three Mastra agents (`multi-agent` row, `js` column). A planner asks a venue agent and a catering agent, which run as its tools, and then answers the customer. The only Sentry code is `instrument.mjs`, one line that names the conversation, and a few that send the last spans when the app stops.
+A Fastify app with three Mastra agents (`multi-agent` row, `js` column). A planner asks a venue agent and a catering agent, which run as its tools, and then answers the customer.
+
+### How tracing works
+
+- **Automatic** — Sentry’s [Node SDK](instrument.mjs) traces the Fastify request and Mastra’s planner, delegates and tools. The pinned integration groups each agent’s model calls into one chat span.
+- **App code** — The [request handler](app.ts) sets the event ID as the conversation ID so the planner and both delegates share it.
+- **Delivery** — The Node SDK sends the spans. On shutdown the app closes Fastify and waits for Sentry to finish sending.
 
 ## Scenarios
 

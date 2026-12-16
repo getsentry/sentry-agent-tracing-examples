@@ -2,7 +2,13 @@
 
 ## What it is
 
-A dispatch worker asks a local tool which warehouse bay holds each item. The app exports spans through an OpenTelemetry Collector on loopback. The Collector masks synthetic contact and payment details before forwarding spans.
+A dispatch worker asks a local tool which warehouse bay holds each item. The scenarios check that masking removes contact and payment details and that failed lookups appear in the trace.
+
+### How tracing works
+
+- **Automatic** — Rig emits model and tool spans through Rust’s `tracing` library. It calls OpenRouter through an OpenAI-compatible client.
+- **App code** — The [worker](src/main.rs) creates the job and agent spans and filters out debug events. Its [HTTP wrapper](src/transport.rs) marks failed model calls. The [Collector](collector.yaml) converts token counts to numbers and marks failed tools.
+- **Delivery** — The local OpenTelemetry Collector masks sensitive values and forwards spans over OTLP. Only the [scrub probe](scenario.mjs) bypasses local masking to check Sentry’s rules with synthetic data.
 
 ## Scenarios
 

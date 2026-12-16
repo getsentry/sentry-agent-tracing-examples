@@ -1,11 +1,12 @@
 # Mistral Support Agent
 
-A terminal support assistant that looks up two fictional orders. Sentry's native
-Mistral integration traces the model calls; the baseline app has no manual
-application spans.
+A terminal assistant looks up two fictional orders. See [Versions](#versions) for supported SDK versions.
 
-The integration is enabled by default when tracing is enabled. See
-[Versions](#versions) for the supported SDK versions.
+## How tracing works
+
+- **Automatic** — The [Node SDK](instrument.ts) traces the two Mistral model calls in a successful turn. The local order lookup has no span by default.
+- **App code** — The [terminal app](app.ts) groups turns with a conversation ID. The [optional helpers](tracing.ts) add an agent span around the turn and a tool span around the lookup.
+- **Delivery** — The Node SDK sends telemetry to the project selected by `SENTRY_DSN`. The app flushes after each turn and again on exit.
 
 ## Before You Start
 

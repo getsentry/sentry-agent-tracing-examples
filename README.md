@@ -1,6 +1,6 @@
 # Sentry Agent Tracing Examples
 
-Run an AI agent, inspect what its Sentry SDK captured and check the trace against the work the agent actually did. Each example is a standalone app with its own dependencies, scenarios and links to real traces. Start with a familiar stack or compare the same task across languages.
+Run an AI agent, inspect what the app sent to Sentry and check the trace against the work the agent actually did. Each example is a standalone app with its own dependencies, scenarios and links to real traces. Start with a familiar stack or compare the same task across languages.
 
 ## Choose an example
 
@@ -15,6 +15,12 @@ Run an AI agent, inspect what its Sentry SDK captured and check the trace agains
 | Plan a meal in a Slack thread | [Eve](examples/channel-bot/js-eve/) | | |  |  |
 
 The [software factory](examples/coding-factory/js-pi-durable/) is a separate work in progress. It uses Sentry issues to start coding tasks. The [Mistral support agent](mistral-support/) accompanies the Mistral cookbook.
+
+## How tracing works
+
+Each example separates **automatic spans**, **app code** and **delivery**. For instance, [Anthropic’s Go tool runner](examples/chat/go-anthropic/README.md#how-tracing-works) creates its own agent, model and tool spans. The [plain PHP worker](examples/background/php-openai/README.md#how-tracing-works) creates all three in application code.
+
+The [checker](tools/checker/README.md#where-the-traces-go) captures Sentry SDK envelopes with Sentry Local and OpenTelemetry spans with a local OTLP receiver during offline checks. Live checks forward the data to hosted Sentry and query what it stored.
 
 ## Run a check without credentials
 

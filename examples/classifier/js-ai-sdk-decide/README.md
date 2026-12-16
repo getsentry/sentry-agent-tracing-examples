@@ -4,6 +4,12 @@
 
 A Fastify app sorts customer emails with the AI SDK. `experimental_decide` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. The decision API produces a `gen_ai.decide` span. A classifier built on structured output such as `Output.choice` shows up as an ordinary chat span.
 
+### How tracing works
+
+- **Automatic** — Sentry’s [Node SDK](instrument.mjs) traces Fastify requests and Vercel AI SDK calls. The routing and scoring calls produce decision spans. An out-of-scope email stops after routing.
+- **App code** — The [handler](app.ts) sets the ticket ID as the conversation ID. Each [team agent](team.ts) supplies its own function ID.
+- **Delivery** — The Node SDK sends the trace. On shutdown the handler closes Fastify and waits for Sentry to send any remaining spans.
+
 ## Scenarios
 
 `scenario.ts` starts the app, sends one email, and stops the app.

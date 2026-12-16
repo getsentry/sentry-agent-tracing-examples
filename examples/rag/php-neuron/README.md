@@ -4,6 +4,12 @@
 
 A rider asks how long the shop will keep a repaired bike. This Neuron AI agent uses a tool to find the nearest note in PostgreSQL with pgvector, then answers from the note.
 
+### How tracing works
+
+- **Automatic** — Neuron AI emits events when inference and tool calls start and stop. The app creates the Sentry spans from those events.
+- **App code** — The [ShopTrace helper](instrument.php) traces the command, agent, model calls, tools, embeddings and PostgreSQL lookup. It uses the Neuron thread ID as the conversation ID and hashes the rider ID.
+- **Delivery** — The PHP SDK sends the trace for opted-in riders. For opted-out riders, the app disables both trace sampling and SDK delivery.
+
 ## Scenarios
 
 | Command | What to expect |

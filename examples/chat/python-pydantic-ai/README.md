@@ -4,6 +4,12 @@
 
 A FastAPI app with one pydantic-ai agent (`chat` row, `python` column). A customer asks about products and orders, and the agent looks them up in a SQLite database or refunds an order. Sentry needs one `init` call and one line that names the conversation.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Python integrations trace the FastAPI request, Pydantic AI agent, model calls and tools. [Initialize Sentry](instrument.py) before constructing the agent.
+- **App code** — The [chat handler](app.py) passes the same chat ID to Pydantic AI and to Sentry. This keeps follow-up requests together in one conversation.
+- **Delivery** — The Python SDK sends the spans and reports an unhandled provider error on the request’s trace.
+
 ## Scenarios
 
 `scenario.py` starts the app, sends the messages, and stops the app.

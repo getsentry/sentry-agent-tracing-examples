@@ -4,6 +4,12 @@
 
 A warehouse queues a stock report for each item. A Laravel database worker runs the agent, checks a small stock list and saves the recommendation in SQLite. The example checks that two jobs handled by the same process have separate conversations and that production sends no prompts or replies.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Laravel integration starts a transaction for each queued job and traces the agent, model calls and tools.
+- **App code** — The [queue listeners](bootstrap/app.php) set the conversation ID from the job UUID, finish failed tool spans and restore the agent as the parent of the next call.
+- **Delivery** — The PHP SDK sends each job’s trace separately. The [environment settings](config/sentry.php) enable AI content only when `APP_ENV` is `local` or `staging`.
+
 ## Scenarios
 
 Run these commands from the repository root after installing the dependencies below.

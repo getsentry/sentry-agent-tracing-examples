@@ -4,6 +4,12 @@
 
 Ask “Where is my package?” in a command-line app. A JavaScript AI SDK agent calls a local order service over Streamable HTTP. This example shows both ends of each MCP call in one Sentry trace while keeping the customer's lookup key out of the model and Sentry.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Node SDK traces the Vercel AI agent, model calls and client tools. Its MCP integration traces [server calls](scenario.ts) and recognizes failed tool results.
+- **App code** — The [client](client.ts) starts the command trace and sets the conversation ID. The [SDK configuration](instrument.mjs) limits trace headers to the MCP server, hides tool inputs and marks returned errors on client tool spans.
+- **Delivery** — Both processes send spans through the Node SDK. The trace headers connect each server call to the client tool that made it.
+
 ## Scenarios
 
 Run these commands at the repository root after the install below. Each plays one turn with a scripted model, a real client and server, and Sentry Local.

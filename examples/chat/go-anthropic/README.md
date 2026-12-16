@@ -2,7 +2,13 @@
 
 ## What it is
 
-An HTTP chat assistant checks a customer’s order in SQLite. The Anthropic tool runner emits OpenTelemetry spans for the agent, model calls and tool. The Go Sentry exporter sends them via OTLP.
+An HTTP chat assistant checks a customer’s order in SQLite. Follow a question from the chat request through a tool call to the database and back.
+
+### How tracing works
+
+- **Automatic** — The [Anthropic Go SDK](go.mod) creates the agent, model and tool spans when the [chat handler](main.go) runs Anthropic’s tool runner. Live requests go through OpenRouter.
+- **App code** — The handler passes the chat ID, traces the HTTP request and SQLite lookup, and reports provider failures without the response body. Only scripted scenarios enable message capture.
+- **Delivery** — Sentry’s Go exporter sends the OpenTelemetry spans over OTLP. The Go SDK also sends the error and log from a failed request.
 
 ## Scenarios
 

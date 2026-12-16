@@ -6,6 +6,12 @@ A FastAPI app that sorts customer emails (`classifier` row, `python` column). A 
 
 Only a decision API produces Sentry's `gen_ai.decide` span. A classifier built on structured output, such as instructor or pydantic-ai's `output_type`, shows up as an ordinary chat span.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Python SDK traces FastAPI and Pydantic AI. Once enabled, its TypeSafe integration creates the routing and scoring spans.
+- **App code** — The [setup](instrument.py) adds `TypeSafeIntegration()` to `sentry_sdk.init`. The [handler](app.py) sets the ticket ID, and [redaction hooks](redact.py) mask personal data in spans, errors and logs.
+- **Delivery** — The Python SDK sends the filtered data. The FastAPI shutdown hook flushes the final batch before the server exits.
+
 ## Scenarios
 
 `scenario.py` starts the app, sends one email, and stops the app.

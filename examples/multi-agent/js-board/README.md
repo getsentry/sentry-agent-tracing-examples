@@ -4,6 +4,12 @@
 
 An event planner asks a venue desk and a catering desk whether they can host 40 guests. These are three AI SDK agents in separate Node processes. The two desks claim tasks on the same temporary [Vercel Board](https://www.npmjs.com/package/@vercel/board) and return their answers to the planner.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Vercel AI integration traces the planner, venue desk and catering desk inside their respective Node processes.
+- **App code** — The [planner](planner.ts) passes the conversation ID and [trace headers in Board labels](trace-labels.ts). Each [worker](worker.ts) continues the trace. [Span hooks](instrument.mjs) add the agent’s role and the exception type for failed lookups.
+- **Delivery** — Each process flushes its own Node SDK before exit. This live-only example uses a local board and forwards the trace to hosted Sentry.
+
 ## Scenarios
 
 | Scenario | Command from this folder | What to expect |

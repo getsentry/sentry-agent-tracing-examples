@@ -2,7 +2,13 @@
 
 ## What it is
 
-A Laravel app that sorts customer emails (`classifier` row, `laravel` column), with `laravel/ai`. `Classification` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's agent writes the reply, and a second classification scores it. A decision API is used because it is what gives a decision span; a classifier built on structured output shows up as an ordinary chat span. The only Sentry code beyond the install is the setting that records prompts and replies, and one line that names the conversation.
+A Laravel app that sorts customer emails (`classifier` row, `laravel` column), with `laravel/ai`. `Classification` asks a decision model (TypeSafe's Jev, through OpenRouter) if an email is for the store and which team answers it. That team's agent writes the reply, and a second classification scores it. A decision API is used because it is what gives a decision span; a classifier built on structured output shows up as an ordinary chat span.
+
+### How tracing works
+
+- **Automatic** — Sentry’s Laravel integration traces routing, the selected agent’s model call and scoring. This SDK version labels classifications `gen_ai.evaluate`.
+- **App code** — The [route](routes/api.php) uses the ticket ID as the conversation ID. The [configuration](config/sentry.php) enables AI inputs and outputs while excluding raw HTTP bodies.
+- **Delivery** — The PHP SDK sends the spans with the request transaction. Laravel’s exception handler reports a failed request to Sentry.
 
 ## Scenarios
 

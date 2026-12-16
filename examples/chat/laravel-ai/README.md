@@ -6,6 +6,12 @@ A Laravel app with one `laravel/ai` agent (`chat` row, `laravel` column). A cust
 
 It also shows the [privacy pattern](../../../docs/system/privacy.md) `per-customer-opt-out`: one customer, Acme Health, has a zero-retention contract. Their prompts, replies and tool data never reach Sentry, and OpenRouter is asked not to keep them either.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Laravel integration traces the request, agent, model calls and tools. It reads the conversation ID from Laravel AI’s stored chat.
+- **App code** — The [configuration](config/sentry.php) enables AI content and disables request bodies. [ZeroRetention](app/ZeroRetention.php) strips message and tool content, error text and log bodies for customers who opted out.
+- **Delivery** — The PHP SDK sends the filtered transaction, errors and logs to the configured Sentry project.
+
 ## Scenarios
 
 `scenario.php` starts the app, sends the messages, and stops the app. Each run gets a new database.
