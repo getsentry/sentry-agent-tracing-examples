@@ -114,7 +114,7 @@ The spend cap is $1. The last full run cost $0.72.
 
 On 2026-12-15 we installed [the manifest](slack-app-manifest.yaml) as a separate app in Sentry Sandbox with the two request URLs set to a temporary HTTPS endpoint. Slack verified the URL. Eve 1.10.0 accepted the signed mention and posted a card with three choices and a reply in the same private thread. DoorDash used fixture data. The model and Sentry were real.
 
-The [hosted trace](https://sentry-developer-experience.sentry.io/explore/traces/trace/04e3097b77db4b509e8def7c4a6cf2eb/) had eight AI spans on one conversation, including `find_restaurants` and `present_restaurant_options`. All three model spans retained model and token information. No AI span had input or output messages. There were three logs and zero error events. This checks real delivery and replies. It does not exercise button clicks, DMs or checkout.
+The [hosted trace](https://sentry-developer-experience.sentry.io/explore/traces/trace/04e3097b77db4b509e8def7c4a6cf2eb/) had eight AI spans on one conversation, including `find_restaurants` and `present_restaurant_options`. All three model spans retained model and token information. As expected for a private channel under [privacy pattern 3](../../../docs/system/privacy.md), no AI span had input or output messages. There were three logs and zero error events. This checks real delivery and replies. It does not exercise button clicks, DMs or checkout.
 
 Repeat monthly and after changing the manifest or Eve. Automated live checks always simulate Slack.
 

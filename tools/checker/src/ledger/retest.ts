@@ -39,6 +39,11 @@ export function retestRelease(repo: string, version: string, columns: string[], 
     if (manifest.ci !== "emulated" || !columns.includes(manifest.column)) {
       return { detail: "Manual check needed. No matching emulated SDK setup." };
     }
+    // A home-dependent shim such as Volta can resolve back to itself in the empty home.
+    const bin = process.env.npm_execpath ? path.dirname(process.env.npm_execpath) : "";
+    if (manifest.column === "js" && (!bin || !process.env.npm_config_user_agent?.startsWith("pnpm/"))) {
+      return { failed: true, detail: "Run pnpm --dir tools/checker ledger watch --retest to supply the pnpm executable." };
+    }
     const dir = path.join(tmp, rel);
     const remove = use.kind === "ledger" && use.status === "worked-around" ? use.entryId : undefined;
     copyExample(source, dir);
@@ -61,11 +66,10 @@ export function retestRelease(repo: string, version: string, columns: string[], 
       }
     }
     const candidate: Candidate = { cell, version, checks, probe };
-    const bin = process.env.npm_execpath ? path.dirname(process.env.npm_execpath) : "";
     const child = spawnSync(process.execPath, [import.meta.filename, JSON.stringify(candidate)], {
       cwd: tmp,
       env: {
-        PATH: [path.dirname(process.execPath), bin, process.env.PATH].filter(Boolean).join(path.delimiter),
+        PATH: [bin, path.dirname(process.execPath), process.env.PATH].filter(Boolean).join(path.delimiter),
         HOME: tmp,
         CI: "true",
       },
