@@ -7,7 +7,7 @@ A dispatch worker asks a local tool which warehouse bay holds each item. The sce
 ### How tracing works
 
 - **Automatic** — Rig emits model and tool spans through Rust’s `tracing` library. It calls OpenRouter through an OpenAI-compatible client.
-- **App code** — The [worker](src/main.rs) creates the job and agent spans and filters out debug events. Its [HTTP wrapper](src/transport.rs) marks failed model calls. The [Collector](collector.yaml) converts token counts to numbers and marks failed tools.
+- **App code** — The [worker](src/main.rs) creates the job and agent spans and drops all `tracing` events because they can repeat the raw request. Its [HTTP wrapper](src/transport.rs) marks failed model calls. The [Collector](collector.yaml) uses the job’s trace ID as the conversation ID on AI spans, converts token counts to numbers and marks failed tools.
 - **Delivery** — The local OpenTelemetry Collector masks sensitive values and forwards spans over OTLP. Only the [scrub probe](scenario.mjs) bypasses local masking to check Sentry’s rules with synthetic data.
 
 ## Scenarios

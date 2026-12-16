@@ -4,8 +4,8 @@ A terminal assistant looks up two fictional orders. See [Versions](#versions) fo
 
 ## How tracing works
 
-- **Automatic** — The [Node SDK](instrument.ts) traces the two Mistral model calls in a successful turn. The local order lookup has no span by default.
-- **App code** — The [terminal app](app.ts) groups turns with a conversation ID. The [optional helpers](tracing.ts) add an agent span around the turn and a tool span around the lookup.
+- **Automatic** — Sentry’s Node SDK enables its Mistral integration by default when tracing is on. It traces both model calls in a successful turn. The local order lookup has no span by default.
+- **App code** — The [SDK setup](instrument.ts) explicitly enables prompt and reply capture with `dataCollection.genAI`. The [terminal app](app.ts) groups turns with a conversation ID. The [optional helpers](tracing.ts) add an agent span around the turn and a tool span around the lookup.
 - **Delivery** — The Node SDK sends telemetry to the project selected by `SENTRY_DSN`. The app flushes after each turn and again on exit.
 
 ## Before You Start

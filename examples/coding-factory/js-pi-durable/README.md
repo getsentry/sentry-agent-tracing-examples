@@ -8,7 +8,7 @@ A `coding-factory` cell built with TypeScript and `@sentry/cloudflare` for the `
 
 - **Automatic** — Sentry’s Cloudflare SDK traces Worker requests and Durable Object calls. Its pi-durable integration traces agent runs, model calls and tools.
 - **App code** — The [Worker setup](src/sentry/worker.ts) connects calls across objects and names each role. A [conversation hook](src/sentry/conversation-id.ts) uses the ticket key to group retries and restarts. The factory [records ticket transitions](src/sentry/telemetry.ts) as logs and metrics.
-- **Delivery** — The issue webhook starts work. The Cloudflare SDK sends the factory’s own traces to the project selected by [`SENTRY_DSN`](src/sentry/baseline.ts).
+- **Delivery** — The factory’s `tracesSampler` keeps traces for `/api/webhooks/sentry` even when the incoming webhook’s trace header says to skip sampling. The Cloudflare SDK sends the factory’s traces to the project selected by [`SENTRY_DSN`](src/sentry/baseline.ts).
 
 ## Scenarios
 
