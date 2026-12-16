@@ -6,6 +6,12 @@ Migrated from [`slack-agent-eve/`](../../../slack-agent-eve/).
 
 A Slack bot built with [eve](https://eve.dev) 1.10.0 (`channel-bot` row, `js` column, `@sentry/node` 11.24.0, `ai` 7.1.4, `@openrouter/ai-sdk-provider` 3.1.0). A person mentions `@mealbot` in a channel or DMs it ("find me ramen for dinner"); it searches DoorDash through `dd-cli`, shows menus, adds a pick to a personal or group cart inside a budget, and ends at a checkout link. It never submits an order. eve keeps one durable session per Slack thread, and that session id is the Sentry conversation id. The cell also shows [privacy pattern 3](../../../docs/system/privacy.md), per-channel audience: prompts and replies are recorded in public channels, not in DMs.
 
+### How tracing works
+
+- **Automatic** — Sentry’s [Eve integration](agent/instrumentation/sentry.ts) uses the Eve session ID for the conversation. Sentry traces workflow steps, model calls and tools.
+- **App code** — A [step hook](agent/hooks/sentry.ts) adds the Slack user and tags errors with the conversation ID. The app disables HTTP body capture and [allows AI content](agent/lib/audience.ts) only for public audiences.
+- **Delivery** — The Node SDK sends spans for private turns too. They retain timing and token counts while omitting prompts and replies.
+
 ## Scenarios
 
 Each scenario starts the built app (what `eve start` runs, from a temporary working directory so it gets its own durable store), posts as a person through the Slack Web API, and waits for Mealbot's reply in the thread: its first message after the person's that is not a card with Pick buttons. Slack delivers its signed event to the app, as it would in production. `dd-cli` answers from fixtures (`DD_CLI_FIXTURES=1`), so no DoorDash account is needed.

@@ -6,7 +6,11 @@ Migrated from [`github-harness-flue/`](../../../github-harness-flue/).
 
 A headless PR reviewer built with [Flue](https://flueframework.com) 2.3.1 (`background` row, `js` column, `@sentry/node` 11.24.0). A GitHub Actions job runs it once per pull request event with `flue run`; nobody waits on it. The run reviews only the pull request in `PR_NUMBER`, which the workflow sets from the event; its tools take no pull request number from the model. The `review-lead` agent (`x-ai/grok-4.5`) reads the pull request from the GitHub API, delegates a correctness pass and a style pass to two subagents (`openai/gpt-5.6-luna`) in parallel with one-line task instructions, and posts the combined review as a comment on the pull request. Each run is one Flue conversation with a fresh id. Application code, not the model, hands each subagent the diff: `read_pull_request` saves it with `usePersistentState`, and each subagent's agent function, which Flue renders at delegation time, adds it to the subagent's instructions with `useInstruction`.
 
-Sentry is the documented Flue setup: `Sentry.init` plus `instrument(Sentry.createFlueInstrumentation())` in [`src/instrument.ts`](src/instrument.ts), with the run started under Sentry's loader (`NODE_OPTIONS='--import=@sentry/node/import'`, the `review` script in [`package.json`](package.json)). The only Sentry code beyond that is a flush before the CLI exits (see [Gaps](#gaps)).
+### How tracing works
+
+- **Automatic** — After registration, Sentry’s Flue integration traces the lead reviewer, its delegates, model calls and tools.
+- **App code** — The [review command](package.json) loads Sentry before Flue. The [setup](src/instrument.ts) registers `createFlueInstrumentation()` and a shutdown hook that runs after Flue finishes its spans.
+- **Delivery** — The hook waits up to five seconds for the Node SDK to send buffered spans before the command exits.
 
 ## Scenarios
 

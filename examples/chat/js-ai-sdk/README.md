@@ -4,7 +4,13 @@ Migrated from [`storefront-commerce/`](../../../storefront-commerce/).
 
 ## What it is
 
-A Next.js 16 storefront with an embedded AI shopping assistant (`chat` row, `js` column, Vercel AI SDK `ai@7.1.1`, `@openrouter/ai-sdk-provider@3.1.0`, `@sentry/nextjs@11.23.0`). A customer chats with the assistant to search products, inspect orders, and request refunds while real SQLite queries via `knex` (`node:sqlite`) run inside tools and emit automatic `db` spans alongside `gen_ai.*` spans. The cell also demonstrates privacy pattern 2 (`per-customer-opt-out`), toggling Sentry span content recording and OpenRouter `provider.zdr` per request tenant.
+A Next.js 16 storefront with an embedded AI shopping assistant (`chat` row, `js` column, Vercel AI SDK `ai@7.1.3`, `@openrouter/ai-sdk-provider@3.1.0`, `@sentry/nextjs@11.24.0`). A customer chats with the assistant to search products, inspect orders, and request refunds through tools that query SQLite via `knex` (`node:sqlite`). The cell also demonstrates privacy pattern 2 (`per-customer-opt-out`), toggling Sentry span content recording and OpenRouter `provider.zdr` per request tenant.
+
+### How tracing works
+
+- **Automatic** — Sentry’s Next.js SDK traces HTTP requests and SQLite queries. Its [Vercel AI integration](sentry.server.config.ts) traces the shopping agent, model calls and tools.
+- **App code** — The [chat route](app/api/chat/route.ts) supplies the chat and function IDs and reports stream failures. The app traces the [simulated payment](lib/payments.ts) and suppresses AI content for zero-retention customers.
+- **Delivery** — The server SDK filters spans and errors before sending them. The [browser setup](instrumentation-client.ts) sends browser events through the [Next.js tunnel](next.config.ts).
 
 ## Scenarios
 

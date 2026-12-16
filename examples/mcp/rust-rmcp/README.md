@@ -1,8 +1,14 @@
-# Trace a shipment with the Rust rmcp
+# Trace a shipment with rmcp in Rust
 
 ## What it is
 
 A [JavaScript agent](../../../tools/checker/mcp-client/) calls a Rust rmcp 3.15.0 server over Streamable HTTP. A single trace follows the request from the agent through each tool to the server and back.
+
+### How tracing works
+
+- **Automatic** — Sentry’s Vercel AI integration traces the [shared JavaScript agent](../../../tools/checker/mcp-client/client.ts), its model calls and its client tools.
+- **App code** — The [Rust handler](src/main.rs) reads the incoming trace headers and starts an `mcp.server` transaction for each tool call. Both the handler and the [client hook](../../../tools/checker/mcp-client/instrument.mjs) mark returned tool errors even when HTTP succeeds.
+- **Delivery** — The Node and Rust SDKs send their spans separately to the same destination. Offline checks use Sentry Local. Live checks forward both sides to the same Sentry project.
 
 ## Scenarios
 

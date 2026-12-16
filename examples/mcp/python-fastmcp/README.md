@@ -4,6 +4,12 @@
 
 Ask “Where is my package?” in a command-line app. A Python OpenAI Agents client calls a local FastMCP order service over Streamable HTTP. This example shows both ends of each MCP call in one Sentry trace while keeping the customer's lookup key out of the model and Sentry.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Python SDK traces the [OpenAI Agents client](client.py) and [FastMCP server](scenario.py). Each server tool runs under its client tool span.
+- **App code** — The client starts the command trace and sets the conversation ID. The [shared setup](instrument.py) suppresses sensitive inputs and provides a helper that both sides call when a tool returns an error over HTTP 200.
+- **Delivery** — Both processes send spans through the Python SDK and flush before exit. Trace headers connect the two halves of each call.
+
 ## Scenarios
 
 Run these commands at the repository root after the install below. Each plays one turn with a scripted model, a real client and server, and Sentry Local.

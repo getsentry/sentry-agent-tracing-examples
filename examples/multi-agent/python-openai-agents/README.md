@@ -4,6 +4,12 @@
 
 A FastAPI app with three agents on the OpenAI Agents SDK (`multi-agent` row, `python` column). A planner hands a trip to the flight agent, which hands it on to the hotel agent. The cell also shows privacy pattern 6: users who opted out send no traces, and everyone else is identified by a hash.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Python integrations trace the FastAPI request, the planner’s handoffs, each agent’s model calls and its tools.
+- **App code** — The [app](app.py) sets the trip ID as the conversation ID and identifies the traveler by a hash. The [privacy settings](instrument.py) skip traces and drop errors and logs for opted-out travelers.
+- **Delivery** — The Python SDK sends the remaining telemetry. The FastAPI shutdown hook flushes the final batch.
+
 ## Scenarios
 
 `scenario.py` starts the app, sends one message, and stops the app.

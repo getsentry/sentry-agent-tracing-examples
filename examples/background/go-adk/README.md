@@ -4,6 +4,12 @@
 
 A worker checks a stock code with a local inventory tool. Each job gets its own session and trace. The worker records conversation text only in development.
 
+### How tracing works
+
+- **Automatic** — Google ADK emits OpenTelemetry spans for the stock agent, model calls and inventory tool. ADK’s OpenAI-compatible client calls OpenRouter.
+- **App code** — The [worker](main.go) starts a trace per job and limits message capture to development. A [span processor](telemetry.go) copies the session ID to child spans and converts structured messages to JSON strings for Sentry search.
+- **Delivery** — Sentry’s Go exporter sends the spans over OTLP. The worker shuts down the tracer provider to flush pending spans.
+
 ## Scenarios
 
 After setup, run any one of these from the repository root.

@@ -4,6 +4,12 @@
 
 A rider asks how long the shop will keep a repaired bike. This Vercel AI SDK agent uses a tool to find the nearest note in PostgreSQL with pgvector, then answers from the note.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Node SDK traces the Vercel AI agent, model calls, tool and embeddings. Its PostgreSQL integration traces the queries inside the tool.
+- **App code** — The [command](scenario.ts) starts the trace and supplies the conversation and function IDs. A [span hook](instrument.mjs) removes private notes from both the tool result and the next model call’s input.
+- **Delivery** — The Node SDK sends the filtered spans. The command waits for delivery before exiting.
+
 ## Scenarios
 
 | Command | What to expect |

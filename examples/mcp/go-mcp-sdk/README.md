@@ -4,6 +4,12 @@
 
 A [JavaScript agent](../../../tools/checker/mcp-client/) calls a Go MCP SDK v1.9.0 server over Streamable HTTP. A single trace follows the request from the agent through each tool to the server and back.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Vercel AI integration traces the [shared JavaScript agent](../../../tools/checker/mcp-client/client.ts), its model calls and its client tools.
+- **App code** — The [Go handler](main.go) reads the incoming trace headers and starts an `mcp.server` transaction for each tool call. Both the handler and the [client hook](../../../tools/checker/mcp-client/instrument.mjs) mark returned tool errors even when HTTP succeeds.
+- **Delivery** — The Node and Go SDKs send their spans separately to the same destination. Offline checks use Sentry Local. Live checks forward both sides to the same Sentry project.
+
 ## Scenarios
 
 After setup, run any one of these from the repository root.

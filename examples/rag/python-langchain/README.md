@@ -4,6 +4,12 @@
 
 A rider asks how long the shop will keep a repaired bike. This LangChain agent uses a tool to find the nearest note in PostgreSQL with pgvector, then answers from the note.
 
+### How tracing works
+
+- **Automatic** — Sentry’s Python SDK traces the LangChain agent, model calls, tool and embeddings.
+- **App code** — The [command](scenario.py) starts a trace, sets the conversation ID and times the pgvector lookup. A [span hook](instrument.py) converts older message fields and removes private notes from the tool result and the next model call.
+- **Delivery** — The Python SDK sends the filtered spans together with the command trace.
+
 ## Scenarios
 
 | Command | What to expect |
