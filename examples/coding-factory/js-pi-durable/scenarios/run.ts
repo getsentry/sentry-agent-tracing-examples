@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import paths from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -539,8 +539,44 @@ const scenarioRun = async () => {
   assert.deepEqual(await sandbox.api("/pulls?state=open"), []);
 };
 
+const checkSubmissions = (file: string) => {
+  // The checker records both tool spans and exceptions. A rejected submission
+  // should be visible in the agent trace without opening a Factory issue.
+  const delivery = z.object({
+    events: z.array(z.unknown()),
+    spans: z.array(
+      z.object({
+        data: z.record(z.string(), z.unknown()),
+        status: z.string().optional(),
+      })
+    ),
+  });
+  const capture = readFileSync(file, "utf-8")
+    .trim()
+    .split("\n")
+    .map((line) => delivery.parse(JSON.parse(line)));
+  assert.equal(
+    capture.flatMap((part) => part.events).length,
+    0,
+    "Unexpected Factory exception"
+  );
+  const submissions = capture
+    .flatMap((part) => part.spans)
+    .filter((span) => span.data["gen_ai.tool.name"] === "submit_fix");
+  assert.deepEqual(
+    submissions
+      .map((span) => span.status)
+      .toSorted((a, b) => String(a).localeCompare(String(b))),
+    ["error", "ok"]
+  );
+};
+
 try {
   await scenarioRun();
+  const capture = process.env.CHECKER_CAPTURE_FILE;
+  if (scenario === "tool-failure" && apiKey === "emulate" && hasText(capture)) {
+    checkSubmissions(capture);
+  }
 } finally {
   release.resolve(true);
   await mf.dispose();
