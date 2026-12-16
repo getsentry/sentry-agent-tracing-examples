@@ -12,11 +12,12 @@ After setup, run any one of these from the repository root.
 | --- | --- | --- |
 | `run` | Locate A12 and B14. Expect two separate job traces and no seeded values in either export. | `pnpm --dir tools/checker check background/rust-rig --scenario run` |
 | `tool-failure` | Look up X99. The failed locate call stays under the dispatch agent. | `pnpm --dir tools/checker check background/rust-rig --scenario tool-failure` |
+| `provider-error` | Return HTTP 500 before any tool runs. Expect a failed model call and the full job trace before exit. Offline only. | `pnpm --dir tools/checker check background/rust-rig --scenario provider-error` |
 | `scrub-probe` | Send synthetic values through the isolated probe. The live check verifies masking on Sentry’s servers. | `pnpm --dir tools/checker check background/rust-rig --scenario scrub-probe` |
 
 ## Entry points
 
-The [launcher](scenario.mjs) starts the Collector and runs the [Rust CLI](src/main.rs) once with the requested codes. The [Collector configuration](collector.yaml) groups spans by job, converts token counts to integers and marks tool failures.
+The [launcher](scenario.mjs) starts the Collector and runs the [Rust CLI](src/main.rs) once with the requested codes. On a provider HTTP failure, the CLI prints the status and exits with code 2 after flushing the trace. The [Collector configuration](collector.yaml) groups spans by job, converts token counts to integers and marks tool failures.
 
 ## Driving it
 
@@ -31,7 +32,7 @@ pnpm --dir tools/checker run doctor background/rust-rig
 pnpm --dir tools/checker check background/rust-rig
 ```
 
-Expect 3 passing scenarios including the known gaps below. Inspect `runs/examples/background/rust-rig/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
+Expect 4 passing scenarios including the known gaps below. Inspect `runs/examples/background/rust-rig/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
 
 For a paid run, sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode). Use the dedicated `background-rust-rig` project.
 
@@ -43,7 +44,7 @@ Open the printed trace links and compare the calls with the scenario table. The 
 
 ## Gaps
 
-Rig omits the caller on the tool span (`tool-name`). Hosted Sentry must supply it. The Collector translates token and error fields (`rig-attributes`). Rig still emits the deprecated `gen_ai.tool.type` field. See the [instrumentation ledger](sentry-manual.yaml).
+Rig omits the caller on the tool span (`tool-name`). Hosted Sentry must supply it. The Collector translates token and error fields (`token-counts` and `tool-status`). The [HTTP transport](src/transport.rs) marks failed model calls on the active span (`provider-status`). Rig still emits the deprecated `gen_ai.tool.type` field. See the [instrumentation ledger](sentry-manual.yaml).
 
 ## Gotchas
 

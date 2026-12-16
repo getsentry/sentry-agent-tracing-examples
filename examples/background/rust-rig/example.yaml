@@ -16,6 +16,10 @@ scenarios:
   tool-failure:
     run: node scenario.mjs tool-failure
     turns: 1
+  provider-error:
+    run: node scenario.mjs provider-error
+    turns: 1
+    modes: [emulated]
   scrub-probe:
     run: node scenario.mjs scrub-probe
     turns: 1

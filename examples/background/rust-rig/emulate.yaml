@@ -36,3 +36,8 @@ scrub-probe:
       times: 1
       match: { hasToolResult: true }
       reply: [{ type: text, text: "Bay 8." }]
+provider-error:
+  rules:
+    - id: upstream-down
+      error: { status: 500, message: Upstream OpenRouter failure, type: server_error }
+      match: { model: "*" }

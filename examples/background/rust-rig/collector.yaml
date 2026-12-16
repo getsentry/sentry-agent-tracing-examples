@@ -8,9 +8,10 @@ processors:
   transform:
     trace_statements:
       - set(span.attributes["gen_ai.conversation.id"], span.trace_id.string) where span.attributes["gen_ai.operation.name"] != nil
-      # sentry-manual: rig-attributes
+      # sentry-manual: token-counts
       - set(span.attributes["gen_ai.usage.input_tokens"], Int(span.attributes["gen_ai.usage.input_tokens"])) where span.attributes["gen_ai.usage.input_tokens"] != nil
       - set(span.attributes["gen_ai.usage.output_tokens"], Int(span.attributes["gen_ai.usage.output_tokens"])) where span.attributes["gen_ai.usage.output_tokens"] != nil
+      # sentry-manual: tool-status
       - set(span.status.code, STATUS_CODE_ERROR) where span.attributes["gen_ai.tool.error.type"] != nil
       - set(span.attributes["error.type"], span.attributes["gen_ai.tool.error.type"]) where span.attributes["gen_ai.tool.error.type"] != nil
 

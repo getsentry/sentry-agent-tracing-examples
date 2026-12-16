@@ -25,14 +25,24 @@
   checks: [conversation-boundary, conversation-on-ai-spans]
   since: 2026-12-15
 
-- id: rig-attributes
-  what: Convert token counts to integers and mark a failed tool from its reported error type.
-  why: Rig 0.47.2 exports usage as text and puts the failure in gen_ai.tool.error.type.
+- id: token-counts
+  what: Convert token counts to integers on export.
+  why: Rig 0.47.2 records unsigned integers. The tracing-opentelemetry 0.34.0 bridge formats them as strings.
+  class: framework
+  owner: tokio-rs/tracing-opentelemetry
+  status: worked-around
+  tracking: draft:docs/system/drafts/rig-otlp-fields.md
+  checks: [model-calls-complete, provider-usage]
+  since: 2026-12-15
+
+- id: tool-status
+  what: Mark a failed lookup from its reported tool error type.
+  why: Rig 0.47.2 reports gen_ai.tool.error.type. The exported tool span lacks error status and error.type.
   class: framework
   owner: 0xPlaygrounds/rig
   status: worked-around
   tracking: draft:docs/system/drafts/rig-otlp-fields.md
-  checks: [model-calls-complete, failed-tool-is-error, provider-usage]
+  checks: [failed-tool-is-error, observed-tools]
   since: 2026-12-15
 
 - id: tool-name
@@ -43,4 +53,14 @@
   status: visible
   tracking: draft:docs/system/drafts/rig-otlp-fields.md
   checks: [agent-name-on-children]
+  since: 2026-12-15
+
+- id: provider-status
+  what: Mark a failed non-streaming model request on the active Rig span.
+  why: Rig 0.47.2 left the model span successful on HTTP 500. Without a failed status the trace looks like a successful call with missing usage.
+  class: framework
+  owner: 0xPlaygrounds/rig
+  status: worked-around
+  tracking: draft:docs/system/drafts/rig-otlp-fields.md
+  checks: [model-calls-complete, token-math]
   since: 2026-12-15

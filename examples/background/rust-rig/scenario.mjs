@@ -1,11 +1,12 @@
+import { appendFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 const scenario = process.argv[2];
-const jobs = { run: ["A12", "B14"], "tool-failure": ["X99"], "scrub-probe": ["A12"] };
-if (!Object.hasOwn(jobs, scenario)) throw Error("Choose run, tool-failure or scrub-probe");
+const jobs = { run: ["A12", "B14"], "tool-failure": ["X99"], "scrub-probe": ["A12"], "provider-error": ["A12"] };
+if (!Object.hasOwn(jobs, scenario)) throw Error("Choose run, tool-failure, provider-error or scrub-probe");
 const { OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: endpoint, OTEL_EXPORTER_OTLP_TRACES_HEADERS: auth } = process.env;
 if (!endpoint || !auth?.startsWith("x-sentry-auth=")) throw Error("Set the OTLP traces endpoint and x-sentry-auth header");
 const socket = createServer().listen(0, "127.0.0.1");
@@ -41,7 +42,15 @@ try {
       OTEL_EXPORTER_OTLP_TRACES_HEADERS: "",
     },
   });
-  if ((await once(worker, "close"))[0] !== 0) throw Error("Warehouse job failed");
+  const [status] = await once(worker, "close");
+  if (scenario === "provider-error") {
+    if (status !== 2) throw Error("Expected a model provider failure");
+    if (process.env.CHECKER_EVIDENCE_FILE) {
+      appendFileSync(process.env.CHECKER_EVIDENCE_FILE, '{"kind":"error"}\n');
+    }
+  } else if (status !== 0) {
+    throw Error("Warehouse job failed");
+  }
 } finally {
   collector.kill();
   if ((await closed)[0] !== 0) throw Error("Collector exited unsuccessfully");
