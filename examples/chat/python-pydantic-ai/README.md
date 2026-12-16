@@ -45,12 +45,12 @@ Each scenario should end with every required check at `pass`, `skipped` or `expe
 - **No `gen_ai.input.messages`** (`no-input-messages`, visible): Sentry's integration writes the older `gen_ai.request.messages`. Sentry renames it on arrival, so the transcript still shows. [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
 - **No `error.type` on a failed tool** (`no-tool-error-type`, visible). [Draft issue](../../../docs/system/drafts/python-tool-error-type.md).
 - **The conversation id is set by hand** (`conversation-id`, worked around): pydantic-ai has its own conversation id, which Sentry does not read. [Draft issue](../../../docs/system/drafts/pydantic-ai-conversation-id.md).
-- **The system instructions repeat** in the transcript, once per past model call. No check covers it. [getsentry/sentry-python#8520](https://github.com/getsentry/sentry-python/issues/8520) · [Proposed fix](https://github.com/getsentry/sentry-python/pull/8522).
+- **The system instructions repeat** in the transcript, once per past model call. The [release check](../../../tools/checker/ledger/retests.md) compares the instructions with each model request once a stable SDK includes the [maintainer’s fix](https://github.com/getsentry/sentry-python/pull/8535) for [the repeated instructions](https://github.com/getsentry/sentry-python/issues/8520).
 
 ## Gotchas
 
 - `import instrument` must come before the module that builds the agent: Sentry patches `Agent.__init__`.
-- Don't name a module `agents.py`. Sentry's OpenAI Agents integration imports it during `init`, which builds your agent too early and loses its spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Proposed fix](https://github.com/getsentry/sentry-python/pull/8521).
+- Don't name a module `agents.py`. Sentry's OpenAI Agents integration imports it during `init`, which builds your agent too early and loses its spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Closed proposal](https://github.com/getsentry/sentry-python/pull/8521), no replacement yet.
 
 ## Last live run
 

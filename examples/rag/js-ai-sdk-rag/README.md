@@ -33,7 +33,9 @@ Check the scenario results in `runs/examples/rag/js-ai-sdk-rag/<scenario>/captur
 
 Vercel AI SDK creates the agent, chat, embedding and tool spans. The PostgreSQL integration also traces connections and queries, so this app needs no custom database span.
 
-The [ledger](sentry-manual.yaml) lists two gaps. Sentry leaves the [agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children, and the [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type`. For total token use, sum the four model calls. The agent total covers only the chat calls.
+The [agent](scenario.ts) sets `telemetry.functionId` to `bike-support`. The live check requires Sentry to identify that agent. The SDK sends `gen_ai.function_id` only on the agent span and leaves [the agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children.
+
+The [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type`. See the [ledger](sentry-manual.yaml) for both gaps. For total token use, sum the four model calls. The agent total covers only the chat calls.
 
 The database exception reached the right trace but its separate error event lacked the conversation tag. The checker reports this as a pending check.
 
@@ -44,6 +46,14 @@ The model sees the synthetic work order. The privacy hook removes its tool resul
 The checker starts a fresh PostgreSQL container for each scenario. Its first run downloads the pgvector image. Emulation uses Sentry Local and a scripted model. Live checks use OpenRouter and the `rag-js-ai-sdk-rag` Sentry project.
 
 ## Last live run
+
+On 2026-12-15 the [explicit function ID change](https://github.com/getsentry/sentry-agent-tracing-examples/commit/62a647e880145af2ec612c37bd315b9431ef982b) passed all 3 live scenarios with `@sentry/node` 11.27.0. Sentry identified the bike support agent by function ID in all three traces. Model and tool spans still lacked the ID. OpenRouter charged $0.000083.
+
+- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/5f5187d94dfd4f99a9119805cb8c4ac4/) (16 spans)
+- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/efbd69e5b39740e99d776ea0f190ce8f/) (12 spans)
+- [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/0bc350c479e245b7988a2e34540cd356/) (16 spans)
+
+### Previous independent run
 
 An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 44 captured spans. OpenRouter charged $0.000083.
 

@@ -1,10 +1,10 @@
 # Set the calling agent’s name on Mastra tool spans
 
-> [Proposed fix in sentry-javascript#27452](https://github.com/getsentry/sentry-javascript/pull/27452)
+> **No further SDK change planned.** The hosted caller filter works. [Closed proposal in sentry-javascript#27452](https://github.com/getsentry/sentry-javascript/pull/27452)
 
 ---
 
-The `venue-agent` agent and chat spans both carry `gen_ai.agent.name`. The nested `execute_tool findVenue` span has no agent name. Hosted Sentry already supplied the correct caller for all six sampled tools. This change brings the outgoing data into line with the SDK specification.
+The `venue-agent` agent and chat spans both carry `gen_ai.agent.name`. The nested `execute_tool findVenue` span has no agent name. Hosted Sentry already supplied the correct caller for all six sampled tools. The proposed change would have brought the outgoing data into line with the SDK specification.
 
 Set [the calling agent’s name](https://github.com/getsentry/sentry-docs/blob/master/develop-docs/sdk/telemetry/traces/modules/ai-agents.mdx#execute-tool-span) from the closest `agent_run` ancestor, including when agents delegate.
 

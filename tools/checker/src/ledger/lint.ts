@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
@@ -143,6 +144,15 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
   const errors: string[] = [];
   const warnings: string[] = [];
   const contracts = loadContracts();
+  const patches = path.join(repoRoot, "tools/checker/ledger/without", cell.id);
+  if (fs.existsSync(patches)) {
+    for (const patch of fs.readdirSync(patches).filter(name => name.endsWith(".patch"))) {
+      const check = spawnSync("git", [
+        "apply", "--check", "--no-index", `--directory=examples/${cell.id}`, path.join(patches, patch),
+      ], { cwd: repoRoot, encoding: "utf8" });
+      if (check.status !== 0) errors.push(`Regenerate tools/checker/ledger/without/${cell.id}/${patch} against the current example. ${check.stderr?.trim() || check.error?.message}`);
+    }
+  }
 
   let entries: LedgerEntry[] = [];
   try {

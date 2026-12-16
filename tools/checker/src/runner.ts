@@ -11,11 +11,12 @@ import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, stored
 import { loadSentryManualYaml } from "./ledger/lint.ts";
 import { providerUsage, compareUsage } from "./evaluator/observations.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
+import { searchSignals, turnSignals } from "./evaluator/signals.ts";
 import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import { readEvidence, type Evidence, type Turn } from "./evidence.ts";
 import { buildSpanTree, isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan, spanKey } from "./evaluator/tree.ts";
-import type { ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
+import type { HostedOutcome, ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
   discoverCells,
@@ -30,7 +31,7 @@ import { LivePassThrough, SpendBudget } from "./proxy/live-passthrough.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "./proxy/headers.ts";
 import { startSentryLocal } from "./receiver/sentry-local.ts";
 import { LocalReceiver, parseSentryDsn } from "./receiver/server.ts";
-import type { RecordedHttpCall, ScenarioCapture } from "./receiver/types.ts";
+import type { CapturedEvent, CapturedLog, RecordedHttpCall, ScenarioCapture } from "./receiver/types.ts";
 
 export interface CheckRunOptions {
   mode: "emulated" | "live";
@@ -350,7 +351,8 @@ export async function verifyLiveTracesInSentry(
   liveDsnRaw: string,
   capture: {
     spans: Array<{ trace_id: string; span_id: string; op: string; data: Record<string, unknown> }>;
-    events?: Array<{ event_id?: string; trace_id?: string }>;
+    events?: Partial<CapturedEvent>[];
+    logs?: Partial<CapturedLog>[];
   },
   options: {
     apiBaseUrl?: string; retryDelayMs?: number; attempts?: number; checkTranscript?: boolean; routing?: Routing; turnJoinAttribute?: string;
@@ -358,6 +360,7 @@ export async function verifyLiveTracesInSentry(
   } = {},
 ): Promise<{
   ok: boolean; detail: string; parts: LiveReadbackPart[]; stored?: StoredSpans;
+  signals?: Map<string, HostedOutcome>;
   frontend?: ReturnType<typeof replayConversation>;
   usage?: ReturnType<typeof compareUsage>;
 }> {
@@ -523,10 +526,11 @@ export async function verifyLiveTracesInSentry(
     },
   };
 
+  const tree = buildSpanTree(spans, [], [], { turnJoinAttribute: options.turnJoinAttribute });
   let frontend: ReturnType<typeof replayConversation> | undefined;
   let compared = false;
   if (options.turns?.length) {
-    const groups = bindTurns(buildSpanTree(spans, [], [], { turnJoinAttribute: options.turnJoinAttribute }), options.turns);
+    const groups = bindTurns(tree, options.turns);
     readers["conversation-api"] = async () => {
       const part = "conversation-api";
       if (!groups) {
@@ -577,7 +581,39 @@ export async function verifyLiveTracesInSentry(
     failed.length === 0
       ? `Sentry stored ${parts.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`
       : `Sentry readback failed: ${failed.map((p) => `${p.part}: ${p.detail}`).join("; ")}.`;
-  return { ok: failed.length === 0, detail, parts, frontend, usage, stored: results.get("spans")?.ok ? stored : undefined };
+  const signals = new Map<string, HostedOutcome>();
+  const logHasId = async (trace: string, id: string, expected: string) => {
+    const params = new URLSearchParams({ trace_id: trace, item_type: "logs" });
+    const response = await fetch(`${apiOrigin}/api/0/projects/${encodeURIComponent(org)}/${parsed.projectId}/trace-items/${encodeURIComponent(id)}/?${params}`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) return false;
+    const item = await response.json();
+    return item?.itemId === id && Array.isArray(item.attributes) &&
+      item.attributes.some((a: Record<string, unknown>) => a.name === "gen_ai.conversation.id" && a.value === expected);
+  };
+  for (const dataset of ["errors", "logs"] as const) {
+    const records = dataset === "errors" ? events : capture.logs;
+    if (!records?.length) continue;
+    const id = dataset + "-carry-conversation";
+    const { signals: scoped, unbound } = turnSignals(tree, records);
+    if (denied || !scoped.length || !results.get("conversations")?.ok) {
+      signals.set(id, { status: "inconclusive", detail: "No verified turn to compare." });
+      continue;
+    }
+    try {
+      const outcome = await searchSignals(dataset, scoped, query, logHasId);
+      if (unbound) {
+        if (outcome.status === "pass") outcome.status = "inconclusive";
+        outcome.detail += `. ${unbound} ${dataset} may belong to a turn but lack a matching trace.`;
+      }
+      signals.set(id, outcome);
+    } catch {
+      signals.set(id, { status: "inconclusive", detail: `Could not query ${dataset} by trace and conversation ID.` });
+    }
+  }
+  return { ok: failed.length === 0, detail, parts, frontend, usage, signals, stored: results.get("spans")?.ok ? stored : undefined };
 }
 
 export function readExtraRecordedCalls(filePath: string): RecordedHttpCall[] {
@@ -938,6 +974,10 @@ export async function checkCell(
           checkTranscript: evaluation.checks.some(c => c.id === "transcript-has-user-message" && c.status !== "skipped"),
         });
         stored = readback.stored;
+        for (const check of evaluation.checks) {
+          const signal = readback.signals?.get(check.id);
+          if (signal) check.hosted = signal;
+        }
         const usage = evaluation.checks.find(c => c.id === "provider-usage");
         if (usage && readback.usage) {
           usage.hosted = { status: readback.usage.ok ? "pass" : "gap", detail: readback.usage.detail };
@@ -1016,6 +1056,12 @@ export async function checkCell(
         console.log(`Live cost ($${scenarioCost.toFixed(6)}), Sentry projectId=${parsed.projectId}`);
         if (traceIds.length > 0) console.log(`  Trace IDs: ${traceIds.join(", ")}`);
         if (convIds.length > 0) console.log(`  Conversation IDs: ${convIds.join(", ")}`);
+        if (evidence.records.some(r => r.kind === "turn") && !process.env.SENTRY_BASE_URL && parsed.host.endsWith(".sentry.io")) {
+          const org = process.env.SENTRY_ORG || "sentry-developer-experience";
+          for (const id of convIds) {
+            console.log(`  Open transcript: https://${org}.sentry.io/explore/agents/conversations/${encodeURIComponent(id)}/?project=${parsed.projectId}&statsPeriod=14d`);
+          }
+        }
         if (capture.forwardingErrors.length > 0) {
           console.error(`  Forwarding errors: ${capture.forwardingErrors.join("; ")}`);
         }

@@ -29,10 +29,10 @@
 
 - id: no-agent-name-on-tools
   what: Leaves gen_ai.agent.name unset on execute_tool spans.
-  why: "@sentry/node 11.26.0 sets the agent name only on Mastra's agent and model spans."
+  why: "@sentry/node 11.26.0 sets the agent name only on Mastra's agent and model spans. Hosted Sentry returned the caller for all six tools, so we closed the proposal. Keep checking the hosted filter."
   class: sdk
   owner: sentry-javascript
-  tracking: https://github.com/getsentry/sentry-javascript/pull/27452
+  tracking: draft:docs/system/drafts/mastra-tool-agent-name.md
   status: visible
   checks: [agent-name-on-children]
   since: 2026-12-11

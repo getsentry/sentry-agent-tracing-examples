@@ -21,9 +21,13 @@ const getOrder = tool({
   execute: async ({ orderId }) => orders[orderId] ?? "There is no such order.",
 });
 
+const billingId = "billing-agent";
+const technicalId = "technical-agent";
+
 export const agents = {
   billing: new ToolLoopAgent({
-    id: "billing-agent",
+    id: billingId,
+    telemetry: { functionId: billingId }, // sentry-manual: function-id
     model,
     maxRetries: 0,
     instructions:
@@ -31,7 +35,8 @@ export const agents = {
     tools: { getOrder },
   }),
   technical: new ToolLoopAgent({
-    id: "technical-agent",
+    id: technicalId,
+    telemetry: { functionId: technicalId }, // sentry-manual: function-id
     model,
     maxRetries: 0,
     instructions: "You answer website and account problems for the Acme Store. Reply in two sentences.",

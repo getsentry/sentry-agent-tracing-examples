@@ -257,6 +257,18 @@ test("LocalReceiver + evaluator handles @sentry/node static transaction envelope
   assert.equal(checkStatus(legacyEval, "errors-in-turn-trace").status, "pass");
   assert.equal(checkStatus(legacyEval, "errors-carry-conversation").status, "pass");
   assert.equal(checkStatus(legacyEval, "logs-carry-conversation").status, "pass");
+
+  legacyCapture.logs.push({ timestamp: rootSpan.start_timestamp - 1, trace_id: "startup", body: "service started", attributes: {} });
+  const withStartup = evalCapture(oneTurnManifest, "one-turn", legacyCapture, [], 1);
+  assert.equal(checkStatus(withStartup, "logs-carry-conversation").status, "pass");
+  legacyCapture.logs.push({ timestamp: rootSpan.timestamp, body: "lost context", attributes: {} });
+  const lostTrace = evalCapture(oneTurnManifest, "one-turn", legacyCapture, [], 1);
+  assert.equal(checkStatus(lostTrace, "logs-carry-conversation").status, "inconclusive");
+  legacyCapture.logs.pop();
+  legacyCapture.logs[0].attributes["gen_ai.conversation.id"] = "another-turn";
+  const wrongTurn = evalCapture(oneTurnManifest, "one-turn", legacyCapture, [], 1);
+  assert.equal(checkStatus(wrongTurn, "logs-carry-conversation").status, "fail");
+  assert.doesNotMatch(JSON.stringify(wrongTurn.checks), /tool ran|service started/);
 });
 
 test("LocalReceiver + evaluator handles OTLP JSON and real OpenTelemetry OTLP Protobuf (plain and gzip)", async (t) => {

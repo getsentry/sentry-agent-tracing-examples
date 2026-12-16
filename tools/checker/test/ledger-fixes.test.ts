@@ -7,7 +7,9 @@ import YAML from "yaml";
 import { runLedgerLint } from "../src/ledger/lint.ts";
 import { parseManualMarkers } from "../src/ledger/markers.ts";
 import { scanFileSentryPatterns } from "../src/ledger/patterns.ts";
-import { buildUpstreamReport, runLedgerWatch } from "../src/ledger/watch.ts";
+import { checkProbe } from "../src/ledger/retest.ts";
+import { buildUpstreamReport, formatUpstreamReport, runLedgerWatch } from "../src/ledger/watch.ts";
+import { loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
 test("ledger marker and pattern scanners handle block comments, inner trailing markers, multiline withSentryConfig, and Laravel env rates", () => {
   const markedCode = [
@@ -258,9 +260,19 @@ test("ledger lint accepts the demo cell, warns on todo entries, and fails on an 
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-lint-test-"));
   try {
     const cellDir = writeDemoRepo(tmpRepo);
+    const patches = path.join(tmpRepo, "tools/checker/ledger/without/chat/demo");
+    fs.mkdirSync(patches, { recursive: true });
+    fs.writeFileSync(path.join(patches, "pr-merged.patch"), [
+      "--- a/app.ts", "+++ b/app.ts", "@@ -1,3 +1,2 @@", " export class Tracker {",
+      "-  #client = Sentry.getClient(); // sentry-manual: pr-merged", " }", "",
+    ].join("\n"));
     const lint = runLedgerLint({ repoRoot: tmpRepo });
     assert.equal(lint.ok, true);
     assert.equal(lint.results[0].warnings.some((w) => w.includes("wip-todo-gap")), true);
+
+    const app = path.join(cellDir, "app.ts");
+    fs.writeFileSync(app, fs.readFileSync(app, "utf8").replace("Tracker", "RenamedTracker"));
+    assert.ok(runLedgerLint({ repoRoot: tmpRepo }).results[0].errors.some(e => e.includes("pr-merged.patch")));
 
     fs.appendFileSync(path.join(cellDir, "app.ts"), "// sentry-manual: unknown-empty\n", "utf8");
     const badMarkerLint = runLedgerLint({ repoRoot: tmpRepo });
@@ -280,7 +292,9 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
       path.join(tmpRepo, "tools", "checker", "ledger", "upstream.yaml"),
       YAML.stringify([
         { tracking: "https://github.com/getsentry/sentry-javascript/pull/101", what: "same fix", retest: "Run the upstream test at {tag}." },
-        { tracking: "https://github.com/getsentry/sentry-javascript/pull/103", what: "open fix", retest: "n/a" },
+        { tracking: "https://github.com/getsentry/sentry-javascript/pull/103", what: "replacement", retest: "n/a",
+          replaces: "https://github.com/getsentry/sentry-javascript/pull/99",
+          probe: { cell: "chat/demo", scenario: "one", check: "function-id" } },
         { tracking: "https://github.com/getsentry/sentry-python/issues/202", what: "unreadable", retest: "n/a" },
       ]),
       "utf8",
@@ -290,7 +304,7 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
     const responses: Record<string, unknown> = {
       [`${js}/pulls/101`]: { title: "Fix A", state: "closed", merged: true, merge_commit_sha: "m101", head: { sha: "h101" } },
       [`${js}/pulls/102`]: { title: "Fix B", state: "closed", merged: true, merge_commit_sha: "m102", head: { sha: "h102" } },
-      [`${js}/pulls/103`]: { title: "Fix C", state: "open", merged: false, merge_commit_sha: null, head: { sha: "h103" } },
+      [`${js}/pulls/103`]: { title: "Fix C", state: "open", draft: true, merged: false, merge_commit_sha: null, head: { sha: "h103" } },
       [`${js}/releases?per_page=50`]: [
         { tag_name: "9.47.0", draft: false, prerelease: false },
         { tag_name: "10.5.0-beta.1", draft: false, prerelease: true },
@@ -318,10 +332,12 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
     assert.equal(byNumber.get("102")?.state, "merged-awaiting-release");
     assert.equal(byNumber.get("102")?.retest, undefined);
     assert.equal(byNumber.get("103")?.state, "open");
+    const rendered = formatUpstreamReport(report);
+    assert.ok(rendered.includes("| draft | replacement ([replaces closed PR](https://github.com/getsentry/sentry-javascript/pull/99))"));
     assert.equal(byNumber.get("202")?.state, "lookup-failed");
     assert.equal(report.failures.length, 1);
 
-    await assert.rejects(runLedgerWatch({ repoRoot: tmpRepo, github }), /could not read 1 item/);
+    await assert.rejects(runLedgerWatch({ repoRoot: tmpRepo, github }), /could not verify 1 item/);
     assert.equal(fs.readFileSync(path.join(cellDir, "sentry-manual.yaml"), "utf8"), ledgerBefore);
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
@@ -334,4 +350,32 @@ test("Python's logs switch is basic setup, but other options on the same line ar
   assert.deepEqual(hits('sentry_sdk.init(dsn="x", integrations=[LoggingIntegration()])'), []);
   assert.equal(hits('sentry_sdk.init(dsn="x", integrations=[LoggingIntegration()], before_send=f)').length, 1);
   assert.equal(hits("    before_send_log=f,").length, 1);
+});
+
+test("release probes catch missing child IDs and repeated instructions even on a passing conversation", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "checker-probes-"));
+  try {
+    const { capture, calls, manifest } = loadJsSpanV2Fixture("two-turns");
+    const writeCapture = () => fs.writeFileSync(path.join(dir, "capture.ndjson"), JSON.stringify(capture));
+    writeCapture();
+    assert.equal(checkProbe(dir, "function-id", manifest), false);
+    for (const span of capture.spans) span.data["gen_ai.function_id"] = manifest.agents[0];
+    writeCapture();
+    assert.equal(checkProbe(dir, "function-id", manifest), true);
+
+    const requests = calls.map(call => {
+      const messages = call.jsonBody?.messages as Array<{ role: string; content: Array<{ text: string }> }>;
+      const system = messages.find(m => m.role === "system")!.content[0].text;
+      return { jsonBody: { messages: [{ role: "system", content: system }] } };
+    });
+    fs.writeFileSync(path.join(dir, "calls.json"), JSON.stringify(requests));
+    assert.equal(checkProbe(dir, "current-instructions", manifest), true);
+    const model = capture.spans.filter(s => s.op === "gen_ai.generate_content").at(-1)!;
+    const instructions = JSON.parse(String(model.data["gen_ai.system_instructions"]));
+    model.data["gen_ai.system_instructions"] = JSON.stringify([...instructions, ...instructions]);
+    writeCapture();
+    assert.equal(checkProbe(dir, "current-instructions", manifest), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -6,6 +6,7 @@ import * as Sentry from "@sentry/node"; // sentry-manual: cli-trace, conversatio
 import { stepCountIs, tool, ToolLoopAgent } from "ai";
 import { z } from "zod";
 
+const agentId = "order-tracker";
 const scenario = process.argv[2];
 const url = process.env.MCP_URL!;
 const failure = scenario === "tool-failure";
@@ -42,7 +43,8 @@ async function run() {
       trackPackage: lookup("trackPackage", "Find the current location of the customer's shipment."),
     };
     const agent = new ToolLoopAgent({
-      id: "order-tracker",
+      id: agentId,
+      telemetry: { functionId: agentId }, // sentry-manual: function-id
       instructions: "Call getOrder first. If it succeeds, call trackPackage and report the location. Otherwise say the order was not found.",
       model: openrouter(process.env.OPENROUTER_MODEL ?? "anthropic/claude-haiku-5.5"),
       maxRetries: 0,
@@ -81,7 +83,7 @@ async function run() {
 }
 
 try {
-  await Sentry.startSpan({ op: "cli", name: `order-tracker ${scenario}` }, run); // sentry-manual: cli-trace
+  await Sentry.startSpan({ op: "cli", name: `${agentId} ${scenario}` }, run); // sentry-manual: cli-trace
 } finally {
   await Sentry.close(5000); // sentry-manual: flush-on-exit
 }

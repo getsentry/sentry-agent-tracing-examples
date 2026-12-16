@@ -102,7 +102,7 @@
   why: The SDK records the nonzero exit as an internal error without distinguishing its type. The failed tool is visible in the trace.
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/pi-durable-tool-error-type.md
+  tracking: https://github.com/getsentry/sentry-javascript/pull/27475
   status: visible
   checks: [failed-tool-is-error]
   since: 2026-12-14
