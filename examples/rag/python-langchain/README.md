@@ -23,7 +23,7 @@ The app also handles the following steps.
 - A `before_send_span` hook in [instrument.py](instrument.py), `prepare_span`, deletes `gen_ai.tool.call.result` and drops tool messages from the next model call's input. The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.
 - The same hook moves the SDK's older `gen_ai.request.messages` and `gen_ai.response.text` fields to `gen_ai.input.messages` and `gen_ai.output.messages`, so the transcript keeps a readable answer.
 
-To adapt the example, copy `instrument.py` and the marked lines in `scenario.py`. `LoggingIntegration` in `instrument.py` is the standard logs switch, not extra work. The demo turns the redaction off for `public-article` by reading the scenario name from `sys.argv[1]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
+To adapt the example, copy `instrument.py` and the lines marked `sentry-manual:` in `scenario.py`. `LoggingIntegration` in `instrument.py` is the standard logs switch, not extra work. The demo turns the redaction off for `public-article` by reading the scenario name from `sys.argv[1]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
 
 - The `CHECKER_EVIDENCE_FILE` block and the answer checks that raise at the end of `scenario.py`.
 - The `postgresql://127.0.0.1:1/unavailable` connection string that forces the `tool-failure` outage.

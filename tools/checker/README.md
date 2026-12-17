@@ -40,7 +40,7 @@ Retrieval scenarios need Docker. The checker starts one PostgreSQL container wit
 <details>
 <summary>Which examples run in CI and how much live checks can spend</summary>
 
-The [main workflow](../../.github/workflows/cells.yml) selects affected examples for pull requests and pushes to main. Changes to the shared checker or setup select all examples under `examples/`. New examples start as advisory. [Mistral has its own workflow](../../.github/workflows/mistral-support.yml). The checker tests include end-to-end chat and MCP runs.
+The [main workflow](../../.github/workflows/cells.yml) selects affected examples for pull requests and pushes to main. Changes to shared code or setup select all examples under `examples/`. A change to one app’s verification record selects only that app. New examples start as advisory. [Mistral has its own workflow](../../.github/workflows/mistral-support.yml). The checker tests include end-to-end chat and MCP runs.
 
 [Monday's dependency check](../../.github/workflows/latest.yml) uses emulators. On Wednesdays at 09:17 UTC, the main workflow checks pinned versions with real OpenRouter and hosted Sentry. Both use the same [manifest reader](src/manifest.ts), [selection rules and budgets](src/ci-matrix.ts) and [build steps](../../.github/actions/setup-example/action.yml). The schedules skip Vercel Board, which requires an explicit live run.
 
@@ -60,11 +60,22 @@ Run `pnpm --dir tools/checker ledger watch` for a read-only report. The [weekly 
 Start with a question you could answer from a trace. For a missing order, can you find the failed lookup on the server and tell that the agent stopped there?
 
 1. **Record what happened.** The scenario driver checks the app’s answer and records [what it observed](evidence.md). The checker also records requests to the model. A plausible reply alone cannot prove that a lookup succeeded.
-2. **Check what left the app.** Compare that record with the captured spans, errors and logs. The [shared rules](contracts/shared.yaml) check things like model calls, conversation IDs and privacy. [Rules for each task](contracts/rows/) describe the relationships that matter for that workflow. For the order service, the server span must be a child of the matching client call.
+2. **Check what left the app.** Compare that record with the captured spans, errors and logs. The [shared rules](contracts/shared.yaml) check things like model calls, conversation IDs and privacy. [Rules for each task](contracts/rows/) describe the relationships that matter for that workflow. For the order service, follow the server request back through the HTTP spans to the client tool call in the same trace.
 3. **Check storage and display separately.** A live run queries hosted Sentry for the same traces. For a conversation, compare the returned messages to the app’s answers, in order. A [local replay](#check-a-conversation) tests the selected version of the display code. Check the deployed page to confirm what users see.
 4. **Retest changes.** Pull requests exercise the affected apps locally. The [scheduled checks](../../.github/workflows/cells.yml) repeat live runs. The [release check](ledger/retests.md) tries eligible SDK fixes in a temporary copy with the workaround or exception removed.
 
-Keep the example’s actions and privacy settings in `example.yaml`. Record extra app code in `entries` and narrowly scoped exceptions in `expected-failures` under `tools/checker/ledger/apps/<example-id>.yaml`. See the [shipping example](ledger/apps/mcp/js-mcp-sdk.yaml). Each exception names a check and the entry that explains it. Use `hosted: required` if the stored result must pass despite a difference in the SDK output. Run `pnpm --dir tools/checker ledger lint` before committing.
+### Where to put each part
+
+Use the [contributor checklist](../../docs/system/README.md#adding-a-cell) for setup and testing. Its file locations for steps 8 and 10 have changed. Here is the layout for the shipping example.
+
+| What you are adding | Where it goes |
+| --- | --- |
+| The task, setup, code to copy and what a reader should see | [Example guide](../../examples/mcp/js-mcp-sdk/README.md) |
+| Actions, expected turns and privacy settings | [Example manifest](../../examples/mcp/js-mcp-sdk/example.yaml) |
+| Reasons for extra Sentry code and exceptions to specific checks | [Checker record](ledger/apps/mcp/js-mcp-sdk.yaml) under `tools/checker/ledger/apps/<example-id>.yaml` |
+| Date, revision, SDK version, cost and trace links from independent verification | Local notes in `runs/` |
+
+Match each `sentry-manual:` marker to an item in `entries`. Each item in `expected-failures` names the check and the entry that explains it. Use `hosted: required` if the stored result must pass despite a difference in the SDK output. Run `pnpm --dir tools/checker ledger lint` before committing.
 
 These rules travel with the repository. Keep investigation notes, traces and draft reports in the ignored `runs/` directory. A green run with exceptions establishes that the app passed the current requirements. Verify each outcome the guide promises before recommending the setup.
 

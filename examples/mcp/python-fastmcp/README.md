@@ -23,7 +23,7 @@ The app also handles the following steps.
 - [instrument.py](instrument.py) turns off MCP inputs, HTTP bodies and local variables in stack traces. The key travels in the HTTP request and sits in a local variable, so all three are needed.
 - `mark_tool_error()` in [instrument.py](instrument.py) marks the active tool span as failed. The client and the server each call it when a tool returns an error over HTTP 200.
 
-Use [the tracing setup](instrument.py), the [server tools](scenario.py) and the marked lines in [the client](client.py). Keep your own sampling policy. The demo sets `traces_sample_rate=1.0` to capture every request.
+Use [the tracing setup](instrument.py), the [server tools](scenario.py) and the lines marked `sentry-manual:` in [the client](client.py). Keep your own sampling policy. The demo sets `traces_sample_rate=1.0` to capture every request.
 
 The client adds the lookup key only inside the tool call, so it never enters the conversation. Some code exists only for the checks, and you can leave it out:
 

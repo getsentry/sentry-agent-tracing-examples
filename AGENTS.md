@@ -11,9 +11,9 @@
 
 Keep examples standalone. Minimize the Sentry code someone must copy. [Why these examples exist](docs/examples-prd.md).
 
-- Adding or changing an example? Follow [Adding a cell](docs/system/README.md#adding-a-cell) and [coverage](docs/system/coverage.md). Use the locations below for the setup records and verification results in steps 8 and 10.
+- Adding or changing an example? Start with [how to verify an example](tools/checker/README.md#how-to-verify-an-example). Use [coverage](docs/system/coverage.md) to choose a framework. The file locations below replace the older locations in the system docs.
 - Keep the example focused on a working setup. Explain the task, the code to copy, privacy choices and how to verify success and failure. Keep investigations, run history and SDK issue lists out of example guides.
-- Mark instrumentation beyond the [baseline](docs/system/baseline.md) with `sentry-manual:`. Put its `entries` and any `expected-failures` in [the checker’s records](tools/checker/ledger/apps/) at `<example-id>.yaml`. See [how to verify an example](tools/checker/README.md#how-to-verify-an-example).
+- Mark instrumentation beyond the [baseline](docs/system/baseline.md) with `sentry-manual:`. Put its `entries` and any `expected-failures` in [the checker’s records](tools/checker/ledger/apps/) at `<example-id>.yaml`.
 - Keep investigation notes and raw evidence in ignored `runs/`. The checker’s rules are visible to everyone with access to the repository.
 - Unexpected result? Start with [the local setup check](tools/checker/README.md#reading-a-run), then the [checker guide](docs/system/checker.md).
 - For [live verification](docs/system/checker.md#3-live-mode), run `pnpm --dir tools/checker live <cell>`. It fetches its own credentials. Don't ask for keys.

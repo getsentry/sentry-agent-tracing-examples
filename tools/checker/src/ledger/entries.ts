@@ -32,8 +32,10 @@ export interface LedgerEntry {
   since: string;
 }
 
+export const ledgerDir = "tools/checker/ledger/apps/";
+
 export function ledgerPath(id: string): string {
-  return `tools/checker/ledger/apps/${id}.yaml`;
+  return `${ledgerDir}${id}.yaml`;
 }
 
 export function readLedger(repoRoot: string, id: string): { ledger?: LedgerEntry[]; expectedFailures: ExpectedFailureSpec[] } {
@@ -47,8 +49,8 @@ export function readLedger(repoRoot: string, id: string): { ledger?: LedgerEntry
     if (typeof obj?.check !== "string" || !obj.check.trim() || typeof obj.ledger !== "string" || !obj.ledger.trim()) {
       throw new Error(`Missing check or ledger in ${file} at index ${idx}`);
     }
-    if (obj.hosted !== undefined && obj.hosted !== "required") throw new Error("Expected hosted: required");
-    if (obj.frontend !== undefined && obj.frontend !== "blank-reply") throw new Error("Expected frontend: blank-reply");
+    if (obj.hosted !== undefined && obj.hosted !== "required") throw new Error(`Expected hosted: required in ${file} at index ${idx}`);
+    if (obj.frontend !== undefined && obj.frontend !== "blank-reply") throw new Error(`Expected frontend: blank-reply in ${file} at index ${idx}`);
     const missing =
       typeof obj.missing === "string" ? [obj.missing] : Array.isArray(obj.missing) ? obj.missing.map(String) : undefined;
     return {

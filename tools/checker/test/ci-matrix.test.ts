@@ -43,8 +43,11 @@ test("a PR builds affected examples and only new examples are advisory", () => {
   const added = "mcp/js-mcp-sdk";
   commit(`examples/${existing}/example.yaml`);
   git("branch", "origin/main");
-  commit(`examples/${existing}/README.md`);
   const selected = () => plan("pull_request", env).matrix.map(c => [c.id, c.is_new]);
+  commit(`tools/checker/ledger/apps/${existing}.yaml`);
+  assert.deepEqual(selected(), [[existing, false]]);
+  git("branch", "-f", "origin/main");
+  commit(`examples/${existing}/README.md`);
   assert.deepEqual(selected(), [[existing, false]]);
   commit(`examples/${added}/example.yaml`);
   assert.deepEqual(selected(), [[existing, false], [added, true]]);

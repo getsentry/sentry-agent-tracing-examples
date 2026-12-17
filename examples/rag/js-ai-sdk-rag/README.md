@@ -21,7 +21,7 @@ The app also handles the following steps.
 - [scenario.ts](scenario.ts) wraps the run in a `cli` span, sets a fresh conversation ID, passes the agent ID as `telemetry.functionId` and waits for Sentry to send before it exits.
 - A `beforeSendSpan` hook in [instrument.mjs](instrument.mjs), `redactNotes`, deletes `gen_ai.tool.call.result` and drops tool messages from `gen_ai.input.messages`. The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.
 
-To adapt the example, copy `instrument.mjs` and the marked lines in `scenario.ts`. The demo turns the hook off for `public-article` by reading the scenario name from `process.argv[2]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
+To adapt the example, copy `instrument.mjs` and the lines marked `sentry-manual:` in `scenario.ts`. The demo turns the hook off for `public-article` by reading the scenario name from `process.argv[2]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
 
 - The `CHECKER_EVIDENCE_FILE` block and the answer checks that throw in `scenario.ts`.
 - The `postgresql://127.0.0.1:1/unavailable` connection string that forces the `tool-failure` outage.

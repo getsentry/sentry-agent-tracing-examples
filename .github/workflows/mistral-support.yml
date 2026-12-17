@@ -5,6 +5,8 @@ on:
     paths:
       - mistral-support/**
       - tools/checker/**
+      - '!tools/checker/ledger/apps/**'
+      - tools/checker/ledger/apps/mistral-support.yaml
       - .github/actions/setup-checker/**
       - .github/workflows/mistral-support.yml
   push:
@@ -12,6 +14,8 @@ on:
     paths:
       - mistral-support/**
       - tools/checker/**
+      - '!tools/checker/ledger/apps/**'
+      - tools/checker/ledger/apps/mistral-support.yaml
       - .github/actions/setup-checker/**
       - .github/workflows/mistral-support.yml
   schedule:

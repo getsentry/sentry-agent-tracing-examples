@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
+import { ledgerDir, ledgerPath } from "./ledger/entries.ts";
 import { discoverCells, repoRootDir } from "./manifest.ts";
 
 const budgets: Record<string, number> = {
@@ -23,7 +24,8 @@ function matrix() {
   const before = event === "push" && BEFORE_SHA && !/^0+$/.test(BEFORE_SHA) ? BEFORE_SHA : undefined;
   const files = base || before ? gitFiles("diff", "--name-only", "-z", `${base ?? before}...HEAD`) : [];
   const shared = !files.length || files.some(file =>
-    file.startsWith("tools/checker/") || file.startsWith(".github/actions/") ||
+    (file.startsWith("tools/checker/") && !file.startsWith(ledgerDir)) ||
+    file.startsWith(".github/actions/") ||
     file === "docs/system/contracts.md" || file === ".github/workflows/cells.yml");
   const baseline = base ?? (manual && !live ? "origin/main" : undefined);
   const existing = baseline
@@ -35,7 +37,7 @@ function matrix() {
     if (requested) return id === requested || relPath === requested;
     // Live-only examples may contact real external services. Never select them on a schedule.
     if (latest || live) return manifest.ci === "emulated";
-    return shared || files.some(file => file.startsWith(`${relPath}/`));
+    return shared || files.some(file => file === ledgerPath(id) || file.startsWith(`${relPath}/`));
   });
   if (requested && !selected.length) {
     throw new Error(`Unknown cell "${requested}". Available: ${cells.map(c => c.id).join(", ")}`);

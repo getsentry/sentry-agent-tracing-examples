@@ -4,7 +4,7 @@
 
 ## What it is
 
-A customer asks "Plan a party for 40 guests on Dec 18: I need a venue and food." A Fastify app passes the message to a Mastra planner agent. The planner asks a venue agent and a catering agent, each through a tool call, and then writes one answer. In Sentry, you see one trace and one conversation, with each helper agent's spans inside the planner's tool call that asked it.
+A customer asks "Plan a party for 40 guests on Dec 18: I need a venue and food." A Fastify app passes the message to a Mastra planner agent. The planner asks a venue agent and a catering agent, each through a tool call, and then writes one answer. Open the request trace in Sentry. Under each of the planner’s two tool calls, you can follow the work of the agent it asked for help.
 
 The planner waits for each helper and keeps control. Sentry traces all three agents and their tools without app code. The app adds one line to set the conversation ID.
 

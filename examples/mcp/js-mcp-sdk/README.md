@@ -23,7 +23,7 @@ The app also handles the following steps.
 - [instrument.mjs](instrument.mjs) turns off tool inputs on client tool spans, MCP inputs and HTTP bodies. Turning off MCP inputs alone still left the key in `http.request.body.data`.
 - An `onSpanEnd` hook in [instrument.mjs](instrument.mjs) marks a client tool span as failed when the MCP result has `isError: true`.
 
-Use [the tracing setup](instrument.mjs) and the marked lines in [the client](client.ts). Keep your own sampling policy. The demo sets `tracesSampleRate: 1` to capture every request.
+Use [the tracing setup](instrument.mjs) and the lines marked `sentry-manual:` in [the client](client.ts). Keep your own sampling policy. The demo sets `tracesSampleRate: 1` to capture every request.
 
 The client adds the lookup key only inside the tool call, so it never enters the conversation. Its `prepareStep` forces `getOrder` first and `trackPackage` second. Drop that if your model may choose tools freely. Some code exists only for the checks, and you can leave it out:
 
