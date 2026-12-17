@@ -6,11 +6,7 @@ import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
-import {
-  factoryReview,
-  pagination,
-  stuckMonitor,
-} from "../../factory.config.ts";
+import { factoryReview, pagination } from "../../reference.ts";
 // Recorded fixture stack and tags with a missing source line and tag value added.
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 // Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
@@ -18,6 +14,7 @@ import bookException from "../adapters/fixtures/book-exception.json" with { type
 import monitor from "../adapters/fixtures/monitor.json" with { type: "json" };
 import pages from "../adapters/fixtures/pages.json" with { type: "json" };
 import { VerificationSchema } from "../core/production.ts";
+import { stuckMonitor } from "../core/stuck-monitor.ts";
 import { readTicket } from "../testing/read-ticket.ts";
 import { required } from "../testing/required.ts";
 
@@ -29,7 +26,7 @@ beforeAll(async () => {
     bundle: true,
     write: false,
     format: "esm",
-    conditions: ["workerd", "worker", "browser"],
+    conditions: ["factory-scenario", "workerd", "worker", "browser"],
     external: ["cloudflare:*", "node:*"],
   });
   script = required(buildResult.outputFiles[0]).text;

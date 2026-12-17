@@ -81,6 +81,10 @@ test("a hand-off plan targets the named monitors in one project and catches a de
     });
   };
   vi.stubGlobal("fetch", (url: string) => Promise.resolve(page(url)));
+  expect(await Effect.runPromise(resolveMonitors("demo", "shop", []))).toEqual({
+    projectId: "42",
+    detectorIds: [],
+  });
   const plan = resolveMonitors("demo", "shop", [
     "Issue Stream",
     "Slow checkout",

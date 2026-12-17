@@ -2,6 +2,12 @@
   "name": "sentry-example-coding-factory-pi-durable",
   "private": true,
   "type": "module",
+  "imports": {
+    "#factory": {
+      "factory-scenario": "./reference.ts",
+      "default": "./factory.config.ts"
+    }
+  },
   "scripts": {
     "build": "tsc --noEmit && tsc --noEmit -p src/ui/tsconfig.json",
     "fixture": "node scripts/strip-sentry.ts",
@@ -12,6 +18,8 @@
     "scenario": "node scenarios/run.ts",
     "sentry:plan": "alchemy plan sentry.run.ts",
     "sentry:deploy": "alchemy deploy sentry.run.ts",
+    "stage:check": "node --env-file-if-exists=.env scripts/check-stage.ts",
+    "stage:plan": "alchemy plan",
     "stage:deploy": "alchemy deploy",
     "stage:destroy": "alchemy destroy",
     "test": "vitest run",

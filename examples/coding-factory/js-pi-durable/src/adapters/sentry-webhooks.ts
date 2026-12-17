@@ -122,6 +122,7 @@ const CommentWebhook = Schema.Struct({
 /** The Sentry projects a stage watches: slug for issue webhooks, numeric id for alert webhooks. */
 export interface WatchedProjects {
   readonly slugs: ReadonlySet<string>;
+  readonly alerts: ReadonlySet<string>;
   readonly slugById: Readonly<Record<string, string>>;
 }
 
@@ -169,8 +170,15 @@ export const decodeSentryWebhook = (
     };
   };
 
+  // Disabling automatic intake must also stop alerts sent outside the managed workflow.
+  const automatic = (delivery: DecodedSentryWebhook): DecodedSentryWebhook =>
+    delivery.route === "inbox" &&
+    !watched.alerts.has(delivery.webhook.projectSlug)
+      ? { route: "drop", reason: "assignment_only" }
+      : delivery;
+
   if (resource === "metric_alert") {
-    return monitorAlert();
+    return automatic(monitorAlert());
   }
   // sentry-manual-end
 
@@ -197,7 +205,7 @@ export const decodeSentryWebhook = (
   };
 
   if (resource === "event_alert") {
-    return issueAlert();
+    return automatic(issueAlert());
   }
 
   const issueComment = (): DecodedSentryWebhook => {

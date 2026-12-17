@@ -283,18 +283,16 @@ const wizard = (h: H, setup: Setup) => {
       return h.div(
         h.h2("Add the integration token"),
         h.p(
-          `Your deployment created #${setup.team} and connected alerts for ${setup.projects.join(", ")}.`
+          `Assign issues in ${setup.projects.join(", ")} to #${setup.team} after setup.`
         ),
         h.p(
           external(
             h,
-            setup.stage === "prod"
-              ? `${root + encodeURIComponent(setup.integration)}/`
-              : root
+            `${root + encodeURIComponent(setup.integration)}/`
           ).children("Open Sentry integrations ↗"),
           setup.stage === "prod"
             ? " and create a token for this stage’s internal integration."
-            : " and use the shared read-only preview integration. A personal token won’t work."
+            : " and create a read-only token for this preview. A personal token won’t work."
         ),
         post(h, "connect").children(
           h.label.attr("for", "token").children("Integration token"),

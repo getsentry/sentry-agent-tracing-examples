@@ -17,7 +17,8 @@ const sources = [
   "scenarios/fixture",
   "scenarios/run.ts",
   "scenarios/worker.ts",
-  "factory.config.ts",
+  "reference.ts",
+  "factory.starter.ts",
   "emulate.yaml",
   "index.html",
   "public",
@@ -60,6 +61,8 @@ const stripSentry = (destination: string) => {
     "src/telemetry.ts",
     readFileSync(path.join(root, "scripts/uninstrumented.ts"), "utf-8")
   );
+  // Evaluations never copy the operator's deployment settings.
+  write("factory.config.ts", 'export { default } from "./reference.ts";\n');
   const dependencies = Object.fromEntries(
     Object.entries(manifest.dependencies).filter(
       ([key]) => !key.startsWith("@sentry/")

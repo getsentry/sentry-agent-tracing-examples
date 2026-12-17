@@ -12,6 +12,8 @@ import { z } from "zod";
 // ~/.config/coding-factory/github-app.json (readable only by you) and sends you on to install it.
 //
 //   node scripts/create-github-app.ts <repo, such as getsentry/coding-factory-fixture>
+import factory, { hosting } from "../factory.config.ts";
+import { deployment } from "../infra/deployment.ts";
 import { githubManifest } from "../src/core/github-manifest.ts";
 
 const repo = process.argv[2] ?? "";
@@ -34,10 +36,9 @@ const target = z
   .object({ id: z.number(), owner: z.object({ id: z.number() }) })
   .parse(await repoResponse.json());
 const manifest = {
-  ...githubManifest("https://factory.sentry.new", "/created"),
+  ...githubManifest(deployment(factory, hosting, "prod").origin, "/created"),
   redirect_url: `${origin}/created`,
-  name: "Sergical coding factory",
-  url: "https://github.com/getsentry/sentry-agent-tracing-examples",
+  name: `Coding factory ${factory.sentryOrg}`,
 };
 
 const escapeHtml = (text: string) =>

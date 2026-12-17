@@ -1,6 +1,3 @@
-// Sentry as a ticket source: its internal integration's webhooks, and the issue reads and
-// writes a ticket asks for. Sentry's short ID is the ticket key.
-import { factoryReview, stuckMonitor } from "../../factory.config.ts";
 import { SentryApiError } from "../adapters/sentry-api.ts";
 import {
   evidenceBundle,
@@ -20,6 +17,9 @@ import type {
   TicketKey,
 } from "../core/factory-types.ts";
 import type { MonitorEvidence } from "../core/monitor.ts";
+// Sentry as a ticket source: its internal integration's webhooks, and the issue reads and
+// writes a ticket asks for. Sentry's short ID is the ticket key.
+import { stuckMonitor } from "../core/stuck-monitor.ts";
 import { hasText } from "../core/text.ts";
 import { SourceCallError } from "../seams/ticket-source.ts";
 import type { SourceIssue, TicketSource } from "../seams/ticket-source.ts";
@@ -167,7 +167,7 @@ export class SentryTicketSource implements TicketSource {
     const monitor = monitorOf(event);
     const loop = loopOfProject(issue.projectSlug);
     const config = hasText(loop) ? factoryConfig.loops[loop] : undefined;
-    const reviewing = config?.source === factoryReview.source;
+    const reviewing = config?.reviewStoppedTickets === true;
     if (reviewing && monitor) {
       return await this.#reviewEvidence(issue, monitor);
     }

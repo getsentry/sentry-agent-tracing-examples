@@ -13,7 +13,7 @@ test("Linear → blocked commit → Resume → draft → merge while a notificat
     bundle: true,
     write: false,
     format: "esm",
-    conditions: ["workerd", "worker", "browser"],
+    conditions: ["factory-scenario", "workerd", "worker", "browser"],
     external: ["cloudflare:*", "node:*"],
   });
   const pushes: string[] = [];
