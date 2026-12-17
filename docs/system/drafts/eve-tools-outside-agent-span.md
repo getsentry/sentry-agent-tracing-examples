@@ -5,14 +5,16 @@
 
 ---
 
-A two-turn conversation produced seven agent spans and four tool spans. None of the tools had an agent ancestor. Their common parent was the workflow operation.
+The customer sent two messages in each of [two public Slack conversations](../../../tools/checker/outcomes.md#eve-who-asked-the-question). When we replayed the hosted responses locally in Sentry’s Messages panel, it showed the bot’s instruction to the nutrition estimator as a third customer message in each conversation.
 
-There is a visible effect in the Conversations reader. On 2026-12-16, the hosted API returned the correct prompts and replies for both public scenarios. The reader in Sentry [at the tested revision](https://github.com/getsentry/sentry/blob/d6c37d8266658b64ebaf7cde67edff4fdf8c1e51/static/app/views/explore/conversations/utils/conversationMessages.ts) also showed the nutrition estimator’s internal prompt as a user message in each scenario. In a local replay, changing only the parent of the nutrition tool to the preceding mealbot agent removed that extra user message. This tests the reader, not the deployed page. No stored span was changed.
+Eve starts a separate agent span for each model step. The step that requests a tool has already ended when the tool starts. Both have the same workflow parent. Following the estimator’s parents therefore reaches the tool and then the workflow, with no mealbot agent in between.
 
-If Eve exposes a turn boundary, could the integration group its tools and model calls under the same parent? Keep each model call separately timed.
+Changing only the tool’s parent to the preceding agent step also brought the count back to two customer messages in each replay. That step had already ended before the tool started in both traces. A parent covering the whole turn would account for the time spent running tools.
+
+Eve exposes `turn.started` and `turn.settled`. Its public instrumentation API accepts event handlers. The [Sentry provider](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/node/src/eve.ts#L59-L75) uses them to set a conversation ID. How can a provider also make the turn the active parent during tool execution, including [after the workflow resumes in a new request](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/server-utils/src/eve.ts#L41-L45)?
 
 <details>
-<summary>Inspect the example trace</summary>
+<summary>Inspect the public conversation trace locally</summary>
 
 Use the [Eve example](https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/channel-bot/js-eve) with `@sentry/node` 11.24.0, `eve` 1.10.0 and `ai` 7.1.4. From the repository root with Node 24, run the synthetic two-turn conversation against emulated Slack and model endpoints. The checker starts Sentry Local. No Slack account is needed.
 
@@ -20,16 +22,18 @@ Use the [Eve example](https://github.com/getsentry/sentry-agent-tracing-examples
 pnpm --dir tools/checker install --frozen-lockfile
 pnpm --dir examples/channel-bot/js-eve install --frozen-lockfile
 pnpm --dir examples/channel-bot/js-eve build
-pnpm --dir tools/checker check examples/channel-bot/js-eve --scenario dm --mode emulated
+pnpm --dir tools/checker check examples/channel-bot/js-eve --scenario public-channel --mode emulated
 ```
 
-Inspect `runs/examples/channel-bot/js-eve/dm/capture.ndjson`. Follow parent IDs from the four tool spans. A typical segment of the trace looks like this.
+Inspect `runs/examples/channel-bot/js-eve/public-channel/capture.ndjson`. Follow parent IDs from the nutrition estimator. A typical segment of the trace looks like this.
 
 ```text
 http.server POST /.well-known/workflow/v1/flow
 ├─ invoke_agent mealbot
 │  └─ generate_content anthropic/claude-sonnet-5
-├─ execute_tool find_restaurants
+├─ execute_tool estimate_nutrition
+│  └─ invoke_agent nutrition-estimator
+│     └─ generate_content openai/gpt-5.6-luna
 └─ invoke_agent mealbot
    └─ generate_content anthropic/claude-sonnet-5
 ```

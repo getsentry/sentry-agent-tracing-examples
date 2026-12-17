@@ -19,7 +19,7 @@ Retrieval scenarios need Docker. The checker starts one PostgreSQL container wit
 
 ## Reading a run
 
-The [outcomes guide](outcomes.md) explains the SDK, hosted Sentry and application code columns. It lists the evidence for each expected failure and when to ask a maintainer to act. Emulated runs leave hosted results unchecked. A live pass can depend on an app workaround.
+For an extra question, blank reply or missing log, [troubleshoot the trace](outcomes.md).
 
 Start with `pnpm --dir tools/checker run doctor chat/js-ai-sdk` to check local setup. Use `pnpm --dir tools/checker ledger watch` for the read-only upstream release report. The [weekly job](../../.github/workflows/upstream-watch.yml) adds `--retest` to [check released fixes in isolation](ledger/retests.md). A passing emulated check still needs a live run before removing a workaround that affects hosted data.
 

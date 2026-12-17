@@ -1,7 +1,7 @@
 # Opt in to a conversation ID on errors and logs
 
 > **Hold** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
-> Explicit scope attributes already work. Automatic propagation would expand where user identifiers appear.
+> Explicit scope attributes put the ID in the payload. Automatic propagation would expand where user identifiers appear.
 
 ---
 

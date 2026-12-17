@@ -22,6 +22,8 @@ Each example separates **automatic spans**, **app code** and **delivery**. For i
 
 The [checker](tools/checker/README.md#where-the-traces-go) captures Sentry SDK envelopes with Sentry Local and OpenTelemetry spans with a local OTLP receiver during offline checks. Live checks forward the data to hosted Sentry and query what it stored.
 
+[Troubleshoot a trace](tools/checker/outcomes.md) if a conversation shows an extra question, a reply is blank or you can’t find a log.
+
 ## Run a check without credentials
 
 With Node 24 and pnpm, run these commands from the repository root. The agent uses a real client and server on your machine. The model replies are scripted and the SDK sends its data to [Sentry Local](https://cli.sentry.dev/commands/local/).
