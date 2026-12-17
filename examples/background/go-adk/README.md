@@ -4,7 +4,7 @@
 
 A worker gets stock codes such as `A12` and `B14` and runs a Google ADK agent for each one. The agent calls a local `check_stock` tool and reports how many units are left. Each code is a separate job with its own trace and conversation, even when one process handles several. The worker records prompts and replies only when `SENTRY_ENVIRONMENT=development`. In production, Sentry still gets the model, token counts and timings.
 
-To try it, go to [Driving it](#driving-it). The offline check needs Go 1.27.5, Node 24 and pnpm 12. It needs no keys or accounts.
+[Run it locally](#driving-it) with Go 1.27.5, Node 24 and pnpm 12. No accounts or keys required.
 
 ### How tracing works
 
@@ -91,13 +91,11 @@ These are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
 
 ## Run it for real
 
-Run the worker with your own keys. Model calls go to OpenRouter.
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root.
 
 ```sh
 cd examples/background/go-adk
 go build .
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
 SENTRY_ENVIRONMENT=development ./go-adk A12 B14
 ```
 

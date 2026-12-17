@@ -1,6 +1,28 @@
 # Where the traces go
 
-For a small SDK reproduction, use [Sentry Local](https://cli.sentry.dev/commands/local/). For a full example, the checker also drives the app, records the requests it makes and checks the resulting trace against the [contracts](../../docs/system/contracts.md).
+**Trying an example?** [Track a package locally](../../README.md#run-a-check-without-credentials) or follow "Driving it" in [the example you chose](../../README.md#choose-an-example). The checker runs the app, records the calls it makes and compares them with the trace.
+
+**Debugging the SDK in isolation?** [Send a single request to Sentry Local](#inspect-one-sdk-locally) without running the examples.
+
+## Reading a run
+
+The last line says whether the example passed. In the shipment example, `PASS (2 scenarios)` means the checker saw a successful lookup and an unsuccessful one. A tool can fail exactly as expected.
+
+| Question | Where to look |
+| --- | --- |
+| Did the agent do the right work? | Look at `observed-tools` for what the client called and `conversation-text` for the questions and answers. The [scenario driver](../../examples/mcp/js-mcp-sdk/client.ts) records these independently of the SDK. |
+| Did the SDK record it? | In **Result**, `server-in-client-trace` checks that each server call belongs to the client's trace. **Application code** lists settings and workarounds that helped produce the result. |
+| Can I find it in Sentry? | **Hosted Sentry** shows `Not checked` in local runs. A [paid live run](../../docs/system/checker.md#3-live-mode) searches for the stored spans. |
+| What did the person see? | [Check the transcript](#check-a-conversation) separately. The page can display an [extra question or a blank answer](outcomes.md) even when the stored messages match. |
+
+`expected-fail` means the example lists that specific gap. `UNEXPECTED-PASS` means a listed gap may have closed. `skipped` and `inconclusive` supply no proof either way. A failing `pending` or `advice` row can still appear in a passing run. See the [checks for each task](../../docs/system/contracts.md).
+
+For the shipment example, open `runs/examples/mcp/js-mcp-sdk/summary.json`. Under each scenario, `results.json` has the checks and `capture.ndjson` has the data sent by the app. **Keep raw captures private.** They can contain prompts and replies. The next run can overwrite them.
+
+If the app won't start, run `pnpm --dir tools/checker run doctor mcp/js-mcp-sdk` from the repository root. Substitute the example you installed. Use `run doctor` because pnpm also has a built-in command named `doctor`.
+
+<details>
+<summary>What runs locally and what gets sent to a service</summary>
 
 | Run | What runs for real | Where the SDK sends data |
 | --- | --- | --- |
@@ -8,20 +30,30 @@ For a small SDK reproduction, use [Sentry Local](https://cli.sentry.dev/commands
 | [MCP client tests](mcp-client/README.md) | The command-line client and an MCP server with scripted tool results | A separate Sentry Local session per test |
 | [Example checks](src/runner.ts) and [chat end-to-end test](test/e2e-chat-js-ai-sdk.test.ts) | The example and its SDK. Model, Slack and GitHub calls go to emulators. | A separate [Sentry Local session](src/receiver/sentry-local.ts) per envelope-based scenario, including Go and Rust MCP servers |
 | [Go chat](../../examples/chat/go-anthropic/), [Go ADK](../../examples/background/go-adk/) and [Rust Rig](../../examples/background/rust-rig/) offline | Native OpenTelemetry spans with scripted model replies | The [OTLP receiver](src/receiver/server.ts), after local Collector redaction for normal Rig jobs |
-| [Live run](../../docs/system/checker.md#3-live-mode) | The example, model and hosted Sentry. Ordinary examples still emulate Slack and GitHub. | The checker forwards the capture to the example’s project and queries Sentry to verify ingestion. |
-| [Install check](../../docs/system/checker.md#3a-install-check) | The setup a user copies, in a dedicated sandbox | The example’s real integration. Run separately when the setup itself needs testing. |
+| [Live run](../../docs/system/checker.md#3-live-mode) | The example, model and hosted Sentry. Ordinary examples still emulate Slack and GitHub. | The checker forwards the capture to the example's project and queries Sentry to verify ingestion. |
+| [Install check](../../docs/system/checker.md#3a-install-check) | The setup a user copies, in a dedicated sandbox | The example's real integration. Run separately when the setup itself needs testing. |
 
-The [CI workflow](../../.github/workflows/cells.yml) runs affected examples on pull requests and pushes to main. Shared checker or setup changes build every example and run each emulated scenario. Both weekly workflows use the same [manifest reader](src/manifest.ts), [selection rules](src/ci-matrix.ts) and [build steps](../../.github/actions/setup-example/action.yml). The checker test job includes the chat and MCP tests. New examples start advisory. [Monday’s dependency check](../../.github/workflows/latest.yml) uses emulators. On Wednesdays at 09:17 UTC the workflow checks the versions pinned in the repo against real OpenRouter and Sentry. Only examples that emulate external services run on the schedule. The coding factory emulates its external services. Board is live-only and requires an explicit example ID.
+Retrieval scenarios need Docker. The checker starts one PostgreSQL container with pgvector per scenario, binds it to a random loopback port and removes it on exit.
+
+</details>
+
+<details>
+<summary>Which examples run in CI and how much live checks can spend</summary>
+
+The [main workflow](../../.github/workflows/cells.yml) selects affected examples for pull requests and pushes to main. Changes to the shared checker or setup select all examples under `examples/`. New examples start as advisory. [Mistral has its own workflow](../../.github/workflows/mistral-support.yml). The checker tests include end-to-end chat and MCP runs.
+
+[Monday's dependency check](../../.github/workflows/latest.yml) uses emulators. On Wednesdays at 09:17 UTC, the main workflow checks pinned versions with real OpenRouter and hosted Sentry. Both use the same [manifest reader](src/manifest.ts), [selection rules and budgets](src/ci-matrix.ts) and [build steps](../../.github/actions/setup-example/action.yml). The schedules skip Vercel Board, which requires an explicit live run.
 
 Scheduled and manual live runs stop sending new model requests after the checker observes spending of $1.00 for Eve, $0.25 for the coding factory, $0.12 each for Next.js and Flue, or $0.03 per other example. A request already in progress can exceed that threshold. A manual run can set one cap that applies to each selected example. The hosted job uploads only its summary. Raw local captures can include prompts and replies.
 
-Retrieval scenarios need Docker. The checker starts one PostgreSQL container with pgvector per scenario, bound to a random loopback port. It overrides `DATABASE_URL` for the child process and removes the database on exit.
+</details>
 
-## Reading a run
+<details>
+<summary>How to check for released SDK fixes</summary>
 
-For an extra question, blank reply or missing log, [troubleshoot the trace](outcomes.md).
+Run `pnpm --dir tools/checker ledger watch` for a read-only report. The [weekly job](../../.github/workflows/upstream-watch.yml) adds `--retest` to [check released fixes in isolation](ledger/retests.md). Before removing a workaround that affects hosted data, confirm the fix with a live run.
 
-Start with `pnpm --dir tools/checker run doctor chat/js-ai-sdk` to check local setup. Use `pnpm --dir tools/checker ledger watch` for the read-only upstream release report. The [weekly job](../../.github/workflows/upstream-watch.yml) adds `--retest` to [check released fixes in isolation](ledger/retests.md). A passing emulated check still needs a live run before removing a workaround that affects hosted data.
+</details>
 
 ## Check a conversation
 
@@ -35,7 +67,7 @@ To replay a conversation, point a live run at a trusted [Sentry checkout](https:
 SENTRY_FRONTEND_DIR=/absolute/path/to/sentry pnpm --dir tools/checker live multi-agent/js-mastra --max-cost 0.03
 ```
 
-The checker passes the hosted response to [Sentry’s own conversation parser](scripts/conversations.spec.ts) through standard input. Only a matching prompt followed by one blank reply is an expected failure while Mastra lists the message format gap. A different answer, a missing prompt or a broken replay fails the run. A matching answer flags a possible recovery. With the pinned SDK both answers were blank in [the reader we tested](https://github.com/getsentry/sentry/blob/c1b125d288205fa8408668d096ebe6b1c3210898/static/app/views/explore/conversations/utils/conversationMessages.ts). This tests the selected checkout’s message extraction. It does not open a browser or establish which revision is deployed. Without the checkout, including in weekly CI, the frontend row says `skipped`.
+The checker passes the hosted response to [Sentry's own conversation parser](scripts/conversations.spec.ts) through standard input. Only a matching prompt followed by one blank reply is an expected failure while Mastra lists the message format gap. A different answer, a missing prompt or a broken replay fails the run. A matching answer flags a possible recovery. With the pinned SDK both answers were blank in [the reader we tested](https://github.com/getsentry/sentry/blob/c1b125d288205fa8408668d096ebe6b1c3210898/static/app/views/explore/conversations/utils/conversationMessages.ts). This tests the selected checkout's message extraction. It does not open a browser or establish which revision is deployed. Without the checkout, including in weekly CI, the frontend row says `skipped`.
 
 ## Inspect one SDK locally
 

@@ -1,14 +1,12 @@
 # Store support chat with Laravel AI
 
-A customer's support staff ask "Find me a hoodie", then "How much is it?", and a `laravel/ai` agent answers from a SQLite store. Sentry groups the turns into one conversation with no conversation code in the app, and keeps a zero-retention customer's text out of Sentry.
-
-To try it, go to [Run it locally](#run-it-locally). You need PHP 8.3 with `pdo_sqlite`, Composer, Node.js 24 and pnpm. You need no API keys.
-
 ## What it is
 
-A Laravel app with one `laravel/ai` agent, `SupportAssistant`. A customer's staff ask about products and orders, and the agent looks them up in SQLite. `laravel/ai` stores the chats there too. Sentry reads the conversation ID from those stored chats, so the app sets none.
+A support rep asks "Find me a hoodie", then "How much is it?" The `SupportAssistant` agent looks up products and orders in SQLite. Laravel AI stores the chat there too, so Sentry can group both questions without the app setting a conversation ID.
 
-It also shows the [privacy pattern](../../../docs/system/privacy.md) `per-customer-opt-out`. One customer, Acme Health, has a zero-retention contract. Their prompts, replies and tool data never reach Sentry, and OpenRouter is asked not to keep them either. Their traces still show the model, the token counts and the timing.
+One customer, Acme Health, has a [zero-retention contract](../../../docs/system/privacy.md). Their traces keep timing and token counts. The app strips prompts, replies and tool data and asks OpenRouter to discard the content.
+
+[Run it locally](#run-it-locally) with PHP 8.3 (`pdo_sqlite`), Composer, Node.js 24 and pnpm. No API keys required.
 
 ### How tracing works
 
@@ -79,15 +77,18 @@ http.server /chats/{chat}/messages
 
 Each live scenario also prints the trace IDs of `POST /chats`, which hold no AI spans.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A live run sends the same scenarios to OpenRouter and the `chat-laravel-ai` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
 
 ```bash
-pnpm --dir tools/checker live chat/laravel-ai
+pnpm --dir tools/checker live chat/laravel-ai --max-cost 0.03
 ```
 
 Add `--scenario <name>` to run one. A live run may ask you to approve 1Password. It takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again if so.
+
+</details>
 
 ## Gaps
 

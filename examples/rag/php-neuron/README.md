@@ -4,7 +4,7 @@
 
 A rider asks "How long will the shop hold my repaired bike?" in a command-line app. A Neuron AI agent calls its `lookupArticle` tool, which finds the nearest shop note in PostgreSQL with pgvector, and answers "17 days" from that note. The PHP SDK has no AI integration, so this example builds the whole trace from Neuron's events: the agent, model calls, the tool, embeddings and the database lookup. It also shows a rider who opts out of tracking, whose run still gets an answer but sends nothing to Sentry.
 
-To try it, go to [Driving it](#driving-it). The offline check needs PHP 8.4 with PDO PostgreSQL, Composer, Node 24, pnpm and a running Docker engine. It needs no keys or accounts.
+[Run it locally](#driving-it) with PHP 8.4 with PDO PostgreSQL, Composer, Node 24, pnpm and a running Docker engine. No accounts or keys required.
 
 ### How tracing works
 
@@ -49,7 +49,7 @@ From a fresh clone, start Docker and run these commands at the repository root.
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
 composer --working-dir=examples/rag/php-neuron install
-pnpm --dir tools/checker doctor rag/php-neuron
+pnpm --dir tools/checker run doctor rag/php-neuron
 pnpm --dir tools/checker check rag/php-neuron
 ```
 
@@ -63,15 +63,18 @@ The `answer` and `tool-failure` traces have two chat calls with the lookup betwe
 - In `tool-failure`, the "Find nearest note" span and the tool span fail. The final chat call still succeeds and says the records are unavailable.
 - `opted-out` still prints an answer, and the capture holds no spans, errors or logs.
 
-### Live check for maintainers
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 This paid run sends real model requests through OpenRouter and traces to the `rag-php-neuron` project in the team's Sentry organization. It still uses a local pgvector container. The [live command](../../../docs/system/checker.md#3-live-mode) fetches its own credentials from the team's 1Password account and the signed-in Sentry CLI. You don't need it to use or adapt the example.
 
 ```sh
-pnpm --dir tools/checker live rag/php-neuron --max-cost 0.75
+pnpm --dir tools/checker live rag/php-neuron --max-cost 0.03
 ```
 
 Open the printed trace links.
+
+</details>
 
 ## Gaps
 

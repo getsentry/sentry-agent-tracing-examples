@@ -6,7 +6,7 @@ An agent asks a Go MCP server where order 1042 is. The server's `getOrder` tool 
 
 The agent is the repository's [shared JavaScript MCP client](../../../tools/checker/mcp-client/), which the [Rust example](../rust-rmcp/) also uses. Only the Go server lives in this folder. The server runs Go MCP SDK v1.9.0 over Streamable HTTP.
 
-To try it, go to [Driving it](#driving-it). The offline check needs Go 1.27.5, Node 24 and pnpm 12. It needs no keys, accounts or Docker.
+[Run it locally](#driving-it) with Go 1.27.5, Node 24 and pnpm 12. No accounts, keys or Docker required.
 
 ### How tracing works
 
@@ -48,7 +48,7 @@ From a fresh clone, run these commands at the repository root. The third line bu
 pnpm --dir tools/checker install --frozen-lockfile
 pnpm --dir tools/checker/mcp-client install --frozen-lockfile
 (cd examples/mcp/go-mcp-sdk && go mod download && go build .)
-pnpm --dir tools/checker doctor mcp/go-mcp-sdk
+pnpm --dir tools/checker run doctor mcp/go-mcp-sdk
 pnpm --dir tools/checker check mcp/go-mcp-sdk
 ```
 
@@ -59,7 +59,8 @@ The last command runs both scenarios. Expect `PASS` for each, including the know
 - `call-tools` has three model calls. Each of the two client tool spans has an `mcp.server` span from the Go process under it, named `tools/call getOrder` and `tools/call trackPackage`.
 - `tool-failure` has two model calls and one tool call. Both the client tool span and the server's `tools/call getOrder` show error status and `error.type = tool_error`, though HTTP succeeded.
 
-### Live check for maintainers
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 This paid run sends real model requests through OpenRouter and traces to the dedicated `mcp-go-mcp-sdk` project in the team's Sentry organization. Sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials the [live guide](../../../docs/system/checker.md#3-live-mode) describes. You don't need it to use or adapt the example.
 
@@ -68,6 +69,8 @@ pnpm --dir tools/checker live mcp/go-mcp-sdk --max-cost 0.03
 ```
 
 Open the printed trace links and compare the calls with the scenario table. The live check also verifies storage and token totals against the provider.
+
+</details>
 
 ## Gaps
 

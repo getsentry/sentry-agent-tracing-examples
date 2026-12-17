@@ -1,14 +1,10 @@
 # Store support chat with Pydantic AI and FastAPI
 
-A customer asks "Find me a hoodie", then "How much is it?", and a Pydantic AI agent answers from a SQLite store. Sentry shows both questions as one conversation, with each model call, tool call and query in its trace.
-
-To try it, go to [Run it locally](#run-it-locally). You need uv, Python 3.13, Node.js 24 and pnpm. You need no API keys.
-
 ## What it is
 
-A FastAPI app with one Pydantic AI agent, `support-assistant`. It looks up products and orders in SQLite and can refund an order. When a customer asks about order 1042, Sentry shows the request, the agent run, the model calls, the `get_order` tool call and the query under it, all in one trace. A follow-up in the same chat lands in the same conversation in Sentry.
+A shopper asks "Find me a hoodie", then "How much is it?" A Pydantic AI agent in FastAPI searches a SQLite store. The same agent can check and refund orders. Follow each question from the HTTP request to the tool and its database query. One conversation ID connects both traces.
 
-The lesson is how little this takes in Python. Sentry needs one `init` call and one line that names the conversation.
+[Run it locally](#run-it-locally) with uv, Python 3.13, Node.js 24 and pnpm. No API keys required.
 
 ### How tracing works
 
@@ -68,15 +64,18 @@ http.server /chat
 - `tool-failure` gives an `execute_tool refund_order` span with error status.
 - `provider-error` gives a `chat` span with error status, and the error is an issue in the same trace.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A live run sends the same scenarios to OpenRouter and the `chat-python-pydantic-ai` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
 
 ```bash
-pnpm --dir tools/checker live chat/python-pydantic-ai
+pnpm --dir tools/checker live chat/python-pydantic-ai --max-cost 0.03
 ```
 
 Add `--scenario <name>` to run one. A live run takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again if so.
+
+</details>
 
 ## Gaps
 

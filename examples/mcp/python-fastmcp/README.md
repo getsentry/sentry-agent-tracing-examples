@@ -4,7 +4,7 @@
 
 A customer types "Where is my package?" into a command-line app. A Python OpenAI Agents client calls `getOrder` and then `trackPackage` on a local FastMCP order service over Streamable HTTP, then answers that the package is at the Toronto sorting centre. In Sentry, one trace holds the agent run, each client tool call and the matching `mcp.server` span from the order service. The customer's private lookup key reaches the server but never the model or Sentry.
 
-To try it, go to [Driving it](#driving-it). The offline check needs [uv](https://docs.astral.sh/uv/), Python 3.13 or later, Node 24 or later and [pnpm](https://pnpm.io/). It needs no keys, accounts or Docker.
+[Run it locally](#driving-it) with [uv](https://docs.astral.sh/uv/), Python 3.13 or later, Node 24 or later and [pnpm](https://pnpm.io/). No accounts, keys or Docker required.
 
 ### How tracing works
 
@@ -51,7 +51,7 @@ uv --directory examples/mcp/python-fastmcp sync --frozen
 pnpm --dir tools/checker check mcp/python-fastmcp
 ```
 
-The last command runs both scenarios. Expect `PASS` for each, including the known gaps below. `runs/examples/mcp/python-fastmcp/summary.json` holds the overall result. Each scenario folder under `runs/examples/mcp/python-fastmcp/` holds `results.json` and `capture.ndjson`, which is everything the SDK sent. If a result surprises you, run `pnpm --dir tools/checker doctor mcp/python-fastmcp` first.
+The last command runs both scenarios. Expect `PASS` for each, including the known gaps below. `runs/examples/mcp/python-fastmcp/summary.json` holds the overall result. Each scenario folder under `runs/examples/mcp/python-fastmcp/` holds `results.json` and `capture.ndjson`, which is everything the SDK sent. If a result surprises you, run `pnpm --dir tools/checker run doctor mcp/python-fastmcp` first.
 
 ### What to look for in the trace
 
@@ -61,15 +61,18 @@ Each `cli` trace starts one agent run.
 - `tool-failure` has two model calls and one tool call. Both sides of `getOrder` show error status and `error.type = tool_error` even though HTTP succeeded.
 - Neither synthetic lookup key, `demo-known-7R4` or `demo-missing-4P2`, appears anywhere. The checker searches the whole capture for both.
 
-### Live check for maintainers
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 This paid run sends real model requests through OpenRouter and traces to the `mcp-python-fastmcp` project in the team's Sentry organization. The order service stays local. The [live command](../../../docs/system/checker.md#3-live-mode) fetches its own credentials from the team's 1Password account and the signed-in Sentry CLI. You don't need it to use or adapt the example.
 
 ```sh
-pnpm --dir tools/checker live mcp/python-fastmcp --max-cost 0.75
+pnpm --dir tools/checker live mcp/python-fastmcp --max-cost 0.03
 ```
 
 Look for a `PASS` summary covering both scenarios. Open the printed trace links, or find the traces in Sentry under **Explore** and then **Traces**.
+
+</details>
 
 ## Gaps
 

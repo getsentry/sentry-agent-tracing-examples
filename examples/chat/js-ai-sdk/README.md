@@ -1,16 +1,12 @@
 # Storefront shopping assistant with the AI SDK and Next.js
 
-A shopper asks the store's assistant for hoodies, then for one hoodie's details, and the assistant answers through tools that query SQLite. Sentry shows each turn as a request, an agent run, model calls, tool calls and the queries under them, and groups the turns of one chat into a conversation.
-
-To try it, go to [Run it locally](#run-it-locally). You need Node.js 24 and pnpm, and you build the app once. You need no API keys.
-
-Migrated from [`storefront-commerce/`](../../../storefront-commerce/).
-
 ## What it is
 
-A Next.js 16 storefront with an embedded AI shopping assistant, built on the Vercel AI SDK (`ai@7.1.3`, `@openrouter/ai-sdk-provider@3.1.0`) and traced by `@sentry/nextjs@11.24.0`. A customer chats with the assistant to search products, inspect orders and request refunds. The tools query SQLite through `knex` on `node:sqlite`. When a refund fails, the failed tool call shows in the same trace as the answer.
+A shopper asks for hoodies, then asks about a particular hoodie. The Next.js storefront uses the Vercel AI SDK to look up products and orders in SQLite. Follow each request down to the database query, then see how Sentry groups both turns into one chat.
 
-It also shows [privacy pattern](../../../docs/system/privacy.md) 2, `per-customer-opt-out`. Each request carries a tenant. For a zero-retention tenant, Sentry records the AI spans and token counts but no prompt or reply text, and OpenRouter gets `provider.zdr`.
+For a [customer who opts out](../../../docs/system/privacy.md), the app keeps token counts and timing, strips the text and requests zero data retention from OpenRouter. The example uses Next.js 16, `ai@7.1.3`, `@openrouter/ai-sdk-provider@3.1.0` and `@sentry/nextjs@11.24.0`.
+
+[Run it locally](#run-it-locally) with Node.js 24 and pnpm. No API keys required.
 
 ### How tracing works
 
@@ -81,15 +77,18 @@ http.server POST /api/chat
 
 In Sentry, open **Insights → AI Agents** for `shopping-assistant`, **Explore → Conversations** for the turns grouped by `gen_ai.conversation.id`, and **Insights → Queries** for `sqlite`.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A live run sends the scenarios to OpenRouter and the `storefront-commerce` project in the `sentry-developer-experience` org. It costs about $0.05. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). Build the app first.
 
 ```bash
-pnpm --dir tools/checker live chat/js-ai-sdk
+pnpm --dir tools/checker live chat/js-ai-sdk --max-cost 0.12
 ```
 
 Each scenario prints more trace IDs than it has turns. The extra ones are the server's startup (`load instrumentation module`) and the storefront page the scenario script loads first (`GET /`). The `live-sentry-readback` check counts only the AI traces, one per turn.
+
+</details>
 
 ## Gaps
 

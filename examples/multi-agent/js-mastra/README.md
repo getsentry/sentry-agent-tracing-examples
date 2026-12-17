@@ -4,13 +4,11 @@
 
 A customer asks "Plan a party for 40 guests on Dec 18: I need a venue and food." A Fastify app passes the message to a Mastra planner agent. The planner asks a venue agent and a catering agent, each through a tool call, and then writes one answer. In Sentry, you see one trace and one conversation, with each helper agent's spans inside the planner's tool call that asked it.
 
-The lesson is delegation in one process. The planner waits for each helper and keeps control. Sentry traces all three agents and their tools without app code. The app adds one line to set the conversation ID.
+The planner waits for each helper and keeps control. Sentry traces all three agents and their tools without app code. The app adds one line to set the conversation ID.
 
-To try it, go to [Driving it](#driving-it). The offline check needs Node 24 or later and pnpm. It needs no keys or accounts.
+[Run it locally](#driving-it) with Node 24 or later and pnpm. No accounts or keys required.
 
 ### Handoffs and delegation
-
-The three multi-agent examples split work in different ways, and the trace shape follows.
 
 - **Delegation in one process.** Here, Mastra runs each helper agent as a tool of the planner. The helper's `invoke_agent` span sits inside the planner's `execute_tool` span, and the planner writes the final answer.
 - **Handoff.** In the [OpenAI Agents example](../python-openai-agents/README.md), the planner passes the conversation to the next agent and stops. The agents appear side by side, and the last one answers.
@@ -69,7 +67,7 @@ What each trace holds:
 The live check calls OpenRouter and sends to the `multi-agent-js-mastra` project in the `sentry-developer-experience` org. It costs less than $0.01. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode).
 
 ```sh
-pnpm --dir tools/checker live multi-agent/js-mastra
+pnpm --dir tools/checker live multi-agent/js-mastra --max-cost 0.03
 ```
 
 Add `--scenario <name>` to run one. A live run takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again. Each live scenario prints two trace IDs. The first is only the startup health check.
@@ -104,13 +102,11 @@ These are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
 
 ## Run it for real
 
-Run the app with your own keys. Model calls go to OpenRouter.
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root.
 
 ```sh
 cd examples/multi-agent/js-mastra
 pnpm install --frozen-lockfile
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
 pnpm scenario delegate
 ```
 

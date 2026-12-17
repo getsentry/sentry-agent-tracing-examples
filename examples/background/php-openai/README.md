@@ -4,9 +4,9 @@
 
 A background command runs `php parcel.php P1042`. It asks a model, through [openai-php/client](https://github.com/openai-php/client), to check the parcel against a small carrier manifest with a `checkParcel` tool and recommend a next step. Each command is a separate PHP process with its own trace. In Sentry, each audit shows an agent span with two model calls and one tool call between them.
 
-The lesson is what a trace costs when nothing is automatic. Plain PHP has no AI integration and starts no transaction for a command. This example writes every span in the 93 lines of [`instrument.php`](instrument.php), which you can copy.
+Plain PHP has no AI integration and starts no transaction for a command. This example writes every span in the 93 lines of [`instrument.php`](instrument.php), which you can copy.
 
-To try it, go to [Driving it](#driving-it). The offline check needs PHP 8.3 or later, Composer, Node 24 and pnpm. It needs no keys or accounts.
+[Run it locally](#driving-it) with PHP 8.3 or later, Composer, Node 24 and pnpm. No accounts or keys required.
 
 ### How tracing works
 
@@ -52,7 +52,7 @@ What each trace holds:
 The live check calls OpenRouter and sends to the `background-php-openai` project. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode). Add `--scenario run` or `--scenario tool-failure` to run one.
 
 ```sh
-pnpm --dir tools/checker live background/php-openai --max-cost 0.75
+pnpm --dir tools/checker live background/php-openai --max-cost 0.03
 ```
 
 Look for `PASS` and open the printed traces in Sentry.
@@ -80,13 +80,11 @@ An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry
 
 ## Run it for real
 
-Run the command with your own keys. Model calls go to OpenRouter.
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root.
 
 ```sh
 cd examples/background/php-openai
 composer install
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
 php parcel.php P1042
 ```
 

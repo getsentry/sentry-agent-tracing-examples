@@ -1,22 +1,19 @@
 # Pull request reviewer on GitHub Actions with Flue
 
-This is the `background/js-flue` example. It replaces [`github-harness-flue/`](../../../github-harness-flue/), which now only points here.
-
 ## What it is
 
-Someone opens a pull request, or pushes to one. A GitHub Actions job runs this reviewer once with `flue run`, and `github-actions[bot]` posts one review comment on the pull request. Nobody waits on the job. In Sentry, each run is one trace. The lead agent reads the pull request, hands a correctness pass and a style pass to two subagents in parallel, and posts the combined review.
+When someone opens or updates a pull request, a GitHub Actions job starts a Flue agent. It asks two other agents to review correctness and style in parallel. The lead combines their findings and `github-actions[bot]` posts one comment. The [local check](#driving-it) simulates GitHub and the models with Node.js 24 and pnpm. It posts nothing.
 
-The reviewer is built with [Flue](https://flueframework.com) 2.3.1 and traced with `@sentry/node` 11.24.0. The lead agent `review-lead` runs on `x-ai/grok-4.5`. The subagents `correctness-reviewer` and `style-reviewer` run on `openai/gpt-5.6-luna`. Every model call goes through OpenRouter.
+The command exits as soon as the review finishes. See [how to send spans before exit](#how-tracing-works) or [install the reviewer](#run-it-for-real) in your repository. A real review sends the diff to the model and records it in Sentry.
 
-The run reviews only the pull request in `PR_NUMBER`, which the workflow sets from the event. Its tools take no pull request number from the model. Application code, not the model, hands each subagent the diff. `read_pull_request` saves it with `usePersistentState`, and each subagent's agent function, which Flue renders at delegation time, adds it to the subagent's instructions with `useInstruction`. Each run is one Flue conversation with a fresh id.
+<details>
+<summary>Which model reads the diff and how the workflow selects it</summary>
 
-The tracing lesson is about a short command that exits as soon as it finishes. `flue run` calls `process.exit()` at the end, so spans still in memory are lost unless something sends them first. This example shows the one hook that does that, and what a delegated subagent looks like in a trace.
+The workflow sets `PR_NUMBER` from the event. Tools only read that pull request. The lead (`review-lead`, `x-ai/grok-4.5`) runs `read_pull_request`, which saves the diff with `usePersistentState`. Each helper loads the diff with `useInstruction` when Flue starts it. Both `correctness-reviewer` and `style-reviewer` use `openai/gpt-5.6-luna` through OpenRouter. Each run starts a new conversation.
 
-Pick a path:
+The example uses [Flue](https://flueframework.com) 2.3.1 and `@sentry/node` 11.24.0.
 
-- **Try it with no accounts.** Go to [Driving it](#driving-it). You need Node.js 24 or later, pnpm and a clone of this repository. No credentials or Docker are needed.
-- **Install it on your own repository.** Go to [Run it for real](#run-it-for-real). You need a GitHub repository with Actions, an OpenRouter API key and a Sentry project DSN.
-- **Copy only the Sentry setup.** Read [How tracing works](#how-tracing-works).
+</details>
 
 ### Where the code is
 
@@ -205,9 +202,9 @@ Traces, AI traces only, in run order:
 
 ### Running it live
 
-Maintainers run `pnpm --dir tools/checker live background/js-flue` from the repository root. It fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). GitHub stays on the checker's emulator, as in emulated runs, so no GitHub credentials are read and nothing is posted to GitHub.
+Maintainers run `pnpm --dir tools/checker live background/js-flue --max-cost 0.12` from the repository root. It fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). GitHub stays on the checker's emulator, as in emulated runs, so no GitHub credentials are read and nothing is posted to GitHub.
 
-The spend cap is $1. A full run cost $0.065. Record each run in this section.
+The checker stops new calls after it observes $0.12 of spending. A full run cost $0.065.
 
 ## Last install check
 
@@ -287,10 +284,8 @@ Without a workflow, a scenario can open and review a pull request from your mach
 - `GITHUB_REPOSITORY`, a **public** test repository, for example a scratch repository under a test account. It must be public, because the `tool-failure` run reads it with no token. The script only creates and deletes `review-scenario-*` branches, so a protected default branch is fine.
 - `GITHUB_TOKEN`, a token for that repository with read and write access to contents and pull requests, such as a fine-grained token scoped to that one repository. It creates the branches, opens, pushes to and closes the pull requests, and is the token the reviewer comments with in `run`.
 
-Run it from this folder. Replace `run` with `tool-failure` for the other scenario.
+Set those variables in your shell and run this from the example folder. Replace `run` with `tool-failure` for the other scenario.
 
 ```bash
-OPENROUTER_API_KEY=... SENTRY_DSN=<your DSN> \
-GITHUB_REPOSITORY=<owner>/<public-test-repo> GITHUB_TOKEN=... \
 pnpm scenario run
 ```

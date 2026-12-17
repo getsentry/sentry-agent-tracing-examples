@@ -4,9 +4,9 @@
 
 A dispatch worker gets item codes such as `A12` and `B14` and runs a Rig agent named `dispatch` for each one. The agent calls a local `locate` tool and reports which warehouse bay holds the item. Each request also carries a synthetic email, phone number and card number. Each code is a separate job with its own trace. An OpenTelemetry Collector on your machine masks the contact and payment details before any span leaves it.
 
-The lesson is masking. Rig records the prompt on its spans, so this example sends spans through a local Collector that removes sensitive values first.
+Rig records the prompt on its spans, so this example sends spans through a local Collector that removes sensitive values first.
 
-To try it, go to [Driving it](#driving-it). The offline check needs stable Rust with Cargo, Node 24, pnpm 12 and `otelcol-contrib` 0.167.0, which the steps install. It needs no keys or accounts.
+[Run it locally](#driving-it) with stable Rust with Cargo, Node 24, pnpm 12 and `otelcol-contrib` 0.167.0, which the steps install. No accounts or keys required.
 
 ### How tracing works
 
@@ -101,15 +101,11 @@ These are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
 
 ## Run it for real
 
-Run the launcher with your own keys and `otelcol-contrib` on `PATH`. Model calls go to OpenRouter. The Collector needs your project's OTLP traces endpoint and its `x-sentry-auth` header value, described in the [OTLP traces docs](https://docs.sentry.io/concepts/otlp/direct/traces/).
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root. Keep `otelcol-contrib` on your path. Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` using [your project's OTLP settings](https://docs.sentry.io/concepts/otlp/direct/traces/). Begin the header value with `x-sentry-auth=`.
 
 ```sh
 cd examples/background/rust-rig
 cargo build --locked
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=<your OTLP traces endpoint>
-export OTEL_EXPORTER_OTLP_TRACES_HEADERS="x-sentry-auth=<your x-sentry-auth value>"
 node scenario.mjs run
 ```
 

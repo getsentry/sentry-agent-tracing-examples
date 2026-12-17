@@ -1,14 +1,10 @@
 # Order support agent with Mistral
 
-A terminal assistant answers "What item did I order in ORD-1001?" by asking Mistral, looking the order up locally and streaming a reply. Sentry records both Mistral calls with the prompt, the tool request and the reply, and groups the questions of one session into a conversation.
-
-To chat with it, go to [Run it for real](#run-it-for-real). You need Node.js 24.12, pnpm, a Sentry DSN and a Mistral API key. To check it offline with no keys, go to [Run it locally](#run-it-locally). See [Versions](#versions) for supported SDK versions.
-
 ## What it is
 
-A terminal chat with two fictional orders, `ORD-1001` and `ORD-1002`. Each question makes two native Mistral calls. The first asks for the `lookup_order` tool, the app runs the lookup itself, and the second call streams the answer.
+Type "What item did I order in ORD-1001?" in the terminal. Mistral asks the app to run `lookup_order`. The app checks two fictional orders, then a second model call streams the reply. Sentry traces both model calls automatically. Try [adding spans for the agent and the lookup](#optional-agent-and-tool-spans) to see what happens between them.
 
-The lesson is what Sentry records for a raw model client with no agent framework. The Mistral integration traces the model calls by itself. The agent span that groups a turn, and the tool span around the local lookup, are a few lines of optional code that you add.
+[Run the local check](#run-it-locally) with Node.js 24.12 and pnpm, no keys required. To [chat in the terminal](#run-it-for-real), add your Sentry DSN and Mistral API key. See [supported versions](#versions).
 
 ### How tracing works
 
@@ -116,13 +112,16 @@ invoke_agent Order Support
 
 The tool reads a map, so there is no database or HTTP call to verify inside it.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A live run uses the [checker credentials](../tools/checker/README.md). It sends synthetic questions to Mistral Small through OpenRouter and sends traces to the dedicated `mistral-support` project. The interactive app still connects directly to Mistral.
 
 ```bash
 pnpm --dir tools/checker live mistral-support --max-cost 0.03
 ```
+
+</details>
 
 ## Gaps
 

@@ -1,14 +1,12 @@
 # Email triage with Laravel AI classification
 
-A customer emails "I was charged twice for order 1042", and the Laravel app routes it to the billing agent, which answers, and then scores the reply. Sentry shows both classifications and the agent run in one trace, grouped by ticket.
-
-To try it, go to [Run it locally](#run-it-locally). You need PHP 8.3, Composer, Node.js 24 and pnpm. You need no API keys.
-
 ## What it is
 
-A Laravel inbox built on `laravel/ai`. `Classification` asks a decision model, TypeSafe's Jev through OpenRouter, whether an email is for the store and which team answers it. That team's agent writes the reply, and a second classification scores it. An email about banana bread stops after the first classification and gets a fixed reply.
+A customer emails "I was charged twice for order 1042". Laravel AI's `Classification` routes the email to billing. An agent replies and a second classification scores the answer. A question about banana bread gets a fixed reply after the first decision.
 
-The lesson is that a decision API is what gives a decision span. A classifier built on structured output shows up as an ordinary chat span. In this SDK version the decision span is named `gen_ai.evaluate`, not `gen_ai.decide`. See [Gaps](#gaps).
+Both classifications use TypeSafe's Jev model through OpenRouter. Look for [`gen_ai.evaluate` in this SDK version](#gaps). A regular model call with structured output would appear as a chat span.
+
+[Run it locally](#run-it-locally) with PHP 8.3, Composer, Node.js 24 and pnpm. No API keys required.
 
 ### How tracing works
 
@@ -68,15 +66,18 @@ http.server /emails
 - `out-of-scope` gives one `evaluate` span with ok status, no agent span and no error.
 - `provider-error` gives an `evaluate` span with error status, and the error is an issue in the same trace.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A live run sends the same scenarios to OpenRouter and the `classifier-laravel-ai-classify` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
 
 ```bash
-pnpm --dir tools/checker live classifier/laravel-ai-classify
+pnpm --dir tools/checker live classifier/laravel-ai-classify --max-cost 0.03
 ```
 
 Add `--scenario <name>` to run one. A live run may ask you to approve 1Password. It takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again if so.
+
+</details>
 
 ## Gaps
 

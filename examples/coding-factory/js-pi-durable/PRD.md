@@ -461,7 +461,7 @@ apply if Sentry resolves the issue before merge.
 | Logs | One per transition with ticket, attempt, from, to, command outcome, spend so far and a separate stop reason when the controller enforces the budget |
 | Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
 | Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
-| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. This deployment [enables that loop in production](README.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
+| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. This deployment [enables that loop in production](OPERATING.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
 
 `@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
 Loop 2 reads exactly what this section sends. Prompts and replies follow the
@@ -536,7 +536,7 @@ CLI outside the sandbox. Loading the guide into autonomous runs is future work.
 | `defineAgentRuntime` | What runs agents | a future open Standard Agents runtime |
 
 The [public API](src/factory.ts) accepts plain async functions. The
-[examples and setup](README.md#extend-a-loop) cover a check on the submitted
+[examples and setup](OPERATING.md#extend-a-loop) cover a check on the submitted
 fix, read tools for the fixer and reviewer, transition notifications and a
 read-only Linear source. The built-in setup still uses Sentry and GitHub.
 A source turns its webhooks
@@ -556,7 +556,7 @@ arguments give the ticket a typed result.
 
 The [model table](src/agents/models.ts) selects Haiku for triage, Sonnet
 for fixes and GPT for independent review. To change a model, update its
-identifiers and prices together. The [deployment](README.md#choose-the-model-accounts)
+identifiers and prices together. The [deployment](OPERATING.md#choose-the-model-accounts)
 chooses OpenRouter or direct billing for the stage. A failed request stays
 on that route. Spans record the role and model so we can compare changes.
 
@@ -688,7 +688,7 @@ const fixLoop = machine({
 ### Setup
 
 1. Make a repo from the template on GitHub.
-2. Supply the deploy credentials, [model keys](README.md#choose-the-model-accounts) and stable encryption key
+2. Supply the deploy credentials, [model keys](OPERATING.md#choose-the-model-accounts) and stable encryption key
    described in [.env.example](.env.example). To enable sign-in, configure the
    operator's Sentry user ID and the stage's confidential OAuth application.
 3. Run the **Set up** action. It lists your Sentry projects with their linked
@@ -889,7 +889,7 @@ Each step stops for your review before the next.
    only monitors it creates. An existing name stops the plan. The plan checks
    live settings against the last deployment before accepting a proposed edit.
    Removing a declaration deletes the monitor after the same check. Loop 1 can propose
-   threshold changes by PR. [Plan and apply](README.md#manage-production-monitors)
+   threshold changes by PR. [Plan and apply](OPERATING.md#manage-production-monitors)
    separately from the Worker.
 8. **The eval fixture.** The strip script and test 8. The evals-repo PR only
    with your OK.

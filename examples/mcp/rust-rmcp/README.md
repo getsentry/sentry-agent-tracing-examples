@@ -6,7 +6,7 @@ An agent asks a Rust rmcp server where order 1042 is. The server's `getOrder` to
 
 The agent is the repository's [shared JavaScript MCP client](../../../tools/checker/mcp-client/), which the [Go example](../go-mcp-sdk/) also uses. Only the Rust server lives in this folder. The server runs rmcp 3.15.0 over Streamable HTTP.
 
-To try it, go to [Driving it](#driving-it). The offline check needs stable Rust with Cargo (tested with 1.100), Node 24 and pnpm 12. It needs no keys, accounts or Docker.
+[Run it locally](#driving-it) with stable Rust with Cargo (tested with 1.100), Node 24 and pnpm 12. No accounts, keys or Docker required.
 
 ### How tracing works
 
@@ -48,7 +48,7 @@ From a fresh clone, run these commands at the repository root. The third line bu
 pnpm --dir tools/checker install --frozen-lockfile
 pnpm --dir tools/checker/mcp-client install --frozen-lockfile
 (cd examples/mcp/rust-rmcp && cargo build --locked)
-pnpm --dir tools/checker doctor mcp/rust-rmcp
+pnpm --dir tools/checker run doctor mcp/rust-rmcp
 pnpm --dir tools/checker check mcp/rust-rmcp
 ```
 
@@ -59,7 +59,8 @@ The last command runs both scenarios. Expect `PASS` for each, including the know
 - `call-tools` has three model calls. Each of the two client tool spans has an `mcp.server` span from the Rust process under it, named `tools/call getOrder` and `tools/call trackPackage`.
 - `tool-failure` has two model calls and one tool call. Both the client tool span and the server's `tools/call getOrder` show error status and `error.type = tool_error`, though HTTP succeeded.
 
-### Live check for maintainers
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 This paid run sends real model requests through OpenRouter and traces to the dedicated `mcp-rust-rmcp` project in the team's Sentry organization. Sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials the [live guide](../../../docs/system/checker.md#3-live-mode) describes. You don't need it to use or adapt the example.
 
@@ -68,6 +69,8 @@ pnpm --dir tools/checker live mcp/rust-rmcp --max-cost 0.03
 ```
 
 Open the printed trace links and compare the calls with the scenario table. The live check also verifies storage and token totals against the provider.
+
+</details>
 
 ## Gaps
 

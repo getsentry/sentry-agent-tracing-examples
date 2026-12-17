@@ -4,7 +4,7 @@
 
 A rider asks "How long will the shop hold my repaired bike?" in a command-line app. A Vercel AI SDK agent calls its `lookupArticle` tool, which finds the nearest shop note in PostgreSQL with pgvector, and answers "17 days" from that note. In Sentry, the trace shows the retrieval inside the tool span before the answer: two embedding calls and the PostgreSQL queries. The note also holds a work order number, so the example shows how to keep the retrieved record out of Sentry while the question and answer stay in the trace.
 
-To try it, go to [Driving it](#driving-it). The offline check needs Node 24, pnpm and a running Docker engine. It needs no keys or accounts.
+[Run it locally](#driving-it) with Node 24, pnpm and a running Docker engine. No accounts or keys required.
 
 ### How tracing works
 
@@ -48,7 +48,7 @@ From a fresh clone, start Docker and run these commands at the repository root.
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
 pnpm --dir examples/rag/js-ai-sdk-rag install --frozen-lockfile
-pnpm --dir tools/checker doctor rag/js-ai-sdk-rag
+pnpm --dir tools/checker run doctor rag/js-ai-sdk-rag
 pnpm --dir tools/checker check rag/js-ai-sdk-rag
 ```
 
@@ -64,15 +64,18 @@ Each trace has two chat calls with the lookup between them. The tool embeds the 
 
 To total token use, add up the four model calls. The agent total covers only the two chat calls.
 
-### Live check for maintainers
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 This paid run sends real model requests through OpenRouter and traces to the `rag-js-ai-sdk-rag` project in the team's Sentry organization. It still uses a local pgvector container. The [live command](../../../docs/system/checker.md#3-live-mode) fetches its own credentials from the team's 1Password account and the signed-in Sentry CLI. You don't need it to use or adapt the example.
 
 ```sh
-pnpm --dir tools/checker live rag/js-ai-sdk-rag --max-cost 0.75
+pnpm --dir tools/checker live rag/js-ai-sdk-rag --max-cost 0.03
 ```
 
 Open the printed trace links. The live check also requires Sentry to identify the `bike-support` agent.
+
+</details>
 
 ## Gaps
 

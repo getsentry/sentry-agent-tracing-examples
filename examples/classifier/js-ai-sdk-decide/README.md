@@ -1,14 +1,12 @@
 # Email triage with the AI SDK decision API
 
-A customer emails "I was charged twice for order 1042", and the app routes it to the billing agent, which looks up the order, answers and gets a score. Sentry shows the routing and the scoring as `decide` spans around the agent run.
-
-To try it, go to [Run it locally](#run-it-locally). You need Node.js 24 and pnpm. You need no API keys.
-
 ## What it is
 
-A Fastify inbox built on the Vercel AI SDK. `experimental_decide` asks a decision model, TypeSafe's Jev through OpenRouter, whether an email is for the store and which team answers it. That team's `ToolLoopAgent` writes the reply, and a second decision scores it. An email about banana bread stops after the first decision and gets a fixed reply.
+A customer emails "I was charged twice for order 1042". This Fastify app uses `experimental_decide` to route the email to billing. A `ToolLoopAgent` checks the order and replies. A second decision scores the answer. An unrelated question about banana bread gets a fixed reply after the first decision.
 
-The lesson is that only the decision API produces a `gen_ai.decide` span. A classifier built on structured output, such as `Output.choice`, shows up as an ordinary chat span.
+Look for two `gen_ai.decide` spans from TypeSafe's Jev model through OpenRouter. Using `Output.choice` instead would produce a regular chat span.
+
+[Run it locally](#run-it-locally) with Node.js 24 and pnpm. No API keys required.
 
 ### How tracing works
 
@@ -68,15 +66,18 @@ http.server POST /emails
 - `out-of-scope` gives one `decide` span with ok status, no agent span and no error.
 - `provider-error` gives a `decide` span with error status, and the error is an issue in the same trace.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A live run sends the same scenarios to OpenRouter and the `classifier-js-ai-sdk-decide` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
 
 ```bash
-pnpm --dir tools/checker live classifier/js-ai-sdk-decide
+pnpm --dir tools/checker live classifier/js-ai-sdk-decide --max-cost 0.03
 ```
 
 Add `--scenario <name>` to run one. A live run takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again if so. Each live scenario prints two trace IDs. The first is only the startup health check.
+
+</details>
 
 ## Gaps
 

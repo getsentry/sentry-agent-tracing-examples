@@ -12,9 +12,11 @@ These are synthetic conversations. We queried hosted Sentry and replayed the res
 
 ## Eve. Who asked the question?
 
-Our Slack bot helps people order lunch. Someone asked for ramen and picked Ramen Koda. The bot then asked a second model to estimate the calories in each dish.
+The [original workshop bot](https://github.com/getsentry/sentry-agent-tracing-examples/tree/496d6e65fd3e199093eb264d0c5102fcfd519d2f/examples/channel-bot/js-eve) took lunch orders in Slack. Someone asked for ramen and picked Ramen Koda. The bot then asked a second model to estimate the calories in each dish.
 
-When we replayed the conversation locally, the transcript showed **“Estimate the nutrition of each restaurant menu item below…”** as a third message from the person in Slack. The [bot’s code](../../examples/channel-bot/js-eve/agent/tools/estimate_nutrition.ts#L49-L67) wrote that prompt.
+When we replayed the conversation locally, the transcript showed **“Estimate the nutrition of each restaurant menu item below…”** as a third message from the person in Slack. The [bot’s code](https://github.com/getsentry/sentry-agent-tracing-examples/blob/496d6e65fd3e199093eb264d0c5102fcfd519d2f/examples/channel-bot/js-eve/agent/tools/estimate_nutrition.ts#L49-L67) wrote that prompt.
+
+The [simpler example](../../examples/channel-bot/js-eve/) now answers a follow-up about one dish. It keeps the second model call. The trace links here show the original order.
 
 **To check who sent it**, open the [trace for the restaurant choice](https://sentry-developer-experience.sentry.io/explore/traces/trace/5eb098f561ab4907afb0f377b15795a4/). Find the tool called `estimate_nutrition`. The model call inside it is labeled `nutrition-estimator`. Its input is the extra line in the transcript.
 

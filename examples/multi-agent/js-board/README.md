@@ -4,13 +4,11 @@
 
 You ask "Can we host a meetup for 40 people?" A planner agent posts one task for a venue desk and one for a catering desk on a [Vercel Board](https://www.npmjs.com/package/@vercel/board). Each desk is a separate Node process that claims its task, checks capacity with a tool and writes back an answer. The planner reads both answers and replies with one summary. In Sentry, the planner and both desks appear in one trace, even though they ran in three processes.
 
-The lesson is cross-process delegation. Board moves the work between processes but not the trace. This example copies the Sentry trace headers into the task labels so each desk continues the planner's trace.
+This example copies the Sentry trace headers into the task labels so each desk continues the planner's trace.
 
 **This example is live only.** There is no offline check because the checker has no stand-in for Board. Every run calls a real model through OpenRouter, which costs money, and sends to a real Sentry project. Board itself runs on your machine. It uses the SDK's local SQLite backend in a temporary folder and needs no Vercel project. To try it, go to [Run it for real](#run-it-for-real). It needs Node 24 or later, pnpm, an OpenRouter key and a Sentry DSN.
 
 ### Handoffs and delegation
-
-The three multi-agent examples split work in different ways, and the trace shape follows.
 
 - **Delegation in one process.** In the [Mastra example](../js-mastra/README.md), the planner calls each helper agent as a tool and waits for its answer. Each helper's span sits inside the planner's tool span.
 - **Handoff.** In the [OpenAI Agents example](../python-openai-agents/README.md), the planner passes the whole conversation to the next agent and stops. The agents appear one after another, side by side under the request.
@@ -93,13 +91,11 @@ The [live check on December 15, 2026](https://github.com/getsentry/sentry-agent-
 
 ## Run it for real
 
-Run this from a fresh clone with your own keys. Model calls go to OpenRouter, and the tasks stay on your machine.
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root. The board and its tasks stay on your machine.
 
 ```sh
 cd examples/multi-agent/js-board
 pnpm install --frozen-lockfile
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
 pnpm scenario delegate
 ```
 

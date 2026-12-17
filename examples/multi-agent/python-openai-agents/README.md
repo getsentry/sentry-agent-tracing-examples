@@ -6,11 +6,9 @@ A traveler asks "Plan a trip to Lisbon: I need a flight and a hotel." A FastAPI 
 
 The example also shows a privacy setup. Travelers who opted out send nothing to Sentry, not even errors. Everyone else is identified only by a SHA-256 hash of their user ID.
 
-To try it, go to [Driving it](#driving-it). The offline check needs Python 3.13 or later, [uv](https://docs.astral.sh/uv/), Node 24 or later and pnpm. It needs no keys or accounts.
+[Run it locally](#driving-it) with Python 3.13 or later, [uv](https://docs.astral.sh/uv/), Node 24 or later and pnpm. No accounts or keys required.
 
 ### Handoffs and delegation
-
-The three multi-agent examples split work in different ways, and the trace shape follows.
 
 - **Handoff.** Here, each agent passes the whole conversation to the next one and stops. The planner's span ends before the flight agent starts, so `invoke_agent trip-planner`, `flight-agent` and `hotel-agent` sit side by side under the request. The last agent answers.
 - **Delegation in one process.** In the [Mastra example](../js-mastra/README.md), the planner calls helpers as tools and keeps control, so the helpers nest inside its tool spans.
@@ -71,7 +69,7 @@ What each trace holds:
 The live check calls OpenRouter and sends to the `multi-agent-python-openai-agents` project in the `sentry-developer-experience` org. It costs less than $0.01. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode).
 
 ```sh
-pnpm --dir tools/checker live multi-agent/python-openai-agents
+pnpm --dir tools/checker live multi-agent/python-openai-agents --max-cost 0.03
 ```
 
 Add `--scenario <name>` to run one. A live run takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again.
@@ -106,13 +104,11 @@ These are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
 
 ## Run it for real
 
-Run the app with your own keys. Model calls go to OpenRouter.
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root.
 
 ```sh
 cd examples/multi-agent/python-openai-agents
 uv sync --frozen
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
 uv run python scenario.py delegate
 ```
 

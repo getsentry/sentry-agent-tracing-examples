@@ -4,7 +4,7 @@
 
 A warehouse queues a stock report for each item, such as "Check SKU CUP" and "Check SKU MUG." A Laravel database queue worker runs the `StockBriefing` agent from `laravel/ai`. The agent calls a `CheckStock` tool and writes a one-line report with a restock recommendation, which is saved in SQLite. In Sentry, each job is its own trace and conversation, even though one worker process handles both. In production, Sentry gets the model, token counts and timings but no prompts or replies.
 
-To try it, go to [Driving it](#driving-it). The offline check needs PHP 8.3 or later with `pdo_sqlite`, Composer, Node 24 and pnpm. It needs no keys or accounts.
+[Run it locally](#driving-it) with PHP 8.3 or later (`pdo_sqlite`), Composer, Node 24 and pnpm. No accounts or keys required.
 
 ### How tracing works
 
@@ -56,7 +56,7 @@ What each trace holds:
 The live check calls OpenRouter and sends to the `background-laravel-ai-queue` project. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode). Add `--scenario` and a name from the table to run one.
 
 ```sh
-pnpm --dir tools/checker live background/laravel-ai-queue --max-cost 0.75
+pnpm --dir tools/checker live background/laravel-ai-queue --max-cost 0.03
 ```
 
 Look for `PASS` and open the printed trace IDs in Sentry.
@@ -87,13 +87,11 @@ An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry
 
 ## Run it for real
 
-Run the driver with your own keys. Model calls go to OpenRouter.
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root.
 
 ```sh
 cd examples/background/laravel-ai-queue
 composer install
-export SENTRY_DSN=<your project DSN>
-export OPENROUTER_API_KEY=<your OpenRouter key>
 php scenario.php run
 ```
 

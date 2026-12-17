@@ -1,22 +1,14 @@
 # Coding factory on Cloudflare Durable Objects with pi-durable
 
-This is the `coding-factory/js-pi-durable` example. The same code runs the deployed Coding Factory at `https://factory.sentry.new`.
-
 ## What it is
 
-A Sentry issue fires its hand-off alert, or someone assigns it to the factory's team. Sentry sends a signed webhook to the factory. The `triager` agent decides whether the issue is actionable, the `fixer` writes and tests a fix in an isolated sandbox, the `reviewer` checks it, and a draft pull request opens on GitHub. Every attempt at one issue, including retries and restarts, appears in Sentry as one Conversation named after the issue's short ID, such as `CODING-FACTORY-FIXTURE-PROD-1`.
+A Sentry issue arrives by webhook. One agent decides whether to investigate, another writes and tests a fix, and a third reviews it. If the review passes, the factory opens a draft pull request. Each agent runs in a Cloudflare Durable Object. A single issue can span hours and survive restarts. The issue ID groups the work into one conversation in Sentry.
 
-The factory is written in TypeScript on the `pi-durable` agent runtime, which runs each agent in a Cloudflare Durable Object. It is traced with `@sentry/cloudflare` 11.26.0. Each ticket passes through capacity-gated state machines for the three agents.
+[Run locally](#driving-it) with Node.js 24, pnpm, Docker and `pgrep`. The first run builds a Linux amd64 image. The scenarios use simulated services and need no credentials.
 
-The tracing lesson is about work that is spread across many Durable Objects and that survives restarts. One webhook turns into calls between a Ticket object, three agent objects and a sandbox object, sometimes hours apart. This example shows how to carry a trace from one object to the next, tie each turn's traces together, and keep one Conversation per ticket.
-
-Pick a path:
-
-- **Run the scenarios offline.** Go to [Driving it](#driving-it). You need Node.js 24 or later, pnpm, Docker and `pgrep`. No credentials are needed. The first run builds a Linux amd64 sandbox image.
-- **Check the code without Docker.** Go to [Check the code without Docker](#check-the-code-without-docker).
-- **Copy only the Sentry setup.** Read [How tracing works](#how-tracing-works).
-- **Test whether an agent can add the tracing.** Go to [Run the factory without tracing](#run-the-factory-without-tracing).
-- **Deploy and operate the factory.** Go to [Run it for real](#run-it-for-real). You need a Cloudflare account, Sentry admin tokens, a GitHub App and model keys.
+- [Check the code without Docker](#check-the-code-without-docker) or [start with a copy that has no tracing](#run-the-factory-without-tracing).
+- [Adapt the Cloudflare tracing setup](#how-tracing-works) for your own Worker.
+- [Deploy or operate the factory](#run-it-for-real) with Cloudflare, Sentry admin access, a GitHub App and model keys.
 
 ### Where the code is
 
@@ -44,7 +36,7 @@ Once the Worker and its Durable Objects are wrapped, Sentry's Cloudflare SDK rec
 - through its pi-durable integration, an `invoke_agent` span for each agent run, a `chat` span for each model call and an `execute_tool` span for each tool call
 - logs, which v11 sends by default
 
-To get the same base in your own Worker, make these changes:
+To trace your own Worker, start with these three changes.
 
 1. Add `@sentry/cloudflare` to your dependencies and `sentryCloudflareVitePlugin()` to your Vite config, as [`vite.config.ts`](vite.config.ts) does.
 2. Read the DSN from `SENTRY_DSN` and set `tracesSampleRate: 1`, as [`src/sentry/baseline.ts`](src/sentry/baseline.ts) does. The DSN selects the Sentry project that receives the factory's traces.
@@ -76,33 +68,6 @@ Run any scenario alone from the repository root after the [install step](#drivin
 | `tool-failure` (1 turn) | A temporary Git hook in the sandbox rejects the first commit. The scripted fixer tries to submit before it commits, retries the commit and submits again. Both submissions appear in the trace. Only the second succeeds, and the first creates no Factory issue. | `pnpm --dir tools/checker check coding-factory/js-pi-durable --scenario tool-failure` |
 
 The checker runs `pnpm scenario <name>` from this folder. That command works only under the checker, which supplies the local endpoints.
-
-## Run the factory without tracing
-
-This copy tests whether an agent can add Sentry tracing to a working factory. The factory still takes Sentry issues as input. The [generator](scripts/strip-sentry.ts) leaves out the SDK, the Vite plugin, the telemetry destination and the deployment files. It connects the existing observation hooks to [functions that emit nothing](scripts/uninstrumented.ts).
-
-From the repository root, with the same prerequisites as the scenarios, run the [fixture test](eval/fixture.test.ts).
-
-```bash
-cell=examples/coding-factory/js-pi-durable
-pnpm --dir tools/checker install --frozen-lockfile
-pnpm --dir "$cell" install --frozen-lockfile
-pnpm --dir "$cell" test:fixture
-```
-
-The test installs a fresh copy in a temporary directory, checks that no `@sentry/*` package is installed, and type-checks the app. Local emulators supply a signed hand-off, GitHub and scripted model replies. The Worker runs all three agents. In Docker, [the sandbox](scenarios/docker.ts) runs the proposed test on the fix, then restores the original pagination code and requires the test to fail. The scenario also plays a simulated merge, resolution and regression. No credentials or deployed stage are needed.
-
-To keep a copy for evaluation, choose a new directory and run the generator yourself. It reads tracked files from the current checkout, so commit or stage new source files before you generate.
-
-```bash
-cell=examples/coding-factory/js-pi-durable
-out="$(mktemp -d)/factory"
-pnpm --dir "$cell" fixture "$out"
-pnpm --dir "$out" install --frozen-lockfile
-pnpm --dir "$out" test
-```
-
-The copy's tests exercise the application. The full ticket scenario uses the emulators that the parent repository's fixture test hosts.
 
 ## Entry points
 
@@ -188,6 +153,33 @@ Nine [RatStack Effect rules](tools/oxlint/anti-slop/UPSTREAM.md) check tagged da
 CI runs the same `pnpm lint` command. Every warning or error fails the check. Use `pnpm lint:strict` to run Oxlint alone.
 
 </details>
+
+### Run the factory without tracing
+
+This copy tests whether an agent can add Sentry tracing to a working factory. The factory still takes Sentry issues as input. The [generator](scripts/strip-sentry.ts) leaves out the SDK, the Vite plugin, the telemetry destination and the deployment files. It connects the existing observation hooks to [functions that emit nothing](scripts/uninstrumented.ts).
+
+From the repository root, with the same prerequisites as the scenarios, run the [fixture test](eval/fixture.test.ts).
+
+```bash
+cell=examples/coding-factory/js-pi-durable
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir "$cell" install --frozen-lockfile
+pnpm --dir "$cell" test:fixture
+```
+
+The test installs a fresh copy in a temporary directory, checks that no `@sentry/*` package is installed, and type-checks the app. Local emulators supply a signed hand-off, GitHub and scripted model replies. The Worker runs all three agents. In Docker, [the sandbox](scenarios/docker.ts) runs the proposed test on the fix, then restores the original pagination code and requires the test to fail. The scenario also plays a simulated merge, resolution and regression. No credentials or deployed stage are needed.
+
+To keep a copy for evaluation, choose a new directory and run the generator yourself. It reads tracked files from the current checkout, so commit or stage new source files before you generate.
+
+```bash
+cell=examples/coding-factory/js-pi-durable
+out="$(mktemp -d)/factory"
+pnpm --dir "$cell" fixture "$out"
+pnpm --dir "$out" install --frozen-lockfile
+pnpm --dir "$out" test
+```
+
+The copy's tests exercise the application. The full ticket scenario uses the emulators that the parent repository's fixture test hosts.
 
 ## Gaps
 

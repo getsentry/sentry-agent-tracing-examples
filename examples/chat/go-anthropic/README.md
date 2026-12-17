@@ -1,14 +1,10 @@
 # Order support chat with Anthropic and Go
 
-A customer asks "Where is order 1042?", and a Go HTTP handler runs Anthropic's tool runner, which checks the order in SQLite and answers. Sentry shows the request, the agent, both model calls, the tool call and its query in one trace.
-
-To try it, go to [Run it locally](#run-it-locally). You need Go 1.27.5, Node.js 24 and pnpm 12. You need no API keys.
-
 ## What it is
 
-An HTTP chat assistant written in Go. You can follow one question from the chat request, through the `order_status` tool call, to the SQLite query and back. A follow-up in the same chat lands in the same conversation in Sentry.
+A customer asks "Where is order 1042?" The Go HTTP handler runs Anthropic's tool runner, which calls `order_status` to look up the order in SQLite. Follow the request through both model calls, the tool and the query in one trace. A follow-up question starts a new trace in the same conversation.
 
-The lesson is how Go reaches Sentry's agent views. The Anthropic Go SDK emits OpenTelemetry spans, and Sentry's Go OTLP exporter sends them to Sentry.
+[Run it locally](#run-it-locally) with Go 1.27.5, Node.js 24 and pnpm 12. No API keys required.
 
 ### How tracing works
 
@@ -63,7 +59,8 @@ Expect 3 passing scenarios, with the known gaps below as expected failures. The 
 - `tool-failure` gives a failed tool span in the same trace as the final answer.
 - `provider-error` gives a `POST /chat` span with error status, an error and a log on the same trace, and an HTTP 502 response.
 
-### Live run (maintainers only)
+<details>
+<summary>Paid check with hosted Sentry for maintainers</summary>
 
 A paid run sends the scenarios to OpenRouter and the dedicated `chat-go-anthropic` project. Sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode).
 
@@ -72,6 +69,8 @@ pnpm --dir tools/checker live chat/go-anthropic --max-cost 0.03
 ```
 
 Open the printed trace links and compare the calls with the scenario table. The live check also verifies storage and token totals against the provider.
+
+</details>
 
 ## Gaps
 
