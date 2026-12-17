@@ -65,6 +65,7 @@ import {
   writesToSource,
 } from "./stage.ts";
 import { appendDecision, RECORD_KEY, replayHistory } from "./ticket-journal.ts";
+import { traceSource } from "./trace-review.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const stepFor = (
@@ -93,6 +94,7 @@ const retryDelayMs = (retries: number): number =>
 /** What the ticket knows about its issue beyond the machine's state. */
 interface TicketMeta {
   readonly issueTraceId?: string;
+  readonly reviewNote?: string;
   readonly verification?: Verification;
   readonly monitor?: MonitorReading;
   readonly missing?: readonly string[];
@@ -212,6 +214,37 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     }
     await this.#commit(step, event.kind, decision.deliveryId);
     return { accepted: true };
+  }
+
+  /** Concurrent submissions for one trace share the first review and its budget. */
+  async reviewTrace(
+    projectSlug: string,
+    evidence: EvidenceBundle
+  ): Promise<void> {
+    const key = this.#key();
+    if (!key.startsWith("trace:") || key !== evidence.ticketKey) {
+      throw new Error("Trace review addressed to the wrong ticket");
+    }
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const record = await this.#load();
+      if (record.state.kind !== "none") {
+        return;
+      }
+      const deliveryId = asDeliveryId(key);
+      const step = stepFor(record, {
+        kind: "delivery",
+        deliveryId,
+        event: {
+          kind: "assigned",
+          title: evidence.issueTitle,
+          issueUrl: evidence.issueUrl,
+        },
+      });
+      await this.#commit(step, "assigned", deliveryId, undefined, {
+        projectSlug,
+        evidence,
+      });
+    });
   }
 
   /** A pull request or CI webhook for this ticket's branch. Returns once the event is saved. */
@@ -572,7 +605,8 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       | "ignore"
       | "transition",
     deliveryId?: string,
-    alarm?: { readonly reason: string; readonly run?: TicketActivity["run"] }
+    alarm?: { readonly reason: string; readonly run?: TicketActivity["run"] },
+    review?: { readonly projectSlug: string; readonly evidence: EvidenceBundle }
   ): Promise<void> {
     const transition =
       step.transition?.from === step.transition?.to
@@ -585,7 +619,17 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       if (step.record.pendingCommands.length > 0) {
         await txn.setAlarm(alarm ? nextRetryAt(step.record) : Date.now());
       }
-      const saved = (await txn.get<TicketMeta>(META_KEY)) ?? {};
+      const saved: TicketMeta = review
+        ? {
+            projectSlug: review.projectSlug,
+            loop: "factory",
+            title: review.evidence.issueTitle,
+            issueUrl: review.evidence.issueUrl,
+          }
+        : ((await txn.get<TicketMeta>(META_KEY)) ?? {});
+      if (review) {
+        await txn.put(EVIDENCE_KEY, review.evidence);
+      }
       // Keep only the event and public run fields. Agent text, command errors and hints stay private.
       if (
         step.applied &&
@@ -807,6 +851,18 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     const loop = hasText(meta.loop)
       ? factoryConfig.loops[meta.loop]
       : undefined;
+    const source = async () => {
+      if (!key.startsWith("trace:")) {
+        return ticketSourceOf(env, key);
+      }
+      const evidence = await this.#notes().evidence();
+      if (!evidence || !hasText(meta.projectSlug)) {
+        throw new Error("Missing trace review evidence");
+      }
+      return traceSource(meta.projectSlug, evidence, (reviewNote) =>
+        this.#saveMeta({ reviewNote })
+      );
+    };
     const context = { ...extensionContext(env), ticketKey: key };
     const sandbox =
       loop?.runner.kind === "custom"
@@ -825,7 +881,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       releaseInstructions: releaseCheckFor(meta, record.state.targetRepo)
         ?.instructions,
       capacity: this.env.CAPACITY.getByName("capacity"),
-      source: ticketSourceOf(env, key),
+      source: await source(),
       previousDetection: record.state.previousDetection,
       eventNotBefore: record.state.eventNotBefore,
       writesToSource: writesToSource(this.env),

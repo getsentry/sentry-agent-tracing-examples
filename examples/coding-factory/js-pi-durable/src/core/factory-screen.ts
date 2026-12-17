@@ -47,6 +47,8 @@ export const TicketRowSchema = Schema.Struct({
   title: Schema.String,
   issueUrl: Schema.optional(Schema.String),
   issueTraceId: Schema.optional(Schema.String),
+  reviewBudget: Schema.optional(Schema.String),
+  reviewNote: Schema.optional(Schema.String),
   state: Schema.String,
   attempt: Schema.Number,
   revision: Schema.String,
