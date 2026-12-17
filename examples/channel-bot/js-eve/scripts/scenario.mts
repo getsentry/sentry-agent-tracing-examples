@@ -273,6 +273,12 @@ function hasMessageText(raw: unknown): boolean {
   }
 }
 
+function restaurantLog(store: string) {
+  return expectCaptured(`the lookup for ${store}`, ({ logs }) =>
+    logs.find((l) => l.body === "meal.restaurant.found" && l.attributes?.["meal.store"] === store),
+  );
+}
+
 async function checkEstimate(reply: string, isPublic: boolean) {
   const agent = await expectCaptured("the second model call", ({ spans }) =>
     spans.find((s) => s.description === "invoke_agent nutrition-estimator"),
@@ -280,9 +286,7 @@ async function checkEstimate(reply: string, isPublic: boolean) {
   for (const key of ["gen_ai.input.messages", "gen_ai.output.messages"]) {
     if (hasMessageText(agent.data[key]) !== isPublic) throw new Error(`Unexpected content in ${key}`);
   }
-  const log = await expectCaptured("the restaurant lookup", ({ logs }) =>
-    logs.find((l) => l.body === "meal.restaurant.found"),
-  );
+  const log = await restaurantLog("Ramen Koda");
   const preferences = log.attributes?.["meal.preferences"];
   if (isPublic ? typeof preferences !== "string" || !preferences.trim() : preferences !== undefined) {
     throw new Error("Food preferences should appear only in public channel logs");
@@ -325,6 +329,7 @@ async function runScenario(name: string, bot: Mealbot): Promise<void> {
   if (name === "thread") {
     const other = await say(bot, ws, channel, mention + "find me tacos for lunch");
     if (!/taqueria norte/i.test(other.reply)) throw new Error("Expected the taco restaurant");
+    await restaurantLog("Taqueria Norte");
   }
 }
 

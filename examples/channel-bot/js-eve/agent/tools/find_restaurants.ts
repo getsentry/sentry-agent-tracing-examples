@@ -5,9 +5,9 @@ import { recordsContent } from "../lib/audience";
 import { slackUserId } from "../lib/conversation";
 
 const menu = [
-  { keyword: "ramen", store: "Ramen Koda", dish: "Shoyu ramen" },
-  { keyword: "tacos", store: "Taqueria Norte", dish: "Black bean tacos" },
-  { keyword: "salad", store: "Greenhouse Bowls", dish: "Chickpea salad" },
+  { pattern: /\bramen\b/i, store: "Ramen Koda", dish: "Shoyu ramen" },
+  { pattern: /\btacos?\b/i, store: "Taqueria Norte", dish: "Black bean tacos" },
+  { pattern: /\bsalads?\b/i, store: "Greenhouse Bowls", dish: "Chickpea salad" },
 ];
 
 export default defineTool({
@@ -17,8 +17,7 @@ export default defineTool({
     preferences: z.string().describe("Food preferences, or an empty string"),
   }),
   execute({ dish, preferences }, ctx) {
-    const words = dish.toLowerCase().split(/\W+/);
-    const match = menu.find((item) => words.includes(item.keyword));
+    const match = menu.find((item) => item.pattern.test(dish));
     if (!match) throw new Error("Dish unavailable on today's menu");
 
     // sentry-manual: meal-logs

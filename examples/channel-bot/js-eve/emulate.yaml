@@ -75,7 +75,7 @@ thread:
       reply:
         - type: tool_call
           name: find_restaurants
-          arguments: { dish: tacos, preferences: "" }
+          arguments: { dish: taco, preferences: "" }
     - id: suggest-tacos
       times: 1
       match: { textContains: "find me tacos for lunch", hasToolResult: true }

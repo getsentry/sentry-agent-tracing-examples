@@ -27,7 +27,7 @@ After [setup](#driving-it), run any one of these commands from the repository ro
 
 | Scenario | What to look for | Command |
 | --- | --- | --- |
-| `thread` | The checker restarts the bot after the ramen question. The calorie question stays in that conversation. Asking for tacos in another thread starts a new one. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario thread` |
+| `thread` | The checker restarts the bot after the ramen question. The calorie question stays in that conversation. A fresh thread starts a second conversation. Both the lookup log and the Slack reply must show Taqueria Norte for tacos. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario thread` |
 | `tool-failure` | The bot looks for sushi, which is missing from the menu. The failed lookup and the error report share one trace. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario tool-failure` |
 | `dm` | In a private message, both models still report usage. The test email and "no peanuts" must be absent from the entire capture. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario dm` |
 | `public-channel` | In the public lunch channel, the calorie count must match the tool result. The log includes the food preference. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario public-channel` |
