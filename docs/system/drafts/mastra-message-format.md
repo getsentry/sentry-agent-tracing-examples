@@ -4,7 +4,7 @@
 
 ---
 
-Sentry stored both planner replies. The [message panel showed two blank answers](../../../tools/checker/outcomes.md#mastra-where-did-the-answer-go) when we replayed the hosted responses.
+Our Mastra example uses an AI agent to plan parties. When asked for a venue for 40 guests, the agent recommended Harbour Hall. Sentry stored the recommendation, but [the Messages panel showed a blank reply](../../../tools/checker/outcomes.md#mastra-where-did-the-answer-go) when we replayed the conversation locally. We saw the same problem when the agent explained why it couldn’t cancel a booking.
 
 The agent’s input is a string, chat input is an object containing `messages`, and the reply is an object with `text` and `files`. A consumer expecting a list of messages cannot read these fields consistently.
 

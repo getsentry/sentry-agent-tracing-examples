@@ -4,7 +4,7 @@ A run can pass while a customer’s transcript is wrong. Start with what you saw
 
 | What you’re trying to do | What happened on December 16, 2026 | Where to look |
 | --- | --- | --- |
-| Follow a Slack conversation | In replay, the bot’s nutrition request appeared as a customer message. | [Which agent owns the tool?](#eve-who-asked-the-question) |
+| Follow a Slack conversation | The transcript showed a request for calorie estimates that the person never typed. | [Who wrote it?](#eve-who-asked-the-question) |
 | Read the event planner’s answer | Mastra returned the answer. The replay showed a blank reply. | [How was the answer recorded?](#mastra-where-did-the-answer-go) |
 | Find the logs for a conversation | Searching by conversation ID missed all 20 Eve logs. Searching by trace found them. | [How do I find the logs?](#logs-how-do-i-find-them) |
 
@@ -12,24 +12,28 @@ These are synthetic conversations. We queried hosted Sentry and replayed the res
 
 ## Eve. Who asked the question?
 
-The customer asked for ramen and then picked Ramen Koda. The local replay attributed a third request to them. **“Estimate the nutrition of each restaurant menu item…”** was the bot’s instruction to its helper.
+Our Slack bot helps people order lunch. Someone asked for ramen and picked Ramen Koda. The bot then asked a second model to estimate the calories in each dish.
 
-**Open the [trace for the second turn](https://sentry-developer-experience.sentry.io/explore/traces/trace/5eb098f561ab4907afb0f377b15795a4/)** and follow `estimate_nutrition` to `nutrition-estimator`. Treat that prompt as internal work. This affects attribution in public conversations. For direct messages, the bot recorded timing and token counts but left out the message text.
+When we replayed the conversation locally, the transcript showed **“Estimate the nutrition of each restaurant menu item below…”** as a third message from the person in Slack. The [bot’s code](../../examples/channel-bot/js-eve/agent/tools/estimate_nutrition.ts#L49-L67) wrote that prompt.
+
+**To check who sent it**, open the [trace for the restaurant choice](https://sentry-developer-experience.sentry.io/explore/traces/trace/5eb098f561ab4907afb0f377b15795a4/). Find the tool called `estimate_nutrition`. The model call inside it is labeled `nutrition-estimator`. Its input is the extra line in the transcript.
 
 <details>
-<summary>Why the extra question appears and what fixed it in a replay</summary>
+<summary>Why the bot’s prompt appeared in the main conversation</summary>
 
-Eve runs each model step separately. The step asking for the estimate had already ended when the tool started. The tool and the step share a workflow parent. The [reader follows parent links](https://github.com/getsentry/sentry/blob/bcbcfb2eb42a14f84df401833c5f7c95cf659e7d/static/app/views/explore/conversations/utils/conversationMessages.ts#L648-L670) and finds no agent above the tool. It puts the estimator’s question in the main conversation.
+The second model receives the bot’s prompt with the role `user`. To tell who that user is, [Sentry follows the links between spans](https://github.com/getsentry/sentry/blob/bcbcfb2eb42a14f84df401833c5f7c95cf659e7d/static/app/views/explore/conversations/utils/conversationMessages.ts#L648-L670). In this trace the tool sits alongside the bot. Sentry can trace the prompt back to the tool, but the link from the tool to the bot is missing.
 
 The [ramen order](https://sentry-developer-experience.sentry.io/explore/agents/conversations/wrun_01MA0B2SHFET9FJA595HBMVGNM/?project=4512607044304896&statsPeriod=14d) and [restaurant choice](https://sentry-developer-experience.sentry.io/explore/agents/conversations/wrun_01MA0BJEZMYZNRA3VXX5AT8FCD/?project=4512607044304896&statsPeriod=14d) each showed three customer messages instead of two in the local replay. A separate one-question conversation without an estimate showed one.
 
-In copies of both traces we grouped the model calls and tools under a single agent span lasting the whole turn. The panel then showed two customer messages in each conversation. The estimator’s prompt remained available inside the tool. The [Eve provider](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/node/src/eve.ts#L59-L75) sets a conversation ID. A real fix must also preserve the parent when the [workflow resumes in another request](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/server-utils/src/eve.ts#L41-L45). That still needs a runtime test.
+In [a local experiment](../../docs/system/drafts/eve-tools-outside-agent-span.md), we gave the bot one agent span from each Slack request through the final reply. Both transcripts then showed two customer messages. We could still read the bot’s prompt inside the tool call. We haven’t tested this change in a running bot.
+
+The bot only records message text in public channels. In the direct message test, the trace contained timing and token counts but no message text.
 
 </details>
 
 ## Mastra. Where did the answer go?
 
-The [planner](https://sentry-developer-experience.sentry.io/explore/agents/conversations/event-1a0a89c2/?project=4512584132526083&statsPeriod=14d) answered “Harbour Hall fits 40 guests for $900 a night…” but the local replay showed a blank final message. We saw the same result when replaying a [failed cancellation](https://sentry-developer-experience.sentry.io/explore/agents/conversations/event-c2826541/?project=4512584132526083&statsPeriod=14d).
+Our Mastra example uses an AI agent to plan parties. Asked to find a venue for 40 guests, the [agent](https://sentry-developer-experience.sentry.io/explore/agents/conversations/event-1a0a89c2/?project=4512584132526083&statsPeriod=14d) answered “Harbour Hall fits 40 guests for $900 a night…” but the local replay showed a blank final message. We saw the same result when replaying a [failed cancellation](https://sentry-developer-experience.sentry.io/explore/agents/conversations/event-c2826541/?project=4512584132526083&statsPeriod=14d).
 
 **Open the [planner trace](https://sentry-developer-experience.sentry.io/explore/traces/trace/49f147569eb14753b54e7f249dffeeb8/)** and inspect the event planner’s output. Both answers reached Sentry.
 

@@ -71,7 +71,7 @@ http.server POST /eve/v1/slack                       Slack's event callback
 | `tools-under-agent` | `tools-outside-agent` (visible) | eve runs one `streamText` per model step and executes tools between steps, so each turn has one `invoke_agent` per model call and the `execute_tool` spans have no agent parent. | [`eve-tools-outside-agent-span.md`](../../../docs/system/drafts/eve-tools-outside-agent-span.md) |
 | `failed-tool-is-error` | `no-tool-error-type` (visible, `missing: error.type`) | The failed `execute_tool` span has error status but no `error.type`. Same gap as `chat/js-ai-sdk`. Only a missing `error.type` is expected; a tool span without error status still fails. | [`vercel-ai-tool-error-type.md`](../../../docs/system/drafts/vercel-ai-tool-error-type.md) |
 
-The [nutrition estimate appeared as a customer question](../../../tools/checker/outcomes.md#eve-who-asked-the-question) when we replayed both public conversations locally. The bot left the text of direct messages out of the traces. To [find the logs](../../../tools/checker/outcomes.md#logs-how-do-i-find-them), open each trace in the conversation.
+After someone picks a restaurant, Mealbot [asks a second model to estimate calories](agent/tools/estimate_nutrition.ts). When we replayed both public conversations locally, Sentry [showed Mealbot’s prompt as a message from the person in Slack](../../../tools/checker/outcomes.md#eve-who-asked-the-question). The bot left the text of direct messages out of the traces. To [find the logs](../../../tools/checker/outcomes.md#logs-how-do-i-find-them), open each trace in the conversation.
 
 Worked around, in [`sentry-manual.yaml`](sentry-manual.yaml):
 
