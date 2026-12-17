@@ -96,6 +96,7 @@ export const intakeWebhook = (input: IntakeInput): IntakeDecision => {
             issueUrl: payload.issueUrl,
             title: payload.title,
             handedOffBy: payload.handedOffBy,
+            eventNotBefore: payload.eventNotBefore,
           },
         };
       }
@@ -181,7 +182,10 @@ export const intakeWebhook = (input: IntakeInput): IntakeDecision => {
           ticketKey: payload.ticketKey,
           target: "existing",
           routedOutsideConfig: false,
-          event: { kind: "issue_regressed" },
+          event: {
+            kind: "issue_regressed",
+            eventNotBefore: payload.eventNotBefore,
+          },
         };
       }
 

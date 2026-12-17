@@ -56,6 +56,7 @@ const models = local("MODEL_BASE_URL");
 const dsn = local("SENTRY_DSN");
 const event = {
   title: issue.title,
+  dateCreated: "2026-12-16T01:20:30.994000Z",
   eventID: "a".repeat(32),
   contexts: { trace: { trace_id: "b".repeat(32) } },
   entries: [
@@ -132,6 +133,7 @@ const restarted = Promise.withResolvers<true>();
 let blocked = false;
 let flagRead = false;
 let deployedRelease: string | undefined;
+let previousEvent: typeof event | undefined;
 // Only the merged build has recorded page spans. Other releases have no traffic.
 const matchesRelease = ({ origin: host, pathname, searchParams }: URL) =>
   hasText(deployedRelease) &&
@@ -188,6 +190,11 @@ const start = () =>
       async outboundService(request) {
         const url = new URL(request.url);
         assert.ok(localOrigins.has(url.origin), url.origin);
+        if (previousEvent && url.pathname.endsWith("/events/latest/")) {
+          const stale = previousEvent;
+          previousEvent = undefined;
+          return Response.json(stale);
+        }
         if (matchesRelease(url)) {
           return Response.json({ data: pages.fix });
         }
@@ -551,6 +558,9 @@ const scenarioRun = async () => {
   // The latest event came from the old release. A person needs the deployment report.
   const oldRelease = {
     ...event,
+    eventID: "c".repeat(32),
+    dateCreated: "2026-12-17T01:20:30.994000Z",
+    contexts: { trace: { trace_id: "d".repeat(32) } },
     title: "The fix has merged but the running release still predates it",
     entries: [
       {
@@ -567,10 +577,16 @@ const scenarioRun = async () => {
     body: JSON.stringify({ issue, event: oldRelease }),
   });
   assert.ok(update.ok);
-  await issueEvent("unresolved", { substatus: "regressed" });
+  // Regression delivery can beat event indexing. The first read still has yesterday’s trace.
+  previousEvent = event;
+  await issueEvent("unresolved", {
+    substatus: "regressed",
+    lastSeen: oldRelease.dateCreated,
+  });
   const regressed = await waitFor("reported");
   assert.equal(regressed.attempt, draft.attempt + 1);
   assert.equal(regressed.meta.verification, undefined);
+  assert.equal(regressed.meta.issueTraceId, oldRelease.contexts.trace.trace_id);
   await recordJob();
   await issueEvent("ignored");
   await waitFor("abandoned");

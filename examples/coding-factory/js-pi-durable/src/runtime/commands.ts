@@ -45,6 +45,7 @@ export interface CommandContext extends TicketContext {
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
   readonly previousDetection?: string;
+  readonly eventNotBefore?: string;
   readonly writesToSource: boolean;
   /** Where the ticket's branch and pull request live. */
   readonly forge: CodeForge;
@@ -450,7 +451,10 @@ const pushBranch = async (
 const gatherEvidence = async (
   context: CommandContext
 ): Promise<CommandOutcome> => {
-  const evidence = await context.source.gatherEvidence(context.ticketKey);
+  const evidence = await context.source.gatherEvidence(
+    context.ticketKey,
+    context.eventNotBefore
+  );
   // Sentry can announce a regression before its latest event is readable.
   if (
     hasText(context.previousDetection) &&
@@ -639,7 +643,10 @@ const evidenceOf = async (context: CommandContext): Promise<EvidenceBundle> => {
   if (saved) {
     return saved;
   }
-  const evidence = await context.source.gatherEvidence(context.ticketKey);
+  const evidence = await context.source.gatherEvidence(
+    context.ticketKey,
+    context.eventNotBefore
+  );
   await context.notes.saveEvidence(evidence);
   return evidence;
 };
