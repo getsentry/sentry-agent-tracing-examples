@@ -827,6 +827,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(env, key),
       previousDetection: record.state.previousDetection,
+      eventNotBefore: record.state.eventNotBefore,
       writesToSource: writesToSource(this.env),
       forge,
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,

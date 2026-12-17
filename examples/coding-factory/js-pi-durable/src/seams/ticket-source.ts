@@ -26,6 +26,8 @@ export type SourceWebhook =
       readonly projectSlug: string;
       /** The rule's name, as the source shows it. */
       readonly handedOffBy: string;
+      /** Earliest occurrence that can explain this delivery, in ISO 8601. */
+      readonly eventNotBefore?: string;
       /** True when someone pointed a rule the factory didn't create at it (PRD 7.2). */
       readonly routedOutsideConfig: boolean;
       readonly issueUrl: string;
@@ -68,6 +70,7 @@ export type SourceWebhook =
       readonly projectSlug: string;
       /** The problem came back on its own, as opposed to a person reopening it. */
       readonly regressed: boolean;
+      readonly eventNotBefore?: string;
     }
   | {
       readonly kind: "issue_comment";
@@ -124,7 +127,10 @@ export interface TicketSource {
     readonly commandId: CommandId;
   }) => Promise<void>;
   /** What the triager and fixer read about the issue: its latest event and the signals around it (PRD 7.1). */
-  gatherEvidence: (ticketKey: TicketKey) => Promise<EvidenceBundle>;
+  gatherEvidence: (
+    ticketKey: TicketKey,
+    eventNotBefore?: string
+  ) => Promise<EvidenceBundle>;
 }
 
 /** Sentry's short IDs carry no prefix; every other source's keys look like `linear:ENG-12` (PRD 2). */

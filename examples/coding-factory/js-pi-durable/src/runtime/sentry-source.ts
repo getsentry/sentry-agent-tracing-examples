@@ -37,6 +37,17 @@ import type { FactoryWorkerEnv } from "./worker-env.ts";
 /** Sentry's largest issue and alert payloads are a few kilobytes. */
 const MAX_WEBHOOK_BYTES = 256 * 1024;
 
+// sentry-manual: operator-evidence
+// Sentry uses microseconds. Date.parse handles the zone but drops the last three digits.
+const eventMicros = (value: unknown) => {
+  if (typeof value !== "string") {
+    return Number.NaN;
+  }
+  const fraction = /[.]\d{3}(?<micros>\d{1,3})/u.exec(value)?.groups?.micros;
+  return Date.parse(value) * 1000 + Number(fraction?.padEnd(3, "0") ?? 0);
+};
+// sentry-manual-end
+
 export class SentryTicketSource implements TicketSource {
   readonly name = "sentry";
   readonly #env: FactoryWorkerEnv;
@@ -156,15 +167,33 @@ export class SentryTicketSource implements TicketSource {
     );
   }
 
-  async gatherEvidence(ticketKey: TicketKey): Promise<EvidenceBundle> {
+  async gatherEvidence(
+    ticketKey: TicketKey,
+    eventNotBefore?: string
+  ): Promise<EvidenceBundle> {
     const api = sentryApiOf(this.#env);
     const issue = await this.readIssue(ticketKey);
     const event = await SentryTicketSource.#call(() =>
       api.getLatestEvent(ticketKey)
     );
-    const traceId = traceIdOf(event);
     // sentry-manual: monitor-evidence
     const monitor = monitorOf(event);
+    // sentry-manual-end
+    // sentry-manual: operator-evidence
+    // A signed delivery can arrive before its event is indexed. Never fetch logs for the old trace.
+    const earliest = eventMicros(eventNotBefore);
+    if (!monitor && Number.isFinite(earliest)) {
+      const created = eventMicros(event.dateCreated);
+      if (!Number.isFinite(created) || created < earliest) {
+        throw new SourceCallError(
+          "retryable",
+          "Waiting for the event that triggered this ticket"
+        );
+      }
+    }
+    // sentry-manual-end
+    const traceId = traceIdOf(event);
+    // sentry-manual: monitor-evidence
     const loop = loopOfProject(issue.projectSlug);
     const config = hasText(loop) ? factoryConfig.loops[loop] : undefined;
     const reviewing = config?.reviewStoppedTickets === true;

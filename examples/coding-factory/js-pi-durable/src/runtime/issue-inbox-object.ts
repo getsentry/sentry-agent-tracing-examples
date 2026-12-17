@@ -220,6 +220,8 @@ const toTicketWebhook = (
     kind: "handed_off",
     ...common,
     handedOffBy: webhook.ruleName,
+    eventNotBefore:
+      webhook.kind === "event_alert" ? webhook.eventNotBefore : undefined,
     // An alert someone else pointed at the factory by hand (PRD 7.2): accepted, and logged as such.
     routedOutsideConfig: !configured,
     issueUrl: issue.url,

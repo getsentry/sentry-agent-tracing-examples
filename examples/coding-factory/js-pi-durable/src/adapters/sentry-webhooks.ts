@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 
 import { asDeliveryId, asTicketKey } from "../core/factory-types.ts";
 import type { DeliveryId } from "../core/factory-types.ts";
-import { hasText } from "../core/text.ts";
+import { hasText, nonEmpty } from "../core/text.ts";
 import type { SourceWebhook } from "../seams/ticket-source.ts";
 
 /** The name every hand-off alert the factory creates starts with (alchemy.run.ts). */
@@ -26,6 +26,7 @@ export type IssueIdWebhook =
     }
   | {
       readonly kind: "event_alert";
+      readonly eventNotBefore?: string;
       readonly deliveryId: DeliveryId;
       readonly issueId: string;
       readonly projectSlug: string;
@@ -62,6 +63,9 @@ const Issue = Schema.Struct({
   substatus: Schema.optional(Schema.NullOr(Schema.String)),
   web_url: Schema.optional(Schema.String),
   permalink: Schema.optional(Schema.NullOr(Schema.String)),
+  // sentry-manual: operator-evidence
+  lastSeen: Schema.optional(Schema.NullOr(Schema.String)),
+  // sentry-manual-end
   project: IssueProject,
   assignedTo: Schema.optional(
     Schema.NullOr(
@@ -83,7 +87,13 @@ const EventAlertWebhook = Schema.Struct({
   action: Schema.String,
   data: Schema.Struct({
     triggered_rule: Schema.String,
-    event: Schema.Struct({ issue_id: Schema.String, project: Schema.Number }),
+    event: Schema.Struct({
+      issue_id: Schema.String,
+      project: Schema.Number,
+      // sentry-manual: operator-evidence
+      datetime: Schema.optional(Schema.NullOr(Schema.String)),
+      // sentry-manual-end
+    }),
   }),
 });
 
@@ -198,6 +208,9 @@ export const decodeSentryWebhook = (
         kind: "event_alert",
         deliveryId,
         issueId: alert.value.data.event.issue_id,
+        // sentry-manual: operator-evidence
+        eventNotBefore: nonEmpty(alert.value.data.event.datetime),
+        // sentry-manual-end
         projectSlug,
         ruleName: alert.value.data.triggered_rule,
       },
@@ -309,6 +322,9 @@ export const decodeSentryWebhook = (
           kind: "issue_reopened",
           ...common,
           regressed: issue.substatus === "regressed",
+          // sentry-manual: operator-evidence
+          eventNotBefore: nonEmpty(issue.lastSeen),
+          // sentry-manual-end
         },
       };
     }

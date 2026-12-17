@@ -57,6 +57,7 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
       webhook: {
         kind: "event_alert",
         issueId: "7892075410",
+        eventNotBefore: eventAlert.body.data.event.datetime,
         projectSlug: "coding-factory-fixture-prod",
       },
     });
@@ -83,6 +84,7 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
         kind: "issue_reopened",
         ticketKey: "CODING-FACTORY-FIXTURE-PROD-1",
         regressed: true,
+        eventNotBefore: regressed.body.data.issue.lastSeen,
       },
     });
   });
