@@ -157,7 +157,7 @@ const FactoryHome = Html.component({
               .children(
                 h.h1("Software factory"),
                 h.p(
-                  "Follow a Sentry issue from triage to pull request. Step in when an agent needs a decision."
+                  "Follow an issue through the agents’ work and see how the change performs in production."
                 ),
                 notice(h, model.notice),
                 value.configured
@@ -443,9 +443,9 @@ const paused: Record<string, string> = {
 };
 
 const verificationLabels = {
-  verified: "Release verified",
-  regressed: "Release check failed",
-  waiting: "Waiting for traffic",
+  verified: "Production check passed",
+  regressed: "Production check failed",
+  waiting: "Waiting for production traffic",
   insufficient: "Missing release evidence",
   unavailable: "Couldn’t check release",
   removed: "Release check removed",
@@ -870,8 +870,8 @@ const activity = (
         AsyncResult.isFailure(result) ? "Couldn’t load activity." : "Loading…"
       );
   };
-  return h.section.class("activity").children(
-    h.h2
+  return h.details.class("activity").children(
+    h.summary
       .attr("aria-live", "polite")
       .children(older ? "Earlier activity" : "Recent activity"),
     activityRows(),
@@ -903,7 +903,7 @@ const releaseResult = (
   offline: boolean
 ) =>
   h.section.class("reading").children(
-    hasText(v.label) && h.b(v.label, " · "),
+    h.b(v.label ?? "Production", " · "),
     external(
       h,
       `${sentry}/releases/${encodeURIComponent(v.release)}/`
@@ -916,10 +916,14 @@ const releaseResult = (
           "Sentry could not return the release data. Check project access.",
         insufficient:
           "The 24-hour window closed without enough evidence. Check the deployed release.",
-        verified: "The release passed the configured check.",
+        verified:
+          v.nextCheck === undefined
+            ? "Monitoring ended."
+            : "Still watching for failures.",
         removed:
           "This check is no longer configured for this release. Monitoring stopped.",
-        waiting: "Waiting for enough traffic to verify this release.",
+        waiting:
+          "The change merged. We need more requests on this release to check it.",
       }[v.status],
       v.checkedAt === undefined
         ? ""
@@ -996,21 +1000,24 @@ const pullLink = (pull: TicketRow["pull"]) =>
     ? secureLink(pull.url)
     : pull && `https://github.com/${pull.repo}/pull/${pull.number}`;
 
-const ticketResources = (h: H, ticket: TicketRow, sentry: string) => {
-  const id = encodeURIComponent(ticket.key);
+const issueLink = (ticket: TicketRow, sentry: string) => {
+  if (ticket.key.includes(":")) {
+    return secureLink(ticket.issueUrl);
+  }
   // sentry-manual: factory-sign-in
   const permalink = URL.parse(ticket.issueUrl ?? "");
-  const sentryIssue =
-    permalink &&
+  return permalink &&
     permalink.origin === sentry &&
     permalink.pathname.startsWith("/issues/")
-      ? permalink.href
-      : `${sentry}/issues/?query=${id}`;
-  const conversation = `${sentry}/explore/agents/conversations/${id}/`;
+    ? permalink.href
+    : `${sentry}/issues/?query=${encodeURIComponent(ticket.key)}`;
   // sentry-manual-end
-  const issue = ticket.key.includes(":")
-    ? secureLink(permalink?.href)
-    : sentryIssue;
+};
+
+const ticketResources = (h: H, ticket: TicketRow, sentry: string) => {
+  const issue = issueLink(ticket, sentry);
+  const trace = ticket.issueTraceId;
+  const custom = ticket.key.includes(":");
   const { pull } = ticket;
   const url = pullLink(pull);
   const review = ticket.state === "pr_open" && lane(ticket) === "Needs you";
@@ -1035,15 +1042,68 @@ const ticketResources = (h: H, ticket: TicketRow, sentry: string) => {
       ),
     hasText(issue) &&
       external(h, issue).children(
-        !ticket.key.includes(":") && icon(h, "sentry"),
+        !custom && icon(h, "sentry"),
         "Issue",
         icon(h, "external")
       ),
-    external(h, conversation).children(
-      icon(h, "trace"),
-      "Conversation",
-      icon(h, "external")
+    // sentry-manual: factory-sign-in
+    hasText(trace) &&
+      !custom &&
+      external(h, `${sentry}/explore/traces/trace/${trace}/`).children(
+        icon(h, "trace"),
+        "Issue trace",
+        icon(h, "external")
+      )
+    // sentry-manual-end
+  );
+};
+
+const decisions: Record<string, string> = {
+  fix: "Recommended a fix",
+  instrument: "Requested telemetry",
+  decline: "Declined the issue",
+  report: "Reported findings",
+  change_submitted: "Submitted a change",
+  needs_you: "Asked for help",
+  sent_back: "Requested changes",
+  passed: "Approved the change",
+  failed: "Run failed",
+};
+
+const agentRuns = (h: H, ticket: TicketRow, sentry: string) => {
+  const runs = ticket.activity
+    .flatMap(({ attempt, run }) =>
+      attempt === ticket.attempt && run ? [run] : []
     )
+    .toReversed();
+  // sentry-manual: factory-sign-in
+  const conversation = `${sentry}/explore/agents/conversations/${encodeURIComponent(ticket.key)}/`;
+  // sentry-manual-end
+  return h.section.class("runs").children(
+    h.div
+      .class("split")
+      .children(
+        h.h2(ticket.before === undefined ? "Agent runs" : "Recent agent runs"),
+        external(h, conversation).children("Agent traces", icon(h, "external"))
+      ),
+    runs.map((run) => {
+      const seconds = Math.round((run.finishedAt - run.startedAt) / 1000);
+      return h.div
+        .key(run.id)
+        .class("run")
+        .children(
+          h.b(
+            { triager: "Triager", fixer: "Fixer", reviewer: "Reviewer" }[
+              run.role
+            ]
+          ),
+          h.span(decisions[run.outcome] ?? run.outcome),
+          h.span(seconds < 1 ? "<1s" : `${seconds}s`),
+          h.span(money(run.costMicros))
+        );
+    }),
+    runs.length === 0 &&
+      h.p.class("fine").children("No recent runs for this attempt.")
   );
 };
 
@@ -1079,6 +1139,12 @@ const detail = (
       monitorDetails(h, ticket),
       ticket.verification &&
         releaseResult(h, ticket.verification, ticket, sentry, offline),
+      !ticket.verification &&
+        ticket.goal === "fix" &&
+        (ticket.state === "merged" || ticket.state === "resolved") &&
+        h.p
+          .class("reading")
+          .children("No production check ran for this change."),
       ticket.goal === "instrument" &&
         h.p
           .class("fine")
@@ -1094,6 +1160,7 @@ const detail = (
         workflow(h, ticket),
       ticket.state === "stuck" && controls(h, ticket, model, offline),
       ticketResources(h, ticket, sentry),
+      agentRuns(h, ticket, sentry),
       activity(h, ticket, model.before > 0, history)
     );
 

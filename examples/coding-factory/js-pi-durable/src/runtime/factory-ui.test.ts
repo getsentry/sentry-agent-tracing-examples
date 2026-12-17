@@ -9,6 +9,7 @@ import { expect, test, vi } from "vitest";
 
 import { workerDefines } from "../../infra/definition.ts";
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
+import alert from "../adapters/fixtures/event-alert.json" with { type: "json" };
 import { FactoryScreenSchema } from "../core/factory-screen.ts";
 import type { TicketRow } from "../core/factory-screen.ts";
 import { hasText } from "../core/text.ts";
@@ -143,6 +144,7 @@ test(
             if (issueAccess && pathname.endsWith("/events/latest/")) {
               return Response.json({
                 ...bookException,
+                contexts: alert.body.data.event.contexts,
                 title: "Missing book",
                 platform: "node",
               });
@@ -300,6 +302,9 @@ test(
       expect(agentRequest).toContain(resume.hint);
       expect(agentRequest).toContain("acme/catalog");
       expect(next.sourceWarning).toMatch(/no .*mapping/iu);
+      expect(next.issueTraceId).toBe(
+        alert.body.data.event.contexts.trace.trace_id
+      );
       expect(next.attempt).toBe(firstStop.attempt);
       expect(next.activity).toContainEqual(
         expect.objectContaining({ event: "resume", attempt: firstStop.attempt })
