@@ -2,7 +2,14 @@
 
 ## What it is
 
-A `coding-factory` cell built with TypeScript and `@sentry/cloudflare` for the `pi-durable` agent runtime on Cloudflare Durable Objects. Sentry issues arrive by webhook, pass through capacity-gated state machines (`triager`, `fixer`, and `reviewer`), and produce draft pull requests while keeping one Sentry Conversation per ticket key across attempts and restarts.
+An alert or assignment in Sentry starts one ticket. The triager checks the evidence. If the issue needs a fix, the fixer writes code and a regression test. A separate reviewer checks the change before the Factory opens a draft PR. Your team decides what to merge and deploy.
+
+Open the ticket to answer two questions.
+
+- **Did the change work?** When the event has a trace, **Issue trace** opens the request the agents investigated. After merge, a configured [production check](#verify-a-production-fix) looks for evidence from the new release. For example, the book service must return the right books on the first and last pages. A later failure brings the ticket back to **Needs you**.
+- **How did the agents do?** **Agent runs** shows each recent decision in this attempt, how long it took and what it cost. **Agent traces** opens the ticket’s Sentry conversation across attempts. Inspect the model and tool calls there, then [replay a failure](#improve-an-agent) before changing a worker.
+
+The Worker and board use TypeScript, Effect and Effect UI. The three [workers](factory/workers) run on pi-durable in Cloudflare Durable Objects instrumented with `@sentry/cloudflare`.
 
 **[Run your own factory](SELF_HOSTING.md)** with one application, one repository and manual assignment. Start with the [starter](factory.starter.ts). The checked-in [deployment](factory.config.ts) is for the project maintainers. The [reference loops](reference.ts) also power the checker, so you can change your deployment without changing what the scenarios exercise.
 
@@ -24,11 +31,21 @@ pnpm --dir tools/checker check examples/coding-factory/js-pi-durable
 
 The [checker](../../../docs/system/checker.md) supplies the local endpoints and runs [these scenarios](example.yaml). Add `--scenario ticket` for just the first. The Worker receives signed webhook requests in workerd. The agents run git, pi-env and Node tests in an isolated container against a [small copy](scenarios/fixture/src/books.ts) of the [fixture](https://github.com/getsentry/coding-factory-fixture/blob/49def366e2a2b4b746dcfe3f31b36429e7340134/src/books.ts). GitHub and the Sentry issue API are local. Sentry Local captures SDK envelopes in emulated mode. The checker's `live` command sends model requests and telemetry to the real services and keeps issue and repository writes local.
 
-- **`ticket`** (`pnpm scenario ticket`, 2 turns): Hand-off alert opens a ticket, fixes and opens a draft PR, merges, resolves, and handles a post-merge regression on a new attempt.
+- **`ticket`** (`pnpm scenario ticket`, 2 turns) follows one alert through a tested fix, review, a simulated merge, a release check and a new attempt after a regression. It replays [recorded page counts](src/adapters/fixtures/pages.json) for the merge SHA. No service is deployed.
 - **`ticket-restart`** (`pnpm scenario ticket-restart`, 1 turn, `modes: [emulated]`): Kills workerd and stops the sandbox mid-`fixer`, restarts, and completes without repeating finished pushes, notes, or PRs. The fixer reads a feature flag through pi and both fixes run the scan before push.
 - **`stuck`** (`pnpm scenario stuck`, 2 turns): Hits the per-attempt budget cap, saves state in `stuck` with a note and pushed branch, and resumes in the same conversation on reassignment.
 - **`decline`** (`pnpm scenario decline`, 1 turn): `triager` declines an unactionable issue and posts the reason without error status.
 - **`tool-failure`** (`pnpm scenario tool-failure`, 1 turn) rejects the first commit with a temporary Git hook in the isolated sandbox. The scripted fixer tries to submit before committing, retries the commit and submits again. Both submissions appear in the trace. Only the second succeeds, and the first creates no Factory issue.
+
+For one complete local run, use the following commands from the repository root.
+
+```sh
+cell=examples/coding-factory/js-pi-durable
+pnpm --dir tools/checker check "$cell" --mode emulated --scenario ticket &&
+  cat "runs/$cell/ticket/loop.json"
+```
+
+The [scenario](scenarios/run.ts) records each role, model, version, outcome and elapsed time alongside the regression test and replayed release result. Scripted calls have no bill, so cost is null. Match each run ID to `factory.run_id` in the adjacent trace capture. This checks the whole workflow with fixed replies. The [triage benchmark](#define-the-factory) separately compares decisions on the same incidents.
 
 ## Run the factory without tracing
 
@@ -197,7 +214,7 @@ On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the 
 
 Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled and needs an org admin for removal. If you supplied an existing GitHub App or a separate integration token, manage those credentials separately.
 
-The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. Expand an activity entry to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. The board loads the latest 20 entries. **Earlier activity** reads the next 20 without losing a draft hint. The board omits prompts, input hashes, raw logs and hints.
+The ticket key joins all attempts into one Sentry conversation. Each role submission has a [run record](src/agents/run.ts) keyed by its command ID. Redelivery returns the saved result. **Agent runs** summarizes the current attempt. To compare attempts, open **Recent activity** and expand a run to see the model, spend, outcome, version and commit. The version identifies the role instructions, tools, model, turn limit and runtime versions. The board loads the latest 20 entries. **Earlier activity** reads the next 20 without losing a draft hint. The board omits prompts, input hashes, raw logs and hints.
 
 The [Ticket object](src/runtime/ticket-object.ts) still wakes from its saved state. Each write appends an accepted delivery, dispatch or result to a [private journal](src/runtime/ticket-journal.ts) in the same transaction. Its first entry saves the previous record, including pending commands and reservations. The [replay function](src/machines/ticket-history.ts) reconstructs that record at the end of the journal without calling an agent, Sentry, GitHub or Capacity. Replay starts at the upgrade for existing tickets. It cannot recover activity already discarded by an older version. The journal can contain comments, hints and agent results and stays in the ticket’s storage.
 

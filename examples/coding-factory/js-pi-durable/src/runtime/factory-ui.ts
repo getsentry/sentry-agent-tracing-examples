@@ -68,6 +68,7 @@ const row = (view: TicketView): TicketRow => {
         : project,
     activity: view.meta.activity ?? [],
     issueUrl: view.meta.issueUrl,
+    issueTraceId: view.meta.issueTraceId,
     title: view.meta.title ?? view.ticketKey,
     attempt: view.attempt,
     state: view.state,
