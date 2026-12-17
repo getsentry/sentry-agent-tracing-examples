@@ -10,13 +10,15 @@ A customer types "Where is my package?" into a command-line app. A Python OpenAI
 
 ### How tracing works
 
-Both processes call `configure()` from the same [Sentry setup](instrument.py) before they build the agent or the server. `sentry-sdk` 3.1.0 then records these without extra code:
+**Automatic tracing with `sentry-sdk` 3.1.0**
+
+Both processes call `configure()` from the same [Sentry setup](instrument.py) before they build the agent or the server.
 
 - The agent run, each model call and each tool call in the [OpenAI Agents client](client.py).
 - One `mcp.server` span for each tool call that reaches the [FastMCP server](scenario.py), under the client tool span that made it.
 - Prompts and replies. The 3.x SDK records them by default.
 
-The app also handles the following steps.
+**What the app adds**
 
 - [client.py](client.py) wraps the run in a `cli` span, sets a fresh conversation ID and flushes before it exits. [scenario.py](scenario.py) flushes the server the same way.
 - [instrument.py](instrument.py) sends trace headers only to the MCP server URL, not to the model API.

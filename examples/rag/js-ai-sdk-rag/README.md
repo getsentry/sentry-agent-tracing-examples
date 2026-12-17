@@ -10,13 +10,15 @@ A rider asks "How long will the shop hold my repaired bike?" in a command-line a
 
 ### How tracing works
 
-The command loads the [Sentry setup](instrument.mjs) with `node --import` before any other import. `@sentry/node` 11.27.0 then records these without extra code:
+**Automatic tracing with `@sentry/node` 11.27.0**
 
-- The agent run, both model calls, the tool call and both embedding calls, through its Vercel AI integration.
-- The PostgreSQL connection and queries inside the tool, through its PostgreSQL integration. The app needs no custom database span.
+The command loads the [Sentry setup](instrument.mjs) with `node --import` before any other import.
+
+- The agent run, both model calls, the tool call and both embedding calls, through the Vercel AI integration.
+- The PostgreSQL connection and queries inside the tool, through the PostgreSQL integration. The app needs no custom database span.
 - Prompts, replies, tool results and the messages sent to each model call. The integration records content by default.
 
-The app also handles the following steps.
+**What the app adds**
 
 - [scenario.ts](scenario.ts) wraps the run in a `cli` span, sets a fresh conversation ID, passes the agent ID as `telemetry.functionId` and waits for Sentry to send before it exits.
 - A `beforeSendSpan` hook in [instrument.mjs](instrument.mjs), `redactNotes`, deletes `gen_ai.tool.call.result` and drops tool messages from `gen_ai.input.messages`. The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.

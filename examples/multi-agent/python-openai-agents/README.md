@@ -1,4 +1,4 @@
-# Book a trip with OpenAI Agents handoffs
+# Plan a trip with OpenAI Agents handoffs
 
 [All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 

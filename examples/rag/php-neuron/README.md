@@ -10,7 +10,9 @@ A rider asks "How long will the shop hold my repaired bike?" in a command-line a
 
 ### How tracing works
 
-`sentry/sentry` 4.40.0 records no AI spans on its own. Neuron emits an event when each model call and tool call starts and stops. The `ShopTrace` helper in [instrument.php](instrument.php) listens to those events and creates every span.
+**Automatic.** Neuron emits events when model calls and tools start and stop. `sentry/sentry` 4.40.0 records no AI spans on its own.
+
+**App code.** The `ShopTrace` helper in [instrument.php](instrument.php) listens to those events and creates every span.
 
 - `ShopTrace::run` starts a `cli.command` transaction and an `invoke_agent bike-support` span.
 - Chat and tool spans start and finish on Neuron's `InferenceStart`, `InferenceStop`, `ToolCalling` and `ToolCalled` events. A chat span gets the model and token counts. A tool span that returns an error gets `error.type` set to `tool_error`.

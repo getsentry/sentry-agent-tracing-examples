@@ -16,7 +16,7 @@ pnpm --dir tools/checker check mcp/js-mcp-sdk
 
 The [JavaScript agent](examples/mcp/js-mcp-sdk/client.ts) calls a [local order service](examples/mcp/js-mcp-sdk/scenario.ts) using the Model Context Protocol (MCP). The model replies are scripted. Both processes send data to [Sentry Local](https://cli.sentry.dev/commands/local/). No model bill, Docker or Sentry account required.
 
-A **trace** connects the steps behind one answer. Each timed step, such as a call to a tool, is a **span**. Look for `PASS (2 scenarios)` and these rows in the terminal.
+A **trace** connects the steps behind one answer. Each timed step, such as a call to a tool, is a **span**. Look for these results. `PASS (2 scenarios)` means both exercises ran without a new failure. The [reference checks](tools/checker/README.md#reading-a-run) show what the trace proved.
 
 | Scenario | What to look for |
 | --- | --- |
@@ -28,45 +28,75 @@ A **trace** connects the steps behind one answer. Each timed step, such as a cal
 
 ## Choose an example
 
-All examples except Vercel Board have a local check with scripted model replies. Follow **Driving it** in the guide you choose. For an existing app, jump to **How tracing works**.
+Pick the task first. The middle column shows what you get after installing and enabling the integration. The last column shows what the example adds. Follow the link for the setup, code and a failure you can reproduce. Every example except Board has a local check with scripted replies.
 
-| What do you want to trace? | Examples |
-| --- | --- |
-| A customer asks about an order, then follows up in the same chat | [Next.js and AI SDK](examples/chat/js-ai-sdk/), [Python and Pydantic AI](examples/chat/python-pydantic-ai/), [Laravel AI](examples/chat/laravel-ai/), [Go and Anthropic](examples/chat/go-anthropic/), [Mistral in a TypeScript terminal app](mistral-support/) |
-| A store routes a billing email to the right team and ignores unrelated mail | [JavaScript and AI SDK Decide](examples/classifier/js-ai-sdk-decide/), [Python and TypeSafe](examples/classifier/python-typesafe/), [Laravel AI Classify](examples/classifier/laravel-ai-classify/) |
-| A rider asks how long the shop will keep a repaired bike. The agent searches shop notes in PostgreSQL with pgvector. Requires Docker. | [JavaScript and AI SDK](examples/rag/js-ai-sdk-rag/), [Python and LangChain](examples/rag/python-langchain/), [PHP and Neuron AI](examples/rag/php-neuron/) |
-| A shipping agent calls an MCP server over HTTP | [JavaScript client and server](examples/mcp/js-mcp-sdk/), [Python with OpenAI Agents and FastMCP](examples/mcp/python-fastmcp/), JavaScript client with a [Go server](examples/mcp/go-mcp-sdk/) or [Rust rmcp server](examples/mcp/rust-rmcp/) |
-| A Slack bot suggests lunch and asks a second model to estimate calories. Direct message text stays out of the trace. | [JavaScript and Eve](examples/channel-bot/js-eve/) |
+### Answer a follow-up question about an order
+
+| Example | Recorded automatically | What the app adds |
+| --- | --- | --- |
+| [Next.js and AI SDK](examples/chat/js-ai-sdk/) | HTTP, SQLite, agent, model and tools | Chat and agent IDs, stream errors and payment tracing |
+| [Python and Pydantic AI](examples/chat/python-pydantic-ai/) | FastAPI request, agent, model and tools | Passes the same chat ID to Pydantic AI and Sentry |
+| [Laravel AI](examples/chat/laravel-ai/) | Request, stored conversation ID, agent, model and tools | Removes message and tool content for customers who opt out |
+| [Go and Anthropic](examples/chat/go-anthropic/) | Anthropic's tool runner emits agent, model and tool spans | HTTP request, chat ID, database lookup and provider errors |
+| [Mistral in a TypeScript terminal](mistral-support/) | Sentry traces Mistral model calls | Conversation ID, optional agent and order lookup spans |
+
+### Route a billing email or decline an unrelated request
+
+| Example | Recorded automatically | What the app adds |
+| --- | --- | --- |
+| [JavaScript and AI SDK Decide](examples/classifier/js-ai-sdk-decide/) | Fastify request, routing, agent and scoring | Ticket ID and a name for each team |
+| [Python and TypeSafe](examples/classifier/python-typesafe/) | FastAPI and Pydantic AI | Enables TypeSafe for routing and scoring, masks personal data |
+| [Laravel AI Classify](examples/classifier/laravel-ai-classify/) | Classification, selected agent and scoring | Groups calls by ticket and excludes request bodies |
+
+### Find a bike shop's pickup deadline in its repair notes
+
+These examples use PostgreSQL with pgvector and need Docker. The same note can appear in a tool result and again in the next model request.
+
+| Example | Recorded automatically | What the app adds |
+| --- | --- | --- |
+| [JavaScript and AI SDK](examples/rag/js-ai-sdk-rag/) | Agent, tools, model, embeddings and PostgreSQL | Removes both copies of the private note |
+| [Python and LangChain](examples/rag/python-langchain/) | Agent, tools, model and embeddings | Traces the database lookup and removes the note |
+| [PHP and Neuron AI](examples/rag/php-neuron/) | Neuron emits events when calls start and finish | Turns events into spans and honors opt-outs |
+
+### Follow a shipment lookup across an MCP client and server
+
+| Example | Recorded automatically | What the app adds |
+| --- | --- | --- |
+| [JavaScript client and server](examples/mcp/js-mcp-sdk/) | AI SDK client calls and MCP server spans | Limits trace headers, hides the key and marks client tool errors |
+| [Python and FastMCP](examples/mcp/python-fastmcp/) | OpenAI Agents client and FastMCP server spans | Hides the key and marks failures on both sides of an HTTP 200 |
+| [Go server](examples/mcp/go-mcp-sdk/) or [Rust server](examples/mcp/rust-rmcp/) | The shared JavaScript client records agent, model and tool calls | Server handlers continue the client trace and record tool failures |
 
 ### Several agents or processes
 
-| What happens | Example |
-| --- | --- |
-| A planner calls venue and catering agents, then answers the customer itself | [Mastra in TypeScript](examples/multi-agent/js-mastra/) |
-| A travel planner hands a trip to a flight agent, then a hotel agent takes over | [OpenAI Agents in Python](examples/multi-agent/python-openai-agents/) |
-| Venue and catering workers pick up tasks in separate processes | [Vercel Board in TypeScript](examples/multi-agent/js-board/) **Paid model required** |
-| A GitHub pull request triggers parallel reviews for correctness and style | [Flue in TypeScript](examples/background/js-flue/) |
-| A Sentry issue starts a coding task. Agents investigate, fix and review it before opening a draft pull request. | [pi-durable on Cloudflare in TypeScript](examples/coding-factory/js-pi-durable/) (in progress) |
+| Task | Recorded automatically | What the app adds |
+| --- | --- | --- |
+| [Plan a party with Mastra](examples/multi-agent/js-mastra/) | The planner calls venue and catering agents as tools | One event ID shared by all three agents |
+| [Plan a trip with OpenAI Agents](examples/multi-agent/python-openai-agents/) | Flight and hotel agents take over in turn | Trip ID, hashed user ID and opt-outs |
+| [Split work across Vercel Board processes](examples/multi-agent/js-board/) **Paid model required** | Agent, model and tools inside each process | Carries trace headers on tasks between processes |
+| [Suggest lunch in Slack with Eve](examples/channel-bot/js-eve/) | Thread sessions, steps, tools and model calls | Keeps DM text out of the trace, including a second model's calorie estimate |
+| [Review a pull request with Flue](examples/background/js-flue/) | Lead, parallel reviewers, models and tools once registered | Registers the integration and links work to the pull request |
+| [Fix a reported bug with pi-durable](examples/coding-factory/js-pi-durable/) | Cloudflare requests, agent runs and tool calls once configured | Links the webhook, investigation, fix and review across restarts |
 
 ### Background jobs
 
-Each job needs its own trace, even when one worker handles several jobs. Compare a [queued Laravel stock report](examples/background/laravel-ai-queue/), a [Go ADK inventory check](examples/background/go-adk/), a [Rust Rig warehouse lookup](examples/background/rust-rig/) and a [plain PHP parcel audit](examples/background/php-openai/).
+| Task | Recorded automatically | What the app adds |
+| --- | --- | --- |
+| [Queue stock reports in Laravel](examples/background/laravel-ai-queue/) | Job, agent, model and tools | Groups by job UUID and finishes failed tool spans |
+| [Check inventory with Google ADK in Go](examples/background/go-adk/) | ADK emits OpenTelemetry spans for the agent, model and tools | One trace per job, session ID and content control |
+| [Locate stock with Rig in Rust](examples/background/rust-rig/) | Rig emits model and tool spans | Job and agent spans, provider failures and redaction |
+| [Audit parcels in plain PHP](examples/background/php-openai/) | No automatic AI spans | Wraps the job, agent, model and lookup in spans |
 
 ## How tracing works
 
-The [Go order app](examples/chat/go-anthropic/README.md#how-tracing-works) gets agent, model and tool spans from Anthropic's library. The [plain PHP worker](examples/background/php-openai/README.md#how-tracing-works) creates all three itself. Check which work your library already does before copying either approach.
+When adapting an example, read **How tracing works** and **Driving it** together. Keep your sampling and privacy settings. Copy only the pieces your app needs.
 
-If you're asking a coding agent to adapt an example, give it the guide for your stack and a concrete result to verify. Here is a prompt for the shipping example.
-
-> Follow the [JavaScript MCP example](examples/mcp/js-mcp-sdk/). Find where our client and server start. Show me which spans the SDK already creates. Add what's missing so I can follow one lookup across both processes. Try a missing order too. Use a fake key and verify that it never appears in the captured data. Keep the checks local.
+If you use a coding agent, try this request.\n\n> Use the [JavaScript shipping example](examples/mcp/js-mcp-sdk/) to trace one lookup across our client and server. First check which spans we already get. Try a missing order too. Use a fake key and verify it never appears in the capture. Keep the checks local.
 
 ## Read the results
 
-Start with the action you took. If an order lookup failed, you should be able to follow the request to the order service, see the failure there and confirm the agent never called the carrier.
+A local run shows what left the app. A [live check](tools/checker/README.md#reading-a-run) also queries hosted Sentry. Open the page to confirm what someone can actually see. For a missing order, can you find the failed lookup and confirm the agent stopped before contacting the carrier?
 
-- **What left the app?** [Compare the trace with what the app did](tools/checker/evidence.md). Check [what to keep private](docs/system/privacy.md) before recording messages. Some demos record full prompts and sample every trace.
-- **What can you find in Sentry?** [Live checks](tools/checker/README.md) use paid model calls and query stored data. Check the page separately before relying on what a customer or teammate will see.
-- **Adding an example?** Read the [contributor instructions](AGENTS.md#change-this-repository) and [checks for your task](docs/system/contracts.md).
+[Trace missing a step?](tools/checker/README.md#where-did-the-data-disappear) · [Privacy settings](docs/system/privacy.md) · [Adding an example](AGENTS.md#change-this-repository)
 
 ## Dashboards
 

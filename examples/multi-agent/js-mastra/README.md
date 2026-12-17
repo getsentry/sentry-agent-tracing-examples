@@ -19,7 +19,7 @@ The planner waits for each helper and keeps control. Sentry traces all three age
 ### How tracing works
 
 - **Automatic.** The Sentry Node SDK, set up in [`instrument.mjs`](instrument.mjs), traces the Fastify request and Mastra's planner, helper agents and tools. Each agent's model calls are grouped into one chat span. `@sentry/node` records prompts and replies by default.
-- **App code.** The [request handler](app.ts) calls `Sentry.setConversationId` with the event ID, so the planner and both helpers share one conversation.
+- **App code.** The [request handler](app.ts) calls `Sentry.setConversationId` with the event ID, so the planner and both helpers share one conversation ID.
 - **Delivery.** On `SIGTERM`, [`app.ts`](app.ts) closes Fastify and calls `Sentry.close` so the last batch of spans is sent.
 
 To copy this into your app, you need these pieces.

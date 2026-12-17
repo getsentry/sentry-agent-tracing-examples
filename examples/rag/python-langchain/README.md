@@ -10,13 +10,15 @@ A rider asks "How long will the shop hold my repaired bike?" in a command-line a
 
 ### How tracing works
 
-[scenario.py](scenario.py) imports the [Sentry setup](instrument.py) before LangChain. `sentry-sdk` 3.1.0 then records these without extra code:
+**Automatic tracing with `sentry-sdk` 3.1.0**
 
-- The agent run, both model calls and the tool call, through its LangChain integration.
-- Both embedding calls, through its OpenAI integration.
+[scenario.py](scenario.py) imports the [Sentry setup](instrument.py) before LangChain.
+
+- The agent run, both model calls and the tool call, through the LangChain integration.
+- Both embedding calls, through the OpenAI integration.
 - Prompts and replies. The 3.x SDK records them by default.
 
-The app also handles the following steps.
+**What the app adds**
 
 - [scenario.py](scenario.py) wraps the run in a `cli` span and sets a fresh conversation ID.
 - [scenario.py](scenario.py) opens a `db` span named "Find nearest note" around the psycopg connection and queries. The retriever uses psycopg 3 directly, and the span also shows a failed connection.

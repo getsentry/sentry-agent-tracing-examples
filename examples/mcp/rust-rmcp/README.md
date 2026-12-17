@@ -12,12 +12,14 @@ The agent is the repository's [shared JavaScript MCP client](../../../tools/chec
 
 ### How tracing works
 
-`@sentry/node` 11.26.0 in the shared client records these without extra code, through its Vercel AI integration:
+**Automatic tracing in the JavaScript client**
+
+The shared client uses the Vercel AI integration in `@sentry/node` 11.26.0.
 
 - The agent run, each model call and each client tool call.
 - Tool names, inputs and results, with default content settings. The synthetic order and tracking IDs appear in client spans.
 
-[src/main.rs](src/main.rs) adds the server side.
+**What the [Rust server](src/main.rs) adds**
 
 - The `traced` function reads the incoming request headers through rmcp's `Extension<Parts>` and starts an `mcp.server` transaction named `tools/call <tool>` with `TransactionContext::continue_from_headers`. It sets `mcp.method.name` and `gen_ai.tool.name` and records no tool arguments or results.
 - When a lookup fails, `traced` sets an internal error status and `error.type` to `tool_error`, because the HTTP request still succeeds.
