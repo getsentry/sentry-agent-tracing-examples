@@ -202,7 +202,11 @@ export type TicketEvent =
       readonly prTitle: string;
       readonly prSummary: string;
     }
-  | { readonly kind: "reviewer_sent_back"; readonly review: string }
+  | {
+      readonly kind: "reviewer_sent_back";
+      readonly review: string;
+      readonly pause?: boolean;
+    }
   | {
       readonly kind: "ci_failed";
       readonly logExcerpt: string;
@@ -2512,18 +2516,30 @@ const createTicketMachine = (
             lastFixRound: nextRound,
             fixLoop: loopResult.next,
           };
+          const stoppedAt = {
+            kind: "run_fixer",
+            goal: loopResult.next.goal,
+            round: nextRound,
+            review: event.review,
+          } as const;
+          if (event.pause === true) {
+            return transitionToStuck(
+              updatedState,
+              "Reviewer requested changes",
+              "The reviewer requested changes. Resume to start another fixer round.",
+              {
+                overrideStoppedAt: stoppedAt,
+                overrideStoppedFixLoop: loopResult.next,
+              }
+            );
+          }
           return buildCapacityWaitTransition(updatedState, {
             waitingFor: "mid_step",
             requestKind: "spend",
             needsSlot: false,
             estimatedMicros: estimates.fixer,
             resumeState: "fixing",
-            stoppedAt: {
-              kind: "run_fixer",
-              goal: loopResult.next.goal,
-              round: nextRound,
-              review: event.review,
-            },
+            stoppedAt,
             stoppedFixLoop: loopResult.next,
             needsSlotOnGrant: false,
           });

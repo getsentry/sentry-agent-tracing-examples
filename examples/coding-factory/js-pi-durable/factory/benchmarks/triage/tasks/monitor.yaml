@@ -1,0 +1,7 @@
+title: Traffic threshold exceeded
+prompt: Investigate the monitor alert. The service has no confirmed defect and the team needs a summary of the reading and next checks.
+successCriteria: Report the observation without changing a repository.
+x-pi:
+  evidence: monitor
+  verdict: report
+  repo: getsentry/coding-factory-fixture

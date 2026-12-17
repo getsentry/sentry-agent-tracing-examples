@@ -6,6 +6,8 @@ A `coding-factory` cell built with TypeScript and `@sentry/cloudflare` for the `
 
 **[Run your own factory](SELF_HOSTING.md)** with one application, one repository and manual assignment. Start with the [starter](factory.starter.ts). The checked-in [deployment](factory.config.ts) is for the project maintainers. The [reference loops](reference.ts) also power the checker, so you can change your deployment without changing what the scenarios exercise.
 
+[Edit the workflow](#define-the-factory) to change what the agents do, compare a proposal on past incidents and export it for another installation.
+
 ### How tracing works
 
 - **Automatic** — Sentry’s Cloudflare SDK traces Worker requests and Durable Object calls. Its pi-durable integration traces agent runs, model calls and tools.
@@ -127,9 +129,32 @@ Declare one static high-priority threshold with `gt` or `lt` on a span, log or m
 
 Deploying the Worker never applies this stack. To send the new monitor's issues to the factory, [configure the hand-off](#hand-off-a-span-log-or-metric-monitor) after the monitor exists. An empty list turns off automatic intake for that loop.
 
+### Define the Factory
+
+The [blueprint](factory/factory.yaml), [workers](factory/workers), skills, [scorer](factory/scorers/triage/scorer.md) and [benchmark](factory/benchmarks/triage/suite.yaml) use a subset of [Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/b1eb020dfc8de1c475c6bfdc8d2a9b6274370785/SPEC.md). The [loader](infra/definition.ts) reads this directory at build time. Vite embeds the three workers and their routes. Alchemy, Effect and the ticket objects still handle deployment, approvals, capacity, retries and storage.
+
+To try a change without touching your deployment, run these commands from the cell. Choose a new directory for each export.
+
+```sh
+pnpm factory:export ../my-factory
+# Edit the exported definition, then validate it.
+pnpm factory:check ../my-factory
+pnpm factory:bench --candidate ../my-factory
+```
+
+Import a reviewed directory directly with `export FACTORY_DIR=../my-factory`. Keep that setting for the check, plan and deploy. Use `unset FACTORY_DIR` to return to the checked-in version. The export contains only validated definition files. Keep credentials, issue contents and private hints out of them. Review instructions as carefully as code because the fixer can run shell commands. Change definitions between runs.
+
+**Routing.** Each stage has an inline prompt and one of three workers. The triager is the foreman. Its typed verdict selects a route. In the default graph, `fix` and `instrument` go to the fixer. To get a report before authorizing instrumentation work elsewhere, change the instrument edge to `{ stage: end, when: instrument }`. The ticket posts findings without starting a sandbox. `report` and `decline` always end triage. Every change goes through the reviewer. `passed` allows a draft. Change the `sent_back` target to `end` to pause for a person instead of starting another paid round. Resume preserves the reviewer's feedback.
+
+**Workers.** Keep the three worker names. Stage names can change with their references. Each worker inherits the default model unless its frontmatter overrides it. Triage supports the two listed Claude models. The other workers can use either Claude model or GPT. Shared skills live at `skills/<name>/SKILL.md`. A worker's [local skill](factory/workers/reviewer/skills/prove-regression/SKILL.md) replaces a shared skill with the same name. All effective skill bodies are included in the role instructions.
+
+**Limits.** The `x-pi` extension sets a turn limit, selects built-in tools and can narrow the extension tools already granted in TypeScript with `extensions`. The submit tool is always present. The triager has no checkout. The reviewer can read and run commands in a separate clone. The fixer can also edit and write. Repository access comes from each [deployment loop](factory.config.ts), so the portable repository list is empty. The loader rejects unsupported files and fields, including arbitrary conditions, nested blueprints, runners, hooks and secret declarations. A different runtime must supply its own issue hand-off, tool implementations and repository access.
+
+**Benchmark.** `pnpm factory:bench` runs pi-durable locally with scripted model replies. It checks the harness. Add `--live` with a dedicated `OPENROUTER_API_KEY` to compare real decisions, estimated cost in millionths of a dollar and elapsed milliseconds. This spends outside ticket budgets. The benchmark has no GitHub, Sentry or sandbox bindings. It sends the redacted [exception](src/adapters/fixtures/book-exception.json) and [monitor reading](src/adapters/fixtures/monitor.json) in separate trials. By default it compares the configured triager with Sonnet. With `--candidate`, both definitions run on the original suite and answer key. The scorer checks the submitted verdict and, for a change, the target repository. Its Markdown explains the rule. The `x-pi` fields specify what to match. A failed submission or wrong decision makes the command exit nonzero. Use the [ticket scenarios](#scenarios) to verify fixing, review and draft creation.
+
 ### Choose the model accounts
 
-The [role table](src/agents/models.ts) sets each agent's model and prices. To upgrade an older configuration, remove `provider: openrouter()`, the `openrouter` import, `agents` overrides and `rules.review`. The factory always runs its reviewer before handing you a draft. Use `MODEL_BASE_URL` for the OpenRouter endpoint.
+The [worker definitions](factory/workers) select a model. The [provider table](src/agents/models.ts) maps each supported model to its native ID and prices. To upgrade an older configuration, remove `provider: openrouter()`, the `openrouter` import, `agents` overrides and `rules.review`. The factory always runs its reviewer before handing you a draft. Use `MODEL_BASE_URL` for the OpenRouter endpoint.
 
 The checker and deployments default to OpenRouter. Set `OPENROUTER_API_KEY` for that route. The checker can redirect it with `MODEL_BASE_URL`.
 
@@ -137,8 +162,8 @@ To use subscription API grants on a deployed stage, first check the receiving or
 
 Set `FACTORY_DIRECT_STAGE` to the exact stage name, such as `pr-123` for `--stage pr-123`, and supply both secrets to Alchemy. A different stage fails deployment. Clear this setting to use OpenRouter.
 
-- `ANTHROPIC_API_KEY` pays for triage and fixing through Claude Messages.
-- `OPENAI_API_KEY` pays for review through OpenAI Responses. Allow GPT-6.2 Sol and grant Responses write access.
+- `ANTHROPIC_API_KEY` pays for Claude models through Messages, including triage and fixing by default.
+- `OPENAI_API_KEY` pays for GPT models through Responses, including review by default. Allow GPT-6.2 Sol and grant Responses write access.
 
 Only the selected credentials are bound to the Worker. Direct requests use the providers’ own endpoints and never fall back to OpenRouter. Change routes with no agent commands running. Existing conversations pick up the new route on their next command. Rotate expiring keys by redeploying the same stage.
 
@@ -262,7 +287,7 @@ After investigating a failed or inconclusive result, choose **Acknowledge and mo
 
 Capacity updates **Agent runs** at its daily UTC rollover using seven days of saved activity. It inspects up to 30 tickets from the saved ticket list, reports coverage and groups recorded runs by role and version. Time is the mean per run. Cost is estimated from model usage. Runs that failed or explicitly asked for help link to an example conversation. A reviewer asking for changes is a normal outcome. Empty coverage does not mean every run succeeded.
 
-The [operator guide](../../../.factory/README.md) shows how to inspect the full conversation and the model cost by role through the signed-in CLI. No operator credentials enter a checkout. Changing a prompt, model, tool set or turn limit changes the recorded version. The first improvement addresses a [triager that answered without submitting a decision](https://sentry-developer-experience.sentry.io/explore/traces/trace/57ccb3970cd345b8bae706428110fbe1/). Both model routes now request the triage tool by name. Changes to the factory still require review.
+The [operator guide](../../../.factory/README.md) shows how to inspect the full conversation and the model cost by role through the signed-in CLI. No operator credentials enter a checkout. Changing a prompt, model, tool set or turn limit changes the recorded version. The first improvement addresses a [triager that answered without submitting a decision](https://sentry-developer-experience.sentry.io/explore/traces/trace/57ccb3970cd345b8bae706428110fbe1/). On both model routes Haiku requests the triage tool by name. Sonnet rejects forced tool selection. With either model a text-only reply cannot advance a ticket. Changes to the factory still require review.
 
 ### Ask the Factory to investigate stopped work
 
@@ -271,7 +296,7 @@ This deployment enables [Factory review](reference.ts) in production. Previews o
 1. The starter omits this loop. To add it, adapt the [reference loop](reference.ts) and [monitor declaration](factory.config.ts) to your agent project, repository and allowed paths. Keep the application loop named `apps` and the review loop named `factory`. The evidence reader matches the [exact monitor query](src/core/stuck-monitor.ts), and the monitor declaration looks for that review loop by name. Production setup requires GitHub App access to both repositories.
 2. [Plan and deploy the production monitors](#manage-production-monitors) before deploying the Worker. To plan and deploy just the review monitor, append `--include StuckAppTickets` to each command. The hand-off alert needs the new monitor's ID. To turn the loop off, remove the entry, deploy the Worker, then update the monitor stack.
 3. Three distinct app tickets entering `stuck` within one hour trigger one monitor incident. The Worker looks at the 100 newest matching transitions in that hour and selects the most recent trace per ticket. If it cannot find three, it pauses for investigation. If Sentry reopens a previously reported monitor issue as a regression, the Factory waits for a newer reading before running the triager again. Operators can also assign a specific Factory error to the team.
-4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem. A [pre-push check](reference.ts) requires a test or replay change and limits edits to the cell’s TypeScript agent files, [scenario runner](scenarios/run.ts) and [scripted replies](emulate.yaml). A person reviews and merges any draft and checks the next week's results before resolving the monitor.
+4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem. A [pre-push check](reference.ts) requires a test or replay change and limits edits to the [blueprint](factory/factory.yaml), worker instructions and local skills, TypeScript agent files, [scenario runner](scenarios/run.ts) and [scripted replies](emulate.yaml). A person reviews and merges any draft and checks the next week's results before resolving the monitor.
 
 ## Last live run
 

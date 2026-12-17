@@ -8,7 +8,7 @@ import type {
   CommandId,
   AgentResultByRole,
 } from "../core/factory-types.ts";
-import { MAX_TURNS, roleInstructions } from "./roles.ts";
+import { program } from "./program.ts";
 
 export interface RunInput {
   readonly commandId: CommandId;
@@ -30,7 +30,7 @@ export const describeRun = (
     role,
     provider: model.provider,
     model: model.id,
-    maxTurns: MAX_TURNS[role],
+    maxTurns: program.workers[role].maxTurns,
     tools,
     harness: pkg.dependencies.agents,
     pi: pkg.dependencies["@earendil-works/pi-durable"],
@@ -40,7 +40,13 @@ export const describeRun = (
     id: input.commandId,
     startedAt: Date.now(),
     deliveryId: input.deliveryId,
-    version: digest(JSON.stringify([definition, roleInstructions[role]])),
+    version: digest(
+      JSON.stringify([
+        definition,
+        program.workers[role].instructions,
+        program.workers[role].to,
+      ])
+    ),
     inputHash: digest(input.prompt),
     round: input.round,
     startCommit: input.startCommit,

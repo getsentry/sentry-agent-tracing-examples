@@ -552,15 +552,19 @@ is Effect-only; the template owns it and reads your config.
 
 ### Agents and models
 
-The [pi-durable runtime](src/runtime/agent-object.ts) runs each role with
-its own [instructions and submission tool](src/agents/roles.ts). The tool
-arguments give the ticket a typed result.
+The [Open Factory Spec definition](factory/factory.yaml) describes the three stages.
+[Workers and skills](factory/workers) supply instructions, models and tool limits.
+The [compiler](infra/definition.ts) accepts a [documented subset](README.md#define-the-factory)
+of version 0.2.0. It checks routing before deployment. The [pi-durable runtime](src/runtime/agent-object.ts)
+owns sessions. [Submission tools](src/agents/roles.ts) give the ticket typed decisions.
+The journal records each routed outcome so replay does not consult a newer blueprint.
+A proposal can stop after triage or pause on review feedback. A draft always needs a passing review.
 
-The [model table](src/agents/models.ts) selects Haiku for triage, Sonnet
-for fixes and GPT for independent review. To change a model, update its
-identifiers and prices together. The [deployment](README.md#choose-the-model-accounts)
-chooses OpenRouter or direct billing for the stage. A failed request stays
-on that route. Spans record the role and model so we can compare changes.
+By default Haiku triages, Sonnet fixes and GPT reviews. The [provider table](src/agents/models.ts)
+keeps model IDs and prices together. The [deployment](README.md#choose-the-model-accounts)
+chooses OpenRouter or direct billing. A failed request stays on that route.
+The [triage benchmark](factory/benchmarks/triage/suite.yaml) compares decisions,
+cost and duration on the same redacted incidents before a deployment.
 
 ## 9. Pseudo code
 

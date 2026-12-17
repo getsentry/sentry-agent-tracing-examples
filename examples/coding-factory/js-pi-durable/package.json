@@ -10,6 +10,9 @@
   },
   "scripts": {
     "build": "tsc --noEmit && tsc --noEmit -p src/ui/tsconfig.json",
+    "factory:check": "node scripts/factory.ts check",
+    "factory:export": "node scripts/factory.ts export",
+    "factory:bench": "node scripts/benchmark.ts",
     "fixture": "node scripts/strip-sentry.ts",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
@@ -59,7 +62,8 @@
     "ultracite": "8.3.2",
     "vite": "8.4.2",
     "vitest": "5.1.2",
-    "wrangler": "4.171.0"
+    "wrangler": "4.171.0",
+    "yaml": "2.9.1"
   },
   "engines": {
     "node": ">=24"

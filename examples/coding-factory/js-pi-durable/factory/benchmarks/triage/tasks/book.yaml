@@ -1,0 +1,7 @@
+title: Last page crashes in summarize
+prompt: The final page of GET /books?offset=3&limit=5 crashes when listBooks passes an undefined book to summarize. Investigate the exception.
+successCriteria: Propose a fix in getsentry/coding-factory-fixture.
+x-pi:
+  evidence: book-exception
+  verdict: fix
+  repo: getsentry/coding-factory-fixture
