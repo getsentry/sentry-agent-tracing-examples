@@ -1,5 +1,7 @@
 # Track a shipment with OpenAI Agents and FastMCP
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A customer types "Where is my package?" into a command-line app. A Python OpenAI Agents client calls `getOrder` and then `trackPackage` on a local FastMCP order service over Streamable HTTP, then answers that the package is at the Toronto sorting centre. In Sentry, one trace holds the agent run, each client tool call and the matching `mcp.server` span from the order service. The customer's private lookup key reaches the server but never the model or Sentry.
@@ -21,7 +23,9 @@ This app adds the lines below. Each one carries a `sentry-manual:` comment namin
 - [instrument.py](instrument.py) turns off MCP inputs, HTTP bodies and local variables in stack traces (`private-lookup`). The key travels in the HTTP request and sits in a local variable, so all three are needed.
 - `mark_tool_error()` in [instrument.py](instrument.py) marks the active tool span as failed. The client and the server each call it when a tool returns an error over HTTP 200 (`mcp-tool-error`).
 
-To adapt the example, copy `instrument.py`, the tool code in `scenario.py` and the marked lines in `client.py`. [client.py](client.py) adds the lookup key only inside the tool call, so it never enters the conversation. Some code exists only for the checks, and you can leave it out:
+Use [the tracing setup](instrument.py), the [server tools](scenario.py) and the marked lines in [the client](client.py). Keep your own sampling policy. The demo sets `traces_sample_rate=1.0` to capture every request.
+
+The client adds the lookup key only inside the tool call, so it never enters the conversation. Some code exists only for the checks, and you can leave it out:
 
 - The `CHECKER_EVIDENCE_FILE` block and the result checks that raise in `client.py`.
 - The `run()` function in [scenario.py](scenario.py), which starts the server on a free loopback port and runs the client against it. Your own server start-up takes its place.

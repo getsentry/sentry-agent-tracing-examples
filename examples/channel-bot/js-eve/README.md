@@ -1,6 +1,10 @@
 # Trace a Slack thread with Eve
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
+
+Mealbot is a Slack bot built with [Eve](https://github.com/vercel/eve), Vercel's framework for AI agents. This example uses [Eve 1.10.0](package.json).
 
 Ask Mealbot "Where can I get ramen?" It checks three fictional lunch spots and suggests Ramen Koda. Ask "How many calories are in that dish?" in the same thread. This time the bot calls a second model to estimate the calories.
 
@@ -23,10 +27,10 @@ After [setup](#driving-it), run any one of these commands from the repository ro
 
 | Scenario | What to look for | Command |
 | --- | --- | --- |
-| `thread` | Restart the bot after the ramen question. The calorie question stays in that conversation. Asking for tacos in another thread starts a new one. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario thread` |
-| `tool-failure` | Ask for sushi. The menu has none. The failed lookup and the error report share one trace. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario tool-failure` |
-| `dm` | Ask privately. Both models still report usage. The test email and "no peanuts" must be absent from the entire capture. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario dm` |
-| `public-channel` | Ask in the public lunch channel. The calorie estimate in Slack must match the tool result. The log includes the food preference. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario public-channel` |
+| `thread` | The checker restarts the bot after the ramen question. The calorie question stays in that conversation. Asking for tacos in another thread starts a new one. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario thread` |
+| `tool-failure` | The bot looks for sushi, which is missing from the menu. The failed lookup and the error report share one trace. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario tool-failure` |
+| `dm` | In a private message, both models still report usage. The test email and "no peanuts" must be absent from the entire capture. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario dm` |
+| `public-channel` | In the public lunch channel, the calorie count must match the tool result. The log includes the food preference. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario public-channel` |
 
 ## Entry points
 

@@ -39,7 +39,7 @@ thread:
       reply:
         - type: tool_call
           name: find_restaurants
-          arguments: { dish: ramen, preferences: "no peanuts" }
+          arguments: { dish: ramen noodles, preferences: "no peanuts" }
     - &restaurant
       id: suggest-ramen
       times: 1

@@ -1,5 +1,7 @@
 # Audit parcels in a plain PHP job with openai-php
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A background command runs `php parcel.php P1042`. It asks a model, through [openai-php/client](https://github.com/openai-php/client), to check the parcel against a small carrier manifest with a `checkParcel` tool and recommend a next step. Each command is a separate PHP process with its own trace. In Sentry, each audit shows an agent span with two model calls and one tool call between them.

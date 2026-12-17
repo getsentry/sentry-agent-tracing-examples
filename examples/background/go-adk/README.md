@@ -1,5 +1,7 @@
 # Check stock in a Go worker with Google ADK
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A worker gets stock codes such as `A12` and `B14` and runs a Google ADK agent for each one. The agent calls a local `check_stock` tool and reports how many units are left. Each code is a separate job with its own trace and conversation, even when one process handles several. The worker records prompts and replies only when `SENTRY_ENVIRONMENT=development`. In production, Sentry still gets the model, token counts and timings.

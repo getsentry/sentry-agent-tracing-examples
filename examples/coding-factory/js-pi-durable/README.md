@@ -1,5 +1,7 @@
 # Coding factory on Cloudflare Durable Objects with pi-durable
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A Sentry issue arrives by webhook. One agent decides whether to investigate, another writes and tests a fix, and a third reviews it. If the review passes, the factory opens a draft pull request. Each agent runs in a Cloudflare Durable Object. A single issue can span hours and survive restarts. The issue ID groups the work into one conversation in Sentry.
@@ -39,7 +41,7 @@ Once the Worker and its Durable Objects are wrapped, Sentry's Cloudflare SDK rec
 To trace your own Worker, start with these three changes.
 
 1. Add `@sentry/cloudflare` to your dependencies and `sentryCloudflareVitePlugin()` to your Vite config, as [`vite.config.ts`](vite.config.ts) does.
-2. Read the DSN from `SENTRY_DSN` and set `tracesSampleRate: 1`, as [`src/sentry/baseline.ts`](src/sentry/baseline.ts) does. The DSN selects the Sentry project that receives the factory's traces.
+2. Read the project DSN from `SENTRY_DSN`. The [demo configuration](src/sentry/baseline.ts) samples every trace. Choose a rate that fits your traffic.
 3. Wrap the Worker's default export with `Sentry.withSentry`, and each Durable Object class with `Sentry.instrumentDurableObjectWithSentry`. [`src/sentry/worker.ts`](src/sentry/worker.ts) defines both wrappers, and [`src/worker.ts`](src/worker.ts) applies them.
 
 The factory adds four things beyond that base. Each is marked `sentry-manual: <id>` in the code and recorded in [`sentry-manual.yaml`](sentry-manual.yaml) with the reason.
@@ -83,27 +85,15 @@ Production serves at `https://factory.sentry.new`. A preview stage `pr-<N>` serv
 
 ## Driving it
 
-This path runs all five scenarios offline. You need Node.js 24 or later, pnpm, Docker and `pgrep`. The sandbox runs Linux on amd64, and the first run builds [the sandbox image](container/Dockerfile). To reuse a local build, set `FACTORY_SANDBOX_IMAGE`. No credentials are needed.
+Start Docker and run these commands from the repository root. Use Node.js 24 or later, pnpm and `pgrep`. The five scenarios use local services and scripted model replies. No keys are needed.
 
-1. Clone the repository and change into it.
+```sh
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir examples/coding-factory/js-pi-durable install --frozen-lockfile
+pnpm --dir tools/checker check coding-factory/js-pi-durable
+```
 
-   ```bash
-   git clone https://github.com/getsentry/sentry-agent-tracing-examples.git
-   cd sentry-agent-tracing-examples
-   ```
-
-2. Install the checker and the example. The example has its own lockfile, so install and run its own commands inside its folder, never at the repository root.
-
-   ```bash
-   pnpm --dir tools/checker install --frozen-lockfile
-   pnpm --dir examples/coding-factory/js-pi-durable install --frozen-lockfile
-   ```
-
-3. Start Docker. Then run every scenario through the checker.
-
-   ```bash
-   pnpm --dir tools/checker check coding-factory/js-pi-durable
-   ```
+Look for `PASS (5 scenarios)`. The first run builds a [Linux amd64 image](container/Dockerfile) and needs network access to download its dependencies. If Docker Hub is unavailable and you already built this image, set `FACTORY_SANDBOX_IMAGE` to its local image ID before running the check. Use `docker image ls` to find the ID.
 
 To run one scenario, add `--scenario <name>`, as the [Scenarios](#scenarios) table shows. For a result you did not expect, start with [doctor](../../../tools/checker/README.md#reading-a-run).
 

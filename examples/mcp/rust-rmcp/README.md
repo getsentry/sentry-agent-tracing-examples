@@ -1,5 +1,7 @@
 # Trace a shipment with rmcp in Rust
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 An agent asks a Rust rmcp server where order 1042 is. The server's `getOrder` tool returns tracking ID `PKG-42`, its `trackPackage` tool returns "PKG-42 reached Toronto", and the agent answers with the location. In Sentry, one trace runs from the agent through each client tool call to an `mcp.server` transaction in the Rust process. The lesson is that hand-off. The `sentry` crate does not trace incoming MCP calls on its own, so [src/main.rs](src/main.rs) continues the trace from the request headers.
@@ -19,7 +21,7 @@ The agent is the repository's [shared JavaScript MCP client](../../../tools/chec
 
 - The `traced` function reads the incoming request headers through rmcp's `Extension<Parts>` and starts an `mcp.server` transaction named `tools/call <tool>` with `TransactionContext::continue_from_headers`. It sets `mcp.method.name` and `gen_ai.tool.name` and records no tool arguments or results.
 - When a lookup fails, `traced` sets an internal error status and `error.type` to `tool_error`, because the HTTP request still succeeds.
-- `sentry::init` with `traces_sample_rate(1.0)` is the standard Rust setup.
+- The demo calls `sentry::init` with `traces_sample_rate(1.0)` to capture every request. Keep your own sampling rate when adapting it.
 
 The shared client adds its own lines for the CLI span, the conversation ID, the function ID, trace headers sent only to the server, a tool error hook and the flush on exit. [Its list](../../../tools/checker/mcp-client/sentry-manual.yaml) gives each reason.
 

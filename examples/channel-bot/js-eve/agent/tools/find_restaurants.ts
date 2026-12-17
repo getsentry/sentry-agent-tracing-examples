@@ -5,19 +5,20 @@ import { recordsContent } from "../lib/audience";
 import { slackUserId } from "../lib/conversation";
 
 const menu = [
-  { store: "Ramen Koda", dish: "Shoyu ramen" },
-  { store: "Taqueria Norte", dish: "Black bean tacos" },
-  { store: "Greenhouse Bowls", dish: "Chickpea salad" },
+  { keyword: "ramen", store: "Ramen Koda", dish: "Shoyu ramen" },
+  { keyword: "tacos", store: "Taqueria Norte", dish: "Black bean tacos" },
+  { keyword: "salad", store: "Greenhouse Bowls", dish: "Chickpea salad" },
 ];
 
 export default defineTool({
   description: "Look up a lunch spot by dish.",
   inputSchema: z.object({
-    dish: z.string().min(1).describe("One keyword, like ramen, tacos or salad"),
+    dish: z.string().min(1).describe("A dish, such as ramen noodles"),
     preferences: z.string().describe("Food preferences, or an empty string"),
   }),
   execute({ dish, preferences }, ctx) {
-    const match = menu.find((item) => item.dish.toLowerCase().includes(dish.toLowerCase()));
+    const words = dish.toLowerCase().split(/\W+/);
+    const match = menu.find((item) => words.includes(item.keyword));
     if (!match) throw new Error("Dish unavailable on today's menu");
 
     // sentry-manual: meal-logs
@@ -28,6 +29,6 @@ export default defineTool({
       ...(recordsContent(ctx.conversation?.audience) && { "meal.preferences": preferences }),
     });
     // sentry-manual-end
-    return match;
+    return { store: match.store, dish: match.dish };
   },
 });

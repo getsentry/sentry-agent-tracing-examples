@@ -1,5 +1,7 @@
 # Dispatch warehouse jobs with Rig and Rust
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A dispatch worker gets item codes such as `A12` and `B14` and runs a Rig agent named `dispatch` for each one. The agent calls a local `locate` tool and reports which warehouse bay holds the item. Each request also carries a synthetic email, phone number and card number. Each code is a separate job with its own trace. An OpenTelemetry Collector on your machine masks the contact and payment details before any span leaves it.

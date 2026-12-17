@@ -293,7 +293,8 @@ async function checkEstimate(reply: string, isPublic: boolean) {
       spans.find((s) => s.description === "execute_tool estimate_nutrition"),
     );
     const { calories } = JSON.parse(String(tool.data["gen_ai.tool.call.result"]));
-    if (typeof calories !== "number" || !reply.match(/\d+/g)?.includes(String(calories))) {
+    const numbers = reply.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+/g);
+    if (typeof calories !== "number" || !numbers?.includes(String(calories))) {
       throw new Error("The Slack reply changed the calorie estimate");
     }
   }

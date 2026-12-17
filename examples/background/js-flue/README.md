@@ -1,5 +1,7 @@
 # Pull request reviewer on GitHub Actions with Flue
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 When someone opens or updates a pull request, a GitHub Actions job starts a Flue agent. It asks two other agents to review correctness and style in parallel. The lead combines their findings and `github-actions[bot]` posts one comment. The [local check](#driving-it) simulates GitHub and the models with Node.js 24 and pnpm. It posts nothing.
@@ -86,29 +88,15 @@ The capture checks read the file the checker writes as items arrive, `CHECKER_CA
 
 ## Driving it
 
-This path runs both scenarios offline. A local emulator stands in for GitHub and the models, and a local receiver stands in for Sentry. You need Node.js 24 or later and pnpm. No credentials are needed.
+Run from the repository root with Node.js 24 or later and pnpm. Both scenarios use a local GitHub server, scripted models and Sentry Local. They need no credentials and post nothing to GitHub.
 
-1. Clone the repository and change into it.
+```sh
+pnpm --dir tools/checker install --frozen-lockfile
+pnpm --dir examples/background/js-flue install --frozen-lockfile
+CI=true pnpm --dir tools/checker check background/js-flue
+```
 
-   ```bash
-   git clone https://github.com/getsentry/sentry-agent-tracing-examples.git
-   cd sentry-agent-tracing-examples
-   ```
-
-2. Install the checker and the example.
-
-   ```bash
-   pnpm --dir tools/checker install
-   pnpm --dir examples/background/js-flue install
-   ```
-
-3. Run both scenarios through the checker. Set `CI=true`, as GitHub Actions does.
-
-   ```bash
-   CI=true pnpm --dir tools/checker check background/js-flue
-   ```
-
-The checker seeds `@emulators/github` from the `github:` block of [`emulate.yaml`](emulate.yaml). The seed has users `jane` and `github-actions`, their tokens and the public repository `jane/storefront`. The checker resets the emulator to that seed before each scenario, so the scenario's pull request is always `#1`. Like GitHub, the emulator moves an open pull request's head to its branch's new tip after a push, so the second run reads the fix. The scripted lead replies delegate with one-line task instructions, as a real lead does. The checker sets `GITHUB_API_URL` and `MODEL_BASE_URL`. Against the emulator, the script always uses the seeded repository and tokens, and ignores an exported `GITHUB_REPOSITORY` or `GITHUB_TOKEN`.
+Look for `PASS (2 scenarios)`. The [GitHub fixture](emulate.yaml) supplies a pull request and test accounts. The first review finds a bug. The second review reads the fix on the same branch. The scenario ignores your GitHub repository and token.
 
 For a result you did not expect, start with [doctor](../../../tools/checker/README.md#reading-a-run).
 

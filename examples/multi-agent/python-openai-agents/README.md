@@ -1,5 +1,7 @@
 # Book a trip with OpenAI Agents handoffs
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A traveler asks "Plan a trip to Lisbon: I need a flight and a hotel." A FastAPI app runs three agents on the OpenAI Agents SDK. The trip planner hands the request to the flight agent, which finds a flight and hands it on to the hotel agent. The hotel agent sends the final answer. In Sentry, you see one trace and one conversation, with the three agents one after another.

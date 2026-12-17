@@ -1,5 +1,7 @@
 # Order support agent with Mistral
 
+[All examples](../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 Type "What item did I order in ORD-1001?" in the terminal. Mistral asks the app to run `lookup_order`. The app checks two fictional orders, then a second model call streams the reply. Sentry traces both model calls automatically. Try [adding spans for the agent and the lookup](#optional-agent-and-tool-spans) to see what happens between them.

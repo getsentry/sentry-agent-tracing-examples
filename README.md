@@ -24,7 +24,7 @@ A **trace** connects the steps behind one answer. Each timed step, such as a cal
 | `tool-failure` | The order is missing. The agent stops after `getOrder`. Look for `mcp-tool-error` to see whether both sides reported the failure. |
 | Both | `seeded-values-absent` checks that neither test key appears anywhere in the captured data. |
 
-Two rows say `expected-fail` because the SDK leaves out the [agent name](examples/mcp/js-mcp-sdk/README.md#gaps). A pass allows those specific gaps. The [checker guide](tools/checker/README.md#reading-a-run) explains how to inspect the data and what a local check can prove.
+In each scenario, two checks say `expected-fail` because the SDK leaves out the [agent name](examples/mcp/js-mcp-sdk/README.md#gaps). A pass allows those specific gaps. The [checker guide](tools/checker/README.md#reading-a-run) explains how to inspect the data and what a local check can prove.
 
 ## Choose an example
 

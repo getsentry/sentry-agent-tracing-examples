@@ -1,5 +1,7 @@
 # Plan a meetup across processes with Vercel Board
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 You ask "Can we host a meetup for 40 people?" A planner agent posts one task for a venue desk and one for a catering desk on a [Vercel Board](https://www.npmjs.com/package/@vercel/board). Each desk is a separate Node process that claims its task, checks capacity with a tool and writes back an answer. The planner reads both answers and replies with one summary. In Sentry, the planner and both desks appear in one trace, even though they ran in three processes.

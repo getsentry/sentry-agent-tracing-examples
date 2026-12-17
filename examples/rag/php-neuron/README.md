@@ -1,5 +1,7 @@
 # Bike shop support with Neuron AI
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A rider asks "How long will the shop hold my repaired bike?" in a command-line app. A Neuron AI agent calls its `lookupArticle` tool, which finds the nearest shop note in PostgreSQL with pgvector, and answers "17 days" from that note. The PHP SDK has no AI integration, so this example builds the whole trace from Neuron's events: the agent, model calls, the tool, embeddings and the database lookup. It also shows a rider who opts out of tracking, whose run still gets an answer but sends nothing to Sentry.

@@ -1,5 +1,7 @@
 # Storefront shopping assistant with the AI SDK and Next.js
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A shopper asks for hoodies, then asks about a particular hoodie. The Next.js storefront uses the Vercel AI SDK to look up products and orders in SQLite. Follow each request down to the database query, then see how Sentry groups both turns into one chat.
@@ -80,7 +82,7 @@ In Sentry, open **Insights → AI Agents** for `shopping-assistant`, **Explore �
 <details>
 <summary>Paid check with hosted Sentry for maintainers</summary>
 
-A live run sends the scenarios to OpenRouter and the `storefront-commerce` project in the `sentry-developer-experience` org. It costs about $0.05. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). Build the app first.
+The live run skips the simulated provider failures. It sends the other scenarios to OpenRouter and the `storefront-commerce` project in the `sentry-developer-experience` org. It costs about $0.05. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)). Build the app first.
 
 ```bash
 pnpm --dir tools/checker live chat/js-ai-sdk --max-cost 0.12

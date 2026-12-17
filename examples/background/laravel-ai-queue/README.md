@@ -1,5 +1,7 @@
 # Write stock reports in a Laravel AI queue worker
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A warehouse queues a stock report for each item, such as "Check SKU CUP" and "Check SKU MUG." A Laravel database queue worker runs the `StockBriefing` agent from `laravel/ai`. The agent calls a `CheckStock` tool and writes a one-line report with a restock recommendation, which is saved in SQLite. In Sentry, each job is its own trace and conversation, even though one worker process handles both. In production, Sentry gets the model, token counts and timings but no prompts or replies.

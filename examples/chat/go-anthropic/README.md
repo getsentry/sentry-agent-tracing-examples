@@ -1,5 +1,7 @@
 # Order support chat with Anthropic and Go
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A customer asks "Where is order 1042?" The Go HTTP handler runs Anthropic's tool runner, which calls `order_status` to look up the order in SQLite. Follow the request through both model calls, the tool and the query in one trace. A follow-up question starts a new trace in the same conversation.
@@ -62,7 +64,7 @@ Expect 3 passing scenarios, with the known gaps below as expected failures. The 
 <details>
 <summary>Paid check with hosted Sentry for maintainers</summary>
 
-A paid run sends the scenarios to OpenRouter and the dedicated `chat-go-anthropic` project. Sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode).
+The live run skips the simulated provider failures. It sends the other scenarios to OpenRouter and the dedicated `chat-go-anthropic` project. Sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode).
 
 ```sh
 pnpm --dir tools/checker live chat/go-anthropic --max-cost 0.03

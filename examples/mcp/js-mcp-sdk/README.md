@@ -1,5 +1,7 @@
 # Track a shipment with the AI SDK and an MCP server
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A customer types "Where is my package?" into a command-line app. A Vercel AI SDK agent calls `getOrder` and then `trackPackage` on a local MCP order service over Streamable HTTP, then answers that the package is at the Toronto sorting centre. In Sentry, one trace holds the agent run, each client tool call and the matching `mcp.server` span from the order service. The customer's private lookup key reaches the server but never the model or Sentry.
@@ -21,7 +23,9 @@ This app adds the lines below. Each one carries a `sentry-manual:` comment namin
 - [instrument.mjs](instrument.mjs) turns off tool inputs on client tool spans, MCP inputs and HTTP bodies (`private-lookup`). Turning off MCP inputs alone still left the key in `http.request.body.data`.
 - An `onSpanEnd` hook in [instrument.mjs](instrument.mjs) marks a client tool span as failed when the MCP result has `isError: true` (`mcp-tool-error`).
 
-To adapt the example, copy `instrument.mjs` and the marked lines in `client.ts`. [client.ts](client.ts) adds the lookup key only inside the tool call, so it never enters the conversation. Its `prepareStep` forces `getOrder` first and `trackPackage` second. Drop that if your model may choose tools freely. Some code exists only for the checks, and you can leave it out:
+Use [the tracing setup](instrument.mjs) and the marked lines in [the client](client.ts). Keep your own sampling policy. The demo sets `tracesSampleRate: 1` to capture every request.
+
+The client adds the lookup key only inside the tool call, so it never enters the conversation. Its `prepareStep` forces `getOrder` first and `trackPackage` second. Drop that if your model may choose tools freely. Some code exists only for the checks, and you can leave it out:
 
 - The `CHECKER_EVIDENCE_FILE` block and the result checks that throw in `client.ts`.
 - [scenario.ts](scenario.ts), which starts a throwaway order service on a free loopback port and runs the client against it. Your own MCP server takes its place.

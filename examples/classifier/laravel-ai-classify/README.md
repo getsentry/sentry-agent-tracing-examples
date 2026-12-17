@@ -1,5 +1,7 @@
 # Email triage with Laravel AI classification
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A customer emails "I was charged twice for order 1042". Laravel AI's `Classification` routes the email to billing. An agent replies and a second classification scores the answer. A question about banana bread gets a fixed reply after the first decision.
@@ -69,13 +71,13 @@ http.server /emails
 <details>
 <summary>Paid check with hosted Sentry for maintainers</summary>
 
-A live run sends the same scenarios to OpenRouter and the `classifier-laravel-ai-classify` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
+The live run skips the simulated provider failures. It sends the other scenarios to OpenRouter and the `classifier-laravel-ai-classify` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
 
 ```bash
 pnpm --dir tools/checker live classifier/laravel-ai-classify --max-cost 0.03
 ```
 
-Add `--scenario <name>` to run one. A live run may ask you to approve 1Password. It takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again if so.
+Use `--scenario <name>` to run one scenario. If `live-sentry-readback` fails, open the trace link to check whether Sentry has indexed the spans before paying for another run.
 
 </details>
 

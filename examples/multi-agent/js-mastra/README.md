@@ -1,5 +1,7 @@
 # Plan an event with Mastra agents that delegate
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 A customer asks "Plan a party for 40 guests on Dec 18: I need a venue and food." A Fastify app passes the message to a Mastra planner agent. The planner asks a venue agent and a catering agent, each through a tool call, and then writes one answer. In Sentry, you see one trace and one conversation, with each helper agent's spans inside the planner's tool call that asked it.

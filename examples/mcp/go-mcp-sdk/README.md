@@ -1,5 +1,7 @@
 # Trace a shipment with the Go MCP SDK
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+
 ## What it is
 
 An agent asks a Go MCP server where order 1042 is. The server's `getOrder` tool returns tracking ID `PKG-42`, its `trackPackage` tool returns "PKG-42 reached Toronto", and the agent answers with the location. In Sentry, one trace runs from the agent through each client tool call to an `mcp.server` transaction in the Go process. The lesson is that hand-off. sentry-go does not trace incoming MCP calls on its own, so [main.go](main.go) continues the trace from the request headers.
@@ -23,7 +25,7 @@ The agent is the repository's [shared JavaScript MCP client](../../../tools/chec
 
 The shared client adds its own lines for the CLI span, the conversation ID, the function ID, trace headers sent only to the server, a tool error hook and the flush on exit. [Its list](../../../tools/checker/mcp-client/sentry-manual.yaml) gives each reason.
 
-To trace your own Go MCP server, copy the `traced` wrapper and the `sentry.Init` call. The rest of `main()` exists for the checks. It listens on a random loopback port, prints its URL and exits when stdin closes, so the [scenario launcher](../../../tools/checker/mcp-client/scenario.ts) can manage it.
+To trace your own Go MCP server, copy the `traced` wrapper and the `sentry.Init` call. Keep your own sampling rate. The demo sets `TracesSampleRate: 1.0` to capture every request. The rest of `main()` exists for the checks. It listens on a random loopback port, prints its URL and exits when stdin closes, so the [scenario launcher](../../../tools/checker/mcp-client/scenario.ts) can manage it.
 
 ## Scenarios
 
