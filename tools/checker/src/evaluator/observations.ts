@@ -95,7 +95,7 @@ export function checkObservations(ctx: EvaluationContext, evidence: Evidence, ch
     if (!rule) throw new Error(`Missing application evidence contract for ${id}`);
     checks.push({ id, observation: true, status: ok ? "pass" : "fail", level: normalizeCheckLevel(rule.level), detail, spanIds: [], expectedFailure: false });
   };
-  add("app-evidence", !problem, problem ?? `${records.length} app action(s) (${records[0].kind})`);
+  add("app-evidence", !problem, problem ?? `${records.length} app action${records.length === 1 ? "" : "s"} (${records[0].kind})`);
   if (problem) return;
   const models = tree.spans.filter(isModelCallSpan);
   const usage = providerUsage(ctx.recordedCalls);

@@ -1,6 +1,7 @@
 expected-failures:
   - check: one-span-per-model-call
     ledger: one-chat-span-per-agent
+    missing: individual-model-spans
   - check: transcript-has-user-message
     hosted: required
     ledger: message-format

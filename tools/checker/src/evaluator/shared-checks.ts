@@ -114,6 +114,7 @@ function extractOrchestratorConversationIds(
 export function evaluateSharedChecks(
   defs: ContractCheckDef[],
   ctx: EvaluationContext,
+  recordedModelCalls: number,
 ): CheckResult[] {
   const { tree, manifest, scenarioName, capture } = ctx;
   const spans = tree.spans;
@@ -236,11 +237,15 @@ export function evaluateSharedChecks(
         const nested = modelCallSpans.filter((s) =>
           findAncestors(s, tree.byKey).some(isModelCallSpan),
         );
-        results.push(
-          nested.length === 0
-            ? makeResult(def, "pass", `All ${modelCallSpans.length} model-call spans have no model-call ancestor.`, modelCallSpans.map((s) => s.span_id))
-            : makeResult(def, "fail", `${nested.length} nested model-call span(s) detected (double counting).`, nested.map((s) => s.span_id)),
+        const actual = modelCallSpans.length;
+        const matches = actual === recordedModelCalls && nested.length === 0;
+        const result = makeResult(
+          def, matches ? "pass" : "fail",
+          `${actual} model spans for ${recordedModelCalls} requests, ${nested.length} nested.`,
+          (nested.length ? nested : modelCallSpans).map(s => s.span_id),
         );
+        if (actual < recordedModelCalls) result.missing = ["individual-model-spans"];
+        results.push(result);
         break;
       }
 

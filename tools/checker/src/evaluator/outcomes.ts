@@ -167,19 +167,44 @@ export function attachOutcomes(
       continue;
     }
     if (check.status === "skipped") continue;
-    const result = check.hosted ?? measured?.get(check.id);
-    if (result) {
-      check.hosted = result;
-      const policy = rules.find(rule => rule.id === check.id)?.hosted;
-      const required = check.expectedFailure
-        ? manifest.expectedFailures.some(f => f.check === check.id && f.hosted === "required")
-        : policy === "required" || (policy === "required-for-tasks" && manifest.evidence === "task");
-      if (result.status !== "pass" && required) {
-        evaluation.unexpectedFailures.push("hosted/" + check.id);
-        evaluation.passed = false;
-      }
+    const policy = rules.find(rule => rule.id === check.id)?.hosted;
+    const required = check.expectedFailure
+      ? manifest.expectedFailures.some(f => f.check === check.id && f.hosted === "required")
+      : policy === "required" || (policy === "required-for-tasks" && manifest.evidence === "task");
+    check.hosted ??= measured?.get(check.id);
+    if (required && stored && !check.hosted) {
+      check.hosted = { status: "inconclusive", detail: "Missing required comparison with stored spans." };
+    }
+    if (required && check.hosted && check.hosted.status !== "pass") {
+      evaluation.unexpectedFailures.push("hosted/" + check.id);
+      evaluation.passed = false;
     }
   }
+}
+
+function stage(statuses: string[]) {
+  if (statuses.includes("fail") || statuses.includes("gap")) return "gap";
+  if (!statuses.length || statuses.some(status => status !== "pass")) return "unchecked";
+  return "pass";
+}
+
+export function verification(run: ScenarioEvaluation) {
+  const check = (id: string) => run.checks.find(c => c.id === id);
+  const required = run.checks.filter(c => c.level === "required" && c.status !== "skipped");
+  const confirmed = run.didHappen && check("app-evidence")?.status === "pass";
+  const captured = required.filter(c => !c.hostedOnly && c.id !== "app-evidence");
+  const capture = confirmed ? stage(captured.map(c => c.status)) : "unchecked";
+
+  const hostedChecks = required.filter(c => c.hostedOnly && c.id !== "conversations-frontend");
+  const hosted = check("opted-out-sends-nothing")?.status === "pass" ? "off"
+    : !check("live-sentry-readback") ? "unchecked"
+    : stage([...hostedChecks.map(c => c.status), ...required.flatMap(c => c.hosted ? [c.hosted.status] : [])]);
+  const replay = check("conversations-frontend");
+  const transcript = check("conversation-text") ? stage(replay ? [replay.status] : []) : "off";
+  const stages = [capture, hosted, transcript];
+  const reference = !run.passed || stages.includes("gap") ? "needs review"
+    : stages.includes("unchecked") ? "unverified" : "verified";
+  return { action: confirmed ? "confirmed" : "unconfirmed", capture, hosted, transcript, reference } as const;
 }
 
 export function applicationCode(check: CheckResult): string {

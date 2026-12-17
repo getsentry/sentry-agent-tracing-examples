@@ -79,6 +79,14 @@ test("unconfirmed or empty run marks required checks inconclusive and fails scen
   assert.equal(checkStatus(evaluation, "app-spans-under-tool").status, "inconclusive");
 });
 
+test("a second span for one request fails even beside the original", () => {
+  const { manifest, capture, calls } = loadJsSpanV2Fixture("two-turns");
+  const model = capture.spans.find(isModelCallSpan)!;
+  capture.spans.push({ ...model, span_id: "bbbbcccc11112222" });
+  const result = evalFixture(manifest, "two-turns", capture, calls);
+  assert.ok(result.unexpectedFailures.includes("one-span-per-model-call"));
+});
+
 test("a missing hosted function ID fails the run even when the SDK omission is expected", () => {
   const { manifest, capture, calls } = loadJsSpanV2Fixture("two-turns");
   const stored = new Map(capture.spans.map(span => [
@@ -1696,6 +1704,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     const nestedMcpServer = structuredClone(separateMcpServer);
     nestedMcpServer.trace_id = clientTool.trace_id;
     nestedMcpServer.parent_span_id = clientTool.span_id;
+    nestedMcpServer.data["mcp.tool.name"] = clientTool.data["gen_ai.tool.name"];
     const mcpNestedPass = evalFixture(
       mcpManifest,
       "ask",
@@ -1728,6 +1737,19 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(partialClientToolFail, "client-tool-span").status, "fail");
 
+    const tracking = { ...clientTool, span_id: "3333333333333335", data: { ...clientTool.data, "gen_ai.tool.name": "trackPackage" } };
+    const server = { ...secondMcpServer, data: { "mcp.method.name": "tools/call", "gen_ai.tool.name": "trackPackage" } };
+    const pairing = () => checkStatus(evalFixture(mcpManifest, "ask", {
+      spans: [...turn1.spans, tracking, nestedMcpServer, server], ...emptyExtras,
+    }, base.calls.slice(0, 1)), "server-in-client-trace").status;
+    assert.equal(pairing(), "fail");
+    server.parent_span_id = tracking.span_id;
+    assert.equal(pairing(), "pass");
+    server.parent_span_id = clientTool.span_id;
+    nestedMcpServer.parent_span_id = tracking.span_id;
+    assert.equal(pairing(), "fail");
+    nestedMcpServer.parent_span_id = clientTool.span_id;
+
     // Non-tool MCP protocol spans (like tools/list) do not inflate expected MCP tool calls.
     const listToolsMcpServer = structuredClone(secondMcpServer);
     listToolsMcpServer.span_id = "3333333333333335";
@@ -1743,6 +1765,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(mcpWithListPass, "server-in-client-trace").status, "pass");
     const unknownRequest = structuredClone(nestedMcpServer);
     delete unknownRequest.data["mcp.method.name"];
+    delete unknownRequest.data["mcp.tool.name"];
     unknownRequest.description = "Streamable HTTP";
     const discoveryOnly = evalFixture(
       mcpManifest,

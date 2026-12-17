@@ -59,11 +59,8 @@ jobs:
         with:
           extra-lockfiles: |
             tools/checker/mcp-client/pnpm-lock.yaml
-            examples/chat/js-ai-sdk/pnpm-lock.yaml
       - run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
-      - run: pnpm --dir examples/chat/js-ai-sdk install --frozen-lockfile
-      - run: pnpm --dir examples/chat/js-ai-sdk build
-      - run: pnpm --dir tools/checker test
+      - run: pnpm --dir tools/checker run test:checker
       - name: Check the MCP reference client
         working-directory: tools/checker/mcp-client
         run: |
@@ -90,14 +87,22 @@ jobs:
           column: ${{ matrix.column }}
           shared-mcp: ${{ matrix.shared_mcp }}
 
-      - name: Run fixture tests when provided
+      - name: Run the example tests
         if: matrix.column == 'js' && matrix.ci == 'emulated' && needs.discover.outputs.run_mode != 'live'
-        run: pnpm --dir "$CELL_PATH" run --if-present test:fixture
+        run: |
+          pnpm --dir "$CELL_PATH" run --if-present test
+          pnpm --dir "$CELL_PATH" run --if-present test:fixture
 
       - name: Run contract checks (emulated)
         if: needs.discover.outputs.run_mode != 'live' && matrix.ci == 'emulated'
         continue-on-error: ${{ matrix.is_new == true }}
-        run: pnpm --dir tools/checker check "$CELL_PATH" --mode emulated
+        run: |
+          flow="tools/checker/test/flows/${CELL_PATH#examples/}.test.ts"
+          if [[ -f "$flow" ]]; then
+            CHECKER_RUNS_DIR="$PWD/runs" node --test "$flow"
+          else
+            pnpm --dir tools/checker check "$CELL_PATH" --mode emulated
+          fi
 
       # Each cell sends to its own project (`sentry-project` in example.yaml), as local live runs do.
       - name: Look up the cell's Sentry DSN (live)
@@ -137,17 +142,21 @@ jobs:
           const lines = [
             `### cell:${process.env.CELL_ID} (${summary.passed ? "PASS" : "FAIL"})`,
             "",
-            "| Scenario | Passed | Unexpected failures | Unexpected passes | Inconclusive |",
-            "| --- | --- | --- | --- | --- |",
+            "| Scenario | Regression | App action | Capture | Hosted | Transcript replay | Reference checks |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
           ];
+          const changes = [];
           for (const s of summary.scenarios) {
-            lines.push(
-              `| \`${s.scenario}\` | ${s.passed} | ${s.unexpectedFailures.join(", ") || "—"} | ${s.unexpectedPasses.join(", ") || "—"} | ${s.inconclusiveChecks.join(", ") || "—"} |`,
-            );
+            const v = s.verification;
+            lines.push(`| \`${s.scenario}\` | ${s.passed ? "pass" : "fail"} | ${v.action} | ${v.capture} | ${v.hosted} | ${v.transcript} | ${v.reference} |`);
+            for (const [label, ids] of [["Failed", s.unexpectedFailures], ["Unexpected pass", s.unexpectedPasses], ["Inconclusive", s.inconclusiveChecks]]) {
+              if (ids.length) changes.push(`- ${s.scenario} · ${label} · ${ids.join(", ")}`);
+            }
           }
+          if (changes.length) lines.push("", ...changes);
           const rows = summary.scenarios.flatMap(s => s.checks
-            .filter(c => c.id === "conversations-frontend" || (c.status !== "skipped" &&
-              (c.observation || c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length)))
+            .filter(c => c.id !== "app-evidence" && (c.id === "conversations-frontend" || (c.status !== "skipped" &&
+              (c.observation || c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length))))
             .map(c => {
               const code = [...(c.workarounds ?? []).map(id => "Workaround " + id), ...(c.app ?? []).map(id => "App choice " + id)];
               const hosted = c.id === "conversations-frontend" && c.expectedFailure
@@ -157,7 +166,7 @@ jobs:
               return `| ${s.scenario} | ${c.id} | ${sdk} | ${hosted} | ${code.join(", ") || "No extra code listed"} |`;
             }));
           if (rows.length) {
-            lines.push("", "### Evidence", "", "| Scenario | Check | SDK with app code | Hosted Sentry | Application code |",
+            lines.push("", "### Evidence", "", "| Scenario | Check | SDK with app code | Hosted or replay | Application code |",
               "| --- | --- | --- | --- | --- |", ...rows);
           }
           const allUnexpectedPasses = summary.recoveredChecks;

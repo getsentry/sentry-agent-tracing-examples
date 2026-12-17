@@ -11,89 +11,14 @@ import { doctorInstall } from "../src/doctor.ts";
 import { EmulateHarness } from "../src/emulate/server.ts";
 import { evaluateScenario } from "../src/evaluator/index.ts";
 import { evaluateRequestRules } from "../src/evaluator/request-rules.ts";
-import type { ScenarioEvaluation } from "../src/evaluator/types.ts";
 import { runLedgerLint } from "../src/ledger/lint.ts";
 import { scanFileSentryPatterns } from "../src/ledger/patterns.ts";
 import { runLedgerReport } from "../src/ledger/report.ts";
 import { repoRootDir } from "../src/manifest.ts";
 import { LivePassThrough, SpendBudget } from "../src/proxy/live-passthrough.ts";
 import { LocalReceiver } from "../src/receiver/server.ts";
-import type { RecordedHttpCall } from "../src/receiver/types.ts";
-import { checkCell, isModelInferenceCall, readExtraRecordedCalls, verifyServerScrubbingReadback } from "../src/runner.ts";
+import { isModelInferenceCall, readExtraRecordedCalls, verifyServerScrubbingReadback } from "../src/runner.ts";
 import { loadJsSpanV2Fixture } from "./fixture-loader.ts";
-
-test("end-to-end checkCell runs examples/chat/js-ai-sdk in isolated runsDir and writes results.json", async (t) => {
-  const root = repoRootDir();
-  const tmpRuns = fs.mkdtempSync(path.join(os.tmpdir(), "checker-e2e-runs-"));
-  t.after(() => {
-    fs.rmSync(tmpRuns, { recursive: true, force: true });
-  });
-
-  const summary = await checkCell("examples/chat/js-ai-sdk", {
-    mode: "emulated",
-    repoRoot: root,
-    runsDir: tmpRuns,
-  });
-
-  assert.equal(summary.passed, true);
-  assert.equal(summary.cell, "chat/js-ai-sdk");
-  assert.equal(summary.mode, "emulated");
-  assert.equal(summary.blocked, false);
-  assert.equal(summary.scenarios.length, 6);
-
-  const cellRunsDir = path.join(tmpRuns, "examples", "chat", "js-ai-sdk");
-  const summaryFile = JSON.parse(fs.readFileSync(path.join(cellRunsDir, "summary.json"), "utf8")) as {
-    passed: boolean;
-    fullRun?: boolean;
-    scenarios: ScenarioEvaluation[];
-  };
-  assert.equal(summaryFile.passed, true);
-  assert.equal(summaryFile.fullRun, true);
-
-  for (const scenarioName of ["two-turns", "tool-failure", "provider-error", "provider-error-zdr", "zdr-tenant", "regular-tenant"]) {
-    const resPath = path.join(cellRunsDir, scenarioName, "results.json");
-    assert.equal(fs.existsSync(resPath), true, `Missing ${resPath}`);
-    assert.equal(fs.existsSync(path.join(cellRunsDir, scenarioName, "extra-calls.json")), false);
-    const saved = JSON.parse(fs.readFileSync(resPath, "utf8")) as ScenarioEvaluation;
-    assert.equal(saved.passed, true);
-    assert.equal(saved.didHappen, true);
-    assert.equal(saved.strictModeMisses, 0);
-    assert.deepEqual(saved.unexpectedFailures, []);
-    assert.deepEqual(saved.inconclusiveChecks, []);
-
-    const calls = JSON.parse(
-      fs.readFileSync(path.join(cellRunsDir, scenarioName, "calls.json"), "utf8"),
-    ) as RecordedHttpCall[];
-    for (const c of calls) {
-      if (c.headers.authorization !== undefined) {
-        assert.equal(c.headers.authorization, "[REDACTED]");
-      }
-    }
-
-    const byId = new Map(saved.checks.map((c) => [c.id, c]));
-    assert.equal(byId.get("request-no-openrouter-cache")?.status, "pass");
-    assert.equal(byId.get("request-openrouter-data-collection-deny")?.status, "pass");
-    assert.equal(byId.get("turn-is-one-trace")?.status, "pass");
-
-    assert.equal(byId.get("agents-named")?.hosted, undefined);
-    assert.deepEqual(byId.get("agents-named")?.app, ["function-id"]);
-    if (scenarioName === "tool-failure") {
-      assert.equal(byId.get("errors-in-turn-trace")?.status, "pass");
-    }
-    if (scenarioName === "provider-error") {
-      assert.equal(byId.get("provider-error-is-issue")?.status, "pass");
-      assert.deepEqual(byId.get("provider-error-is-issue")?.workarounds, ["streamtext-on-error"]);
-      assert.equal(byId.get("errors-in-turn-trace")?.status, "pass");
-    }
-    if (scenarioName === "zdr-tenant") {
-      assert.equal(byId.get("content-off-keeps-spans")?.status, "pass");
-      assert.equal(byId.get("seeded-values-absent")?.status, "pass");
-    }
-    if (scenarioName === "regular-tenant") {
-      assert.equal(byId.get("content-on-elsewhere")?.status, "pass");
-    }
-  }
-});
 
 test("EmulateHarness serves embeddings emulator, redacts recorded credentials, and flags strict misses", async (t) => {
   const harness = new EmulateHarness({ services: ["github"] });
