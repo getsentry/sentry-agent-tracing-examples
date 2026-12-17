@@ -12,7 +12,7 @@ import filePath from "node:path";
 import * as Schema from "effect/Schema";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
-import { beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -48,36 +48,39 @@ const bundle = async (root?: string) => {
 };
 let script: string;
 let reportOnly: string;
+const tmp = mkdtempSync(filePath.join(os.tmpdir(), "factory-"));
+const target = filePath.join(tmp, "import");
 beforeAll(async () => {
   script = await bundle();
-  const tmp = mkdtempSync(filePath.join(os.tmpdir(), "factory-"));
-  try {
-    const target = filePath.join(tmp, "import");
-    exportFactory(target);
-    const file = filePath.join(target, "factory.yaml");
-    const yaml = readFileSync(file, "utf-8");
-    writeFileSync(file, yaml.replace("to: check", "to: end"));
-    expect(() => readFactory(target)).toThrow(/review/u);
-    writeFileSync(
-      file,
-      yaml
-        .replace("anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5")
-        .replace(
-          "stage: change, when: instrument",
-          "stage: end, when: instrument"
-        )
-    );
-    appendFileSync(
-      filePath.join(
-        target,
-        "workers/triager/skills/classify-evidence/SKILL.md"
-      ),
-      "\nCite the alert threshold.\n"
-    );
-    reportOnly = await bundle(target);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  exportFactory(target);
+  const file = filePath.join(target, "factory.yaml");
+  const yaml = readFileSync(file, "utf-8");
+  writeFileSync(
+    file,
+    yaml
+      .replace("anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5")
+      .replace(
+        "stage: change, when: instrument",
+        "stage: end, when: instrument"
+      )
+  );
+  appendFileSync(
+    filePath.join(target, "workers/triager/skills/classify-evidence/SKILL.md"),
+    "\nCite the alert threshold.\n"
+  );
+  reportOnly = await bundle(target);
+});
+afterAll(() => {
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+test("an imported blueprint cannot send a change straight to a draft", () => {
+  const file = filePath.join(target, "factory.yaml");
+  writeFileSync(
+    file,
+    readFileSync(file, "utf-8").replace("to: check", "to: end")
+  );
+  expect(() => readFactory(target)).toThrow(/review/u);
 });
 
 const stopped = ["A", "A", "B", "C"].map((id, index) => ({

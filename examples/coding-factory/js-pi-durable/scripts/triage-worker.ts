@@ -1,5 +1,3 @@
-import book from "../src/adapters/fixtures/book-exception.json" with { type: "json" };
-import monitor from "../src/adapters/fixtures/monitor.json" with { type: "json" };
 import {
   evidenceBundle,
   monitorOf,
@@ -19,15 +17,15 @@ export default {
       title: string;
       prompt: string;
       repo: string;
-      evidence: string;
+      evidence: Record<string, unknown>;
     }>();
     const key = asTicketKey(`REPLAY-${id}`);
     const bundle = evidenceBundle({
       ticketKey: key,
       title,
       issueUrl: `https://example.invalid/${id}`,
-      event: evidence === "book-exception" ? slimEvent(book) : null,
-      monitor: evidence === "monitor" ? monitorOf(monitor) : undefined,
+      event: Array.isArray(evidence.entries) ? slimEvent(evidence) : null,
+      monitor: monitorOf(evidence),
       traceId: undefined,
       logs: null,
     });

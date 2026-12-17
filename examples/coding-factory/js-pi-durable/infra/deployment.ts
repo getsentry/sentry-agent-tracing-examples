@@ -30,7 +30,20 @@ export const deployment = (
   hosting: Hosting,
   name: string
 ) => {
-  readFactory();
+  const { workers } = readFactory().program;
+  for (const role of ["reviewer", "fixer"] as const) {
+    for (const extension of workers[role].extensions ?? []) {
+      if (
+        !(factory.tools ?? []).some(
+          (tool) => tool.name === extension && tool.roles.includes(role)
+        )
+      ) {
+        throw new Error(
+          `No extension named ${extension} is available to the ${role}.`
+        );
+      }
+    }
+  }
   const stage = parseFactoryStage(name);
   if (stage !== name) {
     throw new Error(

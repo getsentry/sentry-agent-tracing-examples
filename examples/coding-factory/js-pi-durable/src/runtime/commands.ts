@@ -287,13 +287,14 @@ const runTriager = async (
       }
       return result.summary;
     };
-    await context.notes.saveTriage(triageSummary());
+    const findings = triageSummary();
+    await context.notes.saveTriage(findings);
     if ("targetRepo" in result && program.triage[result.verdict] === "end") {
       return {
         kind: "triaged",
         verdict: "report",
         summary: result.summary,
-        findings: result.summary,
+        findings,
       };
     }
     return {

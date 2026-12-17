@@ -344,7 +344,7 @@ const evidenceForPrompt = (evidence: EvidenceBundle) => {
   if (!evidence.factoryReview) {
     return data;
   }
-  return `Investigate the Factory failure. Only propose a change for a reproducible problem shared by the examples. A budget_spent stop means the ticket reached its attempt budget before the next paid step. Report that limit without assuming the preceding command failed or changing budgets. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit factory/factory.yaml, factory/workers/ worker.md and SKILL.md files, src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
+  return `Investigate the Factory failure. Only propose a change for a reproducible problem shared by the examples. A budget_spent stop means the ticket reached its attempt budget before the next paid step. Report that limit without assuming the preceding command failed or changing budgets. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit factory/factory.yaml, factory/workers/<role>/worker.md, factory/workers/<role>/skills/<name>/SKILL.md, src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
 };
 
 export const triagerPrompt = (input: {

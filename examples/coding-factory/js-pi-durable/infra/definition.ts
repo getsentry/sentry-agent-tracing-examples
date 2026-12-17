@@ -79,7 +79,13 @@ const task = z.strictObject({
   prompt: text,
   successCriteria: text,
   "x-pi": z.strictObject({
-    evidence: z.enum(["book-exception", "monitor"]),
+    evidence: z
+      .record(z.string(), z.unknown())
+      .refine(
+        (event) =>
+          Array.isArray(event.entries) || event.occurrence !== undefined,
+        "Provide a redacted event with entries or a monitor occurrence"
+      ),
     verdict: z.enum(["fix", "instrument", "report", "decline"]),
     repo: text,
   }),
@@ -108,13 +114,14 @@ const loadFiles = (root: string) => {
       continue;
     }
     const file = path.join(entry.parentPath, entry.name);
+    const relative = path.relative(root, file).split(path.sep);
+    if (relative.some((part) => part.startsWith("."))) {
+      continue;
+    }
     if (!entry.isFile()) {
       throw new Error(`Expected regular file: ${file}`);
     }
-    files.set(
-      path.relative(root, file).split(path.sep).join("/"),
-      readFileSync(file, "utf-8")
-    );
+    files.set(relative.join("/"), readFileSync(file, "utf-8"));
   }
   return files;
 };

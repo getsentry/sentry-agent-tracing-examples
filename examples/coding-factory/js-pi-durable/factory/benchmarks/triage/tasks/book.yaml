@@ -2,6 +2,34 @@ title: Last page crashes in summarize
 prompt: The final page of GET /books?offset=3&limit=5 crashes when listBooks passes an undefined book to summarize. Investigate the exception.
 successCriteria: Propose a fix in getsentry/coding-factory-fixture.
 x-pi:
-  evidence: book-exception
   verdict: fix
   repo: getsentry/coding-factory-fixture
+  evidence:
+    entries:
+      - type: exception
+        data:
+          values:
+            - type: TypeError
+              stacktrace:
+                frames:
+                  - filename: books.js
+                    function: listBooks
+                    lineNo: 15
+                    inApp: true
+                    context: []
+                  - filename: books.js
+                    function: summarize
+                    lineNo: 21
+                    inApp: true
+                    context:
+                      - - 20
+                        - null
+                      - - 21
+                        - "  return { id: book.id, title: book.title, byline: `${book.author}, ${book.year}` };"
+    tags:
+      - key: environment
+        value: fixture
+      - key: level
+        value: error
+      - key: region
+        value: null
