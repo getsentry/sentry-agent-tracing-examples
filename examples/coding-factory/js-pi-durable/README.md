@@ -4,7 +4,9 @@
 
 An alert or assignment in Sentry starts one ticket. The triager checks the evidence. If the issue needs a fix, the fixer writes code and a regression test. A separate reviewer checks the change before the Factory opens a draft PR. Your team decides what to merge and deploy.
 
-Open the ticket to answer two questions.
+Choose **Take the guided tour** on the sign-in screen, **Tour** on the board, or open `/?demo` on your deployment. The six steps replay [the book service fix](https://github.com/getsentry/coding-factory-fixture/pull/10) from December 17, 2026. [Compare the last page before and after deployment](docs/tour.png), then inspect the three agents’ costs and the certificate check the fixer skipped. The replay works without an account. It uses recorded evidence, never loads your tickets and can’t start a run. Optional Sentry links require access to the example organization.
+
+Open a live ticket to answer two questions.
 
 - **Did the change work?** When the event has a trace, **Issue trace** opens the request the agents investigated. After merge, a configured [production check](#verify-a-production-fix) looks for evidence from the new release. For example, the book service must return the right books on the first and last pages. A later failure brings the ticket back to **Needs you**.
 - **How did the agents do?** **Agent runs** shows each recent decision in this attempt, how long it took and what it cost. **Agent traces** opens the ticket’s Sentry conversation across attempts. Inspect the model and tool calls there, then [replay a failure](#improve-an-agent) before changing a worker.

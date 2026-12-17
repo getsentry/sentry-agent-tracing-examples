@@ -89,7 +89,7 @@
   since: 2026-12-10
 
 - id: factory-sign-in
-  what: Signs the operator in with Sentry, checks integration scopes and project access in the deployment and setup wizard, keeps preview issues read-only and links each ticket to its issue, the trace used for triage and the agents' conversation.
+  what: Signs the operator in with Sentry, checks integration scopes and project access in the deployment and setup wizard, keeps preview issues read-only and links each ticket to its issue, the trace used for triage and the agents' conversation. The read-only tour links to the example issue, requests and agent runs.
   why: "The factory chooses who can grant another budget and what each ticket links to. OAuth responses and credentials stay outside instrumented requests."
   class: app
   owner: this-repo
