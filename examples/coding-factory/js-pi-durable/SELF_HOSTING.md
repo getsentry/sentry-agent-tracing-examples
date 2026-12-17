@@ -25,10 +25,11 @@ cp .env.example .env
 Edit [factory.config.ts](factory.config.ts). Use the Cloudflare subdomain alone for `workersSubdomain`, the existing bucket name for `stateBucket` and the agent project slug for `telemetryProject`. Leave `productionDomain` empty for workers.dev, or use a hostname in an active Cloudflare zone on this account. Set `sentryOrg`, the application project slug and `owner/repository`. Keep `monitors` empty and `takeIssuesFrom: []` for the first run.
 
 ```sh
+pnpm factory:check
 pnpm stage:check --stage prod
 ```
 
-This offline check prints the exact OAuth return URL, webhook host, team, projects, repositories and budgets before listing missing settings. Expect a nonzero exit until you have filled them in. Check that every destination belongs to your installation.
+The first command checks the [agent definitions and routes](README.md#define-the-factory). You can keep the defaults. To use a different definition, export `FACTORY_DIR` in the shell before checking, planning and deploying. The second command prints the exact OAuth return URL, webhook host, team, projects, repositories and budgets before listing missing settings. Expect a nonzero exit until you have filled them in. Check that every destination belongs to your installation.
 
 ## 3. Set the secrets
 

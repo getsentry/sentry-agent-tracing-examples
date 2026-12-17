@@ -1,11 +1,25 @@
 import { createHmac, generateKeyPairSync } from "node:crypto";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  appendFileSync,
+} from "node:fs";
+import os from "node:os";
+import filePath from "node:path";
 
 import * as Schema from "effect/Schema";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
-import { beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
+import {
+  workerDefines,
+  readFactory,
+  exportFactory,
+} from "../../infra/definition.ts";
 import { factoryReview, pagination } from "../../reference.ts";
 // Recorded fixture stack and tags with a missing source line and tag value added.
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
@@ -17,11 +31,12 @@ import { VerificationSchema } from "../core/production.ts";
 import { stuckMonitor } from "../core/stuck-monitor.ts";
 import { readTicket } from "../testing/read-ticket.ts";
 import { required } from "../testing/required.ts";
+import { triage } from "../testing/triage.ts";
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-let script: string;
-beforeAll(async () => {
+const bundle = async (root?: string) => {
   const buildResult = await build({
+    define: workerDefines(readFactory(root).program),
     entryPoints: ["src/runtime/fixtures/monitor-worker.ts"],
     bundle: true,
     write: false,
@@ -29,32 +44,44 @@ beforeAll(async () => {
     conditions: ["factory-scenario", "workerd", "worker", "browser"],
     external: ["cloudflare:*", "node:*"],
   });
-  script = required(buildResult.outputFiles[0]).text;
+  return required(buildResult.outputFiles[0]).text;
+};
+let script: string;
+let reportOnly: string;
+const tmp = mkdtempSync(filePath.join(os.tmpdir(), "factory-"));
+const target = filePath.join(tmp, "import");
+beforeAll(async () => {
+  script = await bundle();
+  exportFactory(target);
+  const file = filePath.join(target, "factory.yaml");
+  const yaml = readFileSync(file, "utf-8");
+  writeFileSync(
+    file,
+    yaml
+      .replace("anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5")
+      .replace(
+        "stage: change, when: instrument",
+        "stage: end, when: instrument"
+      )
+  );
+  appendFileSync(
+    filePath.join(target, "workers/triager/skills/classify-evidence/SKILL.md"),
+    "\nCite the alert threshold.\n"
+  );
+  reportOnly = await bundle(target);
+});
+afterAll(() => {
+  rmSync(tmp, { recursive: true, force: true });
 });
 
-// A scripted model reply, still decoded and submitted by the real triager tool.
-const triage = (args: object) => {
-  const call = {
-    index: 0,
-    id: "call1",
-    type: "function",
-    function: { name: "submit_triage", arguments: JSON.stringify(args) },
-  };
-  const chunk = {
-    id: "response",
-    choices: [
-      {
-        index: 0,
-        delta: { role: "assistant", tool_calls: [call] },
-        finish_reason: "tool_calls",
-      },
-    ],
-    usage: { prompt_tokens: 100, completion_tokens: 80, total_tokens: 180 },
-  };
-  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
-    headers: { "content-type": "text/event-stream" },
-  });
-};
+test("an imported blueprint cannot send a change straight to a draft", () => {
+  const file = filePath.join(target, "factory.yaml");
+  writeFileSync(
+    file,
+    readFileSync(file, "utf-8").replace("to: check", "to: end")
+  );
+  expect(() => readFactory(target)).toThrow(/review/u);
+});
 
 const stopped = ["A", "A", "B", "C"].map((id, index) => ({
   "factory.ticket_key": `APP-${id}`,
@@ -150,7 +177,7 @@ test.each([
     let latestReads = 0;
     const instance = new Miniflare(
       convertV4MiniflareOptions({
-        script,
+        script: signal === "metrics" ? reportOnly : script,
         modules: true,
         cf: false,
         compatibilityDate: "2026-11-15",
@@ -319,6 +346,14 @@ test.each([
                 rootCauseHypothesis: review
                   ? "Premature submission"
                   : "Loop reads too far",
+              });
+            }
+            if (signal === "metrics") {
+              return triage({
+                verdict: "instrument",
+                summary: "Check traffic at the origin.",
+                targetRepo: repo,
+                missingSignal: "trace",
               });
             }
             return triage(
@@ -637,6 +672,14 @@ test.each([
         ]);
         expect(drafts).toHaveLength(0);
         if (signal === "metrics") {
+          expect(prompts[0]).toContain("Cite the alert threshold.");
+          const request = z
+            .object({ model: z.string(), tool_choice: z.unknown().optional() })
+            .parse(JSON.parse(required(prompts[0])));
+          expect(request.model).toBe("anthropic/claude-sonnet-5.5");
+          expect(request).not.toMatchObject({
+            tool_choice: { type: "function" },
+          });
           const regression = {
             action: "unresolved",
             data: {

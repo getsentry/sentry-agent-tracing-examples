@@ -75,12 +75,12 @@ export const factoryReview = {
           .split("\n")
           .filter((line) => line.startsWith("diff --git "));
         const allowed =
-          /^diff --git a\/(?<path>examples\/coding-factory\/js-pi-durable\/(?:src\/agents\/[\w.-]+\.ts|scenarios\/run\.ts|emulate\.yaml)) b\/\k<path>$/u;
+          /^diff --git a\/(?<path>examples\/coding-factory\/js-pi-durable\/(?:src\/agents\/[\w.-]+\.ts|factory\/(?:factory\.yaml|workers\/(?:triager|fixer|reviewer)\/(?:worker\.md|skills\/[a-z0-9-]+\/SKILL\.md))|scenarios\/run\.ts|emulate\.yaml)) b\/\k<path>$/u;
         if (!files.every((line) => allowed.test(line))) {
           return {
             pass: false,
             reason:
-              "Limit changes to the Factory agent TypeScript files, scenarios/run.ts and emulate.yaml.",
+              "Limit changes to the Factory agent TypeScript, worker instructions, skills, blueprint, scenarios/run.ts and emulate.yaml.",
           };
         }
         if (

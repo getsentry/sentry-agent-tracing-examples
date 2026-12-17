@@ -1,5 +1,3 @@
-// pi-ai estimates spend from dollars per million tokens. OpenRouter and the native
-// APIs have different cache prices, even for the same model.
 import type { Model } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
@@ -9,6 +7,7 @@ import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { DEFAULT_MODEL_BASE_URL } from "../core/factory-env.ts";
 import type { AgentRole, ModelRoute } from "../core/factory-types.ts";
 import { nonEmpty, hasText } from "../core/text.ts";
+import { program } from "./program.ts";
 
 export interface ModelEnv {
   readonly FACTORY_MODEL_ROUTE?: ModelRoute;
@@ -18,21 +17,19 @@ export interface ModelEnv {
   readonly MODEL_BASE_URL?: string;
 }
 
-const MODEL_BY_ROLE = {
-  triager: {
+// Prices are dollars per million tokens. Cache prices depend on the provider.
+const MODEL_BY_ID = {
+  "anthropic/claude-haiku-5.5": {
     name: "Claude Haiku 5.5",
     direct: "claude-haiku-5-5",
-    openrouter: "anthropic/claude-haiku-5.5",
   },
-  fixer: {
+  "anthropic/claude-sonnet-5.5": {
     name: "Claude Sonnet 5.5",
     direct: "claude-sonnet-5-5",
-    openrouter: "anthropic/claude-sonnet-5.5",
   },
-  reviewer: {
+  "openai/gpt-6.2-sol": {
     name: "GPT-6.2 Sol",
     direct: "gpt-6.2-sol",
-    openrouter: "openai/gpt-6.2-sol",
   },
 };
 
@@ -41,7 +38,8 @@ type FactoryModel = Model<
 >;
 
 const modelOf = (role: AgentRole, env: ModelEnv): FactoryModel => {
-  const spec = MODEL_BY_ROLE[role];
+  const id = program.workers[role].model;
+  const spec = MODEL_BY_ID[id];
   const common = {
     name: spec.name,
     input: ["text"],
@@ -52,13 +50,13 @@ const modelOf = (role: AgentRole, env: ModelEnv): FactoryModel => {
     case "openrouter": {
       return {
         ...common,
-        id: spec.openrouter,
+        id,
         provider: "openrouter",
         api: "openai-completions",
         baseUrl: nonEmpty(env.MODEL_BASE_URL) ?? DEFAULT_MODEL_BASE_URL,
         reasoning: false,
         cost:
-          role === "triager"
+          id === "anthropic/claude-haiku-5.5"
             ? { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.1 }
             : { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2 },
         compat: {
@@ -69,7 +67,7 @@ const modelOf = (role: AgentRole, env: ModelEnv): FactoryModel => {
       };
     }
     case "direct": {
-      if (role === "reviewer") {
+      if (id === "openai/gpt-6.2-sol") {
         return {
           ...common,
           id: spec.direct,
@@ -90,7 +88,7 @@ const modelOf = (role: AgentRole, env: ModelEnv): FactoryModel => {
         baseUrl: "https://api.anthropic.com",
         reasoning: false,
         cost:
-          role === "triager"
+          id === "anthropic/claude-haiku-5.5"
             ? {
                 input: 0.1,
                 output: 0.5,

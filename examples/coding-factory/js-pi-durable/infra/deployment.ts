@@ -1,4 +1,5 @@
-// Shared by the offline check and the Alchemy program. Never import deploy credentials into the Worker.
+// Shared by the offline check and the Alchemy program. Keep deploy credentials outside the Worker.
+
 import { Config, Effect, Redacted } from "effect";
 import { z } from "zod";
 
@@ -12,6 +13,7 @@ import {
   DEFAULT_SENTRY_API_BASE_URL,
   parseFactoryStage,
 } from "../src/core/factory-env.ts";
+import { readFactory } from "./definition.ts";
 import { checkPreviewCleanup, checkTelemetryProject } from "./sentry.ts";
 
 interface Hosting {
@@ -28,6 +30,20 @@ export const deployment = (
   hosting: Hosting,
   name: string
 ) => {
+  const { workers } = readFactory().program;
+  for (const role of ["reviewer", "fixer"] as const) {
+    for (const extension of workers[role].extensions ?? []) {
+      if (
+        !(factory.tools ?? []).some(
+          (tool) => tool.name === extension && tool.roles.includes(role)
+        )
+      ) {
+        throw new Error(
+          `No extension named ${extension} is available to the ${role}.`
+        );
+      }
+    }
+  }
   const stage = parseFactoryStage(name);
   if (stage !== name) {
     throw new Error(

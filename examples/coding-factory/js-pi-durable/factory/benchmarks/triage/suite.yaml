@@ -1,0 +1,11 @@
+name: Triage past incidents
+worker: triager
+configurations:
+  - name: configured
+  - name: sonnet
+    workers:
+      - worker: triager
+        model: anthropic/claude-sonnet-5.5
+tasks:
+  - book
+  - monitor

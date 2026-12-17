@@ -4596,6 +4596,16 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
     s = recordState(ticketMachine.transition(s, { kind: "pushed" }).next);
     s = recordState(grantStep(s));
+    const paused = ticketMachine.transition(s, {
+      kind: "reviewer_sent_back",
+      review: "Handle empty input",
+      pause: true,
+    }).next;
+    expect(paused).toMatchObject({
+      kind: "stuck",
+      stoppedAt: { kind: "run_fixer", round: 2, review: "Handle empty input" },
+    });
+    expect(canReachActiveWork(paused)).toBe(true);
     s = recordState(
       ticketMachine.transition(s, {
         kind: "reviewer_passed",

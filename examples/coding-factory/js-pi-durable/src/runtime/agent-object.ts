@@ -2,6 +2,7 @@
 // with PiHarness. A ticket command is one pi submission whose operation id is the command id,
 // so a resent command finds its run instead of starting another. The ticket polls `start`
 // until the run settles; the run itself goes on in this object, through restarts.
+
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   createRegistry,
@@ -9,11 +10,7 @@ import {
   defineTool,
   Harness,
 } from "@earendil-works/pi-durable";
-import {
-  CodingTools,
-  createBashTool,
-  createReadTool,
-} from "@earendil-works/pi-durable/tools";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { unsafe } from "@earendil-works/pi-schema";
 import { PiHarness } from "agents/harness/pi";
@@ -21,12 +18,8 @@ import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
 
 import { agentModels } from "../agents/models.ts";
-import {
-  MAX_TURNS,
-  REPO_DIR,
-  REVIEW_DIR,
-  roleExtension,
-} from "../agents/roles.ts";
+import { program } from "../agents/program.ts";
+import { REPO_DIR, REVIEW_DIR, roleExtension } from "../agents/roles.ts";
 import { describeRun, finishRun } from "../agents/run.ts";
 import type { Run, RunInput } from "../agents/run.ts";
 import {
@@ -78,20 +71,19 @@ export abstract class AgentObject<
     super(ctx, env);
     this.role = role;
     const registry = createRegistry();
-    if (role === "fixer") {
-      registry.install(CodingTools);
-    } else if (role === "reviewer") {
-      // The reviewer reads and runs tests in its own clone; it has no tools to edit files.
-      registry.install(
-        defineExtension({
-          name: "review-tools",
-          tools: [createReadTool(), createBashTool()],
-        })
-      );
-    }
+    const worker = program.workers[role];
     if (role !== "triager") {
+      registry.install({
+        ...CodingTools,
+        tools: CodingTools.tools?.filter((tool) =>
+          worker.tools.includes(tool.name)
+        ),
+      });
       for (const tool of factoryConfig.tools ?? []) {
-        if (!tool.roles.includes(role)) {
+        if (
+          !tool.roles.includes(role) ||
+          (worker.extensions && !worker.extensions.includes(tool.name))
+        ) {
           continue;
         }
         registry.install(
@@ -141,7 +133,7 @@ export abstract class AgentObject<
           }),
           context
         ),
-      defaults: { model: this.#model, maxTurns: MAX_TURNS[role] },
+      defaults: { model: this.#model, maxTurns: worker.maxTurns },
       agentName: role,
     });
     this.lifecycle = Lifecycle.install(this).use(this.harness);

@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
+import { workerDefines } from "../../infra/definition.ts";
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 import { FactoryScreenSchema } from "../core/factory-screen.ts";
 import type { TicketRow } from "../core/factory-screen.ts";
@@ -22,6 +23,7 @@ test(
   { timeout: 30_000 },
   async () => {
     const { outputFiles } = await build({
+      define: workerDefines(),
       entryPoints: ["src/worker.ts"],
       alias: { "#factory": "./factory.starter.ts" },
       bundle: true,
