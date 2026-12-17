@@ -58,7 +58,7 @@
   since: 2026-12-09
 
 - id: conversation-on-logs
-  what: Passes gen_ai.conversation.id explicitly on the meal.* business logs.
+  what: Adds the conversation ID to the restaurant lookup log.
   why: Sentry.setConversationId does not propagate to Sentry.logger records (@sentry/node 11.23.0).
   class: sdk
   owner: sentry-javascript
@@ -68,7 +68,7 @@
   since: 2026-12-09
 
 - id: slack-user
-  what: Sets the Slack user who sent the message, with their display name from users.info, as the Sentry user before each model call, and reports a failed lookup.
+  what: Sets the sender's Slack ID on the Sentry user before each model call.
   why: Fills the User column of Explore > Conversations, which reads the earliest span of a conversation. Which identity counts as the user is this app's choice.
   class: app
   owner: this-repo
@@ -77,8 +77,8 @@
   since: 2026-12-09
 
 - id: meal-logs
-  what: Emits meal.restaurant.presented, meal.option.presented, meal.pick.added and meal.checkout.offered logs with price, calories and protein; meal.restaurant.presented carries the person's craving only in public conversations.
-  why: The business record a dashboard sums over a day; the spans stay the mechanical record.
+  what: Logs the restaurant name and Slack user ID. Only public channels include food preferences.
+  why: The log tells us which restaurant matched even when the conversation text is private.
   class: app
   owner: this-repo
   status: app-choice
@@ -101,22 +101,4 @@
   owner: this-repo
   status: app-choice
   checks: [agents-named]
-  since: 2026-12-09
-
-- id: probe-errors
-  what: Captures a failed store-open probe in find_restaurants, which otherwise degrades silently to "keep the store".
-  why: The caller swallows the error by design, so the failure would never reach Sentry.
-  class: app
-  owner: this-repo
-  status: app-choice
-  checks: [errors-in-turn-trace]
-  since: 2026-12-09
-
-- id: pick-dispatch-errors
-  what: Captures a failed dispatch of a Pick button click into the thread's session.
-  why: The click is acked to Slack before the dispatch runs, so a failure is otherwise silent to the person and to Sentry.
-  class: app
-  owner: this-repo
-  status: app-choice
-  checks: [errors-in-turn-trace]
   since: 2026-12-09
