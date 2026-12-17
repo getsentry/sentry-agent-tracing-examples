@@ -1,12 +1,60 @@
 import { createHmac } from "node:crypto";
 
 import { build } from "esbuild";
+import * as fc from "fast-check";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
 import { workerDefines } from "../../infra/definition.ts";
+import { factoryReview } from "../../reference.ts";
+import { asTicketKey } from "../core/factory-types.ts";
 import { readTicket } from "../testing/read-ticket.ts";
 import { required } from "../testing/required.ts";
+
+const change = (path: string, added: string) =>
+  `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n${added}`;
+test("a Factory proposal must stay inside the example and add a test or replay", async () => {
+  const step = required(factoryReview.afterFix[0]);
+  const root = "examples/coding-factory/js-pi-durable";
+  const runtime = change(`${root}/src/runtime/sandbox-object.ts`, "+fix\n");
+  const testFile = `${root}/src/runtime/sandbox-object.test.ts`;
+  const edits = fc.shuffledSubarray([
+    { diff: change(testFile, "+test()\n"), proof: true, outside: false },
+    {
+      diff: change(`${root}/src/runtime/extensions.test.ts`, ""),
+      proof: false,
+      outside: false,
+    },
+    {
+      diff: change(`${root}/emulate.yaml`, "+  times: 2\n"),
+      proof: true,
+      outside: false,
+    },
+    {
+      diff: change("tools/checker/src/runner.ts", "+change\n"),
+      proof: false,
+      outside: true,
+    },
+  ]);
+  await fc.assert(
+    fc.asyncProperty(edits, async (files) => {
+      const result = await step.run({
+        commandId: "check",
+        ticketKey: asTicketKey("FACTORY-1"),
+        stage: "prod",
+        secret: () => {
+          throw new Error("No secrets in a patch check");
+        },
+        commitSha: "a".repeat(40),
+        patch: () =>
+          Promise.resolve(runtime + files.map((file) => file.diff).join("")),
+      });
+      expect(result.pass).toBe(
+        files.some((file) => file.proof) && !files.some((file) => file.outside)
+      );
+    })
+  );
+});
 
 test("Linear → blocked commit → Resume → draft → merge while a notification retries", async () => {
   const bundle = await build({

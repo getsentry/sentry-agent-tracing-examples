@@ -123,6 +123,7 @@ export interface EvidenceBundle {
   readonly mappedSource?: { readonly repo: string; readonly path: string };
   readonly sourceWarning?: string;
   readonly factoryReview?: {
+    readonly observation?: string;
     readonly stuckTickets?: readonly {
       readonly ticket: string;
       readonly cause: string;

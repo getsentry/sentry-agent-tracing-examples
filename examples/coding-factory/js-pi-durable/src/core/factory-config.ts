@@ -239,7 +239,7 @@ export const defineFactory = (config: FactoryConfig): FactoryConfig => {
     throw new Error("Use a Sentry organization slug, not a URL.");
   }
   const watched = new Set<string>();
-  const routes = new Set(["sentry", "github"]);
+  const routes = new Set(["sentry", "github", "trace"]);
   const forges = new Set<LoopConfig["forge"]>();
 
   checkNames(

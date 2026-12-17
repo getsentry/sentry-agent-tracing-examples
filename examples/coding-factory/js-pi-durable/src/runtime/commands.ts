@@ -43,7 +43,10 @@ export interface CommandContext extends TicketContext {
   readonly releaseInstructions?: string;
   readonly capacity: DurableObjectStub<CapacityObject>;
   /** Where the ticket came from: its issue is read, claimed and noted there. */
-  readonly source: TicketSource;
+  readonly source: Pick<
+    TicketSource,
+    "name" | "readIssue" | "gatherEvidence" | "postNote" | "claimIssue"
+  >;
   readonly previousDetection?: string;
   readonly eventNotBefore?: string;
   readonly writesToSource: boolean;
@@ -568,6 +571,15 @@ const pullRequestText = (
   summary: string,
   evidence: EvidenceBundle
 ) => {
+  const unlinked = (text: string, key: string = context.ticketKey) =>
+    text.replaceAll(key, key.replaceAll("-", "\u2011"));
+  const original = evidence.trace?.ticket;
+  if (context.source.name === "trace" && typeof original === "string") {
+    return {
+      title: unlinked(title, original),
+      body: `${unlinked(summary, original)}\n\n[Source agent trace](${evidence.issueUrl})\n\nReview the regression test before merging. This review is separate from the application ticket.`,
+    };
+  }
   const issueTitle = evidence.issueTitle.replaceAll(/[[\]]/gu, "");
   const issue = `Issue: [${issueTitle}](${evidence.issueUrl})`;
   if (
@@ -585,11 +597,6 @@ const pullRequestText = (
       body: `${summary}\n\n${issue}${check}\n\nFixes ${context.ticketKey}`,
     };
   }
-  const unlinked = (text: string) =>
-    text.replaceAll(
-      context.ticketKey,
-      context.ticketKey.replaceAll("-", "\u2011")
-    );
   const preview = context.writesToSource
     ? ""
     : `A rehearsal by the factory's preview stage \`${context.stage}\`. `;

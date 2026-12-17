@@ -30,6 +30,8 @@ const notices: Record<string, string> = {
     "The app can’t read every listed repository yet. Check its installation and try again.",
   token:
     "Use the internal integration token. Check its project access and permissions, then try again.",
+  noTrace:
+    "No matching trace was found. If this run just finished, try again in a minute.",
   changed: "The ticket changed since you opened it. No action was taken.",
   unavailable: "The service didn’t respond. Please try again.",
 };
@@ -1043,7 +1045,7 @@ const ticketResources = (h: H, ticket: TicketRow, sentry: string) => {
     hasText(issue) &&
       external(h, issue).children(
         !custom && icon(h, "sentry"),
-        "Issue",
+        ticket.key.startsWith("trace:") ? "Source agent trace" : "Issue",
         icon(h, "external")
       ),
     // sentry-manual: factory-sign-in
@@ -1070,7 +1072,17 @@ const decisions: Record<string, string> = {
   failed: "Run failed",
 };
 
-const agentRuns = (h: H, ticket: TicketRow, sentry: string) => {
+const roleLabels = { triager: "Triager", fixer: "Fixer", reviewer: "Reviewer" };
+const agentRuns = (
+  h: H,
+  ticket: TicketRow,
+  sentry: string,
+  model: typeof Model.Type,
+  offline: boolean
+) => {
+  const selection = `review:${ticket.key}:${ticket.attempt}`;
+  const selected = model.drafts[selection] ?? "";
+  const draft = `observation:${selection}`;
   const runs = ticket.activity
     .flatMap(({ attempt, run }) =>
       attempt === ticket.attempt && run ? [run] : []
@@ -1092,18 +1104,61 @@ const agentRuns = (h: H, ticket: TicketRow, sentry: string) => {
         .key(run.id)
         .class("run")
         .children(
-          h.b(
-            { triager: "Triager", fixer: "Fixer", reviewer: "Reviewer" }[
-              run.role
-            ]
-          ),
+          h.b(roleLabels[run.role]),
           h.span(decisions[run.outcome] ?? run.outcome),
           h.span(seconds < 1 ? "<1s" : `${seconds}s`),
           h.span(money(run.costMicros))
         );
     }),
     runs.length === 0 &&
-      h.p.class("fine").children("No recent runs for this attempt.")
+      h.p.class("fine").children("No recent runs for this attempt."),
+    runs.length > 0 &&
+      hasText(ticket.reviewBudget) &&
+      h.details.class("review").children(
+        h.summary("Investigate an agent run"),
+        post(h, "review").children(
+          hidden(h, "ticket", ticket.key),
+          h.label.attr("for", "run").children("Which run?"),
+          h.select
+            .attrs({ id: "run", name: "run", required: "" })
+            .value(selected)
+            .on("change", ({ value }) =>
+              Message.Draft({ id: selection, text: value })
+            )
+            .children(
+              h.option.attr("value", "").children("Choose a run"),
+              runs.map((run) =>
+                h.option
+                  .key(run.id)
+                  .attr("value", run.id)
+                  .children(
+                    `${roleLabels[run.role]} · ${activityTime.format(run.startedAt)} UTC`
+                  )
+              )
+            ),
+          h.label.attr("for", "observation").children("What went wrong?"),
+          h.textarea
+            .attrs({
+              id: "observation",
+              name: "observation",
+              rows: "3",
+              required: "",
+              maxlength: "1000",
+              placeholder:
+                "Describe the behavior without secrets or transcripts.",
+            })
+            .value(model.drafts[draft] ?? "")
+            .on("input", ({ value }) =>
+              Message.Draft({ id: draft, text: value })
+            ),
+          h.p
+            .class("fine")
+            .children(
+              `The Factory reviews this trace in a separate ticket with a ${ticket.reviewBudget} budget. You decide whether to merge any proposed fix.`
+            ),
+          !offline && h.button.class("primary").children("Start Factory review")
+        )
+      )
   );
 };
 
@@ -1160,7 +1215,11 @@ const detail = (
         workflow(h, ticket),
       ticket.state === "stuck" && controls(h, ticket, model, offline),
       ticketResources(h, ticket, sentry),
-      agentRuns(h, ticket, sentry),
+      hasText(ticket.reviewNote) &&
+        h.section
+          .class("review-note")
+          .children(h.h2("Review findings"), h.p(ticket.reviewNote)),
+      agentRuns(h, ticket, sentry, model, offline),
       activity(h, ticket, model.before > 0, history)
     );
 
