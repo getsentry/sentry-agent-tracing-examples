@@ -10,7 +10,7 @@ function plan(event: string, inputs: Record<string, string> = {}, args: string[]
   return JSON.parse(execFileSync(process.execPath, [file, ...args], {
     encoding: "utf8",
     env: { GITHUB_EVENT_NAME: event, ...inputs },
-  })) as { run_mode: string; matrix: { id: string; is_new: boolean; max_cost: number }[] };
+  })) as { run_mode: string; run_checker_tests: boolean; matrix: { id: string; is_new: boolean; max_cost: number }[] };
 }
 
 test("scheduled checks keep Board opt-in and only the pinned versions run live", () => {
@@ -46,6 +46,7 @@ test("a PR builds affected examples and only new examples are advisory", () => {
   const selected = () => plan("pull_request", env).matrix.map(c => [c.id, c.is_new]);
   commit(`tools/checker/ledger/apps/${existing}.yaml`);
   assert.deepEqual(selected(), [[existing, false]]);
+  assert.equal(plan("pull_request", env).run_checker_tests, true);
   git("branch", "-f", "origin/main");
   commit(`examples/${existing}/README.md`);
   assert.deepEqual(selected(), [[existing, false]]);

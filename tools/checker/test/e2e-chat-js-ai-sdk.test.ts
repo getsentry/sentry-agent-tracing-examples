@@ -6,6 +6,7 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
+import YAML from "yaml";
 import { doctorInstall } from "../src/doctor.ts";
 import { EmulateHarness } from "../src/emulate/server.ts";
 import { evaluateScenario } from "../src/evaluator/index.ts";
@@ -904,6 +905,8 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
   });
   const ledger = "tools/checker/ledger/apps/chat/js-ai-sdk.yaml";
   fs.cpSync(path.join(repoRootDir(), ledger), path.join(tmpRoot, ledger));
+  const record = YAML.parse(fs.readFileSync(path.join(tmpRoot, ledger), "utf8"));
+  const exceptions = record["expected-failures"]?.length ?? 0;
   fs.mkdirSync(path.join(tmpRoot, "docs", "system"), { recursive: true });
   fs.cpSync(path.join(repoRootDir(), "docs", "system", "drafts"), path.join(tmpRoot, "docs", "system", "drafts"), {
     recursive: true,
@@ -913,8 +916,8 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
   assert.equal(runLedgerReport({ repoRoot: tmpRoot }), true);
   const generatedTable = fs.readFileSync(path.join(tmpRoot, "docs", "system", "ledger-table.md"), "utf8");
   const generatedCsv = fs.readFileSync(path.join(tmpRoot, "docs", "system", "metrics.csv"), "utf8");
-  assert.equal(generatedTable.includes("| — | 3 |"), true);
-  assert.equal(generatedCsv.trim().endsWith(",,3"), true);
+  assert.equal(generatedTable.includes(`| — | ${exceptions} |`), true);
+  assert.equal(generatedCsv.trim().endsWith(`,,${exceptions}`), true);
 
   // Partial --scenario run summary (fullRun: false) must not overwrite check counts in ledger report.
   const partialSummaryDir = path.join(tmpRoot, "runs", "examples", "chat", "js-ai-sdk");
@@ -930,11 +933,11 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
   );
   assert.equal(runLedgerReport({ repoRoot: tmpRoot }), true);
   assert.equal(
-    fs.readFileSync(path.join(tmpRoot, "docs", "system", "ledger-table.md"), "utf8").includes("| — | 3 |"),
+    fs.readFileSync(path.join(tmpRoot, "docs", "system", "ledger-table.md"), "utf8").includes(`| — | ${exceptions} |`),
     true,
   );
   assert.equal(
-    fs.readFileSync(path.join(tmpRoot, "docs", "system", "metrics.csv"), "utf8").trim().endsWith(",,3"),
+    fs.readFileSync(path.join(tmpRoot, "docs", "system", "metrics.csv"), "utf8").trim().endsWith(`,,${exceptions}`),
     true,
   );
 

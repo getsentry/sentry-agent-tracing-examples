@@ -51,7 +51,7 @@ function matrix() {
       is_new: existing !== undefined && !existing.has(`${relPath}/example.yaml`),
     })),
     has_cells: selected.length > 0,
-    run_checker_tests: !latest && !live && (shared || files.some(f => f.startsWith("examples/chat/js-ai-sdk/"))),
+    run_checker_tests: !latest && !live && (shared || selected.some(c => c.id === "chat/js-ai-sdk")),
     run_mode: live ? "live" : "emulated",
   };
 }
