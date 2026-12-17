@@ -2,21 +2,38 @@
 
 ## What it is
 
-A rider asks how long the shop will keep a repaired bike. This Vercel AI SDK agent uses a tool to find the nearest note in PostgreSQL with pgvector, then answers from the note.
+A rider asks "How long will the shop hold my repaired bike?" in a command-line app. A Vercel AI SDK agent calls its `lookupArticle` tool, which finds the nearest shop note in PostgreSQL with pgvector, and answers "17 days" from that note. In Sentry, the trace shows the retrieval inside the tool span before the answer: two embedding calls and the PostgreSQL queries. The note also holds a work order number, so the example shows how to keep the retrieved record out of Sentry while the question and answer stay in the trace.
+
+To try it, go to [Driving it](#driving-it). The offline check needs Node 24, pnpm and a running Docker engine. It needs no keys or accounts.
 
 ### How tracing works
 
-- **Automatic** — Sentry’s Node SDK traces the Vercel AI agent, model calls, tool and embeddings. Its PostgreSQL integration traces the queries inside the tool.
-- **App code** — The [command](scenario.ts) starts the trace and supplies the conversation and function IDs. A [span hook](instrument.mjs) removes private notes from both the tool result and the next model call’s input.
-- **Delivery** — The Node SDK sends the filtered spans. The command waits for delivery before exiting.
+The command loads the [Sentry setup](instrument.mjs) with `node --import` before any other import. `@sentry/node` 11.27.0 then records these without extra code:
+
+- The agent run, both model calls, the tool call and both embedding calls, through its Vercel AI integration.
+- The PostgreSQL connection and queries inside the tool, through its PostgreSQL integration. The app needs no custom database span.
+- Prompts, replies, tool results and the messages sent to each model call. The integration records content by default.
+
+This app adds the lines below. Each one carries a `sentry-manual:` comment naming its entry in [sentry-manual.yaml](sentry-manual.yaml).
+
+- [scenario.ts](scenario.ts) wraps the run in a `cli` span (`cli-trace`), sets a fresh conversation ID (`conversation-id`), passes the agent ID as `telemetry.functionId` (`function-id`) and waits for Sentry to send before it exits (`flush-on-exit`).
+- A `beforeSendSpan` hook in [instrument.mjs](instrument.mjs), `redactNotes`, deletes `gen_ai.tool.call.result` and drops tool messages from `gen_ai.input.messages` (`private-notes`). The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.
+
+To adapt the example, copy `instrument.mjs` and the marked lines in `scenario.ts`. The demo turns the hook off for `public-article` by reading the scenario name from `process.argv[2]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
+
+- The `CHECKER_EVIDENCE_FILE` block and the answer checks that throw in `scenario.ts`.
+- The `postgresql://127.0.0.1:1/unavailable` connection string that forces the `tool-failure` outage.
+- The temporary table that `nearestNote` fills on each run. A real app indexes its documents once.
 
 ## Scenarios
 
-| Command | What to expect |
-| --- | --- |
-| `pnpm scenario answer` | The shop will hold the bike for 17 days. The trace keeps the question and answer but omits the repair note. |
-| `pnpm scenario tool-failure` | The database is unreachable. The agent reports that the shop records are unavailable. |
-| `pnpm scenario public-article` | Search the public shop guide. The tool result stays in the trace. |
+Run each command from the repository root after the [setup in Driving it](#driving-it). Each plays one turn with a scripted model, a fresh pgvector database and [Sentry Local](https://cli.sentry.dev/commands/local/).
+
+| Scenario | What it plays | Command |
+| --- | --- | --- |
+| `answer` | The shop will hold the bike for 17 days. The trace keeps the question and answer but omits the repair note. | `pnpm --dir tools/checker check rag/js-ai-sdk-rag --scenario answer` |
+| `tool-failure` | The database is unreachable. The agent reports that the shop records are unavailable. | `pnpm --dir tools/checker check rag/js-ai-sdk-rag --scenario tool-failure` |
+| `public-article` | Searches the public shop guide for opening hours. The tool result stays in the trace. | `pnpm --dir tools/checker check rag/js-ai-sdk-rag --scenario public-article` |
 
 ## Entry points
 
@@ -24,32 +41,52 @@ The command line is the only entry point. Each run starts a new conversation.
 
 ## Driving it
 
-With Node 24, pnpm and Docker running, install this example with `pnpm install --frozen-lockfile`. Run the following commands from the repository root.
+### Check it offline
+
+From a fresh clone, start Docker and run these commands at the repository root.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
-pnpm --dir tools/checker run doctor rag/js-ai-sdk-rag
-pnpm --dir tools/checker run check rag/js-ai-sdk-rag --mode emulated
-pnpm --dir tools/checker run live rag/js-ai-sdk-rag --max-cost 0.75
+pnpm --dir examples/rag/js-ai-sdk-rag install --frozen-lockfile
+pnpm --dir tools/checker doctor rag/js-ai-sdk-rag
+pnpm --dir tools/checker check rag/js-ai-sdk-rag
 ```
 
-Check the scenario results in `runs/examples/rag/js-ai-sdk-rag/<scenario>/capture.ndjson` or open the trace in Sentry. Expect two chat calls with a lookup between them. The tool embeds the question and the index titles, then runs a cosine-distance search. In `tool-failure`, the lookup should fail and the final call should still succeed.
+The last command runs all three scenarios. Expect `PASS` for each, including the known gaps below. The checker starts a fresh `pgvector/pgvector:pg17` container for each scenario and sets `DATABASE_URL` for it. Each scenario folder under `runs/examples/rag/js-ai-sdk-rag/` holds `capture.ndjson`, which is everything the SDK sent.
+
+### What to look for in the trace
+
+Each trace has two chat calls with the lookup between them. The tool embeds the question and the note titles, then runs a cosine-distance search.
+
+- `answer` replies with 17 days. The tool span has no result, and the second chat call's input has no tool message. The work order `RG-9173` appears nowhere in the capture.
+- `public-article` replies with the 10 am opening time. Its tool result, "The shop opens at 10 am.", stays on the tool span.
+- In `tool-failure`, the lookup fails with `ECONNREFUSED` and its tool span has error status. The final chat call still succeeds and says the records are unavailable.
+
+To total token use, add up the four model calls. The agent total covers only the two chat calls.
+
+### Live check for maintainers
+
+This paid run sends real model requests through OpenRouter and traces to the `rag-js-ai-sdk-rag` project in the team's Sentry organization. It still uses a local pgvector container. The [live command](../../../docs/system/checker.md#3-live-mode) fetches its own credentials from the team's 1Password account and the signed-in Sentry CLI. You don't need it to use or adapt the example.
+
+```sh
+pnpm --dir tools/checker live rag/js-ai-sdk-rag --max-cost 0.75
+```
+
+Open the printed trace links. The live check also requires Sentry to identify the `bike-support` agent.
 
 ## Gaps
 
-Vercel AI SDK creates the agent, chat, embedding and tool spans. The PostgreSQL integration also traces connections and queries, so this app needs no custom database span.
+- The [agent](scenario.ts) sets `telemetry.functionId` to `bike-support`. The SDK sends `gen_ai.function_id` only on the agent span and leaves [the agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children (`no-agent-name`). The `agents-named` and `agent-name-on-children` checks are expected failures.
+- The [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type` (`no-tool-error-type`). The `failed-tool-is-error` check is an expected failure.
+- The database exception reached the right trace, but its separate error event lacked the conversation tag. The checker reports this as a pending check.
 
-The [agent](scenario.ts) sets `telemetry.functionId` to `bike-support`. The live check requires Sentry to identify that agent. The SDK sends `gen_ai.function_id` only on the agent span and leaves [the agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children.
-
-The [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type`. See the [ledger](sentry-manual.yaml) for both gaps. For total token use, sum the four model calls. The agent total covers only the chat calls.
-
-The database exception reached the right trace but its separate error event lacked the conversation tag. The checker reports this as a pending check.
+[sentry-manual.yaml](sentry-manual.yaml) lists every check and workaround with its reason.
 
 ## Gotchas
 
 The model sees the synthetic work order. The privacy hook removes its tool result from both the tool span and the next model input before they reach Sentry. Local `calls.json` files still contain the original model requests. Use synthetic data only.
 
-The checker starts a fresh PostgreSQL container for each scenario. Its first run downloads the pgvector image. Emulation uses Sentry Local and a scripted model. Live checks use OpenRouter and the `rag-js-ai-sdk-rag` Sentry project.
+The first run downloads the pgvector image. The offline check uses Sentry Local and a scripted model.
 
 ## Last live run
 
@@ -59,14 +96,26 @@ On 2026-12-15 the [explicit function ID change](https://github.com/getsentry/sen
 - [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/efbd69e5b39740e99d776ea0f190ce8f/) (12 spans)
 - [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/0bc350c479e245b7988a2e34540cd356/) (16 spans)
 
-### Previous independent run
+<details>
+<summary>Previous independent run</summary>
 
-An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `@sentry/node` 11.27.0 returned **PASS+NOTES**. Sentry stored all 44 captured spans. OpenRouter charged $0.000083.
+An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `@sentry/node` 11.27.0 returned **PASS+NOTES**, which means it passed with the known gaps noted. Sentry stored all 44 captured spans. OpenRouter charged $0.000083.
 
 - [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/f4ed0474c3ac4a7b93d30c1cc09d554d/) (16 spans)
 - [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/72b4ee5faa5e4a5a9f93410ccb4589e1/) (12 spans)
 - [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/8daeee729d294d1eb9292bcd9c8e0190/) (16 spans)
 
+</details>
+
 ## Run it for real
 
-Export the variables in [.env.example](.env.example) and run one of the scenario commands above. Use a PostgreSQL database with the `vector` extension enabled and permission to create temporary tables. The CLI creates a temporary table and indexes two sample titles per run. In a production app, index the documents once and reuse the index.
+Export the variables in [.env.example](.env.example): `SENTRY_DSN`, `OPENROUTER_API_KEY`, `DATABASE_URL` and the optional `MODEL_BASE_URL`. Point `DATABASE_URL` at a PostgreSQL database with the `vector` extension enabled and permission to create temporary tables. These runs make paid model calls. After the install above, run one scenario from `examples/rag/js-ai-sdk-rag`.
+
+```sh
+cd examples/rag/js-ai-sdk-rag
+pnpm scenario answer
+pnpm scenario tool-failure
+pnpm scenario public-article
+```
+
+The CLI creates a temporary table and indexes two sample titles per run. In a production app, index the documents once and reuse the index.
