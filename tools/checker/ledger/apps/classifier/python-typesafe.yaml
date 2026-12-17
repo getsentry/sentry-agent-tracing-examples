@@ -1,3 +1,9 @@
+expected-failures:
+  - check: transcript-has-user-message
+    hosted: required
+    ledger: no-input-messages
+
+entries:
 - id: typesafe-integration
   what: Turns on TypeSafeIntegration in the Sentry init.
   why: sentry-sdk 3.1.0 ships the integration but does not enable it when typesafe-sdk is installed, so without this line there are no gen_ai.decide spans.

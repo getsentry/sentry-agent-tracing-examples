@@ -1,3 +1,11 @@
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+
+entries:
 - id: cli-trace
   what: Starts a CLI span around the run and sends trace headers only to the local MCP server.
   why: The CLI has no incoming request to start a trace. The model proxy also runs locally and forwards headers upstream.

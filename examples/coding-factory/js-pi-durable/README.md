@@ -1,6 +1,6 @@
 # Coding factory on Cloudflare Durable Objects with pi-durable
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -28,7 +28,7 @@ A Sentry issue arrives by webhook. One agent decides whether to investigate, ano
 | [`container/Dockerfile`](container/Dockerfile) | The sandbox image the agents run git, pi-env and Node tests in |
 | [`alchemy.run.ts`](alchemy.run.ts) and [`sentry.run.ts`](sentry.run.ts) | The deployment stack and the production monitor stack |
 
-These files exist only to check the example, and you can skip them when you adapt it: [`scenarios/`](scenarios/), [`emulate.yaml`](emulate.yaml), [`eval/`](eval/), [`scripts/strip-sentry.ts`](scripts/strip-sentry.ts), [`scripts/uninstrumented.ts`](scripts/uninstrumented.ts), [`example.yaml`](example.yaml) and [`sentry-manual.yaml`](sentry-manual.yaml).
+These files exist only to check the example, and you can skip them when you adapt it: [`scenarios/`](scenarios/), [`emulate.yaml`](emulate.yaml), [`eval/`](eval/), [`scripts/strip-sentry.ts`](scripts/strip-sentry.ts), [`scripts/uninstrumented.ts`](scripts/uninstrumented.ts) and [`example.yaml`](example.yaml).
 
 ### How tracing works
 
@@ -44,14 +44,14 @@ To trace your own Worker, start with these three changes.
 2. Read the project DSN from `SENTRY_DSN`. The [demo configuration](src/sentry/baseline.ts) samples every trace. Choose a rate that fits your traffic.
 3. Wrap the Worker's default export with `Sentry.withSentry`, and each Durable Object class with `Sentry.instrumentDurableObjectWithSentry`. [`src/sentry/worker.ts`](src/sentry/worker.ts) defines both wrappers, and [`src/worker.ts`](src/worker.ts) applies them.
 
-The factory adds four things beyond that base. Each is marked `sentry-manual: <id>` in the code and recorded in [`sentry-manual.yaml`](sentry-manual.yaml) with the reason.
+The factory adds four things beyond that base.
 
-- **Traces carry across objects.** `rpcTracePropagationBindings` in [`src/sentry/worker.ts`](src/sentry/worker.ts) lists the seven Durable Object bindings, so a call from one object to another continues the caller's trace. The Vite plugin finds them by itself only from a wrangler config, and this project has none. Ledger entry `trace-propagation-bindings`.
-- **Webhooks always sampled.** The `tracesSampler` in the same file samples `/api/webhooks/sentry`, even when the incoming webhook's trace header says to skip sampling. Ledger entry `webhook-ignores-unsampled-parent`.
-- **Each agent named.** An integration in the same file names each agent span and its children after its role, `triager`, `fixer` or `reviewer`, also after a restart. Ledger entry `agent-name-per-role`.
-- **One Conversation per ticket.** A [conversation hook](src/sentry/conversation-id.ts), passed as `conversationCreated` in [`src/runtime/agent-object.ts`](src/runtime/agent-object.ts), stores the ticket key as pi-durable's provider session id. Sentry then sets it as `gen_ai.conversation.id`, which groups every attempt and restart. Ledger entry `conversation-id-hook`.
+- **Traces carry across objects.** `rpcTracePropagationBindings` in [`src/sentry/worker.ts`](src/sentry/worker.ts) lists the seven Durable Object bindings, so a call from one object to another continues the caller's trace. The Vite plugin finds them by itself only from a wrangler config, and this project has none.
+- **Webhooks always sampled.** The `tracesSampler` in the same file samples `/api/webhooks/sentry`, even when the incoming webhook's trace header says to skip sampling.
+- **Each agent named.** An integration in the same file names each agent span and its children after its role, `triager`, `fixer` or `reviewer`, also after a restart.
+- **One Conversation per ticket.** A [conversation hook](src/sentry/conversation-id.ts), passed as `conversationCreated` in [`src/runtime/agent-object.ts`](src/runtime/agent-object.ts), stores the ticket key as pi-durable's provider session id. Sentry then sets it as `gen_ai.conversation.id`, which groups every attempt and restart.
 
-The factory also [records ticket transitions](src/sentry/telemetry.ts) as logs and metrics, and adds its own ticket attributes. These are app choices, listed in [Gaps](#gaps). You do not need them to get agent traces.
+The factory also [records ticket transitions](src/sentry/telemetry.ts) as logs and metrics, and adds its own ticket attributes. You can trace the agent runs without copying these extra fields.
 
 **Prompts and replies are recorded.** The factory keeps the SDK's default for content and reads no environment variable for it. So the agent spans can hold the issue details, stack traces and source code that the agents read or write. The board itself omits prompts, input hashes, raw logs and hints.
 
@@ -104,7 +104,7 @@ Each run writes `runs/examples/coding-factory/js-pi-durable/<scenario>/capture.n
 - Each turn has one webhook trace, whose root is the webhook request, and one or more agent-run traces. Each agent-run root carries the same `factory.delivery_id` as the webhook, and the checker joins them into one turn by that id.
 - `invoke_agent` spans and their children carry `gen_ai.agent.name` set to `triager`, `fixer` or `reviewer`.
 - Every AI span carries `gen_ai.conversation.id` set to the ticket key, `CODING-FACTORY-FIXTURE-PROD-1`, across attempts and restarts.
-- Ticket spans carry `factory.ticket_key`, `factory.attempt`, `factory.ticket_state` and the other attributes listed under `ticket-attributes` in [`sentry-manual.yaml`](sentry-manual.yaml).
+- Ticket spans carry `factory.ticket_key`, `factory.attempt` and `factory.ticket_state` to identify the ticket, attempt and current state.
 
 Each scenario also ends in its own state:
 
@@ -112,9 +112,9 @@ Each scenario also ends in its own state:
 - `ticket-restart` finishes after the crash without a second push, note or PR.
 - `stuck` writes a transition log with `factory.ticket_state: stuck`, `factory.reason: run_fixer: change_submitted` and `factory.stop_reason: budget_spent`. The pause is not an error. The second turn resumes in the same Conversation.
 - `decline` posts the triager's reason, without error status.
-- `tool-failure` has two `execute_tool` spans for `submit_fix`, one with status `error` and one with status `ok`. The capture holds no Factory exception event. The failed span lacks `error.type`, as [Gaps](#gaps) describes.
+- `tool-failure` has two `execute_tool` spans for `submit_fix`, one with status `error` and one with status `ok`. The capture holds no Factory exception event.
 
-In Sentry, open **Insights** > **AI Agents** for agent runs, and search **Explore** > **Conversations** for the ticket key. The maintainers' project is `coding-factory-js-pi-durable` in the `sentry-developer-experience` organization.
+In Sentry, open **Insights** > **AI Agents** for agent runs, and search **Explore** > **Conversations** for the ticket key.
 
 ### Check the code without Docker
 
@@ -136,7 +136,7 @@ The [Worker test](src/runtime/factory-ui.test.ts) exercises sign-in, setup and a
 
 Run `pnpm format` to apply [RatStack's Oxfmt preset](https://github.com/joelhooks/rat-stack/blob/main/oxfmt.config.ts). The [formatter](oxfmt.config.ts) leaves recorded responses and the scenario checkout alone, so the planted bug stays at the lines in its stack trace.
 
-`pnpm lint` checks formatting and runs [type-aware Oxlint](oxlint.config.ts) with [RatStack's Ultracite core and native rule settings](https://github.com/joelhooks/rat-stack/blob/main/oxlint.config.ts). Eight [rules adapted from Dillon Mulroy's anti-slop](https://github.com/nkzw-tech/oxlint-config/blob/main/quality/index.js) also catch chained casts, reflective access, lost type information and repeated array or object copies. The factory keeps its Sentry ledger comments.
+`pnpm lint` checks formatting and runs [type-aware Oxlint](oxlint.config.ts) with [RatStack's Ultracite core and native rule settings](https://github.com/joelhooks/rat-stack/blob/main/oxlint.config.ts). Eight [rules adapted from Dillon Mulroy's anti-slop](https://github.com/nkzw-tech/oxlint-config/blob/main/quality/index.js) also catch chained casts, reflective access, lost type information and repeated array or object copies.
 
 Nine [RatStack Effect rules](tools/oxlint/anti-slop/UPSTREAM.md) check tagged data and errors, matching, error causes, service imports and operation spans. Use schema constructors and guards for tagged data. When an Effect operation turns a failure into a domain error, keep its original cause. The service import rule checks relative paths.
 
@@ -171,34 +171,7 @@ pnpm --dir "$out" test
 
 The copy's tests exercise the application. The full ticket scenario uses the emulators that the parent repository's fixture test hosts.
 
-## Gaps
-
-One check is an expected failure, listed under `expected-failures` in [`example.yaml`](example.yaml).
-
-| Check | Ledger entry | What happens | Draft or fix |
-| --- | --- | --- | --- |
-| `failed-tool-is-error` | `missing-tool-error-type` (visible, `missing: error.type`) | A failed pi-durable tool span has error status but no `error.type`. A missing error status still fails the check. | [`pi-durable-tool-error-type.md`](../../../docs/system/drafts/pi-durable-tool-error-type.md), [proposed fix](https://github.com/getsentry/sentry-javascript/pull/27475) |
-
-[`sentry-manual.yaml`](sentry-manual.yaml) also records these workarounds, which make the checks pass. [How tracing works](#how-tracing-works) explains each one.
-
-| Ledger entry | Check it keeps passing | Draft |
-| --- | --- | --- |
-| `conversation-id-hook` | `conversation-is-ticket` | [`pi-durable-conversation-id.md`](../../../docs/system/drafts/pi-durable-conversation-id.md) |
-| `trace-propagation-bindings` | `turn-is-one-trace` | [`cloudflare-vite-plugin-without-wrangler.md`](../../../docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md) |
-| `webhook-ignores-unsampled-parent` | `turn-is-one-trace` | [`sentry-webhooks-propagate-unsampled-trace.md`](../../../docs/system/drafts/sentry-webhooks-propagate-unsampled-trace.md) |
-| `agent-name-per-role` | `agents-named`, `agent-name-on-children` | [`pi-durable-agent-name.md`](../../../docs/system/drafts/pi-durable-agent-name.md) |
-
-The remaining entries are app choices, extra telemetry the factory wants for itself:
-
-- `ticket-attributes` puts `factory.*` attributes on ticket spans and agent roots.
-- `transition-logs` writes one log line and one `factory.ticket_transition` count per ticket transition, plus one log per dropped webhook or command result.
-- `needs-you-error` captures a `FactoryNeedsYouError`, fingerprinted by reason, when a command needs a person.
-- `capacity-rollover-monitor` wraps Capacity's daily UTC rollover in a cron check-in.
-- `factory-sign-in` signs the operator in with Sentry and links a ticket to its issue and Conversation.
-- `monitor-evidence` plans project monitors and reads alert evidence from Explore.
-- `operator-evidence` reads source links, release checks, conversations and model costs by agent.
-
-## Gotchas
+## Setup notes
 
 - **Docker must run before the scenarios.** The first run builds the amd64 sandbox image, which takes a while. Set `FACTORY_SANDBOX_IMAGE` to reuse a build.
 - **Self-contained lockfile.** Always install and run commands inside `examples/coding-factory/js-pi-durable/`, not at the repository root.
@@ -208,32 +181,6 @@ The remaining entries are app choices, extra telemetry the factory wants for its
 - **Sentry's Vite plugin needs `wrangler`.** `@sentry/cloudflare/vite` imports it even though nothing here runs Wrangler, so it stays a dev dependency.
 - **Preview cleanup.** If Sentry denies a deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command. The shared preview token stays in place.
 - **Alchemy state lives in R2 through a small backend.** Alchemy's own Cloudflare state store needs a Secrets Store role nobody on the team has. So [infra/r2-state.ts](infra/r2-state.ts) keeps state in the R2 bucket `coding-factory-alchemy-state` over the REST API, encrypted with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time. The deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
-
-## Last live run
-
-Live runs are maintainer-only. They spend real model budget and write to real services. You do not need one to use or adapt the example. The checker's `live` mode sends model requests and telemetry to the real services and keeps issue and repository writes local. The runs below used the deployed factory and fixture. This record does not list a commit, SDK version or total cost for them.
-
-**December 16, 2026.** Three isolated fixture runs reached their test budgets after they submitted a change. Their transition logs went to production Sentry with the environment `factory-live-test`. The [monitor issue](https://sentry-developer-experience.sentry.io/issues/7902127100/) opened automatically, and the triager reported the submissions. The original logs omitted the budget stop. A second set of three [labeled replays](https://sentry-developer-experience.sentry.io/explore/traces/trace/f00e591f57ae43bc996ba3263429a603/) reopened the issue. The [regression](https://sentry-developer-experience.sentry.io/explore/traces/trace/59965d168e3242baa310923b286ba5fc/) arrived while the Factory still showed the first report and Sentry still served the old reading.
-
-After the fix was deployed, the [regression webhook was replayed](https://sentry-developer-experience.sentry.io/explore/traces/trace/a4aed8a7644b40e9b5f25e7e76d7f9da/) with a new delivery ID. The [second review](https://sentry-developer-experience.sentry.io/explore/traces/trace/cf8f5c685db04447a43798db1feb01a7/) used the new hour of evidence and reported that all three fixers had submitted changes before their budgets ran out. It left the budget unchanged and opened no draft.
-
-<details>
-<summary>Earlier runs, December 14 and 15, 2026</summary>
-
-**December 15, 2026 (Toronto).** The [last page failed](https://sentry-developer-experience.sentry.io/explore/traces/trace/034e88bc73ea43338383c63c2094443a/) on the deployed fixture. A manual assignment of [the issue](https://sentry-developer-experience.sentry.io/issues/7902018823/) started the Factory. After a review round, [the draft](https://github.com/getsentry/coding-factory-fixture/pull/7) merged. Sentry resolved the issue before the new container was serving. On [the deployed commit](https://github.com/getsentry/coding-factory-fixture/commit/01093b32e046f0f4725372aef757f888e9bcc670), the production query found two correct [first pages](https://sentry-developer-experience.sentry.io/explore/traces/trace/8ad47d3f146648b49189f4b8c10331c8/), three correct [last pages](https://sentry-developer-experience.sentry.io/explore/traces/trace/e5ac91f16198448e95a66bd09d3b9b80/) and no failed page spans. Three requests during container startup failed before they reached the app. They are outside the page check.
-
-The same run exposed [a premature submission](https://sentry-developer-experience.sentry.io/explore/traces/trace/8b3a962faf484b4da759f3a1a58b0916/). The fixer recovered on its own, but the rejected submission created an exception. A supervised run with real models, a redacted event and an isolated checkout proposed returning a tool error. The [replay](emulate.yaml) checks the failed submission and its successful retry. This run used local Sentry and GitHub emulators.
-
-**December 14, 2026.** The deployed fixture produced [a paused fix](https://github.com/getsentry/coding-factory-fixture/pull/4) and [an automatic hand-off](https://github.com/getsentry/coding-factory-fixture/pull/5). The first resumed at review with the same commit. The second [issue](https://sentry-developer-experience.sentry.io/issues/7900173945/) resolved when Sentry received the release that contained the merge, then regressed on the next release. On the second attempt, the triager stopped without submitting a decision. Both tickets were ignored after the test. The [fixture reset](https://github.com/getsentry/coding-factory-fixture/commit/614d843ddd3304f9d06430d8350d20db2172f03b) preserves CI.
-
-</details>
-
-### Repeat the deployed test
-
-1. Get permission for model spend and external writes. Then follow [tests 1 and 3](PRD.md#16-tests). Give each run a fresh `RUN_ID`.
-2. After the merge, register a release for just the fixture project, with the repository and merge SHA. Wait for resolution. A merge alone can leave Sentry waiting for a release.
-3. Restore the planted bug, register the new commit as a later release, and send the same fingerprint with that release in the event.
-4. After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this folder with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions. Automatic hand-off from this monitor is not enabled.
 
 ## Run it for real
 

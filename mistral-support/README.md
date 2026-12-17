@@ -1,6 +1,6 @@
 # Order support agent with Mistral
 
-[All examples](../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -58,8 +58,6 @@ These files exist only for the checks, so you can skip them:
 - [The SDK tests](spans.test.ts) check the spans against a simulated Mistral API.
 - [The scenario driver](scenario.ts) runs the [declared cases](example.yaml) with a real or [emulated provider](emulate.yaml).
 
-Each Sentry line beyond the basic setup carries a `sentry-manual: <id>` comment, and [the instrumentation record](sentry-manual.yaml) explains each manual tracing step and known gap.
-
 ### Versions
 
 `package.json` sets the minimum versions: Sentry JavaScript SDK 11.11.0 or later, which traces Mistral SDK 3.x. `pnpm install` uses `pnpm-lock.yaml`, which records the latest combination that passed the checks. The [supported versions](https://docs.sentry.io/platforms/javascript/guides/node/configuration/integrations/mistral/#supported-versions) page lists every Mistral version that the integration traces.
@@ -114,34 +112,10 @@ invoke_agent Order Support
 
 The tool reads a map, so there is no database or HTTP call to verify inside it.
 
-<details>
-<summary>Paid check with hosted Sentry for maintainers</summary>
-
-A live run uses the [checker credentials](../tools/checker/README.md). It sends synthetic questions to Mistral Small through OpenRouter and sends traces to the dedicated `mistral-support` project. The interactive app still connects directly to Mistral.
-
-```bash
-pnpm --dir tools/checker live mistral-support --max-cost 0.03
-```
-
-</details>
-
-## Gaps
-
-- **Model spans have no caller name** (`caller`, visible). Sentry Node 11.14.0 leaves the caller name off model spans. Hosted Sentry attributes them to the enclosing Order Support agent. [Draft notes](../docs/system/drafts/mistral-raw-client.md).
-- **No agent or tool span by default** (`agent` and `lookup`, worked around). The app runs the tool loop itself, so the optional helpers in [tracing.ts](tracing.ts) start the agent span and trace the lookup. [The instrumentation record](sentry-manual.yaml) tracks these separately from the caller gap.
-
-## Gotchas
+## Setup notes
 
 - The interactive app calls Mistral directly with `MISTRAL_API_KEY`. The checker's live run goes through OpenRouter instead.
 - Without the optional helpers, the two model calls of one question can land in separate traces. The conversation ID still links them.
-- Searching for the failed lookup's error event by conversation ID returns no match. See [Last live run](#last-live-run).
-
-## Last live run
-
-On December 16, 2026, an independent run of the [shared terminal session](https://github.com/getsentry/sentry-agent-tracing-examples/commit/ca90f4c388b3a1571948cb94ce74fa35961639c7) passed both live scenarios with Sentry Node 11.14.0 and Mistral SDK 3.5.0. The model calls cost $0.000402.
-
-- The [first question](https://sentry-developer-experience.sentry.io/explore/traces/trace/fff30e749ecd474793975615ff2f2290/), [follow-up](https://sentry-developer-experience.sentry.io/explore/traces/trace/b8deaea8727c47ce9ae5bbd9dde65873/) and [separate conversation](https://sentry-developer-experience.sentry.io/explore/traces/trace/5b788693106941c5baaa8955f9cf96f5/) had distinct traces. Hosted Sentry attributed all nine model and tool calls to Order Support. The Conversations reader matched all three questions and answers.
-- The [failed lookup](https://sentry-developer-experience.sentry.io/explore/traces/trace/a871f184c14c4c7d9db86dc60050dd0f/) had a failed tool span and an error event on the same trace. Searching for that event by conversation ID still returned no match.
 
 ## Run it for real
 

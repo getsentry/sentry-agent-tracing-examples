@@ -1,3 +1,12 @@
+expected-failures:
+  - check: transcript-has-user-message
+    hosted: required
+    ledger: no-input-messages
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
 - id: drop-opted-out
   what: Returns a sample rate of 0 from traces_sampler for users who opted out, drops their errors and logs in before_send and before_send_log, and ignores the health check.
   why: Implements privacy pattern 6. Which users opted out is this app's own data. Sampling only drops traces; an error report or log can still quote what the user asked.

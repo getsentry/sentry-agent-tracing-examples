@@ -15,7 +15,7 @@ The last line says whether the example passed. In the shipment example, `PASS (2
 | Can I find it in Sentry? | **Hosted Sentry** shows `Not checked` in local runs. A [paid live run](../../docs/system/checker.md#3-live-mode) searches for the stored spans. |
 | What did the person see? | [Check the transcript](#check-a-conversation) separately. The page can display an [extra question or a blank answer](outcomes.md) even when the stored messages match. |
 
-`expected-fail` means the example lists that specific gap. `UNEXPECTED-PASS` means a listed gap may have closed. `skipped` and `inconclusive` supply no proof either way. A failing `pending` or `advice` row can still appear in a passing run. See the [checks for each task](../../docs/system/contracts.md).
+`expected-fail` means the [checker’s record](ledger/apps/) allows that specific failure. A passing run can include these failures. `UNEXPECTED-PASS` means a listed gap may have closed. `skipped` and `inconclusive` supply no proof either way. A failing `pending` or `advice` row can still appear in a passing run. See the [checks for each task](../../docs/system/contracts.md).
 
 For the shipment example, open `runs/examples/mcp/js-mcp-sdk/summary.json`. Under each scenario, `results.json` has the checks and `capture.ndjson` has the data sent by the app. **Keep raw captures private.** They can contain prompts and replies. The next run can overwrite them.
 
@@ -55,6 +55,19 @@ Run `pnpm --dir tools/checker ledger watch` for a read-only report. The [weekly 
 
 </details>
 
+## How to verify an example
+
+Start with a question you could answer from a trace. For a missing order, can you find the failed lookup on the server and tell that the agent stopped there?
+
+1. **Record what happened.** The scenario driver checks the app’s answer and records [what it observed](evidence.md). The checker also records requests to the model. A plausible reply alone cannot prove that a lookup succeeded.
+2. **Check what left the app.** Compare that record with the captured spans, errors and logs. The [shared rules](contracts/shared.yaml) check things like model calls, conversation IDs and privacy. [Rules for each task](contracts/rows/) describe the relationships that matter for that workflow. For the order service, the server span must be a child of the matching client call.
+3. **Check storage and display separately.** A live run queries hosted Sentry for the same traces. For a conversation, compare the returned messages to the app’s answers, in order. A [local replay](#check-a-conversation) tests the selected version of the display code. Check the deployed page to confirm what users see.
+4. **Retest changes.** Pull requests exercise the affected apps locally. The [scheduled checks](../../.github/workflows/cells.yml) repeat live runs. The [release check](ledger/retests.md) tries eligible SDK fixes in a temporary copy with the workaround or exception removed.
+
+Keep the example’s actions and privacy settings in `example.yaml`. Record extra app code in `entries` and narrowly scoped exceptions in `expected-failures` under `tools/checker/ledger/apps/<example-id>.yaml`. See the [shipping example](ledger/apps/mcp/js-mcp-sdk.yaml). Each exception names a check and the entry that explains it. Use `hosted: required` if the stored result must pass despite a difference in the SDK output. Run `pnpm --dir tools/checker ledger lint` before committing.
+
+These rules travel with the repository. Keep investigation notes, traces and draft reports in the ignored `runs/` directory. A green run with exceptions establishes that the app passed the current requirements. Verify each outcome the guide promises before recommending the setup.
+
 ## Check a conversation
 
 Every example declares an [app evidence record](evidence.md). Conversation checks compare the actual prompts and replies with the SDK output and, on live runs, the Conversations API. Classifiers compare the chosen route. Jobs compare the agents that participated. Content-off scenarios report only that the action occurred.
@@ -67,7 +80,7 @@ To replay a conversation, point a live run at a trusted [Sentry checkout](https:
 SENTRY_FRONTEND_DIR=/absolute/path/to/sentry pnpm --dir tools/checker live multi-agent/js-mastra --max-cost 0.03
 ```
 
-The checker passes the hosted response to [Sentry's own conversation parser](scripts/conversations.spec.ts) through standard input. Only a matching prompt followed by one blank reply is an expected failure while Mastra lists the message format gap. A different answer, a missing prompt or a broken replay fails the run. A matching answer flags a possible recovery. With the pinned SDK both answers were blank in [the reader we tested](https://github.com/getsentry/sentry/blob/c1b125d288205fa8408668d096ebe6b1c3210898/static/app/views/explore/conversations/utils/conversationMessages.ts). This tests the selected checkout's message extraction. It does not open a browser or establish which revision is deployed. Without the checkout, including in weekly CI, the frontend row says `skipped`.
+The checker passes the hosted response to [Sentry's own conversation parser](scripts/conversations.spec.ts) through standard input. Only a matching prompt followed by one blank reply is an expected failure while the [Mastra record](ledger/apps/multi-agent/js-mastra.yaml) allows that result. A different answer, a missing prompt or a broken replay fails the run. A matching answer flags a possible recovery. With the pinned SDK both answers were blank in [the reader we tested](https://github.com/getsentry/sentry/blob/c1b125d288205fa8408668d096ebe6b1c3210898/static/app/views/explore/conversations/utils/conversationMessages.ts). This tests the selected checkout's message extraction. It does not open a browser or establish which revision is deployed. Without the checkout, including in weekly CI, the frontend row says `skipped`.
 
 ## Inspect one SDK locally
 

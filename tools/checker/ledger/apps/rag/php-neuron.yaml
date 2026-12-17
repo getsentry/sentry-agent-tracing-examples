@@ -1,3 +1,4 @@
+entries:
 - id: cli-trace
   what: Starts a trace around the bike shop command.
   why: A CLI has no incoming request to start the trace.

@@ -1,6 +1,6 @@
 # Store support chat with Pydantic AI and FastAPI
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -20,7 +20,7 @@ A shopper asks "Find me a hoodie", then "How much is it?" A Pydantic AI agent in
 2. Before each agent run, call `sentry_sdk.ai.set_conversation_id(chat_id)` with your own chat ID, as the [chat handler](app.py) does.
 3. Keep or change the content setting. `sentry-sdk` 3.x records prompts and replies by default, and this app keeps that default.
 
-The app code that is not Sentry setup is [agent.py](agent.py) and [store.py](store.py). [scenario.py](scenario.py), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them. Each Sentry line beyond the basic setup carries a `sentry-manual: <id>` comment, and [sentry-manual.yaml](sentry-manual.yaml) says why it is there.
+The app code that is not Sentry setup is [agent.py](agent.py) and [store.py](store.py). [scenario.py](scenario.py), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them.
 
 ## Scenarios
 
@@ -48,7 +48,7 @@ uv --directory examples/chat/python-pydantic-ai sync --frozen
 pnpm --dir tools/checker check chat/python-pydantic-ai
 ```
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. The results are in `runs/examples/chat/python-pydantic-ai/<scenario>/results.json`. If a check fails for a reason you don't expect, run `pnpm --dir tools/checker run doctor chat/python-pydantic-ai` first.
+Look for `PASS` in the summary. The results are in `runs/examples/chat/python-pydantic-ai/<scenario>/results.json`. If a check fails for a reason you don't expect, run `pnpm --dir tools/checker run doctor chat/python-pydantic-ai` first.
 
 ### What the trace shows
 
@@ -66,45 +66,10 @@ http.server /chat
 - `tool-failure` gives an `execute_tool refund_order` span with error status.
 - `provider-error` gives a `chat` span with error status, and the error is an issue in the same trace.
 
-<details>
-<summary>Paid check with hosted Sentry for maintainers</summary>
-
-The live run skips the simulated provider failures. It sends the other scenarios to OpenRouter and the `chat-python-pydantic-ai` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
-
-```bash
-pnpm --dir tools/checker live chat/python-pydantic-ai --max-cost 0.03
-```
-
-Use `--scenario <name>` to run one scenario. If `live-sentry-readback` fails, open the trace link to check whether Sentry has indexed the spans before paying for another run.
-
-</details>
-
-## Gaps
-
-- **No `gen_ai.input.messages`** (`no-input-messages`, visible). Sentry's integration writes the older `gen_ai.request.messages`. Sentry renames it on arrival, so the transcript still shows. [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
-- **No `error.type` on a failed tool** (`no-tool-error-type`, visible). [Draft issue](../../../docs/system/drafts/python-tool-error-type.md).
-- **The app sets the conversation ID itself** (`conversation-id`, worked around). Pydantic AI has its own conversation ID, which Sentry does not read. [Draft issue](../../../docs/system/drafts/pydantic-ai-conversation-id.md).
-- **The system instructions repeat** in the transcript, once per past model call. The [release check](../../../tools/checker/ledger/retests.md) compares the instructions with each model request once a stable SDK includes the [maintainer's fix](https://github.com/getsentry/sentry-python/pull/8535) for [the repeated instructions](https://github.com/getsentry/sentry-python/issues/8520).
-
-## Gotchas
+## Setup notes
 
 - `import instrument` must come before the module that builds the agent, because Sentry patches `Agent.__init__`.
-- Don't name a module `agents.py`. Sentry's OpenAI Agents integration imports it during `init`, which builds your agent too early and loses its spans. See [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) and the [closed proposal](https://github.com/getsentry/sentry-python/pull/8521). There is no replacement yet.
-
-## Last live run
-
-`PASS` on 2026-12-11, commit `6d4847f`, with `sentry-sdk` 3.1.0. Both live scenarios passed, and `live-sentry-readback` confirmed that Sentry stored every span the app sent. OpenRouter charged $0.0008.
-
-<details>
-<summary>Who ran it and the trace links</summary>
-
-- **Result.** `PASS` for 2 scenarios. `provider-error` runs offline only.
-- **Run by.** The cell's author, then a reviewer working from this README on commit `4152d15`.
-- **Traces** in `sentry-developer-experience/chat-python-pydantic-ai`:
-  - `two-turns`: [4f1ad602](https://sentry-developer-experience.sentry.io/explore/traces/trace/4f1ad602d3d340068c4f4ff26fa52903/), [9eb5ee07](https://sentry-developer-experience.sentry.io/explore/traces/trace/9eb5ee071f5e43a2b558bb64b156ffe4/) (conversation `chat-a-ce800dbf`), [0dc0378b](https://sentry-developer-experience.sentry.io/explore/traces/trace/0dc0378b84de46f8a2be4587c773b869/) (`chat-b-ce800dbf`)
-  - `tool-failure`: [a1d0b874](https://sentry-developer-experience.sentry.io/explore/traces/trace/a1d0b87401734ef6b436f32641b3d4a0/) (conversation `chat-refund-997aee96`)
-
-</details>
+- Create agents after Sentry starts. Give your application module a distinct name such as `team.py`. The OpenAI Agents package uses `agents` as its Python import name.
 
 ## Run it for real
 

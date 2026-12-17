@@ -1,6 +1,6 @@
 # Order support chat with Anthropic and Go
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -24,7 +24,7 @@ Everything is in [main.go](main.go). Copy these parts into your own service:
 4. Optionally, start your own server span around the route and a span around each query, as the `http-root` and `query` items do. Anthropic's spans then sit under your request.
 5. Optionally, report a failed model call as this handler does. It sets the error status, captures a sanitized exception and log with the chat ID, and returns HTTP 502 without the provider's response body.
 
-[scenario.go](scenario.go), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them. Each Sentry line beyond the basic setup carries a `sentry-manual: <id>` comment, and [sentry-manual.yaml](sentry-manual.yaml) says why it is there.
+[scenario.go](scenario.go), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them.
 
 ## Scenarios
 
@@ -53,7 +53,7 @@ pnpm --dir tools/checker run doctor chat/go-anthropic
 pnpm --dir tools/checker check chat/go-anthropic
 ```
 
-Expect 3 passing scenarios, with the known gaps below as expected failures. The results are in `runs/examples/chat/go-anthropic/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
+Expect 3 passing scenarios. The results are in `runs/examples/chat/go-anthropic/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
 
 ### What the trace shows
 
@@ -61,40 +61,11 @@ Expect 3 passing scenarios, with the known gaps below as expected failures. The 
 - `tool-failure` gives a failed tool span in the same trace as the final answer.
 - `provider-error` gives a `POST /chat` span with error status, an error and a log on the same trace, and an HTTP 502 response.
 
-<details>
-<summary>Paid check with hosted Sentry for maintainers</summary>
-
-The live run skips the simulated provider failures. It sends the other scenarios to OpenRouter and the dedicated `chat-go-anthropic` project. Sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode).
-
-```sh
-pnpm --dir tools/checker live chat/go-anthropic --max-cost 0.03
-```
-
-Open the printed trace links and compare the calls with the scenario table. The live check also verifies storage and token totals against the provider.
-
-</details>
-
-## Gaps
-
-- **The runner has no agent name** on its span or its children (`runner-name`, visible). Hosted search also lacks the caller. The live Conversations API still returns the correct prompts and replies. [Draft issue](../../../docs/system/drafts/anthropic-go-runner-name.md).
-- The SDK emits the deprecated `gen_ai.tool.type` field.
-
-## Gotchas
+## Setup notes
 
 - The scripted orders are synthetic. Only the scenarios opt in to recording message text.
 - The Anthropic client adds `/v1/messages` to the OpenRouter base URL, so set `MODEL_BASE_URL` to `https://openrouter.ai/api` without another `/v1`.
 - The in-memory database resets on exit.
-
-## Last live run
-
-15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/9550048e254e54bea68e0af1f3f319b895c73d6b), with sentry-go v0.50.1 and anthropic-sdk-go v2.18.0. An independent run passed 2 of 2 live scenarios with the known gaps above. OpenRouter cost $0.000660.
-
-| Scenario | Hosted Sentry | Spans stored | Model calls |
-| --- | --- | --- | --- |
-| `two-turns` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/67608603588a9abb3c75a8738ebaf069/), [trace 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/5c244dc4824a46e22d1517ba981fd1de/), [trace 3](https://sentry-developer-experience.sentry.io/explore/traces/trace/d8dda97d2851bd6af703735fa639ae3b/) | 18 | 6 |
-| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/c348faff5629e2787116d7d3908385d3/) | 6 | 2 |
-
-The Conversations API returned all four prompts and final replies in order. The provider outage is offline only.
 
 ## Run it for real
 

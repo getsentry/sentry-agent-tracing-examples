@@ -24,7 +24,7 @@ A **trace** connects the steps behind one answer. Each timed step, such as a cal
 | `tool-failure` | The order is missing. The agent stops after `getOrder`. Look for `mcp-tool-error` to see whether both sides reported the failure. |
 | Both | `seeded-values-absent` checks that neither test key appears anywhere in the captured data. |
 
-In each scenario, two checks say `expected-fail` because the SDK leaves out the [agent name](examples/mcp/js-mcp-sdk/README.md#gaps). A pass allows those specific gaps. The [checker guide](tools/checker/README.md#reading-a-run) explains how to inspect the data and what a local check can prove.
+[Inspect the captured trace](tools/checker/README.md#reading-a-run) to see what left the app. A local run can’t tell you what Sentry stored or displayed.
 
 ## Choose an example
 
@@ -62,11 +62,11 @@ If you're asking a coding agent to adapt an example, give it the guide for your 
 
 ## Read the results
 
-[Compare traces, errors and logs across examples](docs/sentry-coverage.md) or use the guide for a specific app.
+Start with the action you took. If an order lookup failed, you should be able to follow the request to the order service, see the failure there and confirm the agent never called the carrier.
 
-- **Privacy.** Decide [what to keep out](docs/system/privacy.md) before you enable message recording. Some demos record full prompts and sample every trace.
-- **Hosted Sentry.** [Live checks](tools/checker/README.md) use paid model calls and query stored data. If you see an extra question, a blank reply or a missing log, [follow the evidence](tools/checker/outcomes.md).
-- **Contributing.** [Add an example](docs/system/README.md#adding-a-cell), [look up the checks for a task](docs/system/contracts.md) or [compare manual instrumentation](docs/system/ledger-table.md).
+- **What left the app?** [Compare the trace with what the app did](tools/checker/evidence.md). Check [what to keep private](docs/system/privacy.md) before recording messages. Some demos record full prompts and sample every trace.
+- **What can you find in Sentry?** [Live checks](tools/checker/README.md) use paid model calls and query stored data. Check the page separately before relying on what a customer or teammate will see.
+- **Adding an example?** Read the [contributor instructions](AGENTS.md#change-this-repository) and [checks for your task](docs/system/contracts.md).
 
 ## Dashboards
 

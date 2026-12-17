@@ -1,6 +1,6 @@
 # Trace a Slack thread with Eve
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -49,51 +49,10 @@ pnpm --dir tools/checker check channel-bot/js-eve
 
 Look for `PASS (4 scenarios)`. Compare `dm/capture.ndjson` with `public-channel/capture.ndjson` under `runs/examples/channel-bot/js-eve/`. Search for `invoke_agent nutrition-estimator` in both. Only the public copy should contain the bot's question to the second model. The scripted reply estimates 620 calories.
 
-## Gaps
-
-- Eve finishes a model step before it runs a tool. In the trace, `execute_tool estimate_nutrition` appears next to the step that requested it. [This can make the bot's prompt look like an extra Slack message](../../../tools/checker/outcomes.md#eve-who-asked-the-question) (`tools-outside-agent`).
-- Look for `mealbot` and `nutrition-estimator` under `gen_ai.function_id`. The SDK omits `gen_ai.agent.name` on agent and child spans (`no-agent-name`).
-- The failed tool has an error status but lacks `error.type` (`no-tool-error-type`). Use the trace ID to [find related logs](../../../tools/checker/outcomes.md#logs-how-do-i-find-them).
-
-[The instrumentation notes](sentry-manual.yaml) explain each setting and workaround. [The scenario list](example.yaml) specifies which failures the checker accepts.
-
-## Gotchas
+## Setup notes
 
 - Rebuild after changing anything under `agent/`. The checker runs the built server. It waits for Eve to finish a turn before sending the next message because Slack can show the reply earlier.
 - The [original DoorDash workshop](https://github.com/getsentry/sentry-agent-tracing-examples/tree/496d6e65fd3e199093eb264d0c5102fcfd519d2f/examples/channel-bot/js-eve) included buttons, carts, checkout and a script that could post to real Slack. This example only suggests lunch. Its scenario driver requires the Slack emulator.
-
-## Last live run
-
-The two-tool version passed all four local scenarios. The earlier hosted results below cover the ordering bot.
-
-<details>
-<summary>December 15, 2026. Earlier workshop version and Slack install check</summary>
-
-[The earlier version](https://github.com/getsentry/sentry-agent-tracing-examples/commit/71838200f45bd1940ae7a6ecc4eef3f7571194d8) passed all four scenarios with simulated Slack, real models and `@sentry/node` 11.24.0. Sentry stored all 292 spans across eight AI traces. Project access is required to open these traces.
-
-| Scenario | AI traces in turn order | Conversations | OpenRouter cost |
-| --- | --- | ---: | ---: |
-| `thread` | [08d1e362](https://sentry-developer-experience.sentry.io/explore/traces/trace/08d1e362f5184e9194dfe5155e0cf536/), [64df89e6](https://sentry-developer-experience.sentry.io/explore/traces/trace/64df89e6a6cc43e890d52682aa23780c/), [c2abdaaf](https://sentry-developer-experience.sentry.io/explore/traces/trace/c2abdaafd5494fb9a39162668ea9131b/) | 2 | $0.2503 |
-| `tool-failure` | [4ca3349e](https://sentry-developer-experience.sentry.io/explore/traces/trace/4ca3349e3d7c498cb22f59ffd4e4fd82/) | 1 | $0.0345 |
-| `dm` | [d954e8bd](https://sentry-developer-experience.sentry.io/explore/traces/trace/d954e8bd776c437ca981e9df338da548/), [9ae88f7d](https://sentry-developer-experience.sentry.io/explore/traces/trace/9ae88f7d89834ee4876084dbe50cb150/) | 1 | $0.2056 |
-| `public-channel` | [260e228e](https://sentry-developer-experience.sentry.io/explore/traces/trace/260e228e80ab44149b3db6afac00b0da/), [cb8a4df6](https://sentry-developer-experience.sentry.io/explore/traces/trace/cb8a4df68b394bd69cc3e0be30881555/) | 1 | $0.2268 |
-
-On the same day, a separate [Slack sandbox check](https://sentry-developer-experience.sentry.io/explore/traces/trace/04e3097b77db4b509e8def7c4a6cf2eb/) verified signed delivery and a reply in a private channel with the earlier manifest. All three model spans kept usage and omitted message text.
-
-</details>
-
-<details>
-<summary>Run a paid check with hosted Sentry and simulated Slack</summary>
-
-From the repository root, with the team's [live access](../../../docs/system/checker.md#3-live-mode), run
-
-```sh
-pnpm --dir tools/checker live channel-bot/js-eve --max-cost 1.00
-```
-
-Leave `SENTRY_DSN` unset. The checker selects [channel-bot-js-eve](https://sentry-developer-experience.sentry.io/explore/traces/?project=4512607044304896) and refuses the workshop project, which sends spend alerts. Open the printed trace links and compare the two public turns in **Explore** under **Conversations**.
-
-</details>
 
 ## Run it for real
 

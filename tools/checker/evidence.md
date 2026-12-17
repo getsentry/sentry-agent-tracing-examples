@@ -6,7 +6,7 @@ The [chat driver](../../examples/chat/js-ai-sdk/scripts/scenario.mts) records th
 
 ## What the results mean
 
-The [shared contract](contracts/shared.yaml) lists the checks, when they apply and which results must also pass after ingestion. [Row contracts](contracts/rows/) add the requirements for each use case. Each example declares the actions and any known SDK gaps. The [generated reference](../../docs/system/contracts.md#application-evidence) brings those rules together.
+The [shared contract](contracts/shared.yaml) lists the checks, when they apply and which results must also pass after ingestion. [Row contracts](contracts/rows/) add the requirements for each use case. Each example declares its actions. The [checker’s records](ledger/apps/) list exceptions separately. The [generated reference](../../docs/system/contracts.md#application-evidence) brings those rules together.
 
 | Question | Evidence | What must match |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ The [shared contract](contracts/shared.yaml) lists the checks, when they apply a
 
 1. Pick the [row contract](contracts/rows/) for the use case. In the example manifest set `evidence` to `turn`, `decision` or `task`. Declare the number of actions with `turns`. Use `delegation: cross-process` when worker processes share a job.
 2. Drive the app through its normal interface. After checking its response, append one JSON object per action to the path in `CHECKER_EVIDENCE_FILE`, when set. Use the app's ID or thread key. Never copy the expected result from a span.
-3. Run `doctor`, then the emulated and live checks from the [checker guide](README.md). Break a reply or change a route and confirm the run fails. Keep a new expectation in the driver or manifest when the observable action already exists.
+3. Run `pnpm --dir tools/checker run doctor <example-id>`, then the emulated and live checks from the [checker guide](README.md). Break a reply or change a route and confirm the run fails. Keep a new expectation in the driver or manifest when the observable action already exists.
 
 | Record | Fields | Examples |
 | --- | --- | --- |
@@ -50,4 +50,4 @@ For example, a declined classification writes `{"kind":"decision","choice":null,
 - **Product reader** is optional. The [replay](scripts/conversations.spec.ts) asks a trusted Sentry checkout to extract messages from those same responses. It checks roles, order, turn count and text. An assistant message that carries a tool call and is followed by another assistant message is an intermediate step. A skipped replay says nothing about the deployed page. The other results concern API queries, with no browser test implied.
 - **Application code** lists workarounds and choices from the [ledger](../../docs/system/ledger.md). A green run can depend on those extra lines.
 
-An expected SDK omission may still work after ingestion. Use `hosted: required` on the corresponding expected failure once verified. A regression then fails the live run. The [Mastra entry](../../examples/multi-agent/js-mastra/example.yaml) also specifies `frontend: blank-reply`. Only one matching prompt with one blank answer qualifies. A crash, a different answer or a missing message fails. A matching answer signals recovery. See the [archived results by check](outcomes.md#earlier-results) for the evidence behind the exceptions.
+An expected SDK omission may still work after ingestion. Use `hosted: required` on the corresponding expected failure once verified. A regression then fails the live run. The [Mastra entry](ledger/apps/multi-agent/js-mastra.yaml) also specifies `frontend: blank-reply`. Only one matching prompt with one blank answer qualifies. A crash, a different answer or a missing message fails. A matching answer signals recovery. See the [archived results by check](outcomes.md#earlier-results) for the evidence behind the exceptions.

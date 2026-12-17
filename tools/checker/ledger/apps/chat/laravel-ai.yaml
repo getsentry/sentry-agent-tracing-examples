@@ -1,3 +1,11 @@
+expected-failures:
+  - check: failed-tool-is-error
+    ledger: failed-tool-lost
+    missing: error status
+  - check: transcript-has-user-message
+    ledger: failed-call-no-prompt
+
+entries:
 - id: record-content
   what: Turns on data_collection.gen_ai, so that Sentry records prompts, replies and tool data.
   why: sentry-laravel 4.31.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.

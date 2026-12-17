@@ -1,3 +1,14 @@
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
 - id: no-agent-name
   what: Leaves gen_ai.agent.name unset on AI SDK spans rather than synthesizing it via onSpanStart.
   why: "@sentry/nextjs 11.23.0 populates gen_ai.function_id from telemetry.functionId but leaves gen_ai.agent.name empty (getsentry/sentry-javascript#20041 closed as not planned)."

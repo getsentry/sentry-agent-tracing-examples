@@ -902,6 +902,8 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
       return base !== "node_modules" && base !== ".next" && base !== "runs";
     },
   });
+  const ledger = "tools/checker/ledger/apps/chat/js-ai-sdk.yaml";
+  fs.cpSync(path.join(repoRootDir(), ledger), path.join(tmpRoot, ledger));
   fs.mkdirSync(path.join(tmpRoot, "docs", "system"), { recursive: true });
   fs.cpSync(path.join(repoRootDir(), "docs", "system", "drafts"), path.join(tmpRoot, "docs", "system", "drafts"), {
     recursive: true,

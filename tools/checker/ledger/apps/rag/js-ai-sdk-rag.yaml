@@ -1,3 +1,9 @@
+expected-failures:
+  - { check: agents-named, ledger: no-agent-name, hosted: required }
+  - { check: agent-name-on-children, ledger: no-agent-name }
+  - { check: failed-tool-is-error, ledger: no-tool-error-type, missing: error.type }
+
+entries:
 - id: cli-trace
   what: Starts a trace around the bike shop command.
   why: A CLI has no incoming request to start the trace.

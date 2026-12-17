@@ -1,6 +1,6 @@
 # Plan an event with Mastra agents that delegate
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -56,51 +56,16 @@ pnpm --dir examples/multi-agent/js-mastra install --frozen-lockfile
 pnpm --dir tools/checker check multi-agent/js-mastra
 ```
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` check may fail. The checker writes what it captured under `runs/examples/multi-agent/js-mastra/<scenario>/`.
+Look for `PASS` in the summary. The checker writes what it captured under `runs/examples/multi-agent/js-mastra/<scenario>/`.
 
 What each trace holds:
 
 - `delegate` has `http.server POST /events` at the top, then `invoke_agent event-planner`. Inside it are `invoke_agent venue-agent` and `invoke_agent catering-agent`, each under the `execute_tool` span that called it. All spans share one conversation ID.
 - `tool-failure` has an `execute_tool cancelVenue` span with error status. The error is an issue in the same trace.
 
-<details>
-<summary>Live check, for maintainers</summary>
+## Setup notes
 
-The live check calls OpenRouter and sends to the `multi-agent-js-mastra` project in the `sentry-developer-experience` org. It costs less than $0.01. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode).
-
-```sh
-pnpm --dir tools/checker live multi-agent/js-mastra --max-cost 0.03
-```
-
-Add `--scenario <name>` to run one. A live run takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again. Each live scenario prints two trace IDs. The first is only the startup health check.
-
-</details>
-
-## Gaps
-
-These are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
-
-- **One chat span per agent, not per model call** (`one-chat-span-per-agent`, visible). Tools and helper agents sit inside it. [Draft issue](../../../docs/system/drafts/mastra-model-call-spans.md).
-- **Messages are in Mastra's own format** (`message-format`, visible). Live checks compare the planner's question and answer with the Conversations API. The [message panel replay](../../../tools/checker/outcomes.md#mastra-where-did-the-answer-go) showed blank answers in both scenarios even though both reached Sentry. [Proposed fix](https://github.com/getsentry/sentry-javascript/pull/27454).
-- **The SDK omits the caller on tool spans** (`no-agent-name-on-tools`, visible). Hosted Sentry returned the correct caller on all six sampled tools. [Closed proposal](https://github.com/getsentry/sentry-javascript/pull/27452).
-- The conversation ID and the flush on exit are app choices (`conversation-id`, `flush-on-exit`).
-
-## Gotchas
-
-- Without `@mastra/observability` installed, there are no agent spans.
-- Agents created outside a `Mastra` instance are not traced.
-- If `instrument.mjs` is not loaded first with `node --import`, the AI library is silently not traced.
-
-## Last live run
-
-- **Date.** 2026-12-11
-- **SDK.** `@sentry/node` 11.26.0
-- **Result.** `PASS` (2 scenarios). `live-sentry-readback` passed, so Sentry stored every span the app sent.
-- **Cost.** $0.0019 on OpenRouter
-- **Run by.** The example's author, then repeated by a reviewer from this README, on commit `e8aee26`
-- **Traces** in `sentry-developer-experience/multi-agent-js-mastra`:
-  - `delegate` trace [11a7d089](https://sentry-developer-experience.sentry.io/explore/traces/trace/11a7d089bd4d499380c19d6dc8053fe2/) (conversation `event-8405b560`)
-  - `tool-failure` trace [e306fe31](https://sentry-developer-experience.sentry.io/explore/traces/trace/e306fe31298043e892824228b96b067a/) (conversation `event-7df3350d`)
+Install `@mastra/observability`, load [instrument.mjs](instrument.mjs) with `node --import` before importing the AI libraries and register the agents on the same `Mastra` instance.
 
 ## Run it for real
 

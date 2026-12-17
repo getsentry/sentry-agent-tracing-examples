@@ -1,6 +1,6 @@
 # Write stock reports in a Laravel AI queue worker
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -18,7 +18,7 @@ To copy this into your app, take these pieces.
 
 1. The `data_collection` block in [`config/sentry.php`](config/sentry.php). It sets `gen_ai.inputs` and `gen_ai.outputs` from `APP_ENV`. It also turns off queue payloads, user details, request bodies, SQL bindings and local variables in error reports, because the shift lead's email could appear in any of them.
 2. The `Queue::before` listener from [`bootstrap/app.php`](bootstrap/app.php), so each job gets its own conversation.
-3. The `ToolFailed` listener from the same file, until [the Laravel SDK handles failed tools](https://github.com/getsentry/sentry-laravel/pull/1287).
+3. The `ToolFailed` listener in the same file. It marks the lookup as failed and puts the next model call back under the agent.
 
 [`scenario.php`](scenario.php) and [`emulate.yaml`](emulate.yaml) exist only for the checks. The driver creates a temporary SQLite database, queues the jobs and starts the worker. It also turns off queue tracing while it queues the jobs. Your producer does not need that.
 
@@ -52,40 +52,11 @@ What each trace holds:
 - `tool-failure` has a `CheckStock` span for BOWL with error status and `error.type=RuntimeException`. The next model call sits beside it, under the agent.
 - `production` keeps the model, tokens and timings. No AI content fields and no copy of the synthetic email `night-shift@example.com` reach the receiver.
 
-<details>
-<summary>Live check, for maintainers</summary>
-
-The live check calls OpenRouter and sends to the `background-laravel-ai-queue` project. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode). Add `--scenario` and a name from the table to run one.
-
-```sh
-pnpm --dir tools/checker live background/laravel-ai-queue --max-cost 0.03
-```
-
-Look for `PASS` and open the printed trace IDs in Sentry.
-
-</details>
-
-## Gaps
-
-There are no expected failures. These items are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
-
-- The Laravel SDK starts a tool span but leaves it open when a tool throws (`failed-tool`). The [failure listener](bootstrap/app.php) records the exception class, finishes the tool span and restores its parent.
-- The content settings, the job conversation ID and the untraced producer are app choices (`content-by-environment`, `conversation-id`, `job-traces`).
-- The separate exception event is on the right trace but lacks the conversation tag. The SDK also still emits deprecated tool and reasoning attributes. The checker reports these as pending or advisory.
-
-## Gotchas
+## Setup notes
 
 - Only the worker traces the jobs. If the code that queues them were traced too, both jobs would share a parent span that is never sent.
 - Each scenario creates and removes a temporary SQLite database.
 - The driver sets `APP_ENV` for each scenario. All data is synthetic.
-
-## Last live run
-
-An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/266249377761922fadba1b5729b36f1112756f7c) with `sentry/sentry-laravel` 4.31.0 returned **PASS+NOTES**. Sentry stored all 47 captured spans. OpenRouter charged $0.000839.
-
-- [run job 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/b107ad83575a4696978e25535b9299fb/) and [run job 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/e4405ec8912240bcb2b6195466b552b0/) (22 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/efd3f596c5534410b20d4eb4dd374369/) (14 spans)
-- [production](https://sentry-developer-experience.sentry.io/explore/traces/trace/dd58e95ad18e447fbcea9e93aa86fd57/) (11 spans)
 
 ## Run it for real
 

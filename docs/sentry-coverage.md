@@ -13,7 +13,7 @@ A local run shows what the app sent. To see what Sentry stored, what you can sea
 
 ## Summary for the first eight examples
 
-These counts come from local runs on December 11, 2026. The model replies were scripted. Each name in backticks next to a workaround refers to an entry in the example's `sentry-manual.yaml`, which explains why the app needs that code.
+These counts come from local runs on December 11, 2026. The model replies were scripted. Each name in backticks next to a workaround refers to an entry in [the checker’s records](../tools/checker/ledger/apps/), which explains why the app needs that code.
 
 | Signal | Out of the box | Still missing |
 | --- | --- | --- |

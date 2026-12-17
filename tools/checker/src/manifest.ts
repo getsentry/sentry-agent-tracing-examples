@@ -4,6 +4,7 @@ import path from "node:path";
 import YAML from "yaml";
 import { checkerRootDir } from "./conventions/sync.ts";
 import type { EmulateRulesPayload } from "./emulate/server.ts";
+import { readLedger, type ExpectedFailureSpec, type LedgerEntry } from "./ledger/entries.ts";
 
 export interface ScenarioSpec {
   name: string;
@@ -25,15 +26,6 @@ export interface PrivacyPatternSpec {
   off?: string;
   on?: string;
   seeded?: string[];
-}
-
-export interface ExpectedFailureSpec {
-  check: string;
-  ledger: string;
-  hosted?: "required";
-  frontend?: "blank-reply";
-  /** When set, the failure is expected only if the check reports exactly these as missing, or a subset. */
-  missing?: string[];
 }
 
 export type Routing = { choice: string; gate?: { field: string; minimum: number } };
@@ -59,6 +51,7 @@ export interface ExampleManifest {
   upstreams: Record<string, UpstreamSpec>;
   privacy: PrivacyPatternSpec[];
   expectedFailures: ExpectedFailureSpec[];
+  ledger?: LedgerEntry[];
   sentryProject?: string;
 }
 
@@ -102,7 +95,7 @@ function asStringArray(val: unknown, label: string): string[] {
   return val.map((item, idx) => asNonEmptyString(item, `${label}[${idx}]`));
 }
 
-export function loadExampleManifest(cellDir: string): ExampleManifest {
+export function loadExampleManifest(cellDir: string, repoRoot = repoRootDir()): ExampleManifest {
   const manifestPath = path.join(cellDir, "example.yaml");
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Missing ${manifestPath}`);
@@ -181,23 +174,10 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     };
   });
 
-  const rawExpectedFailures = Array.isArray(raw["expected-failures"])
-    ? raw["expected-failures"]
-    : [];
-  const expectedFailures: ExpectedFailureSpec[] = rawExpectedFailures.map((item, idx) => {
-    const obj = item as Record<string, unknown>;
-    if (obj.hosted !== undefined && obj.hosted !== "required") throw new Error("Expected hosted: required");
-    if (obj.frontend !== undefined && obj.frontend !== "blank-reply") throw new Error("Expected frontend: blank-reply");
-    const missing =
-      typeof obj.missing === "string" ? [obj.missing] : Array.isArray(obj.missing) ? obj.missing.map(String) : undefined;
-    return {
-      check: asNonEmptyString(obj.check, `expected-failures[${idx}].check`),
-      ledger: asNonEmptyString(obj.ledger, `expected-failures[${idx}].ledger`),
-      ...(obj.hosted ? { hosted: obj.hosted } : {}),
-      ...(obj.frontend ? { frontend: obj.frontend } : {}),
-      ...(missing ? { missing } : {}),
-    };
-  });
+  const rel = path.relative(repoRoot, cellDir).replaceAll(path.sep, "/");
+  const id = rel.replace(/^examples\//, "");
+  if ("expected-failures" in raw) throw new Error(`Move expected-failures out of ${manifestPath} into the checker ledger`);
+  const { ledger, expectedFailures } = readLedger(repoRoot, id);
 
   const { evidence, delegation } = raw;
   if (evidence !== "turn" && evidence !== "task" && evidence !== "decision") {
@@ -256,6 +236,7 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     upstreams,
     privacy,
     expectedFailures,
+    ledger,
     ...(typeof raw["sentry-project"] === "string"
       ? { sentryProject: raw["sentry-project"] }
       : {}),
@@ -326,7 +307,7 @@ export function discoverCells(repoRoot = repoRootDir()): DiscoveredCell[] {
     .sort((a, b) => a.localeCompare(b))
     .map(relPath => {
       const absPath = path.join(repoRoot, relPath);
-      return { id: relPath.replace(/^examples\//, ""), relPath, absPath, manifest: loadExampleManifest(absPath) };
+      return { id: relPath.replace(/^examples\//, ""), relPath, absPath, manifest: loadExampleManifest(absPath, repoRoot) };
     });
 }
 

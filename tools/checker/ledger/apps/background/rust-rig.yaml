@@ -1,3 +1,9 @@
+expected-failures:
+  - check: agent-name-on-children
+    hosted: required
+    ledger: tool-name
+
+entries:
 - id: job-root
   what: Nest a dispatch agent span under each CLI job.
   why: The worker handles multiple dispatch requests per process.

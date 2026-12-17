@@ -1,6 +1,6 @@
 # Track a shipment with OpenAI Agents and FastMCP
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -16,12 +16,12 @@ Both processes call `configure()` from the same [Sentry setup](instrument.py) be
 - One `mcp.server` span for each tool call that reaches the [FastMCP server](scenario.py), under the client tool span that made it.
 - Prompts and replies. The 3.x SDK records them by default.
 
-This app adds the lines below. Each one carries a `sentry-manual:` comment naming its entry in [sentry-manual.yaml](sentry-manual.yaml).
+The app also handles the following steps.
 
-- [client.py](client.py) wraps the run in a `cli` span (`cli-trace`), sets a fresh conversation ID (`conversation-id`) and flushes before it exits (`flush-on-exit`). [scenario.py](scenario.py) flushes the server the same way.
-- [instrument.py](instrument.py) sends trace headers only to the MCP server URL, not to the model API (`cli-trace`).
-- [instrument.py](instrument.py) turns off MCP inputs, HTTP bodies and local variables in stack traces (`private-lookup`). The key travels in the HTTP request and sits in a local variable, so all three are needed.
-- `mark_tool_error()` in [instrument.py](instrument.py) marks the active tool span as failed. The client and the server each call it when a tool returns an error over HTTP 200 (`mcp-tool-error`).
+- [client.py](client.py) wraps the run in a `cli` span, sets a fresh conversation ID and flushes before it exits. [scenario.py](scenario.py) flushes the server the same way.
+- [instrument.py](instrument.py) sends trace headers only to the MCP server URL, not to the model API.
+- [instrument.py](instrument.py) turns off MCP inputs, HTTP bodies and local variables in stack traces. The key travels in the HTTP request and sits in a local variable, so all three are needed.
+- `mark_tool_error()` in [instrument.py](instrument.py) marks the active tool span as failed. The client and the server each call it when a tool returns an error over HTTP 200.
 
 Use [the tracing setup](instrument.py), the [server tools](scenario.py) and the marked lines in [the client](client.py). Keep your own sampling policy. The demo sets `traces_sample_rate=1.0` to capture every request.
 
@@ -55,7 +55,7 @@ uv --directory examples/mcp/python-fastmcp sync --frozen
 pnpm --dir tools/checker check mcp/python-fastmcp
 ```
 
-The last command runs both scenarios. Expect `PASS` for each, including the known gaps below. `runs/examples/mcp/python-fastmcp/summary.json` holds the overall result. Each scenario folder under `runs/examples/mcp/python-fastmcp/` holds `results.json` and `capture.ndjson`, which is everything the SDK sent. If a result surprises you, run `pnpm --dir tools/checker run doctor mcp/python-fastmcp` first.
+The last command runs both scenarios. Expect `PASS` for each. `runs/examples/mcp/python-fastmcp/summary.json` holds the overall result. Each scenario folder under `runs/examples/mcp/python-fastmcp/` holds `results.json` and `capture.ndjson`, which is everything the SDK sent. If a result surprises you, run `pnpm --dir tools/checker run doctor mcp/python-fastmcp` first.
 
 ### What to look for in the trace
 
@@ -65,36 +65,9 @@ Each `cli` trace starts one agent run.
 - `tool-failure` has two model calls and one tool call. Both sides of `getOrder` show error status and `error.type = tool_error` even though HTTP succeeded.
 - Neither synthetic lookup key, `demo-known-7R4` or `demo-missing-4P2`, appears anywhere. The checker searches the whole capture for both.
 
-<details>
-<summary>Paid check with hosted Sentry for maintainers</summary>
+## Setup notes
 
-This paid run sends real model requests through OpenRouter and traces to the `mcp-python-fastmcp` project in the team's Sentry organization. The order service stays local. The [live command](../../../docs/system/checker.md#3-live-mode) fetches its own credentials from the team's 1Password account and the signed-in Sentry CLI. You don't need it to use or adapt the example.
-
-```sh
-pnpm --dir tools/checker live mcp/python-fastmcp --max-cost 0.03
-```
-
-Look for a `PASS` summary covering both scenarios. Open the printed trace links, or find the traces in Sentry under **Explore** and then **Traces**.
-
-</details>
-
-## Gaps
-
-- The transcript check expects `gen_ai.input.messages`. [The Python SDK uses the earlier field](https://github.com/getsentry/sentry-python/issues/8426), so `transcript-has-user-message` is an expected failure (`no-input-messages`). The SDK also sends the older `gen_ai.response.*` and `mcp.request.id` fields.
-- A [returned MCP failure](../../../docs/system/drafts/python-mcp-tool-error.md) leaves the server span marked successful. [The helper](instrument.py) marks the active tool span as failed on each side when the result signals an error (`mcp-tool-error`).
-
-[sentry-manual.yaml](sentry-manual.yaml) lists every check and workaround with its reason.
-
-## Gotchas
-
-Initialize Sentry **before** constructing the FastMCP server, or the tool spans are missing. The Python SDK never sends trace headers to the Sentry DSN's host, whatever the port. The checker uses `127.0.0.1` for Sentry, so the client reaches the same machine through `localhost`. A live run can take several minutes while Sentry indexes the trace.
-
-## Last live run
-
-An independent run on 2026-12-15 UTC at [`bb5e91d`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/bb5e91dc7bd845c3c888c58e2c86f69aea770c1d) with `sentry-sdk` 3.1.0 returned **PASS+NOTES**, which means it passed with the known gaps noted. Sentry stored all 52 captured spans. OpenRouter charged $0.000360.
-
-- [call-tools](https://sentry-developer-experience.sentry.io/explore/traces/trace/4b9669e5801547b1ab63c43813b939ad/) (32 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/205a249e3b524b1caa33a0e93d7f077f/) (20 spans)
+Initialize Sentry **before** constructing the FastMCP server so the SDK can instrument its tools. The Python SDK never sends trace headers to the Sentry DSN's host, whatever the port. The checker uses `127.0.0.1` for Sentry, so the client reaches the same machine through `localhost`. A live run can take several minutes while Sentry indexes the trace.
 
 ## Run it for real
 

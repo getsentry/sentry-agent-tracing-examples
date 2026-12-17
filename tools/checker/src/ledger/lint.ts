@@ -1,32 +1,11 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import YAML from "yaml";
+import { ledgerPath, type LedgerEntry } from "./entries.ts";
 import { loadContracts } from "../contracts/schema.ts";
 import { discoverCells, repoRootDir, resolveCellDir, type DiscoveredCell } from "../manifest.ts";
 import { parseManualMarkers } from "./markers.ts";
 import { scanFileSentryPatterns } from "./patterns.ts";
-
-export type LedgerClass = "app" | "sdk" | "framework" | "product";
-export type LedgerStatus =
-  | "app-choice"
-  | "worked-around"
-  | "visible"
-  | "fixed-upstream"
-  | "declined"
-  | "todo";
-
-export interface LedgerEntry {
-  id: string;
-  what: string;
-  why: string;
-  class: LedgerClass;
-  owner: string;
-  tracking?: string;
-  status: LedgerStatus;
-  checks: string[];
-  since: string;
-}
 
 export interface CellLintResult {
   cell: string;
@@ -109,37 +88,6 @@ function collectLintableFiles(cellDir: string, column: string): string[] {
   return out.sort();
 }
 
-export function loadSentryManualYaml(cellDir: string): LedgerEntry[] {
-  const ledgerPath = path.join(cellDir, "sentry-manual.yaml");
-  if (!fs.existsSync(ledgerPath)) {
-    throw new Error(`Missing ${ledgerPath}`);
-  }
-  const parsed = YAML.parse(fs.readFileSync(ledgerPath, "utf8"));
-  if (parsed === null || parsed === undefined) return [];
-  if (!Array.isArray(parsed)) {
-    throw new Error(`Invalid ${ledgerPath}: expected YAML array of ledger entries`);
-  }
-  return parsed.map((raw) => {
-    const obj = raw as Record<string, unknown>;
-    return {
-      id: typeof obj.id === "string" ? obj.id : "",
-      what: typeof obj.what === "string" ? obj.what : "",
-      why: typeof obj.why === "string" ? obj.why : "",
-      class: (typeof obj.class === "string" ? obj.class : "") as LedgerClass,
-      owner: typeof obj.owner === "string" ? obj.owner : "",
-      ...(typeof obj.tracking === "string" ? { tracking: obj.tracking } : {}),
-      status: (typeof obj.status === "string" ? obj.status : "") as LedgerStatus,
-      checks: Array.isArray(obj.checks) ? obj.checks.map(String) : [],
-      since:
-        obj.since instanceof Date
-          ? obj.since.toISOString().slice(0, 10)
-          : typeof obj.since === "string"
-            ? obj.since
-            : "",
-    };
-  });
-}
-
 export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLintResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -154,26 +102,14 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     }
   }
 
-  let entries: LedgerEntry[] = [];
-  try {
-    entries = loadSentryManualYaml(cell.absPath);
-  } catch (error) {
-    return {
-      cell: cell.id,
-      ok: false,
-      errors: [error instanceof Error ? error.message : String(error)],
-      warnings: [],
-      entries: [],
-      coveredLinesByEntry: new Map(),
-      totalUniqueAppLines: 0,
-      totalUniqueGapLines: 0,
-    };
-  }
+  const file = ledgerPath(cell.id);
+  const entries = cell.manifest.ledger ?? [];
+  if (!cell.manifest.ledger) errors.push(`Missing ${file}`);
 
   const entryById = new Map<string, LedgerEntry>();
   for (let idx = 0; idx < entries.length; idx++) {
     const e = entries[idx];
-    const prefix = `${cell.relPath}/sentry-manual.yaml[${idx}] (${e.id || "unnamed"})`;
+    const prefix = `${file}[${idx}] (${e.id || "unnamed"})`;
     if (!e.id || !/^[a-z0-9][a-z0-9-]*$/.test(e.id)) {
       errors.push(`${prefix}: invalid or missing kebab-case id`);
     } else if (entryById.has(e.id)) {
@@ -243,7 +179,7 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     for (const { line: lineNum, id } of markers.markerOccurrences) {
       if (!entryById.has(id)) {
         errors.push(
-          `${relFromRepo}:${lineNum}: marker "sentry-manual: ${id}" has no entry in sentry-manual.yaml`,
+          `${relFromRepo}:${lineNum}: marker "sentry-manual: ${id}" has no entry in ${file}`,
         );
       }
     }
@@ -291,7 +227,7 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     const covered = coveredLinesByEntry.get(e.id) ?? [];
     if (covered.length === 0 && e.status !== "visible" && e.status !== "todo") {
       errors.push(
-        `${cell.relPath}/sentry-manual.yaml: entry "${e.id}" has status "${e.status}" but no markers in code (use status: visible if there is no code)`,
+        `${file}: entry "${e.id}" has status "${e.status}" but no markers in code (use status: visible if there is no code)`,
       );
     }
   }
@@ -301,11 +237,11 @@ export function lintCell(cell: DiscoveredCell, repoRoot = repoRootDir()): CellLi
     const entry = entryById.get(ef.ledger);
     if (!entry) {
       errors.push(
-        `${cell.relPath}/example.yaml: expected-failure "${ef.check}" references unknown ledger id "${ef.ledger}"`,
+        `${file}: expected-failure "${ef.check}" references unknown ledger id "${ef.ledger}"`,
       );
     } else if (entry.status !== "visible") {
       errors.push(
-        `${cell.relPath}/example.yaml: expected-failure "${ef.check}" references ledger "${ef.ledger}" whose status is "${entry.status}" (must be "visible")`,
+        `${file}: expected-failure "${ef.check}" references ledger "${ef.ledger}" whose status is "${entry.status}" (must be "visible")`,
       );
     }
   }

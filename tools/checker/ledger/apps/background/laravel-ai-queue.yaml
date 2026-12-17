@@ -1,3 +1,4 @@
+entries:
 - id: content-by-environment
   what: Record prompts, replies and tool data in development and staging only.
   why: Production stock reports include the shift lead's email. Keep it out of AI spans, queue data, request bodies, SQL bindings and error context.

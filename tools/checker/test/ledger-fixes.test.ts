@@ -217,9 +217,6 @@ function writeDemoRepo(tmpRepo: string): string {
       "framework: ai-sdk",
       'sdk: "@sentry/nextjs"',
       "entry: http",
-      "expected-failures:",
-      "  - check: agents-named",
-      "    ledger: visible-gap",
       "scenarios:",
       "  one:",
       '    run: "true"',
@@ -243,15 +240,16 @@ function writeDemoRepo(tmpRepo: string): string {
     checks: ["agents-named"],
     since: "2026-12-07",
   });
-  fs.writeFileSync(
-    path.join(cellDir, "sentry-manual.yaml"),
-    YAML.stringify([
+  const ledger = path.join(tmpRepo, "tools/checker/ledger/apps/chat/demo.yaml");
+  fs.mkdirSync(path.dirname(ledger), { recursive: true });
+  fs.writeFileSync(ledger, YAML.stringify({
+    "expected-failures": [{ check: "agents-named", ledger: "visible-gap" }],
+    entries: [
       entry("pr-merged", "worked-around", "https://github.com/getsentry/sentry-javascript/pull/101"),
       entry("visible-gap", "visible", "https://github.com/getsentry/sentry-javascript/pull/102"),
       entry("wip-todo-gap", "todo"),
-    ]),
-    "utf8",
-  );
+    ],
+  }));
   return cellDir;
 }
 
@@ -285,8 +283,8 @@ test("ledger lint accepts the demo cell, warns on todo entries, and fails on an 
 test("upstream watch reports each fix once by release ancestry, gives retest steps, and never edits ledgers", async () => {
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "checker-watch-test-"));
   try {
-    const cellDir = writeDemoRepo(tmpRepo);
-    fs.mkdirSync(path.join(tmpRepo, "tools", "checker", "ledger"), { recursive: true });
+    writeDemoRepo(tmpRepo);
+    const ledger = path.join(tmpRepo, "tools/checker/ledger/apps/chat/demo.yaml");
     fs.writeFileSync(
       path.join(tmpRepo, "tools", "checker", "ledger", "upstream.yaml"),
       YAML.stringify([
@@ -298,7 +296,7 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
       ]),
       "utf8",
     );
-    const ledgerBefore = fs.readFileSync(path.join(cellDir, "sentry-manual.yaml"), "utf8");
+    const ledgerBefore = fs.readFileSync(ledger, "utf8");
     const js = "repos/getsentry/sentry-javascript";
     const responses: Record<string, unknown> = {
       [`${js}/pulls/101`]: { title: "Fix A", state: "closed", merged: true, merge_commit_sha: "m101", head: { sha: "h101" } },
@@ -337,7 +335,7 @@ test("upstream watch reports each fix once by release ancestry, gives retest ste
     assert.equal(report.failures.length, 1);
 
     await assert.rejects(runLedgerWatch({ repoRoot: tmpRepo, github }), /could not verify 1 item/);
-    assert.equal(fs.readFileSync(path.join(cellDir, "sentry-manual.yaml"), "utf8"), ledgerBefore);
+    assert.equal(fs.readFileSync(ledger, "utf8"), ledgerBefore);
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }

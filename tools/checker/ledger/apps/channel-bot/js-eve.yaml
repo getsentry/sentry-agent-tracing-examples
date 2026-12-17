@@ -1,3 +1,16 @@
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+  - check: tools-under-agent
+    ledger: tools-outside-agent
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
 # Versions in the reasons below identify the original observations. The README records the SDK used in each later check.
 - id: per-channel-audience
   what: Overrides the eve provider's tracePolicy so prompts and replies are recorded only for public Slack audiences.

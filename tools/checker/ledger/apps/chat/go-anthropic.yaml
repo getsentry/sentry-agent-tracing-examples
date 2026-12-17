@@ -1,3 +1,10 @@
+expected-failures:
+  - check: agents-named
+    ledger: runner-name
+  - check: agent-name-on-children
+    ledger: runner-name
+
+entries:
 - id: http-root
   what: Start a server span for POST /chat.
   why: The app owns the HTTP route that encloses the tool loop.

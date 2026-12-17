@@ -1,3 +1,16 @@
+expected-failures:
+  - check: one-span-per-model-call
+    ledger: one-chat-span-per-agent
+  - check: transcript-has-user-message
+    hosted: required
+    ledger: message-format
+    frontend: blank-reply
+  - check: agent-name-on-children
+    hosted: required
+    ledger: no-agent-name-on-tools
+    missing: gen_ai.agent.name
+
+entries:
 - id: conversation-id
   what: Calls Sentry.setConversationId with the event id.
   why: Defines one customer's event as one Sentry Conversation, shared by the planner and the agents it asks.

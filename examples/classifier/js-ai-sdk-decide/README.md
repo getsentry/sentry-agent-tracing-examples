@@ -1,6 +1,6 @@
 # Email triage with the AI SDK decision API
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -23,7 +23,7 @@ Look for two `gen_ai.decide` spans from TypeSafe's Jev model through OpenRouter.
 3. Give each agent `telemetry: { functionId: "<agent id>" }`, as [team.ts](team.ts) does. Sentry uses it to name the agent.
 4. On `SIGTERM`, close your server and then call `Sentry.close(2000)`, as [app.ts](app.ts) does.
 
-This app passes no content option to Sentry, so prompts and replies follow the SDK's default. The decision calls are in [triage.ts](triage.ts). [scenario.ts](scenario.ts), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them. Each Sentry line beyond the basic setup carries a `sentry-manual: <id>` comment, and [sentry-manual.yaml](sentry-manual.yaml) says why it is there.
+This app passes no content option to Sentry, so prompts and replies follow the SDK's default. The decision calls are in [triage.ts](triage.ts). [scenario.ts](scenario.ts), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them.
 
 ## Scenarios
 
@@ -53,7 +53,7 @@ pnpm --dir examples/classifier/js-ai-sdk-decide install
 pnpm --dir tools/checker check classifier/js-ai-sdk-decide
 ```
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. A `pending` check may fail. The results are in `runs/examples/classifier/js-ai-sdk-decide/<scenario>/results.json`. If a check fails for a reason you don't expect, run `pnpm --dir tools/checker run doctor classifier/js-ai-sdk-decide` first.
+Look for `PASS` in the summary. The results are in `runs/examples/classifier/js-ai-sdk-decide/<scenario>/results.json`. If a check fails for a reason you don't expect, run `pnpm --dir tools/checker run doctor classifier/js-ai-sdk-decide` first.
 
 ### What the trace shows
 
@@ -68,47 +68,10 @@ http.server POST /emails
 - `out-of-scope` gives one `decide` span with ok status, no agent span and no error.
 - `provider-error` gives a `decide` span with error status, and the error is an issue in the same trace.
 
-<details>
-<summary>Paid check with hosted Sentry for maintainers</summary>
-
-The live run skips the simulated provider failures. It sends the other scenarios to OpenRouter and the `classifier-js-ai-sdk-decide` project in the `sentry-developer-experience` org. It costs less than $0.01. It needs access to that org and the team's 1Password, and the command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)).
-
-```bash
-pnpm --dir tools/checker live classifier/js-ai-sdk-decide --max-cost 0.03
-```
-
-Use `--scenario <name>` to run one scenario. If `live-sentry-readback` fails, open the trace link to check whether Sentry has indexed the spans before paying for another run. Each live scenario prints two trace IDs. The first is only the startup health check.
-
-</details>
-
-## Gaps
-
-- **Agent names are missing** (`no-agent-name`, visible). [Each team](team.ts) passes its agent ID as `telemetry.functionId`, and the live check requires Sentry to identify the agent from it. The SDK leaves `gen_ai.agent.name` empty and omits the [function ID on model and tool spans](../../../docs/system/drafts/ai-sdk-agent-name.md), so both raw name checks remain expected failures.
-
-## Gotchas
+## Setup notes
 
 - `@openrouter/ai-sdk-provider` has no decision models, so decisions go through `@ai-sdk/typesafe-ai` with its base URL set to OpenRouter's. That provider can't add fields to a request, so [triage.ts](triage.ts) adds OpenRouter's privacy setting in a custom `fetch`.
 - `instrument.mjs` must load first, with `node --import`. An AI library imported before it is not traced, and nothing warns you.
-
-## Last live run
-
-`PASS` on 2026-12-15 for the [explicit function ID change](https://github.com/getsentry/sentry-agent-tracing-examples/commit/62a647e880145af2ec612c37bd315b9431ef982b), with `@sentry/node` 11.26.0. Both live scenarios passed. Sentry identified the billing agent by function ID, and the out-of-scope ticket ran no agent. Model and tool spans still lacked the ID. OpenRouter charged $0.000334.
-
-- [route](https://sentry-developer-experience.sentry.io/explore/traces/trace/4fb9230c70b644bc87921bda78e3b8cc/) (13 spans)
-- [out-of-scope](https://sentry-developer-experience.sentry.io/explore/traces/trace/24557cf149f54c179c740e155848b933/) (5 spans)
-
-<details>
-<summary>Previous independent run, 2026-12-11</summary>
-
-- **SDK.** `@sentry/node` 11.26.0
-- **Result.** `PASS` for 2 scenarios. `provider-error` runs offline only. `live-sentry-readback` passed, so Sentry stored every span the app sent.
-- **Cost.** $0.0003 on OpenRouter
-- **Run by.** The cell's author, then a reviewer working from this README on commit `e8aee26`.
-- **Traces** in `sentry-developer-experience/classifier-js-ai-sdk-decide`:
-  - `route`: [0ba5fedf](https://sentry-developer-experience.sentry.io/explore/traces/trace/0ba5fedf34e1488b8e5b1784022eb71e/) (conversation `ticket-f11c2eb1`)
-  - `out-of-scope`: [85c2fc9a](https://sentry-developer-experience.sentry.io/explore/traces/trace/85c2fc9aa8a8414699ddd6bb283a0ddf/) (conversation `ticket-3827b55a`)
-
-</details>
 
 ## Run it for real
 

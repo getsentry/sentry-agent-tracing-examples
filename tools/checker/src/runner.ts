@@ -8,7 +8,6 @@ import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
 import { startPgvector } from "./pgvector.ts";
 import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, storedSpan, type StoredSpans } from "./evaluator/outcomes.ts";
-import { loadSentryManualYaml } from "./ledger/lint.ts";
 import { providerUsage, compareUsage } from "./evaluator/observations.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { searchSignals, turnSignals } from "./evaluator/signals.ts";
@@ -684,15 +683,15 @@ export async function checkCell(
   const cellId = cellRel.startsWith("examples/") ? cellRel.slice("examples/".length) : cellRel;
 
   console.log(`\n=== Checking ${cellRel} (mode: ${options.mode}) ===`);
-  const installDoctor = doctorInstall(cellDir, { latest: options.latest });
+  const installDoctor = doctorInstall(cellDir, { latest: options.latest, repoRoot });
   console.log("doctor (install):");
   console.log(formatDoctorReport(installDoctor));
   if (!installDoctor.ok) {
     throw new Error(`doctor install failed for ${cellRel}`);
   }
 
-  const manifest = loadExampleManifest(cellDir);
-  const ledger = fs.existsSync(path.join(cellDir, "sentry-manual.yaml")) ? loadSentryManualYaml(cellDir) : [];
+  const manifest = loadExampleManifest(cellDir, repoRoot);
+  const ledger = manifest.ledger ?? [];
   if (options.mode === "emulated" && manifest.ci === "live-only") {
     throw new Error(`${cellRel} is marked ci: live-only and cannot run in emulated mode.`);
   }

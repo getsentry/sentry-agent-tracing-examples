@@ -1,3 +1,9 @@
+expected-failures:
+  - check: agent-name-on-children
+    ledger: caller
+    hosted: required
+
+entries:
 - id: conversation
   what: Keep one conversation ID for a session and flush after each question.
   why: The terminal owns the session and can exit after any question.

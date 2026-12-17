@@ -27,7 +27,7 @@ For a preview, set the deploy variables in [.env.example](.env.example). Before 
 5. Open the preview and choose **Sign in with Sentry**. Select the configured organization. Sign-in asks for `org:read` and creates a one-hour session. It never grants issue write access.
 6. For missing credentials, follow the wizard. Name the GitHub App, install it only on the listed repositories and verify the installation. Enter the internal integration token once. A preview needs `org:read`, `project:read` and `event:read`. Use the shared **coding-factory previews (read token)** integration. Production uses its own integration and also requires `team:read` and `event:write`. The wizard rejects personal tokens, checks project access and permissions, and saves both credentials [encrypted in the stage](src/runtime/setup-object.ts). No redeploy is required.
 
-Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled, and an org admin must remove it. Shared GitHub Apps and integration tokens are managed separately. If Sentry denies a deletion, see the preview cleanup item in the README's [Gotchas](README.md#gotchas).
+Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR merges. Delete its separate OAuth application in [Sentry Account Settings](https://sentry.io/settings/account/api/applications/). An integration that the deploy token cannot delete is disabled, and an org admin must remove it. Shared GitHub Apps and integration tokens are managed separately. If Sentry denies a deletion, see the preview cleanup item in the README's [setup notes](README.md#setup-notes).
 
 ## Watch and act
 
@@ -122,7 +122,12 @@ This deployment enables [Factory review](factory.config.ts) in production. Previ
 3. Three distinct app tickets that enter `stuck` within one hour trigger one monitor incident. The Worker looks at the 100 newest matching transitions in that hour and selects the most recent trace per ticket. If it cannot find three, it pauses for investigation. If Sentry reopens a previously reported monitor issue as a regression, the Factory waits for a newer reading before it runs the triager again. Operators can also assign a specific Factory error to the team.
 4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem. A [pre-push check](factory.config.ts) requires a test or replay change, and limits edits to the example's TypeScript agent files, [scenario runner](scenarios/run.ts) and [scripted replies](emulate.yaml). A person reviews and merges any draft, and checks the next week's results before resolving the monitor.
 
-To check the stuck-ticket query against real transitions, see the last step of [repeat the deployed test](README.md#repeat-the-deployed-test).
+### Repeat the deployed test
+
+1. Get permission for model spend and external writes. Then follow [tests 1 and 3](PRD.md#16-tests). Give each run a fresh `RUN_ID`.
+2. After the merge, register a release for just the fixture project, with the repository and merge SHA. Wait for resolution. A merge alone can leave Sentry waiting for a release.
+3. Restore the planted bug, register the new commit as a later release, and send the same fingerprint with that release in the event.
+4. After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this folder with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions. Automatic hand-off from this monitor is not enabled.
 
 ## Verify a production fix
 

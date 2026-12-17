@@ -880,7 +880,7 @@ Each step stops for your review before the next.
    previous seven days of agent runs by version, investigate one failed trace
    and replay the failure with an improvement (test 7). A person reviews
    changes to the factory. The [monitor in 7.3](#73-the-factorys-own-telemetry) follows the production review loop in [the configuration](factory.config.ts).
-   See [the live hand-off](README.md#last-live-run) for what the triager received.
+   See [the ticket's traces](README.md#what-the-trace-holds) to follow the handoff.
 6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.

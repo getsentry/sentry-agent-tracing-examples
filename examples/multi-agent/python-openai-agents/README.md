@@ -1,6 +1,6 @@
 # Book a trip with OpenAI Agents handoffs
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -56,7 +56,7 @@ uv --directory examples/multi-agent/python-openai-agents sync --frozen
 pnpm --dir tools/checker check multi-agent/python-openai-agents
 ```
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. The checker writes what it captured under `runs/examples/multi-agent/python-openai-agents/<scenario>/`.
+Look for `PASS` in the summary. The checker writes what it captured under `runs/examples/multi-agent/python-openai-agents/<scenario>/`.
 
 What each trace holds:
 
@@ -65,44 +65,11 @@ What each trace holds:
 - `opted-out` sends nothing at all. The app answers as usual.
 - `opted-out-error` sends nothing at all, not even the error.
 
-<details>
-<summary>Live check, for maintainers</summary>
-
-The live check calls OpenRouter and sends to the `multi-agent-python-openai-agents` project in the `sentry-developer-experience` org. It costs less than $0.01. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode).
-
-```sh
-pnpm --dir tools/checker live multi-agent/python-openai-agents --max-cost 0.03
-```
-
-Add `--scenario <name>` to run one. A live run takes a few minutes. It can fail `live-sentry-readback` when Sentry is slow to store spans. Run it again.
-
-</details>
-
-## Gaps
-
-These are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
-
-- **Explicit user IDs can still reach events** (`user-on-spans`). With `user_info` off, Python SDK 3.1.0 left the ID out of spans, logs and metrics but kept it on a message event. The app hashes IDs before it calls `set_user`, drops opted-out events and logs, and sets the hash on allowed spans. [SDK discussion](https://github.com/getsentry/sentry-python/discussions/8526).
-- **No `gen_ai.input.messages`** (`no-input-messages`, visible). [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
-- **No `error.type` on a failed tool** (`no-tool-error-type`, visible). [Draft issue](../../../docs/system/drafts/python-tool-error-type.md).
-- The flush on shutdown works around an SDK bug (`flush-on-exit`). The opt-out, hashing, IP, local variable and conversation settings are app choices (`drop-opted-out`, `hashed-user`, `no-raw-user`, `no-frame-variables`, `conversation-id`).
-
-## Gotchas
+## Setup notes
 
 - `ignore_spans` matches a span's name as it starts, before FastAPI gives it the route name. So the health check is matched by its `url.path` attribute.
 - Error reports would carry the whole prompt in local variables, so `stack_frame_variables` is off for everyone.
 - Only warning-level logs and above go to Sentry, because uvicorn's info-level access log holds each client's IP address.
-
-## Last live run
-
-- **Date.** 2026-12-11, on commit `6d4847f`
-- **SDK.** `sentry-sdk` 3.1.0
-- **Result.** `PASS` (3 scenarios). `live-sentry-readback` passed, so Sentry stored every span the app sent.
-- **Cost.** $0.0021 on OpenRouter
-- **Run by.** The example's author, then repeated by a reviewer from this README, on commit `4152d15`
-- **Traces** in `sentry-developer-experience/multi-agent-python-openai-agents`:
-  - `delegate` trace [78ad8b2b](https://sentry-developer-experience.sentry.io/explore/traces/trace/78ad8b2ba35d4c70aef5a5fb5b16913a/) (conversation `trip-b2172006`)
-  - `tool-failure` trace [97e7e4f2](https://sentry-developer-experience.sentry.io/explore/traces/trace/97e7e4f2caa64435844c9935b0217405/) (conversation `trip-c83e7b9d`)
 
 ## Run it for real
 

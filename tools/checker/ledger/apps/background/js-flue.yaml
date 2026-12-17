@@ -1,3 +1,18 @@
+expected-failures:
+  - check: agents-named
+    ledger: subagents-named-as-lead
+    missing: distinct participants
+  - check: agent-name-on-children
+    ledger: no-agent-name-on-children
+    missing: gen_ai.agent.name
+  - check: conversation-boundary
+    ledger: subagent-conversations
+    missing: one conversation id per turn
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
 - id: flush-before-exit
   what: Registers a Flue instrumentation whose dispose() awaits Sentry.flush(5000), ahead of Sentry's own so Flue disposes it last.
   why: "flue run (@flue/cli 2.3.1) ends with process.exit() after disposing instrumentations, and the instrumentation from Sentry.createFlueInstrumentation() (@sentry/node 11.24.0) ends its spans in dispose() but never flushes. Without this, a short review run sent 0 envelopes."

@@ -27,8 +27,3 @@ upstreams:
   openrouter:
     env: MODEL_BASE_URL
     url: https://openrouter.ai/api
-expected-failures:
-  - check: agents-named
-    ledger: runner-name
-  - check: agent-name-on-children
-    ledger: runner-name

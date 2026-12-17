@@ -1,3 +1,12 @@
+expected-failures:
+  - check: transcript-has-user-message
+    hosted: required
+    ledger: no-input-messages
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
 - id: conversation-id
   what: Calls set_conversation_id with the chat's id before each agent run.
   why: The app already passes the id to pydantic-ai as `conversation_id`, but the Sentry integration does not read it (sentry-sdk 3.1.0), so turns would not group into conversations.

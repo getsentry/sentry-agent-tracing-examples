@@ -28,7 +28,3 @@ upstreams:
     env: MODEL_BASE_URL
     url: https://openrouter.ai/api
 tool-io: in-memory
-expected-failures:
-  - check: agent-name-on-children
-    ledger: caller
-    hosted: required

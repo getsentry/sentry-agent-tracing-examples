@@ -1,3 +1,9 @@
+expected-failures:
+  - check: agent-name-on-children
+    hosted: required
+    ledger: child-context
+
+entries:
 - id: job-root
   what: Start one CLI span per stock check.
   why: A single worker invocation can process several independent jobs.

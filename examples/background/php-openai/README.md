@@ -1,6 +1,6 @@
 # Audit parcels in a plain PHP job with openai-php
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -48,37 +48,10 @@ What each trace holds:
 - `run` has two traces with different trace and conversation IDs. Under `audit-parcel`, each `parcel-auditor` agent span has two chat spans with token counts and one `checkParcel` tool span between them.
 - `tool-failure` has a `checkParcel` span with error status and `error.type=OutOfBoundsException`. The second chat span still runs and reports the parcel as not found.
 
-<details>
-<summary>Live check, for maintainers</summary>
-
-The live check calls OpenRouter and sends to the `background-php-openai` project. It reads the OpenRouter key from the team's 1Password and the Sentry credentials from a logged-in `sentry` CLI, as described in [live mode](../../../docs/system/checker.md#3-live-mode). Add `--scenario run` or `--scenario tool-failure` to run one.
-
-```sh
-pnpm --dir tools/checker live background/php-openai --max-cost 0.03
-```
-
-Look for `PASS` and open the printed traces in Sentry.
-
-</details>
-
-## Gaps
-
-There are no expected failures. The [manual instrumentation ledger](sentry-manual.yaml) lists every span this example writes by hand.
-
-- `sentry/sentry` 4.40.0 has no integration for openai-php/client 0.22.0, so the app records each model call itself (`model-spans`). [Draft issue](../../../docs/system/drafts/php-openai-tracing.md).
-- The transaction, agent span, tool span and conversation ID are app code that any plain PHP job would need (`cli-root`, `agent-span`, `tool-spans`, `conversation-id`).
-
-## Gotchas
+## Setup notes
 
 - Plain PHP does not load a dotenv file. Export the variables yourself, or let the checker set them.
 - All inputs are synthetic.
-
-## Last live run
-
-An independent run on 2026-12-15 UTC at [`2662493`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/266249377761922fadba1b5729b36f1112756f7c) with `sentry/sentry` 4.40.0 returned **PASS**. Sentry stored all 15 captured spans. OpenRouter charged $0.000550.
-
-- [run job 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/9ed3d1b1f3da47778c0eaf0f3d09c654/) and [run job 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/bcc0be4f4b394827a8319c384912230c/) (10 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/60b261fb7f404b6aba8ceeeff34a2965/) (5 spans)
 
 ## Run it for real
 

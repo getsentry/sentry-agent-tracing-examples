@@ -1,6 +1,6 @@
 # Bike shop support with Vercel AI SDK
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -16,10 +16,10 @@ The command loads the [Sentry setup](instrument.mjs) with `node --import` before
 - The PostgreSQL connection and queries inside the tool, through its PostgreSQL integration. The app needs no custom database span.
 - Prompts, replies, tool results and the messages sent to each model call. The integration records content by default.
 
-This app adds the lines below. Each one carries a `sentry-manual:` comment naming its entry in [sentry-manual.yaml](sentry-manual.yaml).
+The app also handles the following steps.
 
-- [scenario.ts](scenario.ts) wraps the run in a `cli` span (`cli-trace`), sets a fresh conversation ID (`conversation-id`), passes the agent ID as `telemetry.functionId` (`function-id`) and waits for Sentry to send before it exits (`flush-on-exit`).
-- A `beforeSendSpan` hook in [instrument.mjs](instrument.mjs), `redactNotes`, deletes `gen_ai.tool.call.result` and drops tool messages from `gen_ai.input.messages` (`private-notes`). The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.
+- [scenario.ts](scenario.ts) wraps the run in a `cli` span, sets a fresh conversation ID, passes the agent ID as `telemetry.functionId` and waits for Sentry to send before it exits.
+- A `beforeSendSpan` hook in [instrument.mjs](instrument.mjs), `redactNotes`, deletes `gen_ai.tool.call.result` and drops tool messages from `gen_ai.input.messages`. The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.
 
 To adapt the example, copy `instrument.mjs` and the marked lines in `scenario.ts`. The demo turns the hook off for `public-article` by reading the scenario name from `process.argv[2]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
 
@@ -54,7 +54,7 @@ pnpm --dir tools/checker run doctor rag/js-ai-sdk-rag
 pnpm --dir tools/checker check rag/js-ai-sdk-rag
 ```
 
-The last command runs all three scenarios. Expect `PASS` for each, including the known gaps below. The checker starts a fresh `pgvector/pgvector:pg17` container for each scenario and sets `DATABASE_URL` for it. Each scenario folder under `runs/examples/rag/js-ai-sdk-rag/` holds `capture.ndjson`, which is everything the SDK sent.
+The last command runs all three scenarios. Expect `PASS` for each. The checker starts a fresh `pgvector/pgvector:pg17` container for each scenario and sets `DATABASE_URL` for it. Each scenario folder under `runs/examples/rag/js-ai-sdk-rag/` holds `capture.ndjson`, which is everything the SDK sent.
 
 ### What to look for in the trace
 
@@ -66,51 +66,11 @@ Each trace has two chat calls with the lookup between them. The tool embeds the 
 
 To total token use, add up the four model calls. The agent total covers only the two chat calls.
 
-<details>
-<summary>Paid check with hosted Sentry for maintainers</summary>
-
-This paid run sends real model requests through OpenRouter and traces to the `rag-js-ai-sdk-rag` project in the team's Sentry organization. It still uses a local pgvector container. The [live command](../../../docs/system/checker.md#3-live-mode) fetches its own credentials from the team's 1Password account and the signed-in Sentry CLI. You don't need it to use or adapt the example.
-
-```sh
-pnpm --dir tools/checker live rag/js-ai-sdk-rag --max-cost 0.03
-```
-
-Open the printed trace links. The live check also requires Sentry to identify the `bike-support` agent.
-
-</details>
-
-## Gaps
-
-- The [agent](scenario.ts) sets `telemetry.functionId` to `bike-support`. The SDK sends `gen_ai.function_id` only on the agent span and leaves [the agent name](../../../docs/system/drafts/ai-sdk-agent-name.md) empty on the agent and its children (`no-agent-name`). The `agents-named` and `agent-name-on-children` checks are expected failures.
-- The [failed lookup](../../../docs/system/drafts/vercel-ai-tool-error-type.md) has error status but no `error.type` (`no-tool-error-type`). The `failed-tool-is-error` check is an expected failure.
-- The database exception reached the right trace, but its separate error event lacked the conversation tag. The checker reports this as a pending check.
-
-[sentry-manual.yaml](sentry-manual.yaml) lists every check and workaround with its reason.
-
-## Gotchas
+## Setup notes
 
 The model sees the synthetic work order. The privacy hook removes its tool result from both the tool span and the next model input before they reach Sentry. Local `calls.json` files still contain the original model requests. Use synthetic data only.
 
 The first run downloads the pgvector image. The offline check uses Sentry Local and a scripted model.
-
-## Last live run
-
-On 2026-12-15 the [explicit function ID change](https://github.com/getsentry/sentry-agent-tracing-examples/commit/62a647e880145af2ec612c37bd315b9431ef982b) passed all 3 live scenarios with `@sentry/node` 11.27.0. Sentry identified the bike support agent by function ID in all three traces. Model and tool spans still lacked the ID. OpenRouter charged $0.000083.
-
-- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/5f5187d94dfd4f99a9119805cb8c4ac4/) (16 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/efbd69e5b39740e99d776ea0f190ce8f/) (12 spans)
-- [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/0bc350c479e245b7988a2e34540cd356/) (16 spans)
-
-<details>
-<summary>Previous independent run</summary>
-
-An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `@sentry/node` 11.27.0 returned **PASS+NOTES**, which means it passed with the known gaps noted. Sentry stored all 44 captured spans. OpenRouter charged $0.000083.
-
-- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/f4ed0474c3ac4a7b93d30c1cc09d554d/) (16 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/72b4ee5faa5e4a5a9f93410ccb4589e1/) (12 spans)
-- [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/8daeee729d294d1eb9292bcd9c8e0190/) (16 spans)
-
-</details>
 
 ## Run it for real
 

@@ -1,6 +1,6 @@
 # Plan a meetup across processes with Vercel Board
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Known gaps](#gaps)
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
@@ -68,28 +68,11 @@ What to look for in Sentry, under **Explore**, then **Traces**:
 
 If a worker's spans show up in their own trace, the trace headers did not reach it. Check that the labels hold `sentry-trace` and the numbered `baggage.0` labels.
 
-## Gaps
-
-No required check is expected to fail. These items are recorded in the [manual instrumentation ledger](sentry-manual.yaml).
-
-- Board has no built-in way to carry trace context (`task-context`). The labels work around it. [Draft proposal](../../../docs/system/drafts/board-task-tracing.md).
-- `@sentry/node` 11.27.0 leaves the agent name empty for an AI SDK `ToolLoopAgent` (`agent-name`). The `onSpanStart` hook sets it from the process's desk.
-- A failed tool has error status but no exception type (`tool-error-type`). The `onSpanEnd` hook adds it.
-- The CLI span in each process and the shared conversation ID are app choices (`cli-trace`, `conversation-id`).
-- The exception event is on the right trace but lacks the conversation tag. That check is advisory.
-
-## Gotchas
+## Setup notes
 
 - Every run is paid. The checker caps spend with `--max-cost`. A run by hand has no cap.
 - Use a Sentry project where a synthetic tool error is safe to record.
 - The planner starts the workers itself. Do not start `worker.ts` on its own.
-
-## Last live run
-
-The [live check on December 15, 2026](https://github.com/getsentry/sentry-agent-tracing-examples/actions/runs/49655196200/job/152938633351) passed both scenarios with `@sentry/node` 11.27.0. Sentry stored all 34 spans. Both workers continued the planner's trace in each scenario. The checker recorded $0.001127 in model costs.
-
-- [delegate](https://sentry-developer-experience.sentry.io/explore/traces/trace/3ab953bd70564a99997d812f187b8857/) (17 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/f67eb4b47a4c4dcf969b18308534880a/) (17 spans)
 
 ## Run it for real
 

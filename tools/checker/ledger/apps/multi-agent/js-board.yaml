@@ -1,3 +1,4 @@
+entries:
 - id: cli-trace
   what: Starts a CLI span in the planner and each worker and flushes Sentry before exit.
   why: A CLI has no incoming HTTP request to define the lifetime of a run.

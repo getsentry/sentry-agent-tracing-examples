@@ -2,7 +2,7 @@ import { isRetrievalSpan } from "./row-checks.ts";
 import { loadContracts } from "../contracts/schema.ts";
 import type { Observation } from "../evidence.ts";
 import { missingParticipants, route, taskGroups, toolsMatch } from "./observations.ts";
-import type { LedgerEntry } from "../ledger/lint.ts";
+import type { LedgerEntry } from "../ledger/entries.ts";
 import type { ExampleManifest } from "../manifest.ts";
 import type { CapturedSpan } from "../receiver/types.ts";
 import { hasUserRoleMessage } from "./shared-checks.ts";
