@@ -1,44 +1,16 @@
-# Trace a Slack thread with Eve
+# A Slack bot that suggests lunch
 
-[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
+[All examples](../../../README.md#choose-an-example) · [Run locally](#driving-it) · [Try it in Slack](#run-it-for-real)
 
-## What it is
+Mention the bot in Slack and type “Find me ramen for lunch.” It [checks a menu](agent/tools/find_restaurants.ts) of three fictional restaurants and suggests the shoyu ramen at Ramen Koda.
 
-Mealbot is a Slack bot built with [Eve](https://github.com/vercel/eve), Vercel's framework for AI agents. This example uses [Eve 1.10.0](package.json).
+Reply in the same thread with “How many calories are in that dish?” The bot remembers which dish it suggested and [asks a second model for an estimate](agent/tools/estimate_nutrition.ts). The scripted reply is “About 620 calories per serving.”
 
-Ask Mealbot "Where can I get ramen?" It checks three fictional lunch spots and suggests Ramen Koda. Ask "How many calories are in that dish?" in the same thread. This time the bot calls a second model to estimate the calories.
-
-That second model receives a question the bot wrote. In the trace you can see who asked what. Try the same exchange in a direct message (DM) to see how to keep the text private while still measuring both calls.
-
-[Run it locally](#driving-it) with Node.js 24 or later and pnpm. No Slack workspace, model key or Sentry account required.
-
-### How tracing works
-
-1. [Connect Eve to Sentry](agent/instrumentation/sentry.ts). Eve starts a session for each Slack thread. Sentry's integration uses the session ID to group the traces of separate replies into one conversation. It records Eve's model calls, tools and workflow steps.
-2. [Choose what to record](agent/lib/audience.ts). We record prompts and replies only in public channels. We disable HTTP body capture everywhere because Slack delivers the message text in a webhook. Review that public-channel choice before copying the example.
-3. [Apply the same choice inside the tool](agent/tools/estimate_nutrition.ts). The tool calls the AI SDK directly. Eve's privacy setting only covers the calls Eve makes. The tool sets its own recording options and names the call `nutrition-estimator`.
-4. [Identify the sender](agent/channels/slack.ts). The [Sentry hook](agent/hooks/sentry.ts) sets the Slack user ID and tags errors with the conversation ID. The [menu lookup](agent/tools/find_restaurants.ts) adds that ID to its log. A DM still records the sender ID and restaurant name. Only a public log includes food preferences.
-
-The [agent instructions](agent/instructions.md) and [two tools](agent/tools/) make up the lunch demo. Leave the [scripted replies](emulate.yaml) and [scenario driver](scripts/scenario.mts) out of your app.
-
-## Scenarios
-
-After [setup](#driving-it), run any one of these commands from the repository root.
-
-| Scenario | What to look for | Command |
-| --- | --- | --- |
-| `thread` | The checker restarts the bot after the ramen question. The calorie question stays in that conversation. A fresh thread starts a second conversation. Both the lookup log and the Slack reply must show Taqueria Norte for tacos. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario thread` |
-| `tool-failure` | The bot looks for sushi, which is missing from the menu. The failed lookup and the error report share one trace. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario tool-failure` |
-| `dm` | In a private message, both models still report usage. The test email and "no peanuts" must be absent from the entire capture. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario dm` |
-| `public-channel` | In the public lunch channel, the calorie count must match the tool result. The log includes the food preference. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario public-channel` |
-
-## Entry points
-
-Slack sends signed events to `POST /eve/v1/slack`. The scenarios use this route for mentions and DMs. The [Eve development channel](agent/channels/eve.ts) also accepts local terminal requests. These bypass Slack.
+The [agent](agent/agent.ts) uses [Eve 1.10.0](package.json). Its [instructions](agent/instructions.md) tell it when to use each tool and what to say if the dish is missing.
 
 ## Driving it
 
-Run from the repository root. The checker starts the built bot, simulates Slack and both models, and captures the SDK output in Sentry Local.
+Run these commands from the repository root with Node.js 24 or later and pnpm. The checker simulates Slack and both models, so you don't need a workspace, model key or Sentry account.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
@@ -47,12 +19,35 @@ pnpm --dir examples/channel-bot/js-eve build
 pnpm --dir tools/checker check channel-bot/js-eve
 ```
 
-Look for `PASS (4 scenarios)`. Compare `dm/capture.ndjson` with `public-channel/capture.ndjson` under `runs/examples/channel-bot/js-eve/`. Search for `invoke_agent nutrition-estimator` in both. Only the public copy should contain the bot's question to the second model. The scripted reply estimates 620 calories.
+Look for `PASS (4 scenarios)`. The checker saves what the app sent to Sentry Local under `runs/examples/channel-bot/js-eve/`. Compare `public-channel/capture.ndjson` with `dm/capture.ndjson`. Both should contain `invoke_agent nutrition-estimator`. Only the public channel should show the question the bot sent to the second model.
+
+## How tracing works
+
+**Slack threads.** The [Sentry integration](agent/instrumentation/sentry.ts) records each reply's model calls, tools and workflow steps in a separate trace. It uses Eve's session ID as `gen_ai.conversation.id`. The ramen request and the calorie question share that ID. A new thread gets a new ID.
+
+**Logs and errors.** The [Slack handler](agent/channels/slack.ts) identifies the sender. The [app's hook](agent/hooks/sentry.ts) sets the Slack user ID and tags errors with the conversation ID. The [menu lookup](agent/tools/find_restaurants.ts) adds the conversation ID to its log.
+
+**Private messages.** The [recording policy](agent/lib/audience.ts) allows prompts and replies only in public channels. The [calorie tool](agent/tools/estimate_nutrition.ts) applies the same policy because it calls the AI SDK directly. The app also disables HTTP body capture because Slack sends message text in the webhook. In a direct message (DM), the lookup still logs the sender ID and restaurant name but omits food preferences.
+
+## Scenarios
+
+To try one scenario after setup, run its command from the repository root.
+
+| Scenario | What to look for | Command |
+| --- | --- | --- |
+| `thread` | The bot remembers the ramen after a restart. A request for tacos in a new thread starts a separate conversation. Both the lookup log and the Slack reply name Taqueria Norte. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario thread` |
+| `tool-failure` | Sushi is missing from the menu. The bot asks you to try another dish. The failed lookup and the error report share one trace. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario tool-failure` |
+| `dm` | In a private message, both models still report usage. The test email and "no peanuts" must be absent from the entire capture. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario dm` |
+| `public-channel` | In the public lunch channel, the calorie count must match the tool result. The log includes the food preference. | `pnpm --dir tools/checker check channel-bot/js-eve --scenario public-channel` |
+
+## Entry points
+
+Slack sends signed events to `POST /eve/v1/slack`. The scenarios use this route for mentions and DMs. The [Eve development channel](agent/channels/eve.ts) also accepts local terminal requests. These bypass Slack.
 
 ## Setup notes
 
 - Rebuild after changing anything under `agent/`. The checker runs the built server. It waits for Eve to finish a turn before sending the next message because Slack can show the reply earlier.
-- The [original DoorDash workshop](https://github.com/getsentry/sentry-agent-tracing-examples/tree/496d6e65fd3e199093eb264d0c5102fcfd519d2f/examples/channel-bot/js-eve) included buttons, carts, checkout and a script that could post to real Slack. This example only suggests lunch. Its scenario driver requires the Slack emulator.
+- Leave the [scripted replies](emulate.yaml) and [scenario driver](scripts/scenario.mts) out of your app. The driver requires the Slack emulator.
 
 ## Run it for real
 

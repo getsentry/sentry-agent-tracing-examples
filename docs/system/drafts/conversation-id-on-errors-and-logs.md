@@ -1,77 +1,61 @@
 # Opt in to a conversation ID on errors and logs
 
-> **Hold** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript).
-> Explicit scope attributes put the ID in the payload. Automatic propagation would expand where user identifiers appear.
+[Feature request](https://github.com/getsentry/sentry-agent-tracing-examples/issues/17) · [Separate hosted log search investigation](log-search-conversation-id.md)
 
----
+[`setConversationId`](https://docs.sentry.io/platforms/javascript/guides/node/configuration/apis/#setconversationid) promises to tag AI spans. An app that wants the same ID on errors and logs can set a tag and an attribute on the same scope. Would a documented opt-in recipe help developers connect all three without changing what the SDK collects by default?
 
-With `setConversationId("conv-123")`, both AI spans carry the ID. The exception and log in the same scope omit it. Explicit tagging and a scope attribute add it to both.
+## Reproduce with Node 24 and npm
 
-Would a documented opt-in recipe help apps correlate these signals without changing collection defaults?
-
-<details>
-<summary>Reproduce locally</summary>
-
-Start [Sentry Local](https://cli.sentry.dev/commands/local/) in one terminal. Use a free port.
+Paste the block into Bash. It creates an AI span directly to isolate the SDK’s behavior. It sends nothing to Sentry.
 
 ```sh
-sentry local serve --host 127.0.0.1 --port 8969 --format json --attributes
+(
+set -eu
+cd "$(mktemp -d)"
+npm init -y >/dev/null
+npm install @sentry/node@11.28.0
+node --input-type=module <<'JS'
+import * as Sentry from '@sentry/node'
+const key = 'gen_ai.conversation.id'
+Sentry.init({
+  dsn: 'https://public@example.invalid/1',
+  tracesSampleRate: 1,
+  transport: () => ({ send: async () => ({}), flush: async () => true }),
+  beforeSendSpan(span) {
+    console.log(span.name, 'span', span.attributes[key])
+    return span
+  },
+  beforeSendLog(log) {
+    console.log(log.message, 'log', log.attributes?.[key])
+    return null
+  },
+  beforeSend(event) {
+    console.log(event.message, 'event', event.tags?.[key])
+    return null
+  },
+})
+for (const mode of ['automatic', 'explicit']) {
+  await Sentry.withIsolationScope(async scope => {
+    Sentry.setConversationId('case-42')
+    if (mode === 'explicit') {
+      scope.setTag(key, 'case-42')
+      scope.setAttribute(key, 'case-42')
+    }
+    Sentry.startSpan({ name: mode, op: 'gen_ai.invoke_agent' }, () => {
+      Sentry.logger.info(mode)
+      Sentry.captureMessage(mode, 'error')
+    })
+  })
+}
+await Sentry.close(2000)
+JS
+)
 ```
 
-In a second terminal, use a local DSN so the SDK sends only to this receiver.
+The two scopes use the same ID. The second sets a tag for errors and an attribute for logs once on the isolation scope.
 
-```sh
-unset SENTRY_SPOTLIGHT
-export SENTRY_DSN=http://public@127.0.0.1:8969/1
-npm install @sentry/node@11.27.0 @openrouter/ai-sdk-provider@3.1.0 ai@7.1.4
-```
-
-Use Node 24. The provider returns a scripted reply in memory.
-
-`instrument.mjs`
-
-```js
-import * as Sentry from '@sentry/node';
-Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 1 });
-```
-
-`conv.mjs`
-
-```js
-import * as Sentry from '@sentry/node';
-import { generateText } from 'ai';
-import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-
-const model = createOpenRouter({ apiKey: 'local', fetch: async () =>
-  Response.json({ id: 'r', created: 1, model: 'test', choices: [{ index: 0,
-    finish_reason: 'stop', message: { role: 'assistant', content: 'OK' } }] })
-})('openai/gpt-4o-mini');
-
-await Sentry.withIsolationScope(async () => {
-  Sentry.setConversationId('conv-123');
-  await generateText({ model, prompt: 'Refund order 1042.' });
-  Sentry.logger.info('refund.issued');
-  Sentry.captureException(new Error('refund failed'));
-});
-await Sentry.flush(2000);
-```
-
-```sh
-node --import ./instrument.mjs conv.mjs
-```
-
-Compare the AI spans with the error and log. Repeat after adding these lines immediately after `setConversationId`.
-
-```js
-Sentry.setTag("gen_ai.conversation.id", "conv-123");
-Sentry.setAttribute("gen_ai.conversation.id", "conv-123");
-```
-
-To inspect fields missing from the terminal summary, copy `envelope_id` from a JSON line into `id`.
-
-```sh
-id=REPLACE_WITH_ENVELOPE_ID
-curl -fsS "http://127.0.0.1:8969/envelope/$id"
-```
-
-</details>
+| SDK output | Automatic | Explicit |
+| --- | --- | --- |
+| AI span attribute | `case-42` | `case-42` |
+| Log attribute | `undefined` | `case-42` |
+| Error event tag | `undefined` | `case-42` |

@@ -1,60 +1,119 @@
-# Sentry attributes an Eve bot’s internal prompt to the Slack user
+# Conversations shows a tool’s prompt as a second user message
 
-> **Hold** · [getsentry/sentry-javascript](https://github.com/getsentry/sentry-javascript). Confirm how Eve can link a tool call to the bot that requested it.
+[Reproduction shared with the SDK team](https://github.com/getsentry/sentry-javascript/issues/27582#issuecomment-7824631562) · [Earlier hosted traces and local replay](../../../tools/checker/outcomes.md#eve-who-asked-the-question)
 
----
+Conversations can show a prompt written by a tool as if the user had typed it.
 
-We built a Slack bot with Eve to help people order lunch. When someone picks a restaurant, the bot runs a tool that [asks a second model to estimate the calories in each dish](https://github.com/getsentry/sentry-agent-tracing-examples/blob/5fc6881ada84aa6b61be9ae5eb16d93f4e9846d6/examples/channel-bot/js-eve/agent/tools/estimate_nutrition.ts#L49-L67).
-
-In one test, the person sent two Slack messages. We loaded the saved conversation into Sentry’s [Messages panel](https://github.com/getsentry/sentry/blob/bcbcfb2eb42a14f84df401833c5f7c95cf659e7d/static/app/views/explore/conversations/components/messagesPanel.tsx#L94-L111) locally. It showed all three lines below as messages from that person.
-
-| Who wrote it | Message excerpt |
-| --- | --- |
-| Person in Slack | “find me ramen near the office, no peanuts please” |
-| Person in Slack | “let's go with Ramen Koda” |
-| Bot to the second model | “Estimate the nutrition of each restaurant menu item below…” |
-
-For the second model, the bot is the `user`. For someone reading the Slack transcript, `user` means the person ordering lunch. We expected to see the bot’s prompt only when we opened the tool call.
-
-**Can Eve tell Sentry which agent called a tool when the model call that requested it has already finished?**
-
-<details>
-<summary>Why the transcript shows a third user message</summary>
-
-We saw the same problem in two separate Slack threads. Sentry [follows the links between spans](https://github.com/getsentry/sentry/blob/bcbcfb2eb42a14f84df401833c5f7c95cf659e7d/static/app/views/explore/conversations/utils/conversationMessages.ts#L648-L670) to decide whether to show a prompt in the main transcript or inside a tool call. In both traces, the bot’s agent span ended before the tool started. The tool’s parent was the workflow, so Sentry couldn’t tell which agent called it.
-
-We tried two changes on local copies of the traces. Both moved the bot’s prompt into the tool details and left two user messages in the transcript.
-
-- Linking the tool to the preceding agent span put the tool under a span that had already ended.
-- Giving the bot one agent span from the Slack request through the final reply covered the time spent running the tool too.
-
-Eve exposes `turn.started` and `turn.settled`. The [Sentry integration](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/node/src/eve.ts#L59-L75) sets a conversation ID when a turn starts. We haven’t verified whether a single agent span can cover the turn when [work resumes in another request](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/server-utils/src/eve.ts#L41-L45).
-
-</details>
-
-<details>
-<summary>Reproduce the span layout with a simulated Slack conversation</summary>
-
-Use the [Eve example](https://github.com/getsentry/sentry-agent-tracing-examples/tree/5fc6881ada84aa6b61be9ae5eb16d93f4e9846d6/examples/channel-bot/js-eve) with `@sentry/node` 11.24.0, `eve` 1.10.0 and `ai` 7.1.4. From the repository root with Node 24, run the synthetic two-turn conversation against emulated Slack and model endpoints. The checker starts Sentry Local. No Slack account is needed.
-
-```sh
-pnpm --dir tools/checker install --frozen-lockfile
-pnpm --dir examples/channel-bot/js-eve install --frozen-lockfile
-pnpm --dir examples/channel-bot/js-eve build
-pnpm --dir tools/checker check examples/channel-bot/js-eve --scenario public-channel --mode emulated
-```
-
-Inspect `runs/examples/channel-bot/js-eve/public-channel/capture.ndjson`. The bot is named `mealbot`. Its `estimate_nutrition` tool calls the second model, which the app labels `nutrition-estimator`. The tool and `mealbot` share a parent. This command checks the trace structure only. It does not open the Messages panel.
+I sent **one** message, `User question`. The agent called a tool named `ask`, which sent `Internal question` to a second model. Both prompts appeared as top-level user messages when I replayed the seven AI spans locally in [Sentry’s Messages panel](https://github.com/getsentry/sentry/blob/0ede0e4bd4c5b2b33adc51d6efda46f7d49240cb/static/app/views/explore/conversations/components/messagesPanel.tsx#L94-L111).
 
 ```text
-http.server POST /.well-known/workflow/v1/flow
-├─ invoke_agent mealbot
-│  └─ generate_content anthropic/claude-sonnet-5
-├─ execute_tool estimate_nutrition
-│  └─ invoke_agent nutrition-estimator
-│     └─ generate_content openai/gpt-5.6-luna
-└─ invoke_agent mealbot
-   └─ generate_content anthropic/claude-sonnet-5
+workflow
+├─ invoke_agent outer       requests ask, then ends
+├─ execute_tool ask
+│  └─ invoke_agent inner    receives “Internal question”
+└─ invoke_agent outer       replies “Done”
 ```
 
+The [viewer follows parent IDs](https://github.com/getsentry/sentry/blob/0ede0e4bd4c5b2b33adc51d6efda46f7d49240cb/static/app/views/explore/conversations/utils/conversationMessages.ts#L648-L670). It can reach the tool from the inner call, but it can’t reach the outer agent from the tool. Both prompts legitimately have the role `user` in their respective model calls.
+
+In a copy of the trace, pointing the tool at the first agent span moved the internal question into the tool details. That span had already ended. With one agent span covering the full turn, the transcript showed one user message, the tool details held the internal question, and the agent’s timing included the tool. Could we use this case to check the [proposed span per run](https://github.com/getsentry/sentry-javascript/issues/27582) if Eve exposes `runInContext`?
+
+<details>
+<summary>Reproduce the span links with Node 24 and npm</summary>
+
+Paste the block into Bash. Eve runs one eval with fixed model replies. The SDK records the spans automatically and the transport discards them after local inspection. No account or API key is needed.
+
+```sh
+(
+set -eu
+cd "$(mktemp -d)"
+printf '%s\n' '{"name":"outer","private":true,"type":"module"}' > package.json
+npm install @sentry/node@11.28.0 eve@1.18.0 ai@7.1.14 zod@4.6.7
+mkdir -p agent/tools agent/instrumentation evals
+echo 'Use ask once.' > agent/instructions.md
+
+cat > agent/agent.ts <<'EOF'
+import { defineAgent } from 'eve'
+import { mockModel } from 'eve/evals'
+
+export default defineAgent({
+  model: mockModel(({ toolResults }) => toolResults.length
+    ? 'Done'
+    : { toolCalls: [{ name: 'ask', input: {} }] }),
+})
+EOF
+
+cat > agent/tools/ask.ts <<'EOF'
+import { defineTool } from 'eve/tools'
+import { mockModel } from 'eve/evals'
+import { generateText } from 'ai'
+import { z } from 'zod'
+
+export default defineTool({
+  description: 'Ask another model',
+  inputSchema: z.object({}),
+  async execute() {
+    const { text } = await generateText({
+      model: mockModel('OK'),
+      prompt: 'Internal question',
+      telemetry: { functionId: 'inner' },
+    })
+    return text
+  },
+})
+EOF
+
+cat > agent/instrumentation/sentry.ts <<'EOF'
+import { appendFileSync } from 'node:fs'
+import * as Sentry from '@sentry/node'
+import { defineInstrumentation } from 'eve/instrumentation'
+
+export default defineInstrumentation(Sentry.eveInstrumentation({
+  dsn: 'https://public@example.invalid/1',
+  tracesSampleRate: 1,
+  transport: () => ({ send: async () => ({}), flush: async () => true }),
+  beforeSendSpan(span) {
+    if (span.attributes['gen_ai.operation.name']) {
+      appendFileSync('spans.jsonl', JSON.stringify(span) + '\n')
+    }
+    return span
+  },
+}))
+EOF
+
+cat > evals/evals.config.ts <<'EOF'
+import { defineEvalConfig } from 'eve/evals'
+export default defineEvalConfig({})
+EOF
+
+cat > evals/one.eval.ts <<'EOF'
+import { defineEval } from 'eve/evals'
+export default defineEval({
+  async test(t) {
+    await t.send('User question')
+    t.succeeded()
+    t.calledTool('ask')
+  },
+})
+EOF
+
+EVE_TELEMETRY_DISABLED=1 npx eve eval
+node --input-type=module <<'EOF'
+import { readFileSync } from 'node:fs'
+const spans = readFileSync('spans.jsonl', 'utf8').trim().split('\n').map(JSON.parse)
+const tool = spans.find(s => s.name === 'execute_tool ask')
+const outer = spans.find(s => s.name === 'invoke_agent outer')
+const inner = spans.find(s => s.name === 'invoke_agent inner')
+console.log('Tool and outer share a parent:', tool.parent_span_id === outer.parent_span_id)
+console.log('Outer ended before tool started:', outer.end_timestamp <= tool.start_timestamp)
+console.log('Tool owns inner:', inner.parent_span_id === tool.span_id)
+console.log('Inner input:', inner.attributes['gen_ai.input.messages'])
+EOF
+)
+```
+
+The three checks print `true`. The inner input is `[{"role":"user","content":"Internal question"}]`. The command checks SDK output only. For the separate local panel check I mapped the SDK spans to the conversation API fields, preserving the original parent IDs. I haven’t checked the deployed UI with this example.
+
 </details>
+
+Both changes were experiments on copies. A live integration still needs to preserve the relationship when [Eve resumes a turn in a new request](https://github.com/getsentry/sentry-javascript/blob/7407f206be07276aac0767834b44bc262e7c4d33/packages/server-utils/src/eve.ts#L41-L45).
