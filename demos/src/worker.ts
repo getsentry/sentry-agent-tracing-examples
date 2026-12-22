@@ -86,19 +86,21 @@ async function sendEmail(request: Request, env: Env): Promise<Response> {
   }
 }
 
-export default Sentry.withSentry(
-  (env: Env) => ({
-    dsn: env.SENTRY_DSN,
-    environment: ENVIRONMENT,
-    tracesSampleRate: 1,
-    // The Okta sign-in adds the visitor's email and a session token to every request.
-    dataCollection: { userInfo: false, cookies: false, httpHeaders: false },
-  }),
+const app = Sentry.withSentry(
+  (env: Env) => ({ dsn: env.SENTRY_DSN, environment: ENVIRONMENT, tracesSampleRate: 1 }),
   {
-    async fetch(request, env) {
+    async fetch(request: Request, env: Env, _ctx: ExecutionContext) {
       const { pathname } = new URL(request.url);
       if (request.method === "POST" && pathname === "/api/ticket-router") return sendEmail(request, env);
       return new Response("Not found", { status: 404 });
     },
-  } satisfies ExportedHandler<Env>,
+  },
 );
+
+export default {
+  // Cloudflare adds the visitor's email, session token, IP address and time zone to each request.
+  // Copy only what the demo needs, so Sentry never sees them.
+  fetch({ url, method, body }, env, ctx) {
+    return app.fetch(new Request(url, { method, body }), env, ctx);
+  },
+} satisfies ExportedHandler<Env>;

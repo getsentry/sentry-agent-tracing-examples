@@ -1,9 +1,8 @@
-const emails = await (await fetch("/emails.json")).json();
 const inbox = document.querySelector("#inbox");
 const result = document.querySelector("#result");
 const template = document.querySelector("#email");
 
-for (const [name, { subject, body, expect }] of Object.entries(emails)) {
+for (const [name, { subject, body, expect }] of Object.entries(await loadEmails())) {
   const email = template.content.cloneNode(true);
   email.querySelector("h2").textContent = subject;
   email.querySelector(".body").textContent = body;
@@ -12,6 +11,15 @@ for (const [name, { subject, body, expect }] of Object.entries(emails)) {
   button.setAttribute("aria-label", `Send "${subject}"`);
   button.addEventListener("click", () => send(name, button));
   inbox.append(email);
+}
+
+async function loadEmails() {
+  try {
+    return await (await fetch("/emails.json")).json();
+  } catch {
+    show([["Status", "The emails did not load. Reload the page."]], undefined, true);
+    return {};
+  }
 }
 
 async function send(name, button) {

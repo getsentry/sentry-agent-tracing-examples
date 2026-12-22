@@ -10,7 +10,7 @@
 2. The [Worker](src/worker.ts) starts a trace and forwards the email to the example, which runs in a [container](ticket-router.Dockerfile). The container stops a few minutes after the last email, and the next email starts it again.
 3. The example continues the same trace. Both send to the `classifier-js-ai-sdk-decide` project with the environment `demo`. A trace takes about a minute to appear.
 
-Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The visitor's email, IP address, Access token and cookies stay out of Sentry. The Worker's spans do record the browser version and time zone.
+Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The Worker copies only the chosen email out of each request, so the visitor's details stay out of Sentry.
 
 ## Run it locally
 
