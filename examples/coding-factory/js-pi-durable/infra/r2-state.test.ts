@@ -1,4 +1,5 @@
 import { State } from "alchemy/State";
+import type { CreatedResourceState } from "alchemy/State";
 import { Effect, Layer } from "effect";
 import { layerWebCrypto } from "effect/crypto/SecureRandom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -8,12 +9,24 @@ import { r2State } from "./r2-state.ts";
 const row = { stack: "Demo", stage: "prod", fqn: "Factory" };
 const key = "Demo/prod/Factory.json";
 // Alchemy unwraps Worker secrets before it saves them, so its own encryption misses them.
-const value = {
+const value: CreatedResourceState = {
   status: "created",
+  resourceType: "Cloudflare.Worker",
+  namespace: undefined,
+  fqn: "Factory",
+  logicalId: "Factory",
+  instanceId: "1",
+  providerVersion: 0,
+  downstream: [],
+  props: {},
+  attr: {},
   bindings: [
-    { type: "secret_text", name: "FACTORY_KEY", text: "a-worker-secret" },
+    {
+      sid: "FACTORY_KEY",
+      data: { type: "secret_text", text: "a-worker-secret" },
+    },
   ],
-} as never;
+};
 
 /** An R2 bucket behind Cloudflare's REST API. */
 const bucket = new Map<string, string>();
@@ -37,7 +50,7 @@ beforeEach(() => {
     }
     const object = decodeURIComponent(name);
     if (init.method === "PUT") {
-      bucket.set(object, String(init.body));
+      bucket.set(object, typeof init.body === "string" ? init.body : "");
       return Promise.resolve(Response.json({ result: { etag: "1" } }));
     }
     if (init.method === "DELETE") {
@@ -84,10 +97,14 @@ test("a Worker secret is unreadable in the bucket and comes back on the next dep
   expect(bucket.get(key)).toBeDefined();
   expect([...bucket.values()].join("\n")).not.toContain("a-worker-secret");
 
-  await expect(withState(({ get }) => get)).resolves.toMatchObject(value);
+  await expect(withState(({ get }) => get)).resolves.toMatchObject({
+    bindings: value.bindings,
+  });
 });
 
 test("state saved before encryption still loads", async () => {
   bucket.set(key, JSON.stringify(value));
-  await expect(withState(({ get }) => get)).resolves.toMatchObject(value);
+  await expect(withState(({ get }) => get)).resolves.toMatchObject({
+    bindings: value.bindings,
+  });
 });

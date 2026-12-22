@@ -92,7 +92,7 @@ const unseal = (passphrase: string, key: string, stored: string) => {
   const { secret, iv } = derive(passphrase, salt);
   const decipher = createDecipheriv(CIPHER, secret, iv)
     .setAAD(authenticated(key))
-    .setAuthTag(tag, "base64");
+    .setAuthTag(Uint8Array.from(atob(tag), (char) => char.codePointAt(0) ?? 0));
   return decipher.update(sealed, "base64", "utf-8") + decipher.final("utf-8");
 };
 
