@@ -28,7 +28,7 @@ entries:
 
 - id: model-spans
   what: Trace each chat request with messages, provider, requested and returned model, and token usage.
-  why: sentry/sentry 4.40.0 has no integration for openai-php/client 0.22.0.
+  why: sentry/sentry 5.0.0 has no integration for openai-php/client 0.22.0.
   class: sdk
   owner: sentry-php
   tracking: draft:docs/system/drafts/php-openai-tracing.md
