@@ -6,7 +6,7 @@ Mention the bot in Slack and type “Find me ramen for lunch.” It [checks a me
 
 Reply in the same thread with “How many calories are in that dish?” The bot remembers which dish it suggested and [asks a second model for an estimate](agent/tools/estimate_nutrition.ts). The scripted reply is “About 620 calories per serving.”
 
-The [agent](agent/agent.ts) uses [Eve 1.10.0](package.json). Its [instructions](agent/instructions.md) tell it when to use each tool and what to say if the dish is missing.
+The [agent](agent/agent.ts) uses [Eve 1.21.0](package.json). Its [instructions](agent/instructions.md) tell it when to use each tool and what to say if the dish is missing.
 
 ## Driving it
 

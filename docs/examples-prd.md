@@ -393,7 +393,7 @@ From the [audit](research/2026-12-04/audit.md) of the six current apps (80 items
 | B22 | Cost uses the served model alias, not the requested model | product | product | software-factory (about 4× the real bill) | Decision P13 |
 | B23 | A library imported before `init` is silently untraced, with only a debug log | sdk | sentry-javascript | Any ESM app with a static import | Draft issue: warn at info level |
 | B24 | 27 stale or wrong statements in this repo's docs and comments | app | this repo | Audit list | Fixed by the migration |
-| B25 | `Sentry.eveInstrumentation()` records Slack DMs, overriding eve's audience rule | sdk | sentry-javascript | `channel-bot/js-eve` | Draft issue: keep eve's audience default |
+| B25 | `Sentry.eveInstrumentation()` records Slack DMs, overriding eve's audience rule | sdk | sentry-javascript | `channel-bot/js-eve` | Closed: eve 1.14 and later keep their own rule in production |
 | B26 | Only JS can decide content capture per call; Python 3.x removed the switch, PHP and Laravel have none | sdk | sentry-python, sentry-php, sentry-laravel | Privacy pattern 2's second cell | Draft issue |
 | B27 | No masking hook for AI content in any SDK; Python 3.0 removed `EventScrubber` | sdk | all SDKs | Privacy pattern 4 | Draft issue |
 | B28 | Tool results are re-sent as the next model call's input, so "record prompts, not tool results" can't be set | sdk / framework | sentry-javascript, sentry-python | Privacy pattern 7 | Draft issue |
