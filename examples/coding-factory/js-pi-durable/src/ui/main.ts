@@ -261,14 +261,12 @@ const FactoryDemo = Html.component({
       if (next.step === tour.step && command !== "start") {
         return { ...model, tour: next };
       }
-      const result = $.set({
-        ...initBoard(),
-        tour: next,
-        selected: Guide.tourTicket(next),
-      });
-      return command === "tick"
+      const selected = Guide.tourTicket(next);
+      const result = $.set({ ...initBoard(), tour: next, selected });
+      // Opening or closing the ticket rebuilds the guide, which drops focus.
+      return command === "tick" && selected === model.selected
         ? result
-        : result.run(focusButton(Guide.nextButton));
+        : result.run(focusButton(Guide.focusTarget(next)));
     }
     if (
       Message.guards.Project(message) &&

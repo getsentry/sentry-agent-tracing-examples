@@ -500,6 +500,12 @@ select {
 .evaluation {
   display: contents;
 }
+.evaluation[open]::details-content {
+  flex-basis: 100%;
+}
+.evaluation:not([open])::details-content {
+  display: none;
+}
 .evaluation summary {
   cursor: pointer;
   padding-inline: 12px;
@@ -1579,12 +1585,14 @@ form[aria-busy="true"] {
   nav a,
   .resources a,
   .heading a,
+  .week-role a,
   .notice button,
   select,
   .search input {
     min-height: 44px;
   }
-  nav a {
+  nav a,
+  .week-role a {
     display: inline-flex;
     align-items: center;
   }

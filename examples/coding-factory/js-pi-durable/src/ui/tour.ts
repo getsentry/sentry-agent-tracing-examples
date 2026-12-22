@@ -17,6 +17,7 @@ export const Tour = Schema.Struct({
 type State = typeof Tour.Type;
 const send = (command: Command) => Message.Tour({ command });
 export const nextButton = Html.ref("guide.next", "button");
+const playButton = Html.ref("guide.play", "button");
 const card = `[data-ticket="${recordedKey}"]`;
 interface Stop {
   moment: Moment;
@@ -171,6 +172,9 @@ export const current = (state: State) => tour[state.step];
 const inTicket = (step: Stop) => step.target.startsWith(".detail");
 export const tourTicket = (state: State) =>
   inTicket(current(state)) ? recordedKey : "";
+/** Where keyboard focus goes when a step changes. The last step has no play button. */
+export const focusTarget = (state: State) =>
+  state.playing ? playButton : nextButton;
 export const opensTicket = (state: State) => current(state).target === card;
 export const pause = (state: State) => ({
   ...state,
@@ -246,6 +250,7 @@ export const overlay = (h: H, state: State) => {
           h.div.class("spacer"),
           state.step !== last &&
             h.button
+              .ref(playButton)
               .class("tour-play")
               .on("click", send("play"))
               .children(
