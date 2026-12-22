@@ -3,16 +3,14 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import YAML from "yaml";
-import { isAgentSpan, isDecideSpan, isErrorStatus, isModelCallSpan, isToolSpan } from "../evaluator/tree.ts";
+import { isAgentSpan, isModelCallSpan, isToolSpan } from "../evaluator/tree.ts";
 import { loadExampleManifest, readInstalledSdkVersion, type ExampleManifest } from "../manifest.ts";
 import type { CaptureLine } from "../receiver/types.ts";
 import { ledgerPath } from "./entries.ts";
 import { lintCell } from "./lint.ts";
 import type { FixUse } from "./watch.ts";
 
-export type Probe =
-  | { cell: string; scenario: string; check: "current-instructions" | "function-id" }
-  | { cell: string; check: "invalid-photo" };
+export type Probe = { cell: string; scenario: string; check: "current-instructions" | "function-id" };
 type Candidate = { cell: string; version: string; checks: string[]; probe?: Probe };
 type Result = { detail: string; failed?: boolean };
 
@@ -107,24 +105,6 @@ function install(dir: string, manifest: ExampleManifest, version: string) {
   if (readInstalledSdkVersion(dir, manifest) !== version) throw new Error("Installed SDK differs from the released version");
 }
 
-async function checkInvalidPhoto(dir: string): Promise<boolean> {
-  const { startSentryLocal } = await import("../receiver/sentry-local.ts");
-  await using local = await startSentryLocal("invalid-photo");
-  execFileSync("php", [path.join(import.meta.dirname, "../../ledger/invalid-photo.php")], {
-    cwd: dir,
-    env: {
-      ...process.env,
-      SENTRY_LARAVEL_DSN: local.dsn,
-      MODEL_BASE_URL: "http://127.0.0.1:1",
-      OPENROUTER_API_KEY: "emulated",
-    },
-    stdio: "inherit",
-  });
-  const capture = await local.finish();
-  const decision = capture.spans.filter(isDecideSpan);
-  return !capture.failures.length && decision.length === 1 && isErrorStatus(decision[0]);
-}
-
 export function checkProbe(run: string, check: "current-instructions" | "function-id", manifest: ExampleManifest): boolean {
   const spans = fs.readFileSync(path.join(run, "capture.ndjson"), "utf8").trim().split("\n")
     .flatMap(line => (JSON.parse(line) as CaptureLine).spans);
@@ -155,9 +135,8 @@ if (import.meta.main) {
   const rows = summary.scenarios.flatMap(s => s.checks).filter(c => c.status !== "skipped");
   const confirmed = checks.every(id => rows.some(c => c.id === id) &&
     rows.every(c => c.id !== id || (c.status === "pass" && !c.expectedFailure)));
-  const matched = !probe || (summary.passed && (probe.check === "invalid-photo"
-    ? await checkInvalidPhoto(dir)
-    : checkProbe(path.join("runs", "examples", cell, probe.scenario), probe.check, manifest)));
+  const matched = !probe || (summary.passed &&
+    checkProbe(path.join("runs", "examples", cell, probe.scenario), probe.check, manifest));
   if (summary.passed && !matched) console.error(`Evidence differs for ${probe?.check}`);
   if (!confirmed) console.error(`Missing or failing checks: ${checks.join(", ")}`);
   if (!summary.passed || !confirmed || !matched) process.exitCode = 2;

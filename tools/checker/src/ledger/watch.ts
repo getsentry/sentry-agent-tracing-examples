@@ -130,8 +130,8 @@ export function collectTrackedFixes(repoRoot: string): Omit<UpstreamReport, "fai
       const probe = item.probe as Probe | undefined;
       if (probe) {
         const example = cells.find(c => c.id === probe.cell)?.manifest;
-        if (example?.ci !== "emulated" || (probe.check !== "invalid-photo" &&
-            (!["current-instructions", "function-id"].includes(probe.check) || !example.scenarios[probe.scenario]))) {
+        if (example?.ci !== "emulated" || !["current-instructions", "function-id"].includes(probe.check) ||
+            !example.scenarios[probe.scenario]) {
           throw new Error(`${UPSTREAM_YAML}: invalid emulated probe for ${tracking}`);
         }
       }
