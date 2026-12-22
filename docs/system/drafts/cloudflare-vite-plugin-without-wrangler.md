@@ -1,7 +1,7 @@
 # Draft upstream issue: `sentryCloudflareVitePlugin` needs wrangler even when the Worker isn't built by Wrangler
 
 **Target repo:** `getsentry/sentry-javascript`
-**Status:** draft (do not file without repo owner approval)
+**Status:** the first problem below is fixed in 11.25.0 ([sentry-javascript#27272](https://github.com/getsentry/sentry-javascript/pull/27272)), and the coding factory no longer installs `wrangler`. [sentry-javascript#27317](https://github.com/getsentry/sentry-javascript/pull/27317) proposes a fix for the second.
 **Found in:** `examples/coding-factory/js-pi-durable`, software factory Step 2, prototype P3
 
 ## Summary
