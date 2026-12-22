@@ -3,7 +3,7 @@
 import * as Sentry from "@sentry/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 
-import emails from "../public/ticket-router/emails.json";
+import emails from "../web/emails.json";
 
 interface Env {
   TICKET_ROUTER: DurableObjectNamespace<TicketRouter>;

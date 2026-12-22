@@ -8,7 +8,9 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "agent-demos.sentry.new", "custom_domain": true }],
-  "assets": { "directory": "public", "run_worker_first": ["/api/*"] },
+  // Builds the pages before each deploy, and again when one changes during `wrangler dev`.
+  "build": { "command": "pnpm build", "watch_dir": "web" },
+  "assets": { "directory": "dist", "run_worker_first": ["/api/*"] },
   "containers": [
     {
       "class_name": "TicketRouter",
