@@ -27,7 +27,7 @@
   - sentry-python 3.0 is out and changed content capture.
   - Laravel's classifier spans use the op name that was deprecated four days after they shipped.
   - Vercel AI Gateway has no mock mode. The tool that does this job is emulate.
-  - `Sentry.eveInstrumentation()` records Slack DMs, overriding eve's own privacy rule.
+  - Before eve 1.14, `Sentry.eveInstrumentation()` recorded Slack DMs, overriding eve's own privacy rule.
 
   Details are under [What the research found](#what-the-research-found).
 
