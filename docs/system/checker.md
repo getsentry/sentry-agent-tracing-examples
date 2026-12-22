@@ -109,7 +109,7 @@ pnpm --dir tools/checker check <cell> --mode live
   - migrated cells keep their demo's project: `storefront-commerce`, `slack-agent-eve`, `github-harness-flue`
   - a new cell gets a project named after its path, such as `chat-python-pydantic-ai`, created when the cell is built
 
-  The SDK sends to the receiver, which forwards to the project's DSN. It rewrites the envelope header's `dsn` and `trace.public_key` to the project's, because Relay drops every span as `missing_dsc` when the trace header carries the receiver's key (seen on a live run, 2026-12-09). Sentry answers 200 before it drops anything, so after each scenario the `live-sentry-readback` check reads back what a user would see for each AI trace, through the Sentry API (`GET /api/0/organizations/<org>/events/`, with `SENTRY_AUTH_TOKEN`). It fails unless Sentry stored all four parts, and names the part that failed:
+  The SDK sends to the receiver, which forwards to the project's DSN. It rewrites the envelope header's `dsn` and `trace.public_key` to the project's, because Relay drops every span as `missing_dsc` when the trace header carries the receiver's key (seen on a live run, 2026-12-09). Sentry answers 200 before it drops anything, so after each scenario the `live-sentry-readback` check queries the stored data for each AI trace through the Sentry API (`GET /api/0/organizations/<org>/events/`, with `SENTRY_AUTH_TOKEN`). It fails unless Sentry stored all four parts, and names the part that failed:
   - **spans:** every captured span of each AI trace, by span id
   - **model-calls:** every model-call span, by the rules of `model-calls-complete` ([contracts](contracts.md)) on what Sentry stored: a provider and a request model; for a call with ok status also a response model, input tokens above 0, output tokens above 0 unless it is an embeddings call, and a cost above 0 (`gen_ai.cost.total_tokens`, which Sentry computes)
   - **conversations:** every pair of trace and `gen_ai.conversation.id` on the captured AI spans, the spans `conversation-on-ai-spans` requires it on
@@ -119,16 +119,16 @@ pnpm --dir tools/checker check <cell> --mode live
   - `SENTRY_DSN` and `SENTRY_AUTH_TOKEN` come from the logged-in [`sentry` CLI](https://cli.sentry.dev/), for the cell's `sentry-project` in `example.yaml`.
 
   A variable that is already set wins, so anyone without access to that Environment can export their own. An agent that needs the key runs this command; it does not ask for the key.
-- **Where it runs:** on a maintainer's machine. The repo has no GitHub secrets (checked 2026-12-05), so there is no scheduled `live` workflow in CI, and the weekly run is part of the [`maintain`](#8-keeping-cells-honest) pass. A cell whose owner runs nothing locally (such as `coding-factory`) may run `--mode live` manually through `workflow_dispatch` on a GitHub Actions runner with repository secrets, with the app still running next to the checker. That run needs two repository secrets: `OPENROUTER_API_KEY`, and `SENTRY_AUTH_TOKEN` from the internal integration **Agent Tracing Examples CI** in the Sentry org (scopes `org:read`, `project:read`, `event:read`; never a person's own token, since anyone who can push a branch can read repository secrets). The workflow looks up each cell's DSN from its `sentry-project` with that token, so every cell sends to its own project, as a local run does.
+- Run locally or use the [live workflow](../../.github/workflows/cells.yml). The workflow uses `OPENROUTER_API_KEY` and an integration token (`SENTRY_AUTH_TOKEN`) to find the dedicated project for each app. See [selection and spending limits](../../tools/checker/README.md#reading-a-run).
 - **Output:** the run's cost and the trace and conversation links in Sentry.
 
-The cell's `README.md` records the last live run: date, SDK version, result, cost, and links. A cell lands only after one passing live run.
+Keep the revision, date, SDK version, result, cost and links in [local verification notes](../../tools/checker/README.md#where-to-put-each-part). A cell lands only after one passing live run.
 
 ## 3a. Install check
 
 The live run proves the telemetry with the third-party services faked. The install check proves the part a user sets up by hand: the files they copy from the cell, such as a GitHub workflow or a Slack app manifest, run against the real service, in a sandbox with no people in it (a test Slack workspace, a test GitHub repository), with the real model and the real Sentry project. It runs before a cell lands, when those setup files or the cell's framework version change, and monthly, as part of the `maintain` pass. A cell with nothing a user copies beyond `.env.example` has no install check.
 
-Each cell's install check comes with that cell; the cell README records the last one next to its last live run.
+Keep the install check with the example and its results with the other local verification notes.
 
 ## 4. Two CI levels, so CI never blocks a showcase
 
@@ -137,7 +137,7 @@ Some workflows a showcase needs have no emulator, such as a Vercel Board swarm a
 | `ci:` | Runs on every pull request | The contract is checked by |
 | --- | --- | --- |
 | `emulated` (default) | install, build, ledger lint, then the contract against emulate | CI, every pull request |
-| `live-only` | install, build, ledger lint | the live run, against the real services, started by hand on a maintainer's machine, and recorded in the README |
+| `live-only` | install, build, ledger lint | an explicit live run against the real services |
 
 **What blocks a merge:**
 
@@ -163,7 +163,7 @@ pnpm --dir tools/checker check <cell> [--scenario <name>] [--mode emulated|live]
 3. Runs each scenario command from the cell directory, with the environment set. A server cell's command starts the server, waits until it is usable (it answers a real request, not just a health check), drives it, and stops it.
 4. Waits for the scenario command to exit, then until no new item has arrived for 2 seconds.
 5. Confirms the scenario happened, from evidence outside the SDK: the scenario command exited 0, and at least one model call was recorded (by emulate's `GET /_ai/calls`, or by the live pass-through). If not, every check in that scenario is `inconclusive` and `doctor` runs again. An empty capture is then a result, not a missing run. In the opted-out scenario of [privacy pattern 6](privacy.md), only the privacy checks run, because an empty capture is what `opted-out-sends-nothing` expects; the contract checks run on its opted-in partner scenario.
-6. Evaluates the contract and the privacy checks, and applies `expected-failures`.
+6. Evaluates the contract and privacy checks. The [checker record](../../tools/checker/ledger/apps/) lists any allowed failures. The [reference checks](../../tools/checker/README.md#reading-a-run) report missing evidence separately.
 7. Writes `runs/<cell>/<scenario>/results.json` and prints a table of check id, result, and the spans involved. `runs/` is the evidence: cleanup stops what the run started and leaves `runs/` in place.
 
 **`doctor <cell>`** is a read-only check that answers "is this run worth looking at?". It has two parts.
@@ -172,6 +172,7 @@ pnpm --dir tools/checker check <cell> [--scenario <name>] [--mode emulated|live]
   - the cell installs from its lockfile, and `example.yaml` parses, with every privacy `off` and `on` naming a scenario
   - the installed Sentry SDK version matches the lock
   - in the weekly `latest` job, which ignores lockfiles, the cell installs the newest versions instead, and doctor records the resolved Sentry SDK version in place of the two lockfile checks
+  - retrieval examples have a running Docker engine
   - the files under `baseline:` in `example.yaml` exist, and the cell reads `SENTRY_DSN` and `MODEL_BASE_URL` from the environment
 - **Run part,** which `check` adds once it has started its servers:
   - the receiver is listening on this run's port
@@ -191,15 +192,15 @@ The checker also reads sentry-conventions' attribute and op files, pinned by com
 | Job | Trigger | Runs | Blocks merge? |
 | --- | --- | --- | --- |
 | `ledger` | every pull request | `ledger lint`, `ledger report --check` | yes |
-| `cell:<id>` | pull requests touching the cell or `tools/checker/` | install with locked versions, build; for `emulated` cells, `check --mode emulated`; uploads `runs/<cell>/` as a CI artifact | build: yes; checks: regressions only |
-| `live` | before a cell lands; when its Sentry SDK or framework version changes; weekly. Local by default; `workflow_dispatch` with repo secrets only for cells whose owner runs nothing locally | `check --mode live` | no |
+| [Example checks](../../.github/workflows/cells.yml) | pull requests and pushes to main | [select affected apps](../../tools/checker/src/ci-matrix.ts), install, build and run local scenarios where available. [Mistral](../../.github/workflows/mistral-support.yml) runs separately. | build and regressions on existing apps |
+| `live` | weekly on Wednesday or on request | pinned versions, paid model calls and hosted Sentry | no |
 | `install` | before a cell lands; when its setup files or framework version change; monthly. Local, like `live` | the cell's [install check](#3a-install-check) | no |
-| `latest` | weekly | every `emulated` cell with dependencies updated to latest, ignoring lockfiles. A failure, or an expected failure that now passes, opens or updates one issue per cell in this repo. | no |
-| `upstream-watch` | weekly | reads each ledger `tracking` link, read-only; opens a pull request here for closed upstream items | no |
+| [Latest dependencies](../../.github/workflows/latest.yml) | weekly on Monday | update dependencies in CI and run local scenarios | no |
+| [Upstream fixes](../../.github/workflows/upstream-watch.yml) | weekly | report releases and [retest eligible fixes](../../tools/checker/ledger/retests.md) without editing the repository | no |
 | `metrics` | weekly, after `latest` | `ledger report`; opens a pull request here when tables or `metrics.csv` change | no |
 | `maintain` | by hand, with `--max-cost` | see [Keeping cells honest](#8-keeping-cells-honest) | no |
 
-No scheduled job spends model money: the weekly and monthly runs happen in the `maintain` pass, by hand. A scheduled run would need repo secrets and a capped key; revisit after W1, when each cell's README shows what one live run costs.
+For the current spending limits and exclusions, see [which examples run in CI](../../tools/checker/README.md#reading-a-run).
 
 ## 7. The checker's own tests
 
@@ -227,7 +228,7 @@ Cases skipped as rare, per the testing rules. Each can be added when it happens:
 
 A cell's proof goes stale when the cell, its SDK or its framework changes, when the model or Sentry changes without notice, and when `emulate.yaml` drifts from what a real model does. The `maintain` pass catches that. It is run by hand, with `--max-cost`, because live runs cost money:
 
-1. **Pick the cells.** For live runs: every cell whose files changed since the commit recorded with its last live run, or whose locked SDK or framework version changed, and every cell once a week. For install checks: every cell whose setup files or framework version changed since its last install check, and every cell once a month. Changes to the cell's `README.md` alone don't count, because recording a run edits it.
+1. **Pick the cells.** Check live results after app, SDK or framework changes. Use the weekly run for covered examples. Run install checks whenever setup files or the framework version change and once a month.
 2. **Run each one.** Diff the real model's tool calls in `calls.json` against `emulate.yaml`, then run emulated: strict mode prints any request no rule covers. A `live-only` cell has no emulated run.
 3. **Sort each finding:**
    - **drift:** `emulate.yaml`, the README or a ledger `since` date is out of date. Fix it in the pass.

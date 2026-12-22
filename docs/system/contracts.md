@@ -3,7 +3,7 @@
 
 **Status:** generated from [`tools/checker/contracts/`](../../tools/checker/contracts/shared.yaml) (Wave 0).
 
-A contract is a list of checks on what a cell's SDK sends while a scenario plays. The checker evaluates every check against the captured data ([`checker.md`](checker.md)). Each check has a fixed id (a short kebab-case name), used in `example.yaml` and in ledger entries.
+A contract is a list of checks on what a cell's SDK sends while a scenario plays. The checker evaluates every check against the captured data ([`checker.md`](checker.md)). The [checker records](../../tools/checker/ledger/apps/) refer to each check by its id.
 
 ## Terms the checks use
 
@@ -25,7 +25,7 @@ Check results:
 
 Check levels:
 
-- **required:** a failure fails the cell, unless `example.yaml` lists it as an expected failure linked to a ledger entry.
+- **required:** a failure fails the example unless the checker record explicitly allows it.
 - **pending:** waits for a product decision ([PRD, decisions](../examples-prd.md#product-and-conventions-decisions)). It is reported but never fails.
 - **advice:** reported only.
 
@@ -38,7 +38,7 @@ Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/sh
 | `ai-spans-have-operation` | required | Every AI span has `gen_ai.operation.name`. |
 | `model-calls-complete` | required | Every model-call span has `gen_ai.provider.name` and `gen_ai.request.model`. Every one with ok status also has `gen_ai.response.model` and `gen_ai.usage.input_tokens`, and, unless it is an `embeddings` call, `gen_ai.usage.output_tokens`. Token values must be above 0. A failed call is checked by `provider-error-is-issue` instead. emulate returns estimated usage on every reply, and live runs return real usage. |
 | `token-math` | required | On each span: `cache_read.input_tokens` ≤ `input_tokens`, `reasoning.output_tokens` ≤ `output_tokens`, and `total_tokens` = input + output when `total_tokens` is present. These come from the conventions' "part of" notes. |
-| `one-span-per-model-call` | required | No model-call span has another model-call span as an ancestor. This catches two emitters reporting the same call, which counts every token twice. |
+| `one-span-per-model-call` | required | The number of model spans equals the number of requests recorded at the provider proxy. No model span sits inside another model span. Opted-out requests that drop all telemetry run only the privacy checks. |
 | `agent-usage-adds-up` | advice | If an agent span carries token usage, it equals the sum over the model-call spans below it that belong to the same agent. The conventions allow usage on both levels and tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and Mastra put the sum on the agent span, while Python 3.x does not. |
 | `agents-named` | required, hosted for jobs | Every agent span has `gen_ai.agent.name`, and the name is listed under `agents` in `example.yaml`. |
 | `agent-name-on-children` | required | Every model-call and tool span with an agent-span ancestor carries that agent's `gen_ai.agent.name`. The docs say "should". |
@@ -164,8 +164,8 @@ Both ends are traced. The cell's language is the server's language. JS and Pytho
 
 | Id | Level | Passes when |
 | --- | --- | --- |
-| `client-tool-span` | required | The client side has a tool span for each MCP tool call, with `gen_ai.tool.name`. No SDK traces the MCP client today, so cells list this as an expected failure until one does. |
-| `server-in-client-trace` | required | The server's `mcp.server` span is in the client's trace, as a descendant of the client's tool span, or of the client's root span if the client has no tool span. |
+| `client-tool-span` | required | Each MCP call has a named client tool span. |
+| `server-in-client-trace` | required | Every server request joins the client trace. Each tool request matches a distinct client tool ancestor by name and success or failure. Every client tool in this workflow must have a matching server request. Setup and discovery need no tool parent. If the client emits no tool spans, only the shared root can be checked here. |
 | `mcp-tool-error` | required | In `tool-failure`, the server span has error status and `error.type = "tool_error"`, and so does the client tool span if there is one. The conventions replaced `mcp.tool.result.is_error` with this. |
 
 ### `classifier`: a fixed-answer decision that gates an agent, plus a judge

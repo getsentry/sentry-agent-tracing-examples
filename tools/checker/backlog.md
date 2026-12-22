@@ -1,8 +1,6 @@
-# Examples issue review, 15 December 2026
+# Examples to investigate
 
-Of 22 open reports, six were resolved for the current examples and two concerned retired setups. Fourteen remain open. [Hosted observations](outcomes.md) distinguish what users can find from the fields an SDK sends. The [release checks](ledger/retests.md) test fixes separately from application workarounds.
-
-## Still open
+[Open reports](https://github.com/getsentry/sentry-agent-tracing-examples/issues?q=is%3Aissue+is%3Aopen) track the current status. Use the [hosted evidence](outcomes.md) to check user impact and the [release checks](ledger/retests.md) to verify fixes without workarounds.
 
 | Report | Evidence or next check |
 | --- | --- |
@@ -16,22 +14,19 @@ Of 22 open reports, six were resolved for the current examples and two concerned
 | [Conversation on errors](https://github.com/getsentry/sentry-agent-tracing-examples/issues/17) | Tagged errors were searchable. Compare an unmodified SDK with the explicit tag on the same example. |
 | [Browser timing](https://github.com/getsentry/sentry-agent-tracing-examples/issues/19) | Reproduce missing labels and parentage in a browser. Proving a streamed span arrived does not test those timings. |
 | [Ignored spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/23) | Compare filters at span creation and completion with a name that changes during the request. |
-| [Content recording override](https://github.com/getsentry/sentry-agent-tracing-examples/issues/24) | Rerun the OpenTelemetry path separately. AI SDK 7’s native events alone cannot establish what the older path does. |
-| [Manually created AI spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/25) | Check the outgoing envelope with content disabled and manual attributes before recommending a privacy setting. |
+| [Content recording override](https://github.com/getsentry/sentry-agent-tracing-examples/issues/24) | With SDK-wide content off, [AI SDK 6 sent text when telemetry was enabled](#content-recording). The AI SDK 7 run kept it off. Limit the report to the affected versions. |
+| [Manually created AI spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/25) | The [manual OpenTelemetry span](#content-recording) kept the text supplied by the app. Omit sensitive attributes where the span is created. |
 | [Cloudflare build workarounds](https://github.com/getsentry/sentry-agent-tracing-examples/issues/40) | Retest the [Vite integration](https://github.com/getsentry/sentry-javascript/pull/27317) on a disposable factory build. |
 | [Who pays for a factory run](https://github.com/getsentry/sentry-agent-tracing-examples/issues/61) | This needs a product decision about shared and individual model accounts. Trace checks cannot decide it. |
 
-## Closed
+## Content recording
 
-These decisions cover this repository. Each issue preserves the original report and links to the verification or reason for retirement.
+On 16 December 2026 we ran a synthetic streaming model inside a parent span and inspected the envelopes in Sentry Local. With `dataCollection.genAI` set to `{ inputs: false, outputs: false }`, we checked for both the prompt and reply before hosted scrubbing. Enabling both options made the two strings visible in every version tested.
 
-| Report | Reason |
-| --- | --- |
-| [Eve duplicate spans](https://github.com/getsentry/sentry-agent-tracing-examples/issues/4) | Ten calls produced ten model spans with the single SDK integration. |
-| [Eve agent labels](https://github.com/getsentry/sentry-agent-tracing-examples/issues/6) | The function ID identifies all 13 agent calls in the sampled thread. Child calls remain separate. |
-| [Flue string tool results](https://github.com/getsentry/sentry-agent-tracing-examples/issues/9) | The current integration sent the string on the standard result field. |
-| [Browser streaming setup](https://github.com/getsentry/sentry-agent-tracing-examples/issues/18) | The v11 browser control delivered a span without an extra integration. No v10 backport is planned here. |
-| [OpenTelemetry provider setup](https://github.com/getsentry/sentry-agent-tracing-examples/issues/20) | The [v11 migration guide](https://github.com/getsentry/sentry-javascript/blob/11.27.0/MIGRATION.md#L88-L156) documents the provider choices. |
-| [Partial data collection settings](https://github.com/getsentry/sentry-agent-tracing-examples/issues/21) | Changing only user information left all 11 other categories unchanged in the v11 control. |
-| [Unwrapped span callback](https://github.com/getsentry/sentry-agent-tracing-examples/issues/22) | The v11 control delivered the callback’s attribute on a streamed span. |
-| [Eve versus OTLP](https://github.com/getsentry/sentry-agent-tracing-examples/issues/27) | The separate comparison app was retired. Its observations remain historical. |
+- With `ai@6.0.347` and `@sentry/node` 10.70.0 or 11.27.0, `streamText` sent both strings with `experimental_telemetry: { isEnabled: true }`. Omitting the option or setting `recordInputs` and `recordOutputs` to false on the call kept both out. The original report's `telemetry` spelling did not reproduce this on v6.
+- With `ai@7.1.5` and `@sentry/node` 11.27.0, `telemetry: { isEnabled: true }` kept both strings out. The model and agent spans still arrived.
+- On both Node SDK versions, writing message attributes directly on an OpenTelemetry span sent both strings. Omitting the attributes kept the span and dropped the text. The v11 run enabled OpenTelemetry setup explicitly. Treat the SDK option as a control for integrations. Check custom spans separately.
+
+## Previous decisions
+
+The [original review](https://github.com/getsentry/sentry-agent-tracing-examples/blob/0680c9a7e54afcd5b30e21acf1d62812b14f42ab/tools/checker/backlog.md#closed) records the eight resolved or retired reports. The [archived reproductions](https://github.com/getsentry/sentry-agent-tracing-examples/tree/0680c9a7e54afcd5b30e21acf1d62812b14f42ab/docs/system/drafts) include the three setup questions we dropped (Python masking, Next.js error boundaries and TypeSafe registration) and the merged fixes for [Flue shutdown](https://github.com/getsentry/sentry-javascript/pull/27449), [Laravel classification failures](https://github.com/getsentry/sentry-laravel/pull/1315) and [Laravel model failures](https://github.com/getsentry/sentry-laravel/pull/1316).

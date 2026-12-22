@@ -16,14 +16,14 @@ checks:
   - id: client-tool-span
     level: required
     passesWhen: >-
-      The client side has a tool span for each MCP tool call, with `gen_ai.tool.name`. No
-      SDK traces the MCP client today, so cells list this as an expected failure until one
-      does.
+      Each MCP call has a named client tool span.
   - id: server-in-client-trace
     level: required
     passesWhen: >-
-      The server's `mcp.server` span is in the client's trace, as a descendant of the client's
-      tool span, or of the client's root span if the client has no tool span.
+      Every server request joins the client trace. Each tool request matches a distinct client
+      tool ancestor by name and success or failure. Every client tool in this workflow must
+      have a matching server request. Setup and discovery need no tool parent.
+      If the client emits no tool spans, only the shared root can be checked here.
   - id: mcp-tool-error
     level: required
     passesWhen: >-

@@ -5,27 +5,28 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 
 | Cell | SDK | Version | Framework hook | Gap lines | App lines | Items (app / sdk / framework / product) | Checks passed | Expected failures |
 | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
-| [`background/go-adk`](../../examples/background/go-adk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 26 | 7 | 5 (2 / 0 / 2 / 1) | 19 | 1 |
-| [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 12 | 4 |
-| [`background/laravel-ai-queue`](../../examples/background/laravel-ai-queue/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 17 | 15 | 4 (3 / 1 / 0 / 0) | 19 | 0 |
-| [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `4.40.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 15 | 0 |
+| [`background/go-adk`](../../examples/background/go-adk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 26 | 7 | 5 (2 / 0 / 2 / 1) | 21 | 1 |
+| [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 16 | 4 |
+| [`background/laravel-ai-queue`](../../examples/background/laravel-ai-queue/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 17 | 15 | 4 (3 / 1 / 0 / 0) | 22 | 0 |
+| [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `4.40.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 18 | 0 |
 | [`background/rust-rig`](../../examples/background/rust-rig/) | `sentry` | `0.49.6` | no | 39 | 21 | 7 (3 / 0 / 4 / 0) | 20 | 1 |
-| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 7 | 76 | 13 (8 / 4 / 0 / 1) | 12 | 4 |
-| [`chat/go-anthropic`](../../examples/chat/go-anthropic/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 0 | 20 | 6 (5 / 0 / 1 / 0) | 16 | 2 |
-| [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.24.0` | yes (`withSentryConfig`) | 4 | 72 | 15 (10 / 4 / 0 / 1) | 15 | 3 |
-| [`chat/laravel-ai`](../../examples/chat/laravel-ai/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 30 | 0 | 5 (1 / 4 / 0 / 0) | 16 | 2 |
-| [`chat/python-pydantic-ai`](../../examples/chat/python-pydantic-ai/) | `sentry-sdk` | `3.1.0` | no | 2 | 0 | 3 (0 / 3 / 0 / 0) | 13 | 2 |
-| [`classifier/js-ai-sdk-decide`](../../examples/classifier/js-ai-sdk-decide/) | `@sentry/node` | `11.26.0` | no | 0 | 8 | 4 (3 / 0 / 0 / 1) | 16 | 2 |
-| [`classifier/laravel-ai-classify`](../../examples/classifier/laravel-ai-classify/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 1 | 2 | 3 (1 / 2 / 0 / 0) | 17 | 1 |
-| [`classifier/python-typesafe`](../../examples/classifier/python-typesafe/) | `sentry-sdk` | `3.1.0` | no | 6 | 19 | 6 (4 / 2 / 0 / 0) | 18 | 1 |
-| [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 37 | 1081 | 13 (8 / 4 / 0 / 1) | 16 | 1 |
-| [`mcp/go-mcp-sdk`](../../examples/mcp/go-mcp-sdk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 9 | 0 | 2 (0 / 1 / 0 / 1) | 16 | 2 |
-| [`mcp/js-mcp-sdk`](../../examples/mcp/js-mcp-sdk/) | `@sentry/node` | `11.27.0` | no | 12 | 9 | 7 (5 / 1 / 0 / 1) | 17 | 2 |
-| [`mcp/python-fastmcp`](../../examples/mcp/python-fastmcp/) | `sentry-sdk` | `3.1.0` | no | 10 | 15 | 6 (4 / 2 / 0 / 0) | 18 | 1 |
-| [`mcp/rust-rmcp`](../../examples/mcp/rust-rmcp/) | `sentry` | `0.49.6` | no | 19 | 0 | 2 (0 / 1 / 0 / 1) | 16 | 2 |
-| [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.27.0` | no | 29 | 6 | 5 (2 / 1 / 1 / 1) | 16 | 0 |
-| [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 12 | 3 |
-| [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 16 | 2 |
-| [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.27.0` | no | 0 | 16 | 7 (5 / 1 / 0 / 1) | 17 | 3 |
-| [`rag/php-neuron`](../../examples/rag/php-neuron/) | `sentry/sentry` | `4.40.0` | no | 102 | 24 | 5 (4 / 1 / 0 / 0) | 20 | 0 |
-| [`rag/python-langchain`](../../examples/rag/python-langchain/) | `sentry-sdk` | `3.1.0` | no | 17 | 14 | 7 (4 / 3 / 0 / 0) | 18 | 2 |
+| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 4 | 22 | 11 (6 / 4 / 0 / 1) | 14 | 4 |
+| [`chat/go-anthropic`](../../examples/chat/go-anthropic/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 0 | 20 | 6 (5 / 0 / 1 / 0) | 17 | 2 |
+| [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.24.0` | yes (`withSentryConfig`) | 4 | 72 | 15 (10 / 4 / 0 / 1) | 19 | 3 |
+| [`chat/laravel-ai`](../../examples/chat/laravel-ai/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 30 | 0 | 5 (1 / 4 / 0 / 0) | 21 | 2 |
+| [`chat/python-pydantic-ai`](../../examples/chat/python-pydantic-ai/) | `sentry-sdk` | `3.1.0` | no | 2 | 0 | 3 (0 / 3 / 0 / 0) | 16 | 2 |
+| [`classifier/js-ai-sdk-decide`](../../examples/classifier/js-ai-sdk-decide/) | `@sentry/node` | `11.26.0` | no | 0 | 8 | 4 (3 / 0 / 0 / 1) | 18 | 2 |
+| [`classifier/laravel-ai-classify`](../../examples/classifier/laravel-ai-classify/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 1 | 2 | 3 (1 / 2 / 0 / 0) | 19 | 1 |
+| [`classifier/python-typesafe`](../../examples/classifier/python-typesafe/) | `sentry-sdk` | `3.1.0` | no | 6 | 19 | 6 (4 / 2 / 0 / 0) | 21 | 1 |
+| [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 37 | 1072 | 12 (7 / 4 / 0 / 1) | 16 | 1 |
+| [`mcp/go-mcp-sdk`](../../examples/mcp/go-mcp-sdk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 9 | 0 | 2 (0 / 1 / 0 / 1) | 19 | 2 |
+| [`mcp/js-mcp-sdk`](../../examples/mcp/js-mcp-sdk/) | `@sentry/node` | `11.27.0` | no | 12 | 9 | 7 (5 / 1 / 0 / 1) | 22 | 2 |
+| [`mcp/python-fastmcp`](../../examples/mcp/python-fastmcp/) | `sentry-sdk` | `3.1.0` | no | 10 | 15 | 6 (4 / 2 / 0 / 0) | 23 | 1 |
+| [`mcp/rust-rmcp`](../../examples/mcp/rust-rmcp/) | `sentry` | `0.49.6` | no | 19 | 0 | 2 (0 / 1 / 0 / 1) | 19 | 2 |
+| [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.27.0` | no | 29 | 6 | 5 (2 / 1 / 1 / 1) | 20 | 0 |
+| [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 16 | 3 |
+| [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 21 | 2 |
+| [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.27.0` | no | 0 | 16 | 7 (5 / 1 / 0 / 1) | 21 | 3 |
+| [`rag/php-neuron`](../../examples/rag/php-neuron/) | `sentry/sentry` | `4.40.0` | no | 102 | 24 | 5 (4 / 1 / 0 / 0) | 24 | 0 |
+| [`rag/python-langchain`](../../examples/rag/python-langchain/) | `sentry-sdk` | `3.1.0` | no | 17 | 14 | 7 (4 / 3 / 0 / 0) | 22 | 2 |
+| [`mistral-support`](../../mistral-support/) | `@sentry/node` | `11.14.0` | no | 48 | 9 | 5 (2 / 3 / 0 / 0) | 18 | 1 |

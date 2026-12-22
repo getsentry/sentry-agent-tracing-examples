@@ -1,0 +1,53 @@
+expected-failures:
+  - check: agent-name-on-children
+    ledger: caller
+    hosted: required
+
+entries:
+- id: conversation
+  what: Keep one conversation ID for a session and flush after each question.
+  why: The terminal owns the session and can exit after any question.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-boundary, conversation-on-ai-spans]
+  since: 2026-12-16
+
+- id: content
+  what: Record fictional messages without HTTP bodies or local variables.
+  why: The cookbook shows the request and streamed answer in Sentry.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-text, transcript-has-user-message]
+  since: 2026-12-16
+
+- id: agent
+  what: Start a fresh trace and an agent span for each question. Capture failures before the terminal catches them.
+  why: The app runs the tool loop itself and decides when a turn starts and ends.
+  class: sdk
+  owner: getsentry/sentry-javascript
+  status: worked-around
+  tracking: draft:docs/system/drafts/mistral-raw-client.md
+  checks: [turn-is-one-trace, agents-named, provider-error-is-issue]
+  since: 2026-12-16
+
+- id: lookup
+  what: Trace the local lookup, its synthetic arguments and result, and any thrown error.
+  why: The Mistral client requests a function. The application executes it.
+  class: sdk
+  owner: getsentry/sentry-javascript
+  status: worked-around
+  tracking: draft:docs/system/drafts/mistral-raw-client.md
+  checks: [observed-tools, failed-tool-is-error, tools-under-agent]
+  since: 2026-12-16
+
+- id: caller
+  what: Model spans have no agent name in the SDK output.
+  why: Node 11.14.0 records the model call. Hosted Sentry attributes it to the enclosing Order Support agent.
+  class: sdk
+  owner: getsentry/sentry-javascript
+  status: visible
+  tracking: draft:docs/system/drafts/mistral-raw-client.md
+  checks: [agent-name-on-children]
+  since: 2026-12-16

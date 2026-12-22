@@ -1,22 +1,25 @@
 # What Sentry gets from each example
 
-For each example, this page answers three questions about each of Sentry's four signals (traces, errors, logs and application metrics):
+Use the [catalog](../README.md#choose-an-example) to find an app. To see which code you need to write yourself, compare these examples.
 
-- What works out of the box?
-- What did we add, and why?
-- What is still missing?
+| What are you building? | What to compare |
+| --- | --- |
+| A chat with tools | The [Mistral terminal app](../mistral-support/README.md#how-tracing-works) gets model spans automatically. Its optional helpers add the agent and the local lookup. [Anthropic in Go](../examples/chat/go-anthropic/README.md#how-tracing-works) records all three through its tool runner. |
+| A worker or service | [Go and Rust](#go-and-rust) show where a framework stops tracing and an app starts. The [coding factory](../examples/coding-factory/js-pi-durable/README.md#how-tracing-works) follows a Sentry issue from a webhook through several agent runs, even after a restart. |
+| A conversation that crosses a boundary | [Slack, queues, retrieval and MCP](#channel-background-retrieval-mcp-and-board) show how to pass trace IDs between services and keep private text out of traces. |
+| A chat, email router or agent handoff | The [first eight examples](#summary-for-the-first-eight-examples) compare traces, errors, logs and metrics across JavaScript, Python and PHP. |
 
-The first eight examples have a signal-by-signal breakdown. [Ten more examples](#channel-background-retrieval-mcp-and-board) show what changes for Slack, workers, retrieval and cross-process calls. The [Go and Rust examples](#go-and-rust) cover native OpenTelemetry and cross-language MCP. The software factory has a separate verification process.
-
-Everything we added is also listed, line by line, in the example's `sentry-manual.yaml` (the "ledger"). The entry names below are the ids used there. Counts in the first eight sections come from the offline runs of 2026-12-11, in which the model is faked and Sentry is the checker's local receiver.
+A local run shows what the app sent. To see what Sentry stored, what you can search for and how a transcript reads, see [the hosted results](../tools/checker/outcomes.md).
 
 ## Summary for the first eight examples
 
+These counts come from local runs on December 11, 2026. The model replies were scripted. Each name in backticks next to a workaround refers to an entry in [the checker’s records](../tools/checker/ledger/apps/), which explains why the app needs that code.
+
 | Signal | Out of the box | Still missing |
 | --- | --- | --- |
-| **Traces** | All 8 examples get agent, model-call and tool spans with no code. Python needs one line to turn on the TypeSafe integration, and Laravel needs a setting to record prompts at all. | Old attribute names in Python, no agent names in the AI SDK, merged model calls in Mastra, and lost failed tools in Laravel. Details per example below. |
-| **Errors** | 6 examples have a failing-model scenario, and each reports the failure as an error in the right trace. In the Next.js chat it has to be reported by hand. The Python multi-agent example reports it too, but drops it on purpose for users who opted out. Mastra has no such scenario; its failed tool is reported. | Only the Next.js chat puts the conversation id on errors, and only by hand. In the other 7, an error can't be found from the conversation. |
-| **Logs** | Laravel sends every error as a log once logs are on. The Python router and multi-agent apps log a warning when a request fails. The other apps log nothing. Python's basic setup sends no logs at all until `LoggingIntegration()` is added. | No log carries the conversation id unless the app adds it, as the Next.js chat does. Under uvicorn, Python loses the last batch of logs whenever the server stops, so both Python apps that log flush on shutdown (`flush-on-exit`). |
+| **Traces** | The integrations create spans for agents, model calls and tools. The Python router explicitly enables TypeSafe. Laravel requires a setting to record prompts. | Old attribute names in Python, no agent names in the AI SDK, merged model calls in Mastra, and lost failed tools in Laravel. Details per example below. |
+| **Errors** | 6 examples have a failing-model scenario, and each reports the failure as an error in the right trace. In the Next.js chat it has to be reported by hand. The Python multi-agent example reports it too, but drops it on purpose for users who opted out. Mastra has no such scenario; its failed tool is reported. | Only the Next.js chat explicitly added the conversation ID to errors in this run. Use the trace ID to look up an error when the conversation ID is missing. |
+| **Logs** | Laravel sends every error as a log once logs are on. The Python router and multi-agent apps log a warning when a request fails. The other apps log nothing. Python's basic setup sends no logs at all until `LoggingIntegration()` is added. | No log carries the conversation id unless the app adds it, as the Next.js chat does. When Uvicorn shuts down, Python can lose the last batch of logs. Both Python apps that log flush on shutdown (`flush-on-exit`). |
 | **Metrics** | Nothing. All three SDKs have a metrics API, but no example calls it and no SDK sends AI metrics by itself. | The checker can't read metrics, and the rules don't ask for any. Token use and cost exist only as span attributes. |
 
 Errors and logs also carry private data. In 3 examples, error reports or logs sent text that the example kept out of traces. That is fixed and tested; see each example's privacy row.
@@ -99,11 +102,11 @@ Errors and logs also carry private data. In 3 examples, error reports or logs se
 
 ## Channel, background, retrieval, MCP and Board
 
-These examples exercise a real SDK and their named framework. The links include the checks, observed gaps and live traces. The table describes tracing and privacy. It makes no claim about log or metric coverage.
+Each guide links to the code and explains which traces you can reproduce locally. Board requires a paid model call. The Slack guide separates the current lunch demo from the older ordering bot tested on hosted Sentry.
 
 | Example | What the SDK gives us | What the app adds or still needs |
 | --- | --- | --- |
-| [Eve on Slack](../examples/channel-bot/js-eve/) | AI calls and workflow steps | On the pinned Eve version the app limits content to public audiences and disables HTTP body capture. A tool can still appear outside its agent span. |
+| [Eve on Slack](../examples/channel-bot/js-eve/) | AI calls and workflow steps | The lunch bot records message text only in public channels and excludes HTTP bodies. A tool can appear beside the step that requested it. |
 | [Flue review](../examples/background/js-flue/) | Agent, model and tool spans | Flush before process exit. Delegated runs can still show the lead's name. |
 | [Laravel queue](../examples/background/laravel-ai-queue/) | Queue transactions, model calls and tool starts | Finish failed tool spans, keep each job separate and disable production content. |
 | [Plain PHP](../examples/background/php-openai/) | The PHP tracing API | Start a transaction per parcel and instrument the agent, OpenAI client and lookup. |
@@ -127,13 +130,8 @@ The provider outage is scripted offline. The two workers and both MCP servers ex
 
 ## What the checker does and doesn't verify
 
-- **Traces:** checked in depth for each kind of agent; see [contracts.md](system/contracts.md).
-- **Errors:**
-  - Checked: a failed model call produces an error in the right trace.
-  - Checked for privacy examples: the error report holds no private text.
-  - Defined but not enforced yet ("pending"): the error carries the conversation id.
-- **Logs:**
-  - Checked for privacy examples: logs hold no private text.
-  - Pending: logs carry the conversation id.
-  - Nothing checks that logs are on.
-- **Metrics:** not checked. The checker's receiver ignores metric items.
+- **Traces.** The [checks for each task](system/contracts.md) describe which steps must arrive and how they connect.
+- **Errors.** In the chat and email examples, a simulated provider failure should produce an error on the request's trace. Privacy checks look for test data that should have stayed out of error reports.
+- **Logs.** The privacy checks also inspect logs. A passing run alone doesn't tell you whether logging was enabled.
+- **Finding an error or log later.** The checker reports whether a conversation ID is present and, in live runs, whether searching by that ID works. These checks are marked `pending`, so a failure can appear in a passing run. [See a log search that missed all 20 records.](../tools/checker/outcomes.md#logs-how-do-i-find-them)
+- **Metrics.** The receiver ignores application metrics. Model usage and cost come from spans.

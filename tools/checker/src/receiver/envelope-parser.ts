@@ -461,7 +461,3 @@ export function parseEnvelopeBuffer(buf: Buffer): ParsedEnvelope {
 
   return out;
 }
-
-export function parseEnvelope(body: string): ParsedEnvelope {
-  return parseEnvelopeBuffer(Buffer.from(body, "utf8"));
-}

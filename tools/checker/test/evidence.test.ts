@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { readEvidence, type Observation } from "../src/evidence.ts";
 import { evaluateScenario } from "../src/evaluator/index.ts";
-import { attachOutcomes, storedSpan } from "../src/evaluator/outcomes.ts";
+import { attachOutcomes, storedSpan, verification } from "../src/evaluator/outcomes.ts";
 import { isAgentSpan, spanKey } from "../src/evaluator/tree.ts";
 import { loadJsFlueRunCapture, loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
@@ -27,13 +27,21 @@ test("chat evidence binds the app's answer to the right thread and turn without 
     cell: "chat/js-ai-sdk", manifest, capture, scenarioName: "two-turns", mode: "emulated", recordedCalls: calls,
     evidence: readEvidence(file, manifest, manifest.scenarios["two-turns"]),
   }, { ...confirmed, recordedModelCalls: calls.length });
-  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  const incomplete = run();
+  assert.ok(incomplete.unexpectedFailures.includes("app-evidence"));
+  assert.equal(verification(incomplete).action, "unconfirmed");
   const write = (rows: unknown[]) => fs.writeFileSync(file, rows.map(row => JSON.stringify(row)).join("\n"));
   write(records.slice(1));
   assert.ok(run().unexpectedFailures.includes("app-evidence"));
   write(records);
   const ok = run();
   assert.equal(ok.passed, true);
+  const report = verification(ok);
+  assert.equal(report.action, "confirmed");
+  assert.equal(report.capture, "gap");
+  assert.equal(report.hosted, "unchecked");
+  assert.equal(report.transcript, "unchecked");
+  assert.equal(report.reference, "needs review");
   assert.doesNotMatch(JSON.stringify(ok), /hoodie/i);
   assert.ok(!JSON.stringify(ok).includes(records[0].reply));
   write([records[1], records[0], records[2]]);
@@ -63,10 +71,36 @@ test("a missing reviewer name is a known gap, a missing reviewer run is a regres
   assert.equal(names?.hosted?.status, "gap");
   assert.equal(result.checks.find(c => c.id === "task-runs")?.status, "pass");
   assert.equal(result.checks.find(c => c.id === "observed-tools")?.hosted?.status, "pass");
+  const incomplete = run();
+  attachOutcomes(incomplete, manifest, capture.spans, [], stored);
+  assert.ok(incomplete.unexpectedFailures.includes("hosted/task-runs"));
+  assert.ok(incomplete.unexpectedFailures.includes("hosted/observed-tools"));
   const post = capture.spans.find(s => s.data["gen_ai.tool.name"] === "post_review")!;
   post.status = "internal_error";
   assert.ok(run().unexpectedFailures.includes("observed-tools"));
   const agent = capture.spans.find(isAgentSpan)!;
   capture.spans = capture.spans.filter(s => s.span_id !== agent.span_id);
   assert.ok(run().unexpectedFailures.includes("task-runs"));
+});
+
+test("a turn aborted by a tool needs the same failed call in the app and trace", () => {
+  using dir = fs.mkdtempDisposableSync(path.join(os.tmpdir(), "tool-error-"));
+  const file = path.join(dir.path, "actions");
+  const { manifest, capture, calls } = loadJsSpanV2Fixture("tool-failure");
+  const scenario = manifest.scenarios["tool-failure"];
+  const run = () => evaluateScenario({
+    cell: "chat/js-ai-sdk", manifest, capture, scenarioName: scenario.name, mode: "emulated",
+    recordedCalls: calls, evidence: readEvidence(file, manifest, scenario),
+  }, { ...confirmed, recordedModelCalls: calls.length });
+  const write = (name: string, failed: boolean) =>
+    fs.writeFileSync(file, JSON.stringify({ kind: "tool-error", tools: [{ name, failed }] }));
+  write("refundOrder", true);
+  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  manifest.tools = "all";
+  scenario.outcome = "tool-error";
+  assert.equal(run().passed, true);
+  write("refundOrder", false);
+  assert.ok(run().unexpectedFailures.includes("app-evidence"));
+  write("otherTool", true);
+  assert.ok(run().unexpectedFailures.includes("observed-tools"));
 });

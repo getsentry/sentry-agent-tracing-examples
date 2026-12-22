@@ -1,0 +1,70 @@
+expected-failures:
+  - { check: agent-name-on-children, hosted: required, ledger: embedding-agent-name, missing: gen_ai.agent.name }
+  - { check: failed-tool-is-error, ledger: no-tool-error-type, missing: error.type }
+
+entries:
+- id: cli-trace
+  what: Starts a trace around the bike shop command.
+  why: A CLI has no incoming request to start the trace.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-14
+
+- id: conversation-id
+  what: Assigns one conversation ID to each CLI session.
+  why: The lookup and the answer belong to the same rider question.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-14
+
+- id: private-notes
+  what: Drops private tool output and the matching message in the next model call.
+  why: A repair note can contain work order details. Keep the question and the answer in Sentry without the retrieved record.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent, content-off-keeps-spans, content-on-elsewhere]
+  since: 2026-12-14
+
+- id: database
+  what: Times the pgvector lookup and records PostgreSQL as the database.
+  why: This custom retriever uses psycopg 3 directly. A span around the connection and query also shows a failed connection.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [retrieval-traced, retrieval-before-answer]
+  since: 2026-12-14
+
+- id: langchain-messages
+  what: Converts the chat transcript to gen_ai.input.messages and gen_ai.output.messages.
+  why: The LangChain callback in sentry-sdk 3.1.0 writes gen_ai.request.messages and gen_ai.response.text. The privacy check needs a readable answer after redacting the retrieved note.
+  class: sdk
+  owner: sentry-python
+  tracking: https://github.com/getsentry/sentry-python/issues/8426
+  status: worked-around
+  checks: [transcript-has-user-message, content-off-keeps-spans]
+  since: 2026-12-14
+
+- id: embedding-agent-name
+  what: Leaves gen_ai.agent.name unset on embedding calls made by the retriever.
+  why: The OpenAI integration in sentry-sdk 3.1.0 traces both embeddings but does not copy the LangChain agent name from the parent.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/langchain-embedding-agent-name.md
+  status: visible
+  checks: [agent-name-on-children]
+  since: 2026-12-14
+
+- id: no-tool-error-type
+  what: Leaves error.type unset when the vector store is offline.
+  why: The LangChain callback in sentry-sdk 3.1.0 records error status without an error type on the failed tool.
+  class: sdk
+  owner: sentry-python
+  tracking: draft:docs/system/drafts/python-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-14

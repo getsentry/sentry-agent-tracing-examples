@@ -25,10 +25,3 @@ upstreams:
   openrouter:
     env: MODEL_BASE_URL
     url: https://openrouter.ai/api/v1
-expected-failures:
-  - check: transcript-has-user-message
-    hosted: required
-    ledger: no-input-messages
-  - check: failed-tool-is-error
-    ledger: no-tool-error-type
-    missing: error.type

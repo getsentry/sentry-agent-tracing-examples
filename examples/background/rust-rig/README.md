@@ -1,33 +1,41 @@
-# Warehouse dispatch with Rig and Rust
+# Dispatch warehouse jobs with Rig and Rust
+
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
-A dispatch worker asks a local tool which warehouse bay holds each item. The scenarios check that masking removes contact and payment details and that failed lookups appear in the trace.
+A dispatch worker gets item codes such as `A12` and `B14` and runs a Rig agent named `dispatch` for each one. The agent calls a local `locate` tool and reports which warehouse bay holds the item. Each request also carries a synthetic email, phone number and card number. Each code is a separate job with its own trace. An OpenTelemetry Collector on your machine masks the contact and payment details before any span leaves it.
+
+Rig records the prompt on its spans, so this example sends spans through a local Collector that removes sensitive values first.
+
+[Run it locally](#driving-it) with stable Rust with Cargo, Node 24, pnpm 12 and `otelcol-contrib` 0.167.0, which the steps install. No accounts or keys required.
 
 ### How tracing works
 
-- **Automatic** — Rig emits model and tool spans through Rust’s `tracing` library. It calls OpenRouter through an OpenAI-compatible client.
-- **App code** — The [worker](src/main.rs) creates the job and agent spans and drops all `tracing` events because they can repeat the raw request. Its [HTTP wrapper](src/transport.rs) marks failed model calls. The [Collector](collector.yaml) uses the job’s trace ID as the conversation ID on AI spans, converts token counts to numbers and marks failed tools.
-- **Delivery** — The local OpenTelemetry Collector masks sensitive values and forwards spans over OTLP. Only the [scrub probe](scenario.mjs) bypasses local masking to check Sentry’s rules with synthetic data.
+- **Automatic.** Rig emits model and tool spans through Rust's `tracing` library. It calls OpenRouter through an OpenAI-compatible client.
+- **App code.** The [worker](src/main.rs) creates a `warehouse dispatch` span and a `dispatch` agent span for each job. It drops all `tracing` events because they can repeat the raw request. It records prompt and reply text only when `LOCAL_REDACTION=1`, which the launcher sets. The [HTTP wrapper](src/transport.rs) marks failed model calls. The [Collector configuration](collector.yaml) masks emails, phone numbers and card numbers, uses the trace ID as the conversation ID, turns token counts into numbers and marks failed tools.
+- **Delivery.** The Rust OpenTelemetry exporter sends spans to the local Collector, which forwards them to Sentry over OTLP. The worker shuts down the tracer provider before it exits, which sends any pending spans.
+
+To copy this into your worker, take the tracer setup in `main` and the job spans in [`src/main.rs`](src/main.rs), the [HTTP wrapper](src/transport.rs), and [`collector.yaml`](collector.yaml). The Collector's patterns cover the sample formats in this example only. Write patterns for the data your app handles. The Collector sees unmasked spans, so run it where the raw data is allowed to be.
+
+The `CHECKER_EVIDENCE_FILE` block in [`src/main.rs`](src/main.rs) and [`emulate.yaml`](emulate.yaml) exist only for the checks. [`scenario.mjs`](scenario.mjs) starts the Collector and the worker, which you need to run the example by hand too.
 
 ## Scenarios
 
-After setup, run any one of these from the repository root.
-
-| Scenario | What to look for | Offline command |
+| Scenario | What it plays | Run one offline from the repo root |
 | --- | --- | --- |
-| `run` | Locate A12 and B14. Expect two separate job traces and no seeded values in either export. | `pnpm --dir tools/checker check background/rust-rig --scenario run` |
-| `tool-failure` | Look up X99. The failed locate call stays under the dispatch agent. | `pnpm --dir tools/checker check background/rust-rig --scenario tool-failure` |
-| `provider-error` | Return HTTP 500 before any tool runs. Expect a failed model call and the full job trace before exit. Offline only. | `pnpm --dir tools/checker check background/rust-rig --scenario provider-error` |
-| `scrub-probe` | Send synthetic values through the isolated probe. The live check verifies masking on Sentry’s servers. | `pnpm --dir tools/checker check background/rust-rig --scenario scrub-probe` |
+| `run` | Codes A12 and B14. Two separate job traces, and none of the synthetic values in either export. | `pnpm --dir tools/checker check background/rust-rig --scenario run` |
+| `tool-failure` | Code X99, which does not exist. The failed `locate` call stays under the `dispatch` agent. | `pnpm --dir tools/checker check background/rust-rig --scenario tool-failure` |
+| `provider-error` | The model API returns HTTP 500 before any tool runs. Offline only. | `pnpm --dir tools/checker check background/rust-rig --scenario provider-error` |
+| `scrub-probe` | Sends the synthetic values with local masking turned off, so the live check can test Sentry's own scrubbing. | `pnpm --dir tools/checker check background/rust-rig --scenario scrub-probe` |
 
 ## Entry points
 
-The [launcher](scenario.mjs) starts the Collector and runs the [Rust CLI](src/main.rs) once with the requested codes. On a provider HTTP failure, the CLI prints the status and exits with code 2 after flushing the trace. The [Collector configuration](collector.yaml) groups spans by job, converts token counts to integers and marks tool failures.
+The [launcher](scenario.mjs) starts the Collector and runs the [Rust CLI](src/main.rs) once with the codes for the scenario. The CLI processes each code in order. On a model provider HTTP failure, it sends the trace, prints the status and exits with code 2.
 
 ## Driving it
 
-Use stable Rust with Cargo (tested with 1.100), Node 24 and pnpm 12. The offline check needs no credentials.
+From a fresh clone, run these from the repo root. You need stable Rust with Cargo (tested with 1.100), Node 24 and pnpm 12. The third line installs the Collector into `runs/collector` if it is not already on `PATH`. The offline check uses scripted model replies and a local OTLP receiver, so it needs no keys.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
@@ -38,36 +46,30 @@ pnpm --dir tools/checker run doctor background/rust-rig
 pnpm --dir tools/checker check background/rust-rig
 ```
 
-Expect 4 passing scenarios including the known gaps below. Inspect `runs/examples/background/rust-rig/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
+Expect 4 passing scenarios. Each scenario writes `runs/examples/background/rust-rig/<scenario>/results.json`. The checker compares the app's own record of each tool call with the trace.
 
-For a paid run, sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode). Use the dedicated `background-rust-rig` project.
+What each trace holds:
+
+- `run` has two traces, each with `warehouse dispatch`, then the `dispatch` agent, its model calls and one `locate` span. The export has no copy of the email, phone number or card number.
+- `tool-failure` has a failed `locate` span with error status and `error.type`, under the agent.
+- `provider-error` has a failed model call and the full job trace, sent before the CLI exits. It creates no separate Sentry issue.
+- `scrub-probe` has the same shape as one `run` job. The local export still holds the synthetic values on purpose.
+
+## Setup notes
+
+- Use `otelcol-contrib` 0.167.0. The installer verifies the download for Linux x86-64 and macOS arm64. On other platforms, put the [contrib distribution](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0) on `PATH`.
+- Keep real data out of this example. The probe skips local masking on purpose.
+- The worker logs only an HTTP status or an error category for a provider failure, so the provider's response body stays out of logs.
+- If both the job and the trace export fail, the CLI reports only the job failure. Use the checker's delivery result to confirm the trace arrived.
+
+## Run it for real
+
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid model calls and send traces to your Sentry project. Start in the repository root. Keep `otelcol-contrib` on your path. Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` using [your project's OTLP settings](https://docs.sentry.io/concepts/otlp/direct/traces/). Begin the header value with `x-sentry-auth=`.
 
 ```sh
-pnpm --dir tools/checker live background/rust-rig --max-cost 0.03
+cd examples/background/rust-rig
+cargo build --locked
+node scenario.mjs run
 ```
 
-Open the printed trace links and compare the calls with the scenario table. The live check also verifies storage and token totals against the provider.
-
-## Gaps
-
-Rig omits the caller on the tool span (`tool-name`). Hosted Sentry must supply it. The Collector translates token and error fields (`token-counts` and `tool-status`). The [HTTP transport](src/transport.rs) marks failed model calls on the active span (`provider-status`). Rig still emits the deprecated `gen_ai.tool.type` field. See the [instrumentation ledger](sentry-manual.yaml).
-
-## Gotchas
-
-Use otelcol-contrib 0.167.0. The installer verifies the download for Linux x86-64 or macOS arm64. Other platforms need the [contrib distribution](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0) on PATH.
-
-Keep real data out of this example. The probe bypasses local masking on purpose and requires a project with email, phone and card scrubbing. Normal jobs mask all three. The exporter excludes debug events because they can repeat the raw request outside the masked attributes. The Collector sees unmasked spans locally. Its patterns cover these sample formats only.
-
-Provider errors show up as failed spans. The worker reports an HTTP status or error category so the provider response body stays out of logs. It creates no separate Sentry issue. If the job and trace export both fail, the CLI reports the job failure. Use the checker’s delivery result to confirm the trace arrived.
-
-## Last live run
-
-15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/b57bb4959adec42c60a3c2f9ac613e1df11e83a2). sentry 0.49.6, rig-core and rig-agent 0.47.2, otelcol-contrib 0.167.0. An independent run passed 3 of 3 live scenarios with the known gaps above. OpenRouter cost $0.000562.
-
-| Scenario | Hosted Sentry | Spans stored | Model calls |
-| --- | --- | --- | --- |
-| `run` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/fd337bc289249c4482ce826d8410ffb8/), [trace 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/71924aa5eb23bfb9cd68e3590d00747e/) | 10 | 4 |
-| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/0136522c416d050294b269554181f4ed/) | 5 | 2 |
-| `scrub-probe` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/b59bccbfc3e28834607a88f383dc1708/) | 5 | 2 |
-
-The raw export excluded the three seeded values on normal jobs. Hosted Sentry masked them in the separate probe. The model outage is offline only.
+The worker prints one line per code. [`.env.example`](.env.example) lists the same variables.

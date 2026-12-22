@@ -26,12 +26,21 @@ function readStreamText(req: http.IncomingMessage): Promise<string> {
 }
 
 /** OpenRouter names the provider that answered in every completion, and pydantic-ai rejects one without it. */
-function addOpenRouterProvider(body: Buffer): Buffer {
+function openRouterCompletion(body: Buffer, streamed: boolean): Buffer {
+  if (streamed) {
+    // OpenRouter omits usage until the final chunk. A null placeholder breaks Mistral's stream reader.
+    return Buffer.from(body.toString("utf8").replace(/^data: (\{.*\})$/gm, (line, json) => {
+      const chunk = JSON.parse(json);
+      if (chunk.usage !== null) return line;
+      delete chunk.usage;
+      return "data: " + JSON.stringify(chunk);
+    }));
+  }
   try {
     const completion = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
     return Buffer.from(JSON.stringify({ provider: "Emulated", ...completion }));
   } catch {
-    return body; // a streamed reply: the field is optional in chunks
+    return body;
   }
 }
 
@@ -342,7 +351,7 @@ export class EmulateHarness {
 
     let responseBuf: Buffer = Buffer.from(await response.arrayBuffer());
     if (this.isOpenRouter && response.ok && url.pathname.endsWith("/chat/completions")) {
-      responseBuf = addOpenRouterProvider(responseBuf);
+      responseBuf = openRouterCompletion(responseBuf, jsonBody?.stream === true);
     }
     const responseText = responseBuf.toString("utf8");
 

@@ -4,11 +4,19 @@ on:
   pull_request:
     paths:
       - mistral-support/**
+      - tools/checker/**
+      - '!tools/checker/ledger/apps/**'
+      - tools/checker/ledger/apps/mistral-support.yaml
+      - .github/actions/setup-checker/**
       - .github/workflows/mistral-support.yml
   push:
     branches: [main]
     paths:
       - mistral-support/**
+      - tools/checker/**
+      - '!tools/checker/ledger/apps/**'
+      - tools/checker/ledger/apps/mistral-support.yaml
+      - .github/actions/setup-checker/**
       - .github/workflows/mistral-support.yml
   schedule:
     - cron: "0 9 * * 1"
@@ -27,18 +35,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: ./.github/actions/setup-checker
         with:
-          version: 12
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: mistral-support/pnpm-lock.yaml
+          extra-lockfiles: mistral-support/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: Check all three scenarios with Sentry Local
+        working-directory: .
+        run: pnpm --dir tools/checker check mistral-support --mode emulated
 
   latest:
     name: Latest versions

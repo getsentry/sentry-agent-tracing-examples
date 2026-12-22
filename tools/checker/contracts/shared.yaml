@@ -3,7 +3,7 @@ conventionsVersion: "0.37.0 (2026-12-04)"
 intro: >-
   A contract is a list of checks on what a cell's SDK sends while a scenario plays.
   The checker evaluates every check against the captured data ([`checker.md`](checker.md)).
-  Each check has a fixed id (a short kebab-case name), used in `example.yaml` and in ledger entries.
+  The [checker records](../../tools/checker/ledger/apps/) refer to each check by its id.
 terms:
   - term: Model-call span
     definition: >-
@@ -49,8 +49,7 @@ results:
 levels:
   - name: required
     meaning: >-
-      a failure fails the cell, unless `example.yaml` lists it as an expected failure linked
-      to a ledger entry.
+      a failure fails the example unless the checker record explicitly allows it.
   - name: pending
     meaning: >-
       waits for a product decision ([PRD, decisions](../examples-prd.md#product-and-conventions-decisions)).
@@ -78,8 +77,9 @@ checks:
   - id: one-span-per-model-call
     level: required
     passesWhen: >-
-      No model-call span has another model-call span as an ancestor. This catches two
-      emitters reporting the same call, which counts every token twice.
+      The number of model spans equals the number of requests recorded at the provider proxy.
+      No model span sits inside another model span. Opted-out requests that drop all telemetry
+      run only the privacy checks.
   - id: agent-usage-adds-up
     level: advice
     passesWhen: >-

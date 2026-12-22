@@ -151,8 +151,9 @@ test("live readback finds all three traces and still fails on a missing provider
 
   const lostSpan = loadRecording();
   const spanPage = lostSpan.responses.find((r) => r.data.length > 0 && Object.keys(r.data[0]).includes("trace") && !("gen_ai.conversation.id" in r.data[0]))!;
-  spanPage.data.pop();
+  const missing = spanPage.data.pop()!;
   const failedSpan = await replay(lostSpan);
   assert.equal(failedSpan.ok, false);
-  assert.match(failedSpan.detail, /spans: 1 of 142 captured span\(s\) not stored/);
+  assert.ok(failedSpan.detail.includes(String(missing.id)));
+  assert.match(failedSpan.detail, /141 of 142/);
 });

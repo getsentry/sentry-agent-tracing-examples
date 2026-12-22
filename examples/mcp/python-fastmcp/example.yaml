@@ -26,7 +26,3 @@ privacy:
     off: tool-failure
     on: call-tools
     seeded: ["demo-known-7R4", "demo-missing-4P2"]
-expected-failures:
-  - check: transcript-has-user-message
-    hosted: required
-    ledger: no-input-messages

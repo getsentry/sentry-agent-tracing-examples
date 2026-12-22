@@ -1,0 +1,30 @@
+row: chat
+column: js
+framework: mistral
+sdk: "@sentry/node"
+sentry-project: mistral-support
+agents: ["Order Support"]
+entry: cli
+baseline: [instrument.ts]
+evidence: turn
+tools: all
+scenarios:
+  two-turns:
+    run: pnpm scenario two-turns
+    turns: 3
+    conversations: [a, a, b]
+  tool-failure:
+    run: pnpm scenario tool-failure
+    turns: 1
+    outcome: tool-error
+  provider-error:
+    run: pnpm scenario provider-error
+    turns: 1
+    modes: [emulated]
+ci: emulated
+emulate: [ai]
+upstreams:
+  openrouter:
+    env: MODEL_BASE_URL
+    url: https://openrouter.ai/api
+tool-io: in-memory

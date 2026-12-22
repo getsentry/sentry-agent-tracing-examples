@@ -18,7 +18,8 @@
     "conventions": "node src/cli.ts conventions",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts test/flows/*/*.test.ts",
+    "test:checker": "node --test test/*.test.ts"
   },
   "dependencies": {
     "@emulators/ai": "0.15.0",
