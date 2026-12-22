@@ -1,0 +1,111 @@
+.demos {
+  display: grid;
+  gap: 1rem;
+  margin-top: 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.demos > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 1.5rem 3rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  transition: border-color 140ms ease;
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-wrap: pretty;
+}
+
+h2 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+h2 a:focus-visible {
+  outline: none;
+}
+
+.demos > li:has(a:focus-visible) {
+  outline: 2px solid var(--action);
+  outline-offset: 3px;
+}
+
+.stack,
+figcaption {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+.stack {
+  margin-top: auto;
+}
+
+figure ol {
+  padding: 0;
+  list-style: none;
+}
+
+figure li {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  align-items: center;
+  height: 1.625rem;
+  font-size: 0.875rem;
+}
+
+figure span {
+  padding-left: calc(var(--deep, 0) * 0.75rem);
+}
+
+/* Each bar draws when its step started and for as long as it took, so the card replays the run. */
+figure li::after {
+  content: "";
+  height: 0.625rem;
+  min-width: 3px;
+  width: calc(var(--for) / var(--total) * 100%);
+  margin-left: calc(var(--at) / var(--total) * 100%);
+  border-radius: 2px;
+  background: var(--action);
+  transform-origin: left;
+  animation: draw calc(var(--for) * 1ms) linear calc(var(--at) * 1ms) backwards;
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+figcaption {
+  margin-top: 0.5rem;
+  padding-left: 8.5rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .demos > li:hover {
+    border-color: var(--action);
+  }
+}
+
+@media (max-width: 52rem) {
+  .demos > li {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  figure li::after {
+    animation: none;
+  }
+}

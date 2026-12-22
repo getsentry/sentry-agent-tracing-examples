@@ -1,0 +1,213 @@
+.mail {
+  display: grid;
+  grid-template-columns: 19rem 1fr;
+  margin-top: 2rem;
+  min-height: 34rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: clip;
+}
+
+nav {
+  border-right: 1px solid var(--rule);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.125rem 0.75rem;
+  padding: 0.875rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.row[aria-current] {
+  background: var(--picked);
+}
+
+.row:focus-visible {
+  outline-offset: -3px;
+}
+
+.subject {
+  font-weight: 500;
+}
+
+.team {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+.team::first-letter {
+  text-transform: uppercase;
+}
+
+.snippet {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+article {
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.body {
+  margin-top: 0.75rem;
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+
+.send,
+.trace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 1.25rem;
+}
+
+.send .button {
+  min-width: 8rem;
+}
+
+.note {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One line runs through the steps, like spans under one trace. */
+.steps {
+  margin-top: 1.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  position: relative;
+  padding: 0 0 1.25rem 1.75rem;
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 260ms var(--ease-out);
+  transition-delay: calc(var(--step) * 70ms);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.steps li::before {
+  content: "";
+  position: absolute;
+  top: 0.45rem;
+  left: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--action);
+}
+
+.steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.35rem;
+  bottom: -0.2rem;
+  left: 0.28rem;
+  width: 1px;
+  background: var(--rule);
+}
+
+.steps strong {
+  font-weight: 500;
+}
+
+.steps p {
+  max-width: 60ch;
+  margin-top: 0.5rem;
+  padding: 0.875rem 1rem;
+  border-radius: 6px;
+  background: var(--desk);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.steps .fault::before {
+  background: var(--fault);
+}
+
+.steps .fault strong {
+  color: var(--fault);
+}
+
+.steps .fault p {
+  margin-top: 0;
+  padding: 0;
+  background: none;
+}
+
+.trace {
+  margin-top: 0.25rem;
+}
+
+/* Fills while Sentry stores the trace, which takes about a minute. */
+.trace .button {
+  overflow: clip;
+}
+
+.trace .button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--on-action);
+  opacity: 0.7;
+  transform-origin: left;
+  animation: fill 65s linear calc(var(--waited) * -1ms) backwards;
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 52rem) {
+  .mail {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  nav {
+    border-right: 0;
+  }
+  .row {
+    padding-inline: clamp(1.25rem, 3vw, 2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps li {
+    transition: opacity 200ms ease;
+
+    @starting-style {
+      transform: none;
+    }
+  }
+  .trace .button::after {
+    display: none;
+  }
+}

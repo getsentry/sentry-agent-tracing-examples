@@ -42,7 +42,7 @@ Pick the task first. The middle column shows what you get after installing and e
 
 ### Route a billing email or decline an unrelated request
 
-Sentry employees can [run the JavaScript example in the browser](https://agent-demos.sentry.new) and open its trace. [How the demo is hosted](demos/).
+Sentry employees can [run the JavaScript example in the browser](https://agent-demos.sentry.new/ticket-router/) and open its trace. [How the demo is hosted](demos/).
 
 | Example | Recorded automatically | What the app adds |
 | --- | --- | --- |

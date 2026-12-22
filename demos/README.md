@@ -1,16 +1,24 @@
 # Agent demos
 
-[agent-demos.sentry.new](https://agent-demos.sentry.new) lets Sentry employees run an example in the browser and open the trace it leaves. The first demo is the [ticket router](../examples/classifier/js-ai-sdk-decide/). Choose an email, read the reply and select **View this trace in Sentry**.
+[agent-demos.sentry.new](https://agent-demos.sentry.new) lists examples that Sentry employees can run in the browser. The first is the [ticket router](https://agent-demos.sentry.new/ticket-router/), which runs [this example](../examples/classifier/js-ai-sdk-decide/). Send an email, read the reply and select **Open the trace in Sentry**.
 
 ![A finished run: the billing agent's reply, its score and a link to the trace](docs/ticket-router.png)
 
 ## How it works
 
-1. The [page](public/) sends the name of one of the [prepared emails](public/emails.json). Visitors can't write their own.
+1. The [page](public/ticket-router/) sends the name of one of the [prepared emails](public/ticket-router/emails.json). Visitors can't write their own.
 2. The [Worker](src/worker.ts) starts a trace and forwards the email to the example, which runs in a [container](ticket-router.Dockerfile). The container stops a few minutes after the last email, and the next email starts it again.
 3. The example continues the same trace. Both send to the `classifier-js-ai-sdk-decide` project with the environment `demo`. A trace takes about a minute to appear.
 
 Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The Worker copies only the chosen email out of each request, so the visitor's details stay out of Sentry.
+
+## Add a demo
+
+One Worker serves every demo, so the Okta sign-in covers each new one.
+
+1. Give the example a Dockerfile, a container and a Durable Object class in [wrangler.jsonc](wrangler.jsonc), and a route in the [Worker](src/worker.ts).
+2. Add its page in its own folder under [public](public/). Start from the shared [style.css](public/style.css).
+3. Add a card to the [list](public/index.html). Copy the bar timings from a real trace.
 
 ## Run it locally
 
