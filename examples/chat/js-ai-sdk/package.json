@@ -45,7 +45,7 @@
     "@tailwindcss/container-queries": "^0.1.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "oxlint": "1.98.0",

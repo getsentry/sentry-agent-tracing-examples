@@ -10,7 +10,7 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`background/laravel-ai-queue`](../../examples/background/laravel-ai-queue/) | `sentry/sentry-laravel` | `4.32.0` | yes (`sentry:publish`) | 0 | 15 | 4 (3 / 1 / 0 / 0) | 19 | 1 |
 | [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `5.0.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 16 | 0 |
 | [`background/rust-rig`](../../examples/background/rust-rig/) | `sentry` | `0.49.6` | no | 39 | 21 | 7 (3 / 0 / 4 / 0) | 20 | 1 |
-| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.29.0` | yes (`eveInstrumentation`) | 4 | 22 | 10 (6 / 3 / 0 / 1) | 15 | 3 |
+| [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.29.0` | yes (`eveInstrumentation`) | 4 | 16 | 9 (5 / 3 / 0 / 1) | 15 | 3 |
 | [`chat/go-anthropic`](../../examples/chat/go-anthropic/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 0 | 20 | 6 (5 / 0 / 1 / 0) | 17 | 2 |
 | [`chat/js-ai-sdk`](../../examples/chat/js-ai-sdk/) | `@sentry/nextjs` | `11.29.0` | yes (`withSentryConfig`) | 4 | 72 | 14 (10 / 3 / 0 / 1) | 18 | 2 |
 | [`chat/laravel-ai`](../../examples/chat/laravel-ai/) | `sentry/sentry-laravel` | `4.32.0` | yes (`sentry:publish`) | 30 | 0 | 4 (1 / 3 / 0 / 0) | 19 | 1 |
