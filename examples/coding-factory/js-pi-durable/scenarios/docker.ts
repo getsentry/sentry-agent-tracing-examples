@@ -17,6 +17,10 @@ const docker = (...args: string[]) =>
 // No host filesystem, network, provider credentials or Docker socket inside it.
 export class Docker {
   readonly name = `factory-${randomUUID()}`;
+  // Built before the local Worker starts, because the Worker drops its connection if Node is blocked for about 20 seconds.
+  readonly image =
+    nonEmpty(process.env.FACTORY_SANDBOX_IMAGE) ??
+    docker("build", "--platform", "linux/amd64", "--quiet", "container");
   readonly github: string;
   readonly rejectFirstCommit: boolean;
   running = false;
@@ -33,9 +37,6 @@ export class Docker {
     if (this.running) {
       return;
     }
-    const image =
-      nonEmpty(process.env.FACTORY_SANDBOX_IMAGE) ??
-      docker("build", "--platform", "linux/amd64", "--quiet", "container");
     docker(
       "run",
       "-d",
@@ -54,7 +55,7 @@ export class Docker {
       "GIT_CONFIG_KEY_0=url.file:///remote/.insteadOf",
       "-e",
       "GIT_CONFIG_VALUE_0=http://git.factory.internal/",
-      image
+      this.image
     );
     this.running = true;
     this.volume = true;
@@ -121,7 +122,7 @@ export class Docker {
   }
 
   // Run the proposed tests against both versions, independently of the model's verdict.
-  // Asynchronous, because the local Worker drops its connection if Node is blocked for about 20 seconds.
+  // Asynchronous for the same reason as the early image build above.
   async checkFix() {
     this.start();
     if (this.rejectFirstCommit) {
