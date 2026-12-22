@@ -20,10 +20,10 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`classifier/python-typesafe`](../../examples/classifier/python-typesafe/) | `sentry-sdk` | `3.1.0` | no | 6 | 19 | 6 (4 / 2 / 0 / 0) | 21 | 1 |
 | [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 37 | 1072 | 12 (7 / 4 / 0 / 1) | 16 | 1 |
 | [`mcp/go-mcp-sdk`](../../examples/mcp/go-mcp-sdk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 9 | 0 | 2 (0 / 1 / 0 / 1) | 19 | 2 |
-| [`mcp/js-mcp-sdk`](../../examples/mcp/js-mcp-sdk/) | `@sentry/node` | `11.29.0` | no | 0 | 10 | 6 (5 / 0 / 0 / 1) | 19 | 2 |
+| [`mcp/js-mcp-sdk`](../../examples/mcp/js-mcp-sdk/) | `@sentry/node` | `11.29.0` | no | 0 | 11 | 6 (5 / 0 / 0 / 1) | 19 | 2 |
 | [`mcp/python-fastmcp`](../../examples/mcp/python-fastmcp/) | `sentry-sdk` | `3.1.0` | no | 10 | 15 | 6 (4 / 2 / 0 / 0) | 23 | 1 |
 | [`mcp/rust-rmcp`](../../examples/mcp/rust-rmcp/) | `sentry` | `0.49.6` | no | 19 | 0 | 2 (0 / 1 / 0 / 1) | 19 | 2 |
-| [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.29.0` | no | 25 | 6 | 5 (2 / 1 / 1 / 1) | — | 0 |
+| [`multi-agent/js-board`](../../examples/multi-agent/js-board/) | `@sentry/node` | `11.29.0` | no | 25 | 6 | 4 (2 / 0 / 1 / 1) | 20 | 0 |
 | [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.29.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 14 | 3 |
 | [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 21 | 2 |
 | [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.29.0` | no | 0 | 16 | 6 (5 / 0 / 0 / 1) | 19 | 2 |
