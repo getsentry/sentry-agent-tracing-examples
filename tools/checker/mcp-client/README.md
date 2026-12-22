@@ -38,6 +38,6 @@ The agent uses only the tools listed for the scenario. It exits unsuccessfully i
 
 ## What each example still checks
 
-With AI SDK 7.1.4 and Sentry Node 11.29.0 the client records named tool spans automatically. A missing order returns an MCP error without throwing. The SDK marks that tool span as failed with `error.type: "tool_error"`. The test checks that the model still gets the explanation and that successful lookups stay successful.
+With AI SDK 7.1.16 and Sentry Node 11.29.0 the client records named tool spans automatically. A missing order returns an MCP error without throwing. The SDK marks that tool span as failed with `error.type: "tool_error"`. The test checks that the model still gets the explanation and that successful lookups stay successful.
 
 The test checks propagation up to the server's HTTP request. Each example must also verify the server's own spans and their parentage against the [MCP contract](../../../docs/system/contracts.md#mcp-an-agent-calling-its-own-mcp-server). The [manual setup](sentry-manual.yaml) lists the client code shared by those examples.

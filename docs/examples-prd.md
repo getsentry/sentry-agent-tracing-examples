@@ -27,7 +27,7 @@
   - sentry-python 3.0 is out and changed content capture.
   - Laravel's classifier spans use the op name that was deprecated four days after they shipped.
   - Vercel AI Gateway has no mock mode. The tool that does this job is emulate.
-  - `Sentry.eveInstrumentation()` records Slack DMs, overriding eve's own privacy rule.
+  - Before eve 1.14, `Sentry.eveInstrumentation()` recorded Slack DMs, overriding eve's own privacy rule.
 
   Details are under [What the research found](#what-the-research-found).
 
@@ -323,7 +323,7 @@ All research was done 2026-12-04/05 against the newest sources available. The da
 - **Every SDK records prompts and replies by default,** except sentry-laravel 4.x, which records none until `data_collection` is set. OpenTelemetry's own default is none.
 - **Only JS can decide per call.** Since 11.15.0 (2026-11-19), `recordInputs` and `recordOutputs` can be functions that run in the request's context, so they can read the tenant or user. Python 3.x removed its per-integration switch; PHP has none.
 - **Server-side scrubbing reaches AI content.** Since Relay 26.11.0 (2026-11-15), the default scrubbers replace emails, card numbers, IBANs, US SSNs and bearer tokens inside `gen_ai.*` attributes.
-- **eve plus Sentry records DMs.** `Sentry.eveInstrumentation()` always asks eve for full content, which overrides eve's metadata-only rule for Slack DMs and private channels.
+- **eve plus Sentry recorded DMs until eve 1.14.** `Sentry.eveInstrumentation()` asks eve for full content, which overrode eve's metadata-only rule for Slack DMs and private channels. Later versions keep that rule in production.
 
 ### Model access and fake replies (2026-12-05)
 
@@ -393,7 +393,7 @@ From the [audit](research/2026-12-04/audit.md) of the six current apps (80 items
 | B22 | Cost uses the served model alias, not the requested model | product | product | software-factory (about 4× the real bill) | Decision P13 |
 | B23 | A library imported before `init` is silently untraced, with only a debug log | sdk | sentry-javascript | Any ESM app with a static import | Draft issue: warn at info level |
 | B24 | 27 stale or wrong statements in this repo's docs and comments | app | this repo | Audit list | Fixed by the migration |
-| B25 | `Sentry.eveInstrumentation()` records Slack DMs, overriding eve's audience rule | sdk | sentry-javascript | `channel-bot/js-eve` | Draft issue: keep eve's audience default |
+| B25 | `Sentry.eveInstrumentation()` records Slack DMs, overriding eve's audience rule | sdk | sentry-javascript | `channel-bot/js-eve` | Closed: eve 1.14 and later keep their own rule in production |
 | B26 | Only JS can decide content capture per call; Python 3.x removed the switch, PHP and Laravel have none | sdk | sentry-python, sentry-php, sentry-laravel | Privacy pattern 2's second cell | Draft issue |
 | B27 | No masking hook for AI content in any SDK; Python 3.0 removed `EventScrubber` | sdk | all SDKs | Privacy pattern 4 | Draft issue |
 | B28 | Tool results are re-sent as the next model call's input, so "record prompts, not tool results" can't be set | sdk / framework | sentry-javascript, sentry-python | Privacy pattern 7 | Draft issue |
