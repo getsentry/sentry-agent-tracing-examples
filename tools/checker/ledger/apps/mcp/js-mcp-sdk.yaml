@@ -33,16 +33,6 @@ entries:
   checks: [model-calls-complete, client-tool-span]
   since: 2026-12-14
 
-- id: mcp-tool-error
-  what: Marks the client tool span as failed with error.type set to tool_error for an MCP error result.
-  why: "@ai-sdk/mcp 2.0.114 returns isError instead of throwing. The AI SDK 7.1.5 tool completes normally, so @sentry/node 11.27.0 records ok even though the model sees the error."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
-  status: worked-around
-  checks: [mcp-tool-error]
-  since: 2026-12-14
-
 - id: private-lookup
   what: Keeps tool names and results but suppresses tool inputs in the MCP server and AI SDK client.
   why: The lookup key travels in the HTTP request body too. Without httpBodies set to an empty list the HTTP spans still reveal it.
@@ -63,10 +53,10 @@ entries:
 
 - id: no-agent-name
   what: Leaves gen_ai.agent.name unset on the agent and its children.
-  why: "@sentry/node 11.27.0 records telemetry.functionId as gen_ai.function_id on the agent span only."
+  why: "@sentry/node 11.29.0 records telemetry.functionId as gen_ai.function_id on the agent, model and tool spans, and never as gen_ai.agent.name."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
   status: visible
   checks: [agents-named, agent-name-on-children]
-  since: 2026-12-15
+  since: 2026-12-21

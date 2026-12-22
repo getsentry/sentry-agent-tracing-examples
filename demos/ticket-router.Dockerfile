@@ -3,7 +3,7 @@
 FROM node:24-slim
 WORKDIR /app
 RUN npm install --global pnpm@12
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 COPY --exclude=node_modules --exclude=.env* . .
 ENV HOST=0.0.0.0

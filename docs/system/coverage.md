@@ -27,7 +27,7 @@ Re-fetch the numbers before changing the matrix. Some packages count installs pu
 
 | Cell | Library | Use | Sentry support (version checked) |
 | --- | --- | --- | --- |
-| `chat/js-ai-sdk` | `ai` (Vercel AI SDK) 7.1.3 | 200.5M/month | Automatic (`@sentry/node` 11.24.0) |
+| `chat/js-ai-sdk` | `ai` (Vercel AI SDK) 7.1.3 | 200.5M/month | Automatic (`@sentry/nextjs` 11.29.0) |
 | `multi-agent/js-mastra` | `@mastra/core` 1.87.0 | 15.4M/month | Automatic |
 | `multi-agent/js-board` | `ai` + Board JS SDK | see above | AI SDK automatic; Board none |
 | `background/js-flue` | `@flue/runtime` 2.3.1 | 2.4M/month | Opt-in `createFlueInstrumentation` |
