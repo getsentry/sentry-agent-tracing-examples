@@ -63,7 +63,7 @@ export function evaluateScenario(
     // Pattern 6 off scenario checks privacy only (expects 0 spans).
     checks = evaluatePrivacyChecks(fullCtx);
   } else {
-    const sharedResults = evaluateSharedChecks(contracts.shared.checks, fullCtx);
+    const sharedResults = evaluateSharedChecks(contracts.shared.checks, fullCtx, runMeta.recordedModelCalls);
     const rowResults = evaluateRowChecks(rowContract.checks, fullCtx);
     const privacyResults = evaluatePrivacyChecks(fullCtx);
     const requestRuleResults = evaluateRequestRules(ctx.recordedCalls, ctx.manifest.upstreams);

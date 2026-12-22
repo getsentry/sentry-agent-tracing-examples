@@ -1,22 +1,45 @@
 # Bike shop support with LangChain
 
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
+
 ## What it is
 
-A rider asks how long the shop will keep a repaired bike. This LangChain agent uses a tool to find the nearest note in PostgreSQL with pgvector, then answers from the note.
+A rider asks "How long will the shop hold my repaired bike?" in a command-line app. A LangChain agent calls its `lookup_article` tool, which finds the nearest shop note in PostgreSQL with pgvector, and answers "17 days" from that note. In Sentry, the trace shows the retrieval inside the tool span before the answer: two embedding calls and a span for the database lookup. The note also holds a work order number, so the example shows how to keep the retrieved record out of Sentry while the question and answer stay in the trace.
+
+[Run it locally](#driving-it) with [uv](https://docs.astral.sh/uv/) with Python 3.13 or newer, Node 24, pnpm and a running Docker engine. No accounts or keys required.
 
 ### How tracing works
 
-- **Automatic** — Sentry’s Python SDK traces the LangChain agent, model calls, tool and embeddings.
-- **App code** — The [command](scenario.py) starts a trace, sets the conversation ID and times the pgvector lookup. A [span hook](instrument.py) converts older message fields and removes private notes from the tool result and the next model call.
-- **Delivery** — The Python SDK sends the filtered spans together with the command trace.
+**Automatic tracing with `sentry-sdk` 3.1.0**
+
+[scenario.py](scenario.py) imports the [Sentry setup](instrument.py) before LangChain.
+
+- The agent run, both model calls and the tool call, through the LangChain integration.
+- Both embedding calls, through the OpenAI integration.
+- Prompts and replies. The 3.x SDK records them by default.
+
+**What the app adds**
+
+- [scenario.py](scenario.py) wraps the run in a `cli` span and sets a fresh conversation ID.
+- [scenario.py](scenario.py) opens a `db` span named "Find nearest note" around the psycopg connection and queries. The retriever uses psycopg 3 directly, and the span also shows a failed connection.
+- A `before_send_span` hook in [instrument.py](instrument.py), `prepare_span`, deletes `gen_ai.tool.call.result` and drops tool messages from the next model call's input. The note shows up twice, as the tool result and again as input to the next model call, so the hook removes both.
+- The same hook moves the SDK's older `gen_ai.request.messages` and `gen_ai.response.text` fields to `gen_ai.input.messages` and `gen_ai.output.messages`, so the transcript keeps a readable answer.
+
+To adapt the example, copy `instrument.py` and the lines marked `sentry-manual:` in `scenario.py`. `LoggingIntegration` in `instrument.py` is the standard logs switch, not extra work. The demo turns the redaction off for `public-article` by reading the scenario name from `sys.argv[1]`. In your app, apply it to the tools that return private records. Some code exists only for the checks, and you can leave it out:
+
+- The `CHECKER_EVIDENCE_FILE` block and the answer checks that raise at the end of `scenario.py`.
+- The `postgresql://127.0.0.1:1/unavailable` connection string that forces the `tool-failure` outage.
+- The temporary table that `ShopNotes` fills on each run. A real app indexes its documents once.
 
 ## Scenarios
 
-| Command | What to expect |
-| --- | --- |
-| `uv run --no-sync python scenario.py answer` | The shop will hold the bike for 17 days. The trace keeps the question and answer but omits the repair note. |
-| `uv run --no-sync python scenario.py tool-failure` | The database is unreachable. The agent reports that the shop records are unavailable. |
-| `uv run --no-sync python scenario.py public-article` | Search the public shop guide. The tool result stays in the trace. |
+Run each command from the repository root after the [setup in Driving it](#driving-it). Each plays one turn with a scripted model, a fresh pgvector database and [Sentry Local](https://cli.sentry.dev/commands/local/).
+
+| Scenario | What it plays | Command |
+| --- | --- | --- |
+| `answer` | The shop will hold the bike for 17 days. The trace keeps the question and answer but omits the repair note. | `pnpm --dir tools/checker check rag/python-langchain --scenario answer` |
+| `tool-failure` | The database is unreachable. The agent reports that the shop records are unavailable. | `pnpm --dir tools/checker check rag/python-langchain --scenario tool-failure` |
+| `public-article` | Searches the public shop guide for opening hours. The tool result stays in the trace. | `pnpm --dir tools/checker check rag/python-langchain --scenario public-article` |
 
 ## Entry points
 
@@ -24,37 +47,42 @@ The command line is the only entry point. Each run starts a new conversation.
 
 ## Driving it
 
-Install uv with Python 3.13 or newer. From this directory run `uv sync --frozen`. The checker needs Node 24, pnpm and a running Docker engine. Run the following commands from the repository root.
+### Check it offline
+
+From a fresh clone, start Docker and run these commands at the repository root.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
+uv --directory examples/rag/python-langchain sync --frozen
 pnpm --dir tools/checker run doctor rag/python-langchain
-pnpm --dir tools/checker run check rag/python-langchain --mode emulated
-pnpm --dir tools/checker run live rag/python-langchain --max-cost 0.75
+pnpm --dir tools/checker check rag/python-langchain
 ```
 
-Check the scenario results in `runs/examples/rag/python-langchain/<scenario>/capture.ndjson` or open the trace in Sentry. Expect two chat calls with a lookup between them. The tool embeds the question and the index titles, then runs a cosine-distance search. In `tool-failure`, the lookup should fail and the final call should still succeed.
+The last command runs all three scenarios. Expect `PASS` for each. The checker starts a fresh `pgvector/pgvector:pg17` container for each scenario and sets `DATABASE_URL` for it. Each scenario folder under `runs/examples/rag/python-langchain/` holds `capture.ndjson`, which is everything the SDK sent.
 
-## Gaps
+### What to look for in the trace
 
-LangChain traces the agent and tool. The OpenAI integration traces the embeddings. The app adds a span for its psycopg query, including the connection attempt.
+Each trace has two chat calls with the lookup between them. The tool embeds the question and the note titles, then runs a cosine-distance search.
 
-The [ledger](sentry-manual.yaml) lists two expected failures. The [embedding spans](../../../docs/system/drafts/langchain-embedding-agent-name.md) lack the agent name in the outgoing data. Filtering by `bike-support` in hosted Sentry returned all six sampled embeddings and their costs. The [failed tool](../../../docs/system/drafts/python-tool-error-type.md) has error status but no `error.type`. The [span hook](instrument.py) translates the SDK’s [old message fields](https://github.com/getsentry/sentry-python/issues/8426) so the transcript keeps a readable answer.
+- `answer` replies with 17 days. The tool span has no result, and the second chat call's input has no tool message. The work order `RG-9173` appears nowhere in the capture.
+- `public-article` replies with the 10 am opening time. Its tool result, "The shop opens at 10 am.", stays on the tool span.
+- In `tool-failure`, the "Find nearest note" span shows the failed connection and the tool span has error status. The final chat call still succeeds and says the records are unavailable.
 
-## Gotchas
+## Setup notes
 
 The model sees the synthetic work order. The privacy hook removes its tool result from both the tool span and the next model input before they reach Sentry. Local `calls.json` files still contain the original model requests. Use synthetic data only.
 
-The checker starts a fresh PostgreSQL container for each scenario. Its first run downloads the pgvector image. Emulation uses Sentry Local and a scripted model. Live checks use OpenRouter and the `rag-python-langchain` Sentry project.
-
-## Last live run
-
-An independent run on 2026-12-15 UTC at [`24991b7`](https://github.com/getsentry/sentry-agent-tracing-examples/commit/24991b76c557b87368e2a9ff1203c4ffb1b8b595) with `sentry-sdk` 3.1.0 returned **PASS+NOTES**. Sentry stored all 60 captured spans. OpenRouter charged $0.000083.
-
-- [answer](https://sentry-developer-experience.sentry.io/explore/traces/trace/fcfbb6485158474687c9a70544e07359/) (20 spans)
-- [tool-failure](https://sentry-developer-experience.sentry.io/explore/traces/trace/1871f0a2eddb43fa944597d9bc55d18e/) (20 spans)
-- [public-article](https://sentry-developer-experience.sentry.io/explore/traces/trace/84c597d4e70244ceacca057cd0e56a7f/) (20 spans)
+The first run downloads the pgvector image. The offline check uses Sentry Local and a scripted model.
 
 ## Run it for real
 
-Export the variables in [.env.example](.env.example) and run one of the scenario commands above. Use a PostgreSQL database with the `vector` extension enabled and permission to create temporary tables. The CLI creates a temporary table and indexes two sample titles per run. In a production app, index the documents once and reuse the index.
+Export the variables in [.env.example](.env.example): `SENTRY_DSN`, `OPENROUTER_API_KEY`, `DATABASE_URL` and the optional `MODEL_BASE_URL`. Point `DATABASE_URL` at a PostgreSQL database with the `vector` extension enabled and permission to create temporary tables. These runs make paid model calls. After the install above, run one scenario from `examples/rag/python-langchain`.
+
+```sh
+cd examples/rag/python-langchain
+uv run --no-sync python scenario.py answer
+uv run --no-sync python scenario.py tool-failure
+uv run --no-sync python scenario.py public-article
+```
+
+The CLI creates a temporary table and indexes two sample titles per run. In a production app, index the documents once and reuse the index.

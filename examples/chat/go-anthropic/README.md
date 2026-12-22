@@ -1,32 +1,50 @@
-# Order support with Anthropic and Go
+# Order support chat with Anthropic and Go
+
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
-An HTTP chat assistant checks a customer’s order in SQLite. Follow a question from the chat request through a tool call to the database and back.
+A customer asks "Where is order 1042?" The Go HTTP handler runs Anthropic's tool runner, which calls `order_status` to look up the order in SQLite. Follow the request through both model calls, the tool and the query in one trace. A follow-up question starts a new trace in the same conversation.
+
+[Run it locally](#run-it-locally) with Go 1.27.5, Node.js 24 and pnpm 12. No API keys required.
 
 ### How tracing works
 
-- **Automatic** — The [Anthropic Go SDK](go.mod) creates the agent, model and tool spans when the [chat handler](main.go) runs Anthropic’s tool runner. Live requests go through OpenRouter.
-- **App code** — The handler passes the chat ID, traces the HTTP request and SQLite lookup, and reports provider failures without the response body. Only scripted scenarios enable message capture.
-- **Delivery** — Sentry’s Go exporter sends the OpenTelemetry spans over OTLP. The Go SDK also sends the error and log from a failed request.
+- **Automatic.** The [Anthropic Go SDK](go.mod) creates the agent, model and tool spans when the [chat handler](main.go) runs Anthropic's tool runner. Live requests go through OpenRouter.
+- **App code.** The handler passes the chat ID, traces the HTTP request and the SQLite lookup, and reports provider failures without the response body. Only the scripted scenarios turn on message capture.
+- **Delivery.** Sentry's Go exporter sends the OpenTelemetry spans over OTLP. The Go SDK also sends the error and the log from a failed request.
+
+### Add it to your own app
+
+Everything is in [main.go](main.go). Copy these parts into your own service:
+
+1. In `main`, call `sentry.Init`, create the exporter with `sentryotlp.NewTraceExporter(ctx, dsn)`, and set it on an OpenTelemetry tracer provider.
+2. Pass `option.WithOpenTelemetryConversationID(chatID)` to `NewToolRunner`, so follow-up questions group into one conversation.
+3. Choose the content mode on the Anthropic client with `option.WithOpenTelemetryTracesContentMode`. anthropic-sdk-go v2.26.0 records metadata only by default. This app switches to full content only for the scripted scenarios, so the checker can read the transcript.
+4. Optionally, start your own server span around the route and a span around each query, as the `http-root` and `query` items do. Anthropic's spans then sit under your request.
+5. Optionally, report a failed model call as this handler does. It sets the error status, captures a sanitized exception and log with the chat ID, and returns HTTP 502 without the provider's response body.
+
+[scenario.go](scenario.go), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them.
 
 ## Scenarios
 
-After setup, run any one of these from the repository root.
+After [setup](#run-it-locally), run any one of these from the repository root.
 
-| Scenario | What to look for | Offline command |
+| Scenario | What it plays and what to look for | Command |
 | --- | --- | --- |
-| `two-turns` | Ask about 1042 twice, then 1093 in another chat. Expect three traces, two conversation IDs and a query under each order lookup. | `pnpm --dir tools/checker check chat/go-anthropic --scenario two-turns` |
-| `tool-failure` | Ask for missing order 9999. The failed tool stays in the same trace as the final answer. | `pnpm --dir tools/checker check chat/go-anthropic --scenario tool-failure` |
-| `provider-error` | Simulate a provider error. Expect HTTP 502 with a linked error and log. Offline only. | `pnpm --dir tools/checker check chat/go-anthropic --scenario provider-error` |
+| `two-turns` | Asks about 1042 twice, then about 1093 in another chat. Expect three traces, two conversation IDs and a query under each order lookup. | `pnpm --dir tools/checker check chat/go-anthropic --scenario two-turns` |
+| `tool-failure` | Asks for missing order 9999. The failed tool stays in the same trace as the final answer. | `pnpm --dir tools/checker check chat/go-anthropic --scenario tool-failure` |
+| `provider-error` | Simulates a provider error. Expect HTTP 502 with a linked error and log. Offline only. | `pnpm --dir tools/checker check chat/go-anthropic --scenario provider-error` |
 
 ## Entry points
 
-The [scenario driver](scenario.go) posts the question, chat ID and prior turns to the real [POST /chat handler](main.go) on a temporary loopback server. Running `./go-anthropic` without arguments serves the route on port 8080 with message capture off.
+The [scenario driver](scenario.go) posts the question, the chat ID and the prior turns to the real [POST /chat handler](main.go) on a temporary loopback server. Running `./go-anthropic` without arguments serves the route on port 8080 with message capture off.
 
 ## Driving it
 
-Use Go 1.27.5, Node 24 and pnpm 12. The offline check needs no credentials.
+### Run it locally
+
+From a fresh clone, run these from the repository root. You need Go 1.27.5, Node.js 24 and pnpm 12. The offline check needs no credentials and costs nothing.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
@@ -35,31 +53,26 @@ pnpm --dir tools/checker run doctor chat/go-anthropic
 pnpm --dir tools/checker check chat/go-anthropic
 ```
 
-Expect 3 passing scenarios including the known gaps below. Inspect `runs/examples/chat/go-anthropic/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
+Expect 3 passing scenarios. The results are in `runs/examples/chat/go-anthropic/<scenario>/results.json`. The checker compares the application's own record of each action with the trace.
 
-For a paid run, sign in to the Sentry CLI and the team's 1Password account, or supply the three credentials described in the [live guide](../../../docs/system/checker.md#3-live-mode). Use the dedicated `chat-go-anthropic` project.
+### What the trace shows
+
+- `two-turns` gives three traces. Each holds `POST /chat`, the agent span, two model calls, the `order_status` tool call and the `SELECT orders` query under it. The first two traces share one conversation ID.
+- `tool-failure` gives a failed tool span in the same trace as the final answer.
+- `provider-error` gives a `POST /chat` span with error status, an error and a log on the same trace, and an HTTP 502 response.
+
+## Setup notes
+
+- The scripted orders are synthetic. Only the scenarios opt in to recording message text.
+- The Anthropic client adds `/v1/messages` to the OpenRouter base URL, so set `MODEL_BASE_URL` to `https://openrouter.ai/api` without another `/v1`.
+- The in-memory database resets on exit.
+
+## Run it for real
+
+Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. [.env.example](.env.example) lists them with `MODEL_BASE_URL`. Then build and start the server from this folder:
 
 ```sh
-pnpm --dir tools/checker live chat/go-anthropic --max-cost 0.03
+go build . && ./go-anthropic
 ```
 
-Open the printed trace links and compare the calls with the scenario table. The live check also verifies storage and token totals against the provider.
-
-## Gaps
-
-The runner has no agent name on its span or its children (`runner-name`). Hosted search also lacks the caller. The live Conversations API still returns the correct prompts and replies. The SDK emits the deprecated `gen_ai.tool.type` field. See the [instrumentation ledger](sentry-manual.yaml).
-
-## Gotchas
-
-The scripted orders are synthetic. Only the scenarios opt in to recording message text. The Anthropic client adds `/v1/messages` to the OpenRouter base URL, so use `/api` without another `/v1`. The in-memory database resets on exit.
-
-## Last live run
-
-15 December 2026, [verified code](https://github.com/getsentry/sentry-agent-tracing-examples/commit/9550048e254e54bea68e0af1f3f319b895c73d6b). sentry-go v0.50.1 and anthropic-sdk-go v2.18.0. An independent run passed 2 of 2 live scenarios with the known gaps above. OpenRouter cost $0.000660.
-
-| Scenario | Hosted Sentry | Spans stored | Model calls |
-| --- | --- | --- | --- |
-| `two-turns` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/67608603588a9abb3c75a8738ebaf069/), [trace 2](https://sentry-developer-experience.sentry.io/explore/traces/trace/5c244dc4824a46e22d1517ba981fd1de/), [trace 3](https://sentry-developer-experience.sentry.io/explore/traces/trace/d8dda97d2851bd6af703735fa639ae3b/) | 18 | 6 |
-| `tool-failure` | [trace 1](https://sentry-developer-experience.sentry.io/explore/traces/trace/c348faff5629e2787116d7d3908385d3/) | 6 | 2 |
-
-The Conversations API returned all four prompts and final replies in order. The provider outage is offline only.
+It listens on `http://127.0.0.1:8080/chat` and records metadata only, without message text. Ask a question with `curl -X POST 127.0.0.1:8080/chat -d '{"ChatID": "demo", "Prompt": "Where is order 1042?"}'`. The database holds orders 1042 and 1093.

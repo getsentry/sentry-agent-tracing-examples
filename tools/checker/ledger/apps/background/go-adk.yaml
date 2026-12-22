@@ -1,0 +1,53 @@
+expected-failures:
+  - check: agent-name-on-children
+    hosted: required
+    ledger: child-context
+
+entries:
+- id: job-root
+  what: Start one CLI span per stock check.
+  why: A single worker invocation can process several independent jobs.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [job-root, turn-is-one-trace]
+  since: 2026-12-15
+
+- id: development-only
+  what: Allow span content in development only.
+  why: The stock request can identify a customer. Production keeps timing and token counts.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [content-off-keeps-spans, content-on-elsewhere, seeded-values-absent]
+  since: 2026-12-15
+
+- id: job-context
+  what: Attach the ADK session ID to the job's child spans.
+  why: ADK v2.11.0 emits the ID on the agent and workflow spans but omits it on model and tool spans.
+  class: framework
+  owner: google/adk-go
+  status: worked-around
+  tracking: draft:docs/system/drafts/adk-go-job-context.md
+  checks: [conversation-on-ai-spans, conversation-boundary]
+  since: 2026-12-15
+
+- id: messages
+  what: Serialize nested OpenTelemetry messages as JSON on export.
+  why: With ADK v2.11.0 and sentry-go v0.50.1 the local arrays contain a user message, but hosted Sentry showed no user role on the first model call of any of three jobs.
+  class: product
+  owner: sentry-product
+  status: worked-around
+  tracking: draft:docs/system/drafts/adk-go-job-context.md
+  checks: [transcript-has-user-message]
+  since: 2026-12-15
+
+- id: child-context
+  what: Leave the caller name absent on model spans.
+  why: ADK v2.11.0 sets the agent name on its agent and tool spans, not on model spans. Hosted Sentry attributes those to the agent.
+  class: framework
+  owner: google/adk-go
+  status: visible
+  tracking: draft:docs/system/drafts/adk-go-job-context.md
+  checks: [agent-name-on-children]
+  since: 2026-12-15

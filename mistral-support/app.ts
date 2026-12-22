@@ -1,19 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
-import * as Sentry from "@sentry/node";
-import { answer } from "./assistant.ts";
+import * as Sentry from "@sentry/node"; // sentry-manual: conversation
+import { answer as defaultAnswer, history } from "./assistant.ts";
 
-const terminal = createInterface({ input: process.stdin, output: process.stdout });
-const conversationId = randomUUID();
-Sentry.setConversationId(conversationId);
-console.log(`Conversation: ${conversationId}`);
-console.log("Ask about ORD-1001 or ORD-1002. Commands: /fail, /quit");
-let failNextTurn = false;
-
-try {
+export async function runSession(readQuestion: () => Promise<string>, answer = defaultAnswer) {
+  const conversationId = randomUUID();
+  history.splice(1);
+  Sentry.setConversationId(conversationId); // sentry-manual: conversation
+  console.log(`Conversation: ${conversationId}`);
+  console.log("Ask about ORD-1001 or ORD-1002. Commands: /fail, /quit");
+  let failNextTurn = false;
   while (true) {
-    const question = (await terminal.question("You: ")).trim();
-    if (question === "/quit") break;
+    const question = (await readQuestion()).trim();
+    if (question === "/quit") return conversationId;
     if (!question) continue;
     if (question === "/fail") {
       failNextTurn = true;
@@ -28,10 +27,17 @@ try {
       console.error(`\nRequest failed: ${message}. Ask again to retry.`);
     } finally {
       failNextTurn = false;
-      await Sentry.flush(2000);
+      await Sentry.flush(2000); // sentry-manual: conversation
     }
   }
-} finally {
-  terminal.close();
-  await Sentry.flush(2000);
+}
+
+if (import.meta.main) {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    await runSession(() => terminal.question("You: "));
+  } finally {
+    terminal.close();
+    await Sentry.flush(2000); // sentry-manual: conversation
+  }
 }

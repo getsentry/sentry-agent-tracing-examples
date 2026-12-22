@@ -4,6 +4,7 @@ import { isModelInferenceCall } from "./request-rules.ts";
 import {
   findAncestors,
   getOperationName,
+  getTopAgentSpans,
   isAgentSpan,
   isAiSpan,
   isDbSpan,
@@ -683,6 +684,8 @@ export function evaluateRowChecks(
         if (candidateAppSpans.length === 0) {
           if (isProviderErrorScenario(scenarioName)) {
             results.push(makeResult(def, "skipped", "No tool app spans expected in provider-error."));
+          } else if (manifest.toolIO === "in-memory" && toolSpans.length) {
+            results.push(makeResult(def, "skipped", "The lookup runs in memory without database or HTTP calls."));
           } else {
             results.push(makeResult(def, "inconclusive", "No database or app HTTP spans captured while a tool ran."));
           }
@@ -1278,35 +1281,28 @@ export function evaluateRowChecks(
           findAncestors(sp, tree.byKey).some((a) => a.op === "mcp.server");
         const rootOf = (sp: CapturedSpan): CapturedSpan =>
           findAncestors(sp, tree.byKey).at(-1) ?? sp;
-        const badServerIds: string[] = [];
-        for (const s of mcpServers) {
-          const ancestors = findAncestors(s, tree.byKey);
-          const root = ancestors.at(-1);
-          if (ancestors.length === 0 || !root || root.op === "mcp.server") {
-            badServerIds.push(s.span_id);
-            continue;
-          }
-          const traceSpans = tree.traces.get(s.trace_id) ?? [];
-          const sameRootSpans = traceSpans.filter((x) => rootOf(x) === root);
-          const clientAiSpans = sameRootSpans.filter(
-            (x) =>
-              (isAgentSpan(x) || isModelCallSpan(x) || isToolSpan(x)) &&
-              !isUnderMcpServer(x),
-          );
-          if (clientAiSpans.length === 0) {
-            badServerIds.push(s.span_id);
-            continue;
-          }
-          const clientTools = sameRootSpans.filter((x) => isToolSpan(x) && !isUnderMcpServer(x));
-          // Initialization and discovery happen before any tool is invoked.
-          if (isMcpToolCallSpan(s) && clientTools.length > 0 && !ancestors.some((a) => clientTools.includes(a))) {
-            badServerIds.push(s.span_id);
-          }
-        }
+        const client = tree.spans.filter(s => s.op !== "mcp.server" && isAiSpan(s) && !isUnderMcpServer(s));
+        const roots = new Set(client.map(rootOf));
+        const tools = new Set(client.filter(isToolSpan));
+        const matched = new Set<CapturedSpan>();
+        const bad = mcpServers.filter(server => {
+          if (!roots.has(rootOf(server))) return true;
+          if (!isMcpToolCallSpan(server) || !tools.size) return false;
+          const tool = findAncestors(server, tree.byKey).find(a => tools.has(a));
+          const name = asNonEmptyString(server.data["mcp.tool.name"] ?? server.data["gen_ai.tool.name"]);
+          if (!tool || matched.has(tool) || !name || name !== tool.data["gen_ai.tool.name"] ||
+              isErrorStatus(tool) !== isErrorStatus(server)) return true;
+          matched.add(tool);
+          return false;
+        });
+        const unmatched = [...tools].filter(tool => !matched.has(tool));
+        const failures = [...bad, ...unmatched];
         results.push(
-          badServerIds.length === 0
-            ? makeResult(def, "pass", "mcp.server spans joined client trace under expected parent.", mcpServers.map((s) => s.span_id))
-            : makeResult(def, "fail", "mcp.server span does not descend from client trace/tool span.", badServerIds),
+          failures.length
+            ? makeResult(def, "fail", `${bad.length} server requests outside the client trace or under the wrong tool. ${unmatched.length} client calls without a matching server name and status.`, failures.map(s => s.span_id))
+            : makeResult(def, "pass", tools.size
+              ? `${matched.size}/${tools.size} client calls matched distinct server requests by parent, name and status.`
+              : "Server requests share the client root. No client tool spans to pair.", mcpServers.map(s => s.span_id)),
         );
         break;
       }
@@ -1560,9 +1556,8 @@ export function evaluateRowChecks(
         const fixerAgents = tree.spans.filter(
           (s) => isAgentSpan(s) && asNonEmptyString(s.data["gen_ai.agent.name"]) === "fixer" && !isErrorStatus(s),
         );
-        const rootsHaveDelivery = tree.turns.every(
-          (t) => t.roots.length > 0 && t.roots.every((r) => Boolean(asNonEmptyString(r.data["factory.delivery_id"]))),
-        );
+        const agentRuns = getTopAgentSpans(tree.spans, tree.byKey);
+        const runsHaveDelivery = agentRuns.every((s) => Boolean(asNonEmptyString(s.data["factory.delivery_id"])));
         const writeCalls = ctx.recordedCalls.filter(
           (c) =>
             c.method !== "GET" &&
@@ -1620,7 +1615,7 @@ export function evaluateRowChecks(
         const ok =
           fixerAgents.length >= 1 &&
           tree.missingParentSpans.length === 0 &&
-          rootsHaveDelivery &&
+          runsHaveDelivery &&
           hasExpectedWrites &&
           !duplicateWrite;
         results.push(

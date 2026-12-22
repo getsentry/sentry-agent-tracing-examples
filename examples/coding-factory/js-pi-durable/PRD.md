@@ -461,7 +461,7 @@ apply if Sentry resolves the issue before merge.
 | Logs | One per transition with ticket, attempt, from, to, command outcome, spend so far and a separate stop reason when the controller enforces the budget |
 | Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
 | Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
-| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. This deployment [enables that loop in production](README.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
+| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. This deployment [enables that loop in production](OPERATING.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
 
 `@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
 Loop 2 reads exactly what this section sends. Prompts and replies follow the
@@ -538,7 +538,7 @@ CLI outside the sandbox. Loading the guide into autonomous runs is future work.
 | `defineAgentRuntime` | What runs agents | a future open Standard Agents runtime |
 
 The [public API](src/factory.ts) accepts plain async functions. The
-[examples and setup](README.md#extend-a-loop) cover a check on the submitted
+[examples and setup](OPERATING.md#extend-a-loop) cover a check on the submitted
 fix, read tools for the fixer and reviewer, transition notifications and a
 read-only Linear source. The built-in setup still uses Sentry and GitHub.
 A source turns its webhooks
@@ -554,14 +554,14 @@ is Effect-only; the template owns it and reads your config.
 
 The [Open Factory Spec definition](factory/factory.yaml) describes the three stages.
 [Workers and skills](factory/workers) supply instructions, models and tool limits.
-The [compiler](infra/definition.ts) accepts a [documented subset](README.md#define-the-factory)
+The [compiler](infra/definition.ts) accepts a [documented subset](OPERATING.md#define-the-factory)
 of version 0.2.0. It checks routing before deployment. The [pi-durable runtime](src/runtime/agent-object.ts)
 owns sessions. [Submission tools](src/agents/roles.ts) give the ticket typed decisions.
 The journal records each routed outcome so replay does not consult a newer blueprint.
 A proposal can stop after triage or pause on review feedback. A draft always needs a passing review.
 
 By default Haiku triages, Sonnet fixes and GPT reviews. The [provider table](src/agents/models.ts)
-keeps model IDs and prices together. The [deployment](README.md#choose-the-model-accounts)
+keeps model IDs and prices together. The [deployment](OPERATING.md#choose-the-model-accounts)
 chooses OpenRouter or direct billing. A failed request stays on that route.
 The [triage benchmark](factory/benchmarks/triage/suite.yaml) compares decisions,
 cost and duration on the same redacted incidents before a deployment.
@@ -695,7 +695,7 @@ const fixLoop = machine({
 
 Follow the [self-hosting guide](SELF_HOSTING.md). Configure an existing Sentry project for agent telemetry and a separate application project. Run `stage:check` locally, inspect `stage:plan` against your accounts and run `stage:deploy`. Use the signed-in wizard to connect GitHub and the Sentry internal integration. Start by assigning one issue to the stage’s team.
 
-Ship configuration changes by pull request. Run the checks, rehearse on a [preview stage](README.md#set-up-a-preview), then review the production plan and deploy after merge. Destroy the preview separately. [Production monitors](sentry.run.ts) have their own plan and deploy.
+Ship configuration changes by pull request. Run the checks, rehearse on a [preview stage](OPERATING.md#set-up-a-preview), then review the production plan and deploy after merge. Destroy the preview separately. [Production monitors](sentry.run.ts) have their own plan and deploy.
 
 ### Planned automation
 
@@ -867,7 +867,7 @@ Each step stops for your review before the next.
    previous seven days of agent runs by version, investigate one failed trace
    and replay the failure with an improvement (test 7). A person reviews
    changes to the factory. The [monitor in 7.3](#73-the-factorys-own-telemetry) follows the production review loop in [the configuration](factory.config.ts).
-   See [the live hand-off](README.md#last-live-run) for what the triager received.
+   See [the ticket's traces](README.md#what-the-trace-holds) to follow the handoff.
 6. **The public extension API.** `defineStep`, `defineTool`, `on` and the
    `define*` seams, with three examples (security scan step, feature-flag
    tool, Linear source) type-checked in CI.
@@ -876,7 +876,7 @@ Each step stops for your review before the next.
    only monitors it creates. An existing name stops the plan. The plan checks
    live settings against the last deployment before accepting a proposed edit.
    Removing a declaration deletes the monitor after the same check. Loop 1 can propose
-   threshold changes by PR. [Plan and apply](README.md#manage-production-monitors)
+   threshold changes by PR. [Plan and apply](OPERATING.md#manage-production-monitors)
    separately from the Worker.
 8. **The eval fixture.** The strip script and test 8. The evals-repo PR only
    with your OK.
@@ -993,10 +993,8 @@ For the examples-system work, which owns `docs/system/`:
    integration doesn't create one today.
 3. Say in the baseline how Sentry's Vite plugin is used when Alchemy, not
    Wrangler, builds a Worker: the plugin is `sentryCloudflareVitePlugin` from
-   `@sentry/cloudflare/vite` (not `@sentry/vite-plugin`), `wrangler` must be
-   installed for it to load, and `withSentry` plus
-   `instrumentDurableObjectWithSentry` are the baseline wrap. Teach the ledger
-   lint those two calls (today the cell marks them `cloudflare-baseline-wrap`).
+   `@sentry/cloudflare/vite` (not `@sentry/vite-plugin`), and `withSentry`
+   plus `instrumentDurableObjectWithSentry` are the baseline wrap.
 4. Allow the live run for a cell whose owner runs nothing locally to run on a
    GitHub Actions runner with repository secrets, instead of on a
    maintainer's machine. The app still runs next to the checker, as in
@@ -1062,7 +1060,7 @@ but pi-env in the same container passes".
 | P1: which Sentry webhook arrives for a regression? | `issue.unresolved`, with the issue's `status: "unresolved"` and `substatus: "regressed"`, the same webhook as a manual unresolve. The integration also delivered issues from another project in the org, so filtering by project is step 3 work. | A temporary internal integration sent `issue.resolved` and then `issue.unresolved` / `regressed` for [CODING-FACTORY-JS-PI-DURABLE-2](https://sentry-developer-experience.sentry.io/issues/7891622965/) to the stage's signed receiver; it also delivered `issue.created` for two `SLACK-AGENT-EVE` issues from another project. |
 | P1: is creating monitors and alerts through Sentry's API public? | Yes. Both are documented: `POST /organizations/{org}/projects/{project}/detectors/` (monitors) and `POST /organizations/{org}/workflows/` (alerts). A user token with `alerts:write` created a metric monitor and an alert wired to it and the project's issue stream, then deleted both. The older alert rules API isn't needed. | API responses 201 and 204 |
 | P2: does `@cloudflare/sandbox` pass pi-durable's `registerEnvConformance`? | No, and it doesn't need to. `@cloudflare/sandbox` 1.0 isn't an execution environment: it gives files, S3 mounts and backups, while the Container's own `exec` runs commands. The adapter that passes is pi-env's daemon in the container, reached through `exec` stdin and stdout, with pi-env's `RemoteExecutionEnv` as the factory's `ExecutionEnv`. The cell drops `@cloudflare/sandbox`. | That adapter passed 29 of 29 cases against a Cloudflare Container (`pnpm proto:p2`), and against a local copy of the image. The same env runs inside the Sandbox Durable Object: [0b62a9ee](https://sentry-developer-experience.sentry.io/explore/traces/trace/0b62a9eef24047b0a0acd358b0187510/) |
-| P3: does Sentry's Vite plugin work when Alchemy builds the Worker? | Yes. `Website.EffectUI` with `main` builds the Worker through the project's `vite.config.ts`, and `sentryCloudflareVitePlugin()` injects the pi-durable and pi-ai channels, which is where the P1 spans come from. Two gaps: the plugin won't load unless `wrangler` is installed, and without a wrangler config it doesn't wrap the entry or list the Durable Object bindings. | Draft: `docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md`; ledger `trace-propagation-bindings` |
+| P3: does Sentry's Vite plugin work when Alchemy builds the Worker? | Yes. `Website.EffectUI` with `main` builds the Worker through the project's `vite.config.ts`, and `sentryCloudflareVitePlugin()` injects the pi-durable and pi-ai channels, which is where the P1 spans come from. Two gaps: the plugin wouldn't load unless `wrangler` was installed (fixed in 11.25.0), and without a wrangler config it doesn't wrap the entry or list the Durable Object bindings. | Draft: `docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md`; ledger `trace-propagation-bindings` |
 | P3: does Effect UI pass lockfile and supply-chain checks and render from that Worker build? | Yes. It's `effect/ui` in `effect` 4.2.1 on npm, not a separate package. The factory-floor page renders live ticket state from the Ticket objects. | The stage's `/` page |
 
 What changes for step 3:

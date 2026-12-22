@@ -33,7 +33,3 @@ privacy:
   - pattern: pii-redaction
     on: scrub-probe
     seeded: ["jane.doe@example.com", "415-555-0132", "4242 4242 4242 4242"]
-expected-failures:
-  - check: agent-name-on-children
-    hosted: required
-    ledger: tool-name

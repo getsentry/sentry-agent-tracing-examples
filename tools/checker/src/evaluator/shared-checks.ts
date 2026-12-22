@@ -7,6 +7,7 @@ import type { CapturedSpan } from "../receiver/types.ts";
 import {
   findAncestors,
   getOperationName,
+  getTopAgentSpans,
   isAgentSpan,
   isAiSpan,
   isDecideSpan,
@@ -114,6 +115,7 @@ function extractOrchestratorConversationIds(
 export function evaluateSharedChecks(
   defs: ContractCheckDef[],
   ctx: EvaluationContext,
+  recordedModelCalls: number,
 ): CheckResult[] {
   const { tree, manifest, scenarioName, capture } = ctx;
   const spans = tree.spans;
@@ -236,11 +238,15 @@ export function evaluateSharedChecks(
         const nested = modelCallSpans.filter((s) =>
           findAncestors(s, tree.byKey).some(isModelCallSpan),
         );
-        results.push(
-          nested.length === 0
-            ? makeResult(def, "pass", `All ${modelCallSpans.length} model-call spans have no model-call ancestor.`, modelCallSpans.map((s) => s.span_id))
-            : makeResult(def, "fail", `${nested.length} nested model-call span(s) detected (double counting).`, nested.map((s) => s.span_id)),
+        const actual = modelCallSpans.length;
+        const matches = actual === recordedModelCalls && nested.length === 0;
+        const result = makeResult(
+          def, matches ? "pass" : "fail",
+          `${actual} model spans for ${recordedModelCalls} requests, ${nested.length} nested.`,
+          (nested.length ? nested : modelCallSpans).map(s => s.span_id),
         );
+        if (actual < recordedModelCalls) result.missing = ["individual-model-spans"];
+        results.push(result);
         break;
       }
 
@@ -606,12 +612,12 @@ export function evaluateSharedChecks(
             const webhookRoots = turn.roots.filter(
               (r) => r.op.startsWith("http.server") || r.op === "webhook",
             );
-            const agentRoots = turn.roots.filter((r) => isAgentSpan(r));
+            const agentRuns = getTopAgentSpans(turn.spans, tree.byKey);
             if (webhookRoots.length !== 1) {
               issues.push(`turn ${i + 1}: expected 1 webhook root, got ${webhookRoots.length}`);
             }
-            if (agentRoots.length < 1) {
-              issues.push(`turn ${i + 1}: expected at least 1 joined invoke_agent root`);
+            if (agentRuns.length < 1) {
+              issues.push(`turn ${i + 1}: expected at least 1 joined invoke_agent run`);
             }
             if (turn.traceIds.size < 2) {
               issues.push(
@@ -625,14 +631,22 @@ export function evaluateSharedChecks(
               const list = rootsByTrace.get(r.trace_id) ?? [];
               list.push(r);
               rootsByTrace.set(r.trace_id, list);
-              const deliv = asNonEmptyString(r.data["factory.delivery_id"]);
+              // A Durable Object alarm submits each run, and the run continues the alarm's trace.
+              if (!webhookRoots.includes(r) && r.op !== "function") {
+                issues.push(`turn ${i + 1}: unexpected root op "${r.op}"`);
+              }
+            }
+            for (const s of agentRuns) {
+              if (webhookRoots.some((r) => r.trace_id === s.trace_id)) {
+                issues.push(`turn ${i + 1}: agent run ${s.span_id} is in the webhook trace, not its alarm's`);
+              }
+            }
+            for (const s of [...webhookRoots, ...agentRuns]) {
+              const deliv = asNonEmptyString(s.data["factory.delivery_id"]);
               if (!deliv) {
-                issues.push(`turn ${i + 1}: root ${r.span_id} (${r.op}) missing factory.delivery_id`);
+                issues.push(`turn ${i + 1}: ${s.op} ${s.span_id} missing factory.delivery_id`);
               } else {
                 deliveryIds.add(deliv);
-              }
-              if (!webhookRoots.includes(r) && !agentRoots.includes(r)) {
-                issues.push(`turn ${i + 1}: unexpected root op "${r.op}"`);
               }
             }
             for (const tid of turn.traceIds) {
@@ -645,7 +659,7 @@ export function evaluateSharedChecks(
             }
             if (deliveryIds.size > 1) {
               issues.push(
-                `turn ${i + 1}: mismatched factory.delivery_id across roots (${[...deliveryIds].join(", ")})`,
+                `turn ${i + 1}: mismatched factory.delivery_id across the webhook and its agent runs (${[...deliveryIds].join(", ")})`,
               );
             }
             continue;

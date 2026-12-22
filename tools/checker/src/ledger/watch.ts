@@ -3,7 +3,7 @@ import path from "node:path";
 import YAML from "yaml";
 import { discoverCells, repoRootDir } from "../manifest.ts";
 import { retestRelease, type Probe } from "./retest.ts";
-import { loadSentryManualYaml } from "./lint.ts";
+import { ledgerPath } from "./entries.ts";
 
 export interface GitHubRef {
   owner: string;
@@ -97,8 +97,7 @@ export function collectTrackedFixes(repoRoot: string): Omit<UpstreamReport, "fai
 
   const cells = discoverCells(repoRoot);
   for (const cell of cells) {
-    if (!fs.existsSync(path.join(cell.absPath, "sentry-manual.yaml"))) continue;
-    for (const entry of loadSentryManualYaml(cell.absPath)) {
+    for (const entry of cell.manifest.ledger ?? []) {
       if (entry.status !== "visible" && entry.status !== "worked-around") continue;
       if (!entry.tracking || entry.tracking.startsWith("draft:")) continue;
       add(entry.tracking, `${cell.id}/${entry.id}`, {
@@ -131,8 +130,8 @@ export function collectTrackedFixes(repoRoot: string): Omit<UpstreamReport, "fai
       const probe = item.probe as Probe | undefined;
       if (probe) {
         const example = cells.find(c => c.id === probe.cell)?.manifest;
-        if (example?.ci !== "emulated" || (probe.check !== "invalid-photo" &&
-            (!["current-instructions", "function-id"].includes(probe.check) || !example.scenarios[probe.scenario]))) {
+        if (example?.ci !== "emulated" || !["current-instructions", "function-id"].includes(probe.check) ||
+            !example.scenarios[probe.scenario]) {
           throw new Error(`${UPSTREAM_YAML}: invalid emulated probe for ${tracking}`);
         }
       }
@@ -215,8 +214,8 @@ function retestSteps(fix: TrackedFix, tag: string, version: string): string[] {
     }
     const removal =
       use.status === "worked-around"
-        ? `remove only the workaround marked \`sentry-manual: ${use.entryId}\` and its entry in \`${dir}/sentry-manual.yaml\``
-        : `remove the \`expected-failures\` items with \`ledger: ${use.entryId}\` from \`${dir}/example.yaml\``;
+        ? `remove only the workaround marked \`sentry-manual: ${use.entryId}\` and its entry in \`${ledgerPath(use.cell)}\``
+        : `remove the \`expected-failures\` items with \`ledger: ${use.entryId}\` from \`${ledgerPath(use.cell)}\``;
     const checks = use.checks.length > 0 ? `; ${[...new Set(use.checks)].join(", ")} must pass` : "";
     return (
       `${use.cell} (${use.entryId}): in a temporary checkout, run ` +

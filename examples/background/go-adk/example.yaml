@@ -30,7 +30,3 @@ privacy:
     off: production
     on: run
     seeded: ["night-shift@example.com"]
-expected-failures:
-  - check: agent-name-on-children
-    hosted: required
-    ledger: child-context

@@ -1,6 +1,6 @@
 # The Vercel AI tool and model events already carry functionId
 
-> [Proposed fix in sentry-javascript#27455](https://github.com/getsentry/sentry-javascript/pull/27455) for [function IDs on model and tool spans](https://github.com/getsentry/sentry-javascript/issues/27322).
+> Fixed in `@sentry/node` 11.29.0 by [sentry-javascript#27455](https://github.com/getsentry/sentry-javascript/pull/27455) for [function IDs on model and tool spans](https://github.com/getsentry/sentry-javascript/issues/27322).
 >
 > Agent names are a separate question. [Using the function ID as an agent name](https://github.com/getsentry/sentry-javascript/issues/20041) was declined. Keep the agent-name check visible until the SDK reports an actual name.
 

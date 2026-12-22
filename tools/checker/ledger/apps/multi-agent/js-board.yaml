@@ -1,0 +1,38 @@
+entries:
+- id: cli-trace
+  what: Starts a CLI span in the planner and each worker and flushes Sentry before exit.
+  why: A CLI has no incoming HTTP request to define the lifetime of a run.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-14
+
+- id: conversation-id
+  what: Associates both desk tasks and the summary with a single meetup request.
+  why: A new planner invocation starts a new conversation, even for the same number of guests.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-boundary, subagent-conversation]
+  since: 2026-12-14
+
+- id: task-context
+  what: Copies sentry-trace and splits baggage across Board labels of at most 256 characters and continues the trace on claim.
+  why: "@vercel/board 0.80.1 stores task labels but provides no automatic trace propagation across processes."
+  class: framework
+  owner: vercel/board
+  tracking: draft:docs/system/drafts/board-task-tracing.md
+  status: worked-around
+  checks: [cross-process-link]
+  since: 2026-12-14
+
+- id: agent-name
+  what: Sets the agent name on each AI span using the role of this process.
+  why: "@sentry/node 11.29.0 leaves gen_ai.agent.name empty for AI SDK 7.1.4 ToolLoopAgent even with id set. Each process here runs exactly one agent."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: worked-around
+  checks: [agents-named, agent-name-on-children, distinct-agent-names]
+  since: 2026-12-14
