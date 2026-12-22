@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Support ticket router: agent demos</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Send an email, then follow it through Sentry</h1>
+        <p>
+          A model decides which support team should answer. That team's agent writes the reply, and a second decision
+          scores it. Each email runs for real and leaves one trace.
+        </p>
+      </header>
+
+      <section id="inbox" aria-label="Emails"></section>
+
+      <section id="result" aria-live="polite" hidden></section>
+
+      <footer>
+        This runs
+        <a href="https://github.com/getsentry/sentry-agent-tracing-examples/tree/main/examples/classifier/js-ai-sdk-decide"
+          >the JavaScript ticket router example</a
+        >
+        without changes. To open a trace, you need access to the sentry-developer-experience organization.
+      </footer>
+    </main>
+
+    <template id="email">
+      <article>
+        <h2></h2>
+        <p class="body"></p>
+        <p class="expect"></p>
+        <button type="button">Send</button>
+      </article>
+    </template>
+  </body>
+</html>
