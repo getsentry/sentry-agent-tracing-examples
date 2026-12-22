@@ -21,8 +21,8 @@ terms:
       one use of the entry point, as played by the scenario. Each scenario declares how
       many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn
       split across two traces from two turns. A `chat` turn is one HTTP request; a
-      `background` turn is one run. In `coding-factory`, a webhook trace and the agent-run
-      traces whose roots share its `factory.delivery_id` join into one turn. The checker
+      `background` turn is one run. In `coding-factory`, a webhook trace and the traces
+      of the agent runs that share its `factory.delivery_id` join into one turn. The checker
       orders turns by the start time of their root span.
   - term: Error status
     definition: >-
@@ -130,9 +130,9 @@ checks:
       and that root is the row's entry kind. In the Board cell, a worker that continues the
       lead's trace is part of the lead's trace, so the count may be lower by the number of
       such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a
-      webhook trace and the agent-run traces whose roots carry the same `factory.delivery_id`
-      join into one turn: the webhook trace's root is `webhook`, and each joined agent-run
-      trace's root is an agent span carrying `factory.delivery_id`.
+      webhook trace and the traces of the agent runs that carry the same `factory.delivery_id`
+      join into one turn: the webhook trace's root is `webhook`, and each agent run continues
+      the trace of the Durable Object alarm that submitted it.
   - id: errors-in-turn-trace
     level: required
     passesWhen: >-

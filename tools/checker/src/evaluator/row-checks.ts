@@ -4,6 +4,7 @@ import { isModelInferenceCall } from "./request-rules.ts";
 import {
   findAncestors,
   getOperationName,
+  getTopAgentSpans,
   isAgentSpan,
   isAiSpan,
   isDbSpan,
@@ -1555,9 +1556,8 @@ export function evaluateRowChecks(
         const fixerAgents = tree.spans.filter(
           (s) => isAgentSpan(s) && asNonEmptyString(s.data["gen_ai.agent.name"]) === "fixer" && !isErrorStatus(s),
         );
-        const rootsHaveDelivery = tree.turns.every(
-          (t) => t.roots.length > 0 && t.roots.every((r) => Boolean(asNonEmptyString(r.data["factory.delivery_id"]))),
-        );
+        const agentRuns = getTopAgentSpans(tree.spans, tree.byKey);
+        const runsHaveDelivery = agentRuns.every((s) => Boolean(asNonEmptyString(s.data["factory.delivery_id"])));
         const writeCalls = ctx.recordedCalls.filter(
           (c) =>
             c.method !== "GET" &&
@@ -1615,7 +1615,7 @@ export function evaluateRowChecks(
         const ok =
           fixerAgents.length >= 1 &&
           tree.missingParentSpans.length === 0 &&
-          rootsHaveDelivery &&
+          runsHaveDelivery &&
           hasExpectedWrites &&
           !duplicateWrite;
         results.push(

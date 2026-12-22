@@ -1,8 +1,3 @@
-expected-failures:
-  - check: failed-tool-is-error
-    ledger: missing-tool-error-type
-    missing: error.type
-
 entries:
 # Manual instrumentation ledger for examples/coding-factory/js-pi-durable.
 #
@@ -93,16 +88,6 @@ entries:
   status: app-choice
   checks: [conversation-is-ticket]
   since: 2026-12-13
-
-- id: missing-tool-error-type
-  what: A failed pi-durable bash span has error status but no error.type.
-  why: The SDK records the nonzero exit as an internal error without distinguishing its type. The failed tool is visible in the trace.
-  class: sdk
-  owner: sentry-javascript
-  tracking: https://github.com/getsentry/sentry-javascript/pull/27475
-  status: visible
-  checks: [failed-tool-is-error]
-  since: 2026-12-14
 
 - id: monitor-evidence
   what: Plans project monitors, resolves hand-off detectors, honors assignment-only intake for signed alerts, and reads trigger evidence, trends and distinct stuck-ticket traces with command outcomes and budget stops from Explore.
