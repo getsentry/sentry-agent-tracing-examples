@@ -9,6 +9,8 @@ interface Env {
   TICKET_ROUTER: DurableObjectNamespace<TicketRouter>;
   OPENROUTER_API_KEY: string;
   SENTRY_DSN: string;
+  /** The test sets this to a model with scripted replies. */
+  MODEL_BASE_URL?: string;
 }
 
 const PORT = 3000;
@@ -42,6 +44,7 @@ export class TicketRouter extends DurableObject<Env> {
         OPENROUTER_API_KEY: this.env.OPENROUTER_API_KEY,
         SENTRY_DSN: this.env.SENTRY_DSN,
         SENTRY_ENVIRONMENT: ENVIRONMENT,
+        ...(this.env.MODEL_BASE_URL && { MODEL_BASE_URL: this.env.MODEL_BASE_URL }),
       },
     });
 

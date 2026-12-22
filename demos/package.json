@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy --profile sentry",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test ticket-router.test.ts"
   },
   "dependencies": {
     "@sentry/cloudflare": "11.27.0"

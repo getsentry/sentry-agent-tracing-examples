@@ -21,7 +21,7 @@ pnpm --dir demos install --frozen-lockfile
 pnpm --dir demos dev
 ```
 
-Each email makes paid model calls and sends a real trace.
+Each email makes paid model calls and sends a real trace. `pnpm --dir demos test` sends one with scripted model replies instead. It also needs the checker installed: `pnpm --dir tools/checker install --frozen-lockfile`.
 
 ## Deploy
 
@@ -31,7 +31,7 @@ Sign in once with `npx wrangler auth create sentry` and choose the **Sentry Inte
 pnpm --dir demos run deploy
 ```
 
-Then send one email on the live page and open its trace. CI has no model key, so it checks only the types and that the container starts.
+Then send one email on the live page and open its trace. CI sends the same email, but with scripted model replies and no Sentry project.
 
 The deploy keeps the stored secrets. To replace one, run `npx wrangler secret put OPENROUTER_API_KEY --profile sentry` from this folder.
 

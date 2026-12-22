@@ -137,7 +137,7 @@ a {
 }
 
 .wait {
-  margin: -1.25rem 0 0 1.25rem;
+  margin: -1rem 0 0 1.25rem;
   color: var(--quiet);
   font-size: 0.875rem;
 }
