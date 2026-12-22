@@ -36,7 +36,8 @@ async function sendEmail(request: Request, env: Env): Promise<Response> {
 }
 
 const app = Sentry.withSentry(
-  (env: Env) => ({ dsn: env.SENTRY_DSN, environment: ENVIRONMENT, tracesSampleRate: 1 }),
+  // Without `cacheClient: false`, this reuses the storefront's Sentry client, which has no tracing.
+  (env: Env) => ({ dsn: env.SENTRY_DSN, environment: ENVIRONMENT, tracesSampleRate: 1, cacheClient: false }),
   { fetch: (request: Request, env: Env, _ctx: ExecutionContext) => sendEmail(request, env) },
 );
 

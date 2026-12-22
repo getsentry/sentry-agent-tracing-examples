@@ -80,6 +80,8 @@ before(
 );
 
 test("an email gets a reply and a link to its own trace", { timeout: 120_000 }, async () => {
+  // Someone opens the store first. Both demos share one Worker, and the store reports only errors.
+  void fetch(`${WORKER}/storefront/robots.txt`);
   const page = await browser.newPage();
   await page.goto(`${WORKER}/ticket-router/#refund`);
   await page.getByRole("button", { name: "Send email" }).click();
