@@ -20,7 +20,7 @@ Both use the environment `demo`. New data takes about a minute to appear in Sent
 
 The list and the ticket router page use [Scraps](https://github.com/getsentry/sentry/tree/master/static/packages/scraps), the design system of the Sentry app. Vite builds them, and Wrangler runs that build when it starts and when it deploys.
 
-Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The Worker removes the visitor's sign-in, IP address and location before a request reaches an example, so they stay out of Sentry. What people write to the storefront's assistant is recorded, and the chat says so.
+Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The Worker removes the visitor's sign-in, IP address and location before a request reaches an example, so they stay out of Sentry. The storefront records what people write to its assistant, and the chat says so. Its pages also report the browser and time zone, as Sentry's browser SDK always does.
 
 ## Add a demo
 

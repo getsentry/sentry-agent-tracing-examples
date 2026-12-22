@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -54,9 +56,14 @@ before(
       MODEL_BASE_URL: `http://host.docker.internal:${(door.address() as AddressInfo).port}`,
     };
     const flags = Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]);
-    const worker = spawn("node_modules/.bin/wrangler", ["dev", "--port", new URL(WORKER).port, ...flags], {
-      stdio: ["ignore", "inherit", "inherit"],
-    });
+    // Otherwise test messages count toward the daily limit of `pnpm dev`.
+    const state = mkdtempSync(join(tmpdir(), "agent-demos-"));
+    cleanup.push(() => rmSync(state, { recursive: true, force: true }));
+    const worker = spawn(
+      "node_modules/.bin/wrangler",
+      ["dev", "--port", new URL(WORKER).port, "--persist-to", state, ...flags],
+      { stdio: ["ignore", "inherit", "inherit"] },
+    );
     cleanup.push(async () => {
       worker.kill();
       await once(worker, "exit");

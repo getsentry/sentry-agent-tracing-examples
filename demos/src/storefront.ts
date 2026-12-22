@@ -27,11 +27,11 @@ export class Storefront extends ExampleApp {
   }
 }
 
-/** Keeps the visitor's sign-in, IP address, location and browser away from the store, which reports to Sentry. */
+/** Keeps the visitor's sign-in, IP address and location away from the store, which reports to Sentry. */
 function anonymous({ url, method, headers, body }: Request): Request {
   const kept = new Headers(headers);
   for (const name of headers.keys()) {
-    if (/^(cf-|x-forwarded-|x-real-ip$|true-client-ip$|user-agent$)/.test(name)) kept.delete(name);
+    if (/^(cf-|x-forwarded-|x-real-ip$|true-client-ip$)/.test(name)) kept.delete(name);
   }
   const cookies = headers.get("cookie")?.split("; ").filter((cookie) => !cookie.startsWith("CF_"));
   if (cookies) kept.set("cookie", cookies.join("; "));
