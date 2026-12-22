@@ -4,30 +4,17 @@ expected-failures:
     ledger: no-agent-name
   - check: agent-name-on-children
     ledger: no-agent-name
-  - check: failed-tool-is-error
-    ledger: no-tool-error-type
-    missing: error.type
 
 entries:
 - id: no-agent-name
   what: Leaves gen_ai.agent.name unset on AI SDK spans rather than synthesizing it via onSpanStart.
-  why: "@sentry/nextjs 11.23.0 populates gen_ai.function_id from telemetry.functionId but leaves gen_ai.agent.name empty (getsentry/sentry-javascript#20041 closed as not planned)."
+  why: "@sentry/nextjs 11.29.0 populates gen_ai.function_id from telemetry.functionId but leaves gen_ai.agent.name empty (getsentry/sentry-javascript#20041 closed as not planned)."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
   status: visible
   checks: [agents-named, agent-name-on-children]
-  since: 2026-12-06
-
-- id: no-tool-error-type
-  what: Leaves error.type unset on failed gen_ai.execute_tool spans from AI SDK tools.
-  why: "@sentry/nextjs 11.23.0 captureToolError sets span error status and captures the exception event, but omits error.type on execute_tool spans."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
-  status: visible
-  checks: [failed-tool-is-error]
-  since: 2026-12-06
+  since: 2026-12-21
 
 - id: per-customer-opt-out
   what: Passes per-call recordInputs/recordOutputs predicates and onSpanStart tenant.id on vercelAIIntegration. For a zero-retention tenant, beforeSend removes error messages and breadcrumbs, and beforeSendSpan removes the AI spans' status message.

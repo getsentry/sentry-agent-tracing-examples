@@ -25,15 +25,6 @@
     In a Laravel app with laravel/ai 1.6 or later, `composer require 'sentry/sentry-laravel:{version}'` and
     classify an unsupported GIF attachment: the transaction holds one finished classification span with
     status internal_error. Upstream test: test/Sentry/Features/ClassificationIntegrationTest.php at {tag}.
-- tracking: https://github.com/getsentry/sentry-javascript/pull/27455
-  probe: { cell: mcp/js-mcp-sdk, scenario: call-tools, check: function-id }
-  issue: https://github.com/getsentry/sentry-javascript/issues/27322
-  what: An explicit Vercel AI functionId reaches only the agent span, not its model and tool spans
-  retest: >-
-    In a temp worktree, `pnpm --dir examples/chat/js-ai-sdk add @sentry/nextjs@{version}` and run
-    `pnpm --dir tools/checker check examples/chat/js-ai-sdk`: the model and tool spans under the agent carry
-    gen_ai.function_id=shopping-assistant. Repeat in examples/channel-bot/js-eve with @sentry/node@{version}
-    (nutrition-estimator).
 - tracking: https://github.com/getsentry/sentry-javascript/pull/27458
   what: Trace OpenAI Agents in JavaScript
   retest: >-

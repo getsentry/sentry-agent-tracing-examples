@@ -6,7 +6,7 @@
 
 A shopper asks for hoodies, then asks about a particular hoodie. The Next.js storefront uses the Vercel AI SDK to look up products and orders in SQLite. Follow each request down to the database query, then see how Sentry groups both turns into one chat.
 
-For a [customer who opts out](../../../docs/system/privacy.md), the app keeps token counts and timing, strips the text and requests zero data retention from OpenRouter. The example uses Next.js 16, `ai@7.1.3`, `@openrouter/ai-sdk-provider@3.1.0` and `@sentry/nextjs@11.24.0`.
+For a [customer who opts out](../../../docs/system/privacy.md), the app keeps token counts and timing, strips the text and requests zero data retention from OpenRouter. The example uses Next.js 16, `ai@7.1.3`, `@openrouter/ai-sdk-provider@3.1.0` and `@sentry/nextjs@11.29.0`.
 
 [Run it locally](#run-it-locally) with Node.js 24 and pnpm. No API keys required.
 

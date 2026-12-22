@@ -6,9 +6,6 @@ expected-failures:
     ledger: no-agent-name
   - check: tools-under-agent
     ledger: tools-outside-agent
-  - check: failed-tool-is-error
-    ledger: no-tool-error-type
-    missing: error.type
 
 entries:
 # Versions in the reasons below identify the original observations. The README records the SDK used in each later check.
@@ -32,33 +29,23 @@ entries:
 
 - id: no-agent-name
   what: Leaves gen_ai.agent.name unset; eve's agent name reaches spans only as gen_ai.function_id ("mealbot").
-  why: "eve 1.10.0 passes its agent name to the AI SDK as telemetry.functionId, and @sentry/node 11.23.0 maps that to gen_ai.function_id and the span name invoke_agent mealbot, but never to gen_ai.agent.name (getsentry/sentry-javascript#20041 closed as not planned; same gap as chat/js-ai-sdk)."
+  why: "eve 1.10.0 passes its agent name to the AI SDK as telemetry.functionId, and @sentry/node 11.29.0 maps that to gen_ai.function_id and the span name invoke_agent mealbot, but never to gen_ai.agent.name (getsentry/sentry-javascript#20041 closed as not planned; same gap as chat/js-ai-sdk)."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
   status: visible
   checks: [agents-named, agent-name-on-children]
-  since: 2026-12-09
+  since: 2026-12-21
 
 - id: tools-outside-agent
   what: Leaves execute_tool spans as siblings of the invoke_agent spans instead of their children.
-  why: "eve 1.10.0 runs one AI SDK streamText per model step and executes the tools itself between steps, so @sentry/node 11.23.0 emits one invoke_agent per model call and parents each execute_tool to the workflow step's http.server span. No span covers the whole eve turn."
+  why: "eve 1.10.0 runs one AI SDK streamText per model step and executes the tools itself between steps, so @sentry/node 11.29.0 emits one invoke_agent per model call and parents each execute_tool to the workflow step's http.server span. No span covers the whole eve turn."
   class: sdk
   owner: sentry-javascript
   tracking: draft:docs/system/drafts/eve-tools-outside-agent-span.md
   status: visible
   checks: [tools-under-agent]
-  since: 2026-12-09
-
-- id: no-tool-error-type
-  what: Leaves error.type unset on the failed execute_tool span.
-  why: "@sentry/node 11.23.0 captureToolError sets error status and captures the exception, but omits error.type on execute_tool spans (same gap as chat/js-ai-sdk)."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
-  status: visible
-  checks: [failed-tool-is-error]
-  since: 2026-12-09
+  since: 2026-12-21
 
 - id: conversation-on-errors
   what: Copies the conversation id onto the isolation scope as the gen_ai.conversation.id tag before each model call.

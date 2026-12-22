@@ -29,20 +29,10 @@ entries:
 
 - id: agent-name
   what: Sets the agent name on each AI span using the role of this process.
-  why: "@sentry/node 11.27.0 leaves gen_ai.agent.name empty for AI SDK 7.1.4 ToolLoopAgent even with id set. Each process here runs exactly one agent."
+  why: "@sentry/node 11.29.0 leaves gen_ai.agent.name empty for AI SDK 7.1.4 ToolLoopAgent even with id set. Each process here runs exactly one agent."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
   status: worked-around
   checks: [agents-named, agent-name-on-children, distinct-agent-names]
-  since: 2026-12-14
-
-- id: tool-error-type
-  what: Attaches the exception name to the failed availability lookup.
-  why: "@sentry/node 11.27.0 marks a thrown AI SDK tool error as failed but omits its exception type."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
-  status: worked-around
-  checks: [failed-tool-is-error]
   since: 2026-12-14

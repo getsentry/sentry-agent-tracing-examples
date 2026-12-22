@@ -10,7 +10,7 @@ A customer types "Where is my package?" into a command-line app. A Vercel AI SDK
 
 ### How tracing works
 
-**Automatic tracing with `@sentry/node` 11.27.0**
+**Automatic tracing with `@sentry/node` 11.29.0**
 
 Both processes load the same [Sentry setup](instrument.mjs) with `node --import` before any other import.
 
@@ -23,7 +23,6 @@ Both processes load the same [Sentry setup](instrument.mjs) with `node --import`
 - [client.ts](client.ts) wraps the run in a `cli` span, sets a fresh conversation ID, passes the agent ID as `telemetry.functionId` and waits for Sentry to send before it exits.
 - [instrument.mjs](instrument.mjs) sends trace headers only to the MCP server URL, not to the model API.
 - [instrument.mjs](instrument.mjs) turns off tool inputs on client tool spans, MCP inputs and HTTP bodies. Turning off MCP inputs alone still left the key in `http.request.body.data`.
-- An `onSpanEnd` hook in [instrument.mjs](instrument.mjs) marks a client tool span as failed when the MCP result has `isError: true`.
 
 Use [the tracing setup](instrument.mjs) and the lines marked `sentry-manual:` in [the client](client.ts). Keep your own sampling policy. The demo sets `tracesSampleRate: 1` to capture every request.
 
