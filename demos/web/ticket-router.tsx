@@ -56,6 +56,15 @@ async function sendEmail(email: EmailName): Promise<Answer | Failure> {
   }
 }
 
+/** What a screen reader says when an email finishes, even if another one is open by then. */
+function describe(name: EmailName, result: Answer | Failure): string {
+  const { subject } = emails[name];
+  if ("error" in result) return `${subject}: ${result.error}. ${result.help}`;
+  const { department, reply, score } = result;
+  if (department === null) return `${subject}: no team. ${reply}`;
+  return `${subject}: ${department}. ${reply} Scored ${score} out of 2.`;
+}
+
 /** The time in milliseconds, updated until `done`. */
 function useNow(done: boolean): number {
   const [now, setNow] = useState(Date.now);
@@ -83,16 +92,19 @@ function useOpenEmail(): EmailName {
 function Inbox() {
   const open = useOpenEmail();
   const [runs, setRuns] = useState<Partial<Record<EmailName, Run>>>({});
+  const [announcement, setAnnouncement] = useState("");
 
   async function send(name: EmailName) {
     const started = Date.now();
+    setAnnouncement("");
     setRuns((all) => ({ ...all, [name]: { started } }));
     const result = await sendEmail(name);
     setRuns((all) => ({ ...all, [name]: { started, finished: Date.now(), result } }));
+    setAnnouncement(describe(name, result));
   }
 
   return (
-    <Container background="primary" borderColor="primary" radius="lg" overflow="hidden">
+    <Container background="primary" borderColor="primary" radius="lg" overflow="hidden" position="relative">
       <Grid columns={{ "screen:xs": "minmax(0, 1fr)", "screen:md": "20rem minmax(0, 1fr)" }}>
         <Stack as="nav" aria-label="Emails" background="secondary">
           {NAMES.map((name) => (
@@ -101,6 +113,9 @@ function Inbox() {
         </Stack>
         <OpenEmail key={open} name={open} run={runs[open]} onSend={() => send(open)} />
       </Grid>
+      <p className="screen-reader-only" role="status">
+        {announcement}
+      </p>
     </Container>
   );
 }
@@ -141,11 +156,10 @@ function OpenEmail({ name, run, onSend }: { name: EmailName; run?: Run; onSend: 
       <Flex align="center" gap="lg" wrap="wrap">
         <Button
           variant={run?.result ? "secondary" : "primary"}
-          busy={sending}
           aria-disabled={sending}
           onClick={() => sending || onSend()}
         >
-          {run?.result ? "Send again" : "Send email"}
+          {sending ? "Sending" : run ? "Send again" : "Send email"}
         </Button>
         <Text variant="muted" tabular>
           {run ? <Clock run={run} /> : expect}
@@ -157,9 +171,7 @@ function OpenEmail({ name, run, onSend }: { name: EmailName; run?: Run; onSend: 
           <TraceBars steps={TICKET_ROUTER_RUNS[name]} />
         </>
       )}
-      <Stack role="status" gap="xl">
-        {run?.result && <Result result={run.result} />}
-      </Stack>
+      {run?.result && <Result result={run.result} />}
       {run?.finished && run.result?.traceUrl && <TraceLink url={run.result.traceUrl} finished={run.finished} />}
     </Stack>
   );

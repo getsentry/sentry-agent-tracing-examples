@@ -31,7 +31,7 @@ pnpm --dir demos install --frozen-lockfile
 pnpm --dir demos dev
 ```
 
-Each email makes paid model calls and sends a real trace. `pnpm --dir demos test` sends one with scripted model replies instead. It also needs the checker installed: `pnpm --dir tools/checker install --frozen-lockfile`.
+Each email makes paid model calls and sends a real trace. `pnpm --dir demos test` sends one with scripted model replies instead. It needs Google Chrome, and the checker installed: `pnpm --dir tools/checker install --frozen-lockfile`.
 
 ## Deploy
 

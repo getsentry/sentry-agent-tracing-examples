@@ -1,4 +1,4 @@
-/** What every page shares: the theme, the top bar and the footer. */
+/** What every page shares: the theme, the top bar and the title. */
 
 import "@sentry/scraps/theme.css";
 import "./page.css";
