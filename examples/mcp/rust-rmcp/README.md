@@ -6,7 +6,7 @@
 
 An agent asks a Rust rmcp server where order 1042 is. The server's `getOrder` tool returns tracking ID `PKG-42`, its `trackPackage` tool returns "PKG-42 reached Toronto", and the agent answers with the location. In Sentry, one trace runs from the agent through each client tool call to an `mcp.server` transaction in the Rust process. The lesson is that hand-off. The `sentry` crate does not trace incoming MCP calls on its own, so [src/main.rs](src/main.rs) continues the trace from the request headers.
 
-The agent is the repository's [shared JavaScript MCP client](../../../tools/checker/mcp-client/), which the [Go example](../go-mcp-sdk/) also uses. Only the Rust server lives in this folder. The server runs rmcp 3.15.0 over Streamable HTTP.
+The agent is the repository's [shared JavaScript MCP client](../../../tools/checker/mcp-client/), which the [Go example](../go-mcp-sdk/) also uses. Only the Rust server lives in this folder. The server runs rmcp 3.16.0 over Streamable HTTP.
 
 [Run it locally](#driving-it) with stable Rust with Cargo (tested with 1.100), Node 24 and pnpm 12. No accounts, keys or Docker required.
 
@@ -14,7 +14,7 @@ The agent is the repository's [shared JavaScript MCP client](../../../tools/chec
 
 **Automatic tracing in the JavaScript client**
 
-The shared client uses the Vercel AI integration in `@sentry/node` 11.26.0.
+The shared client uses the Vercel AI integration in `@sentry/node` 11.29.0.
 
 - The agent run, each model call and each client tool call.
 - Tool names, inputs and results, with default content settings. The synthetic order and tracking IDs appear in client spans.

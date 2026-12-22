@@ -20,7 +20,7 @@ Everything is in [main.go](main.go). Copy these parts into your own service:
 
 1. In `main`, call `sentry.Init`, create the exporter with `sentryotlp.NewTraceExporter(ctx, dsn)`, and set it on an OpenTelemetry tracer provider.
 2. Pass `option.WithOpenTelemetryConversationID(chatID)` to `NewToolRunner`, so follow-up questions group into one conversation.
-3. Choose the content mode on the Anthropic client with `option.WithOpenTelemetryTracesContentMode`. anthropic-sdk-go v2.18.0 records metadata only by default. This app switches to full content only for the scripted scenarios, so the checker can read the transcript.
+3. Choose the content mode on the Anthropic client with `option.WithOpenTelemetryTracesContentMode`. anthropic-sdk-go v2.26.0 records metadata only by default. This app switches to full content only for the scripted scenarios, so the checker can read the transcript.
 4. Optionally, start your own server span around the route and a span around each query, as the `http-root` and `query` items do. Anthropic's spans then sit under your request.
 5. Optionally, report a failed model call as this handler does. It sets the error status, captures a sanitized exception and log with the chat ID, and returns HTTP 502 without the provider's response body.
 

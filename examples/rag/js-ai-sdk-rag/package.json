@@ -10,7 +10,7 @@
   "engines": { "node": ">=24" },
   "dependencies": {
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@sentry/node": "11.27.0",
+    "@sentry/node": "11.29.0",
     "ai": "7.1.5",
     "pg": "^8.16.0",
     "pgvector": "^0.2.1",

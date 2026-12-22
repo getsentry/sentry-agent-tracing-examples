@@ -52,7 +52,7 @@ entries:
 
 - id: flush-on-exit
   what: Calls sentry_sdk.flush() when FastAPI shuts down.
-  why: Logs wait in a batch for up to 5 seconds. uvicorn 0.56.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Keep the shutdown hook while the issue is open. The upstream proposal closed without a replacement.
+  why: Logs wait in a batch for up to 5 seconds. uvicorn 0.58.0 re-raises SIGTERM after it shuts down, so Python's exit hooks never run, and sentry-sdk 3.1.0 drops the batch. Keep the shutdown hook while the issue is open. The upstream proposal closed without a replacement.
   class: sdk
   owner: sentry-python
   tracking: https://github.com/getsentry/sentry-python/issues/8523

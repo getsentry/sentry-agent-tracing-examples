@@ -52,7 +52,7 @@ test("chat evidence binds the app's answer to the right thread and turn without 
   assert.ok(readEvidence(file, manifest, manifest.scenarios["zdr-tenant"]).problem);
 });
 
-test("a missing reviewer name is a known gap, a missing reviewer run is a regression", () => {
+test("a reviewer named after the lead and a missing reviewer run are both regressions", () => {
   const { manifest, capture } = loadJsFlueRunCapture();
   const records: Observation[] = [1, 2].map(() => ({ kind: "task", agents: manifest.agents, tools: [{ name: "post_review", failed: false }] }));
   const run = () => evaluateScenario({
@@ -67,8 +67,8 @@ test("a missing reviewer name is a known gap, a missing reviewer run is a regres
   attachOutcomes(result, manifest, capture.spans, [], stored, records);
   const names = result.checks.find(c => c.id === "agents-named");
   assert.equal(names?.status, "fail");
-  assert.equal(names?.expectedFailure, true);
-  assert.equal(names?.hosted?.status, "gap");
+  assert.ok(result.unexpectedFailures.includes("agents-named"));
+  assert.ok(result.unexpectedFailures.includes("hosted/agents-named"));
   assert.equal(result.checks.find(c => c.id === "task-runs")?.status, "pass");
   assert.equal(result.checks.find(c => c.id === "observed-tools")?.hosted?.status, "pass");
   const incomplete = run();
@@ -98,6 +98,8 @@ test("a turn aborted by a tool needs the same failed call in the app and trace",
   assert.ok(run().unexpectedFailures.includes("app-evidence"));
   manifest.tools = "all";
   scenario.outcome = "tool-error";
+  // The capture predates @sentry/node 11.29.0, which adds the error type.
+  capture.spans.find(s => s.data["gen_ai.tool.name"] === "refundOrder")!.data["error.type"] = "Error";
   assert.equal(run().passed, true);
   write("refundOrder", false);
   assert.ok(run().unexpectedFailures.includes("app-evidence"));
