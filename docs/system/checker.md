@@ -145,6 +145,8 @@ Some workflows a showcase needs have no emulator, such as a Vercel Board swarm a
 2. The ledger lint fails: a Sentry line has no marker. A new cell can use the status `todo` on an entry while it is in progress. The wave review catches leftover `todo`s; CI does not.
 3. A check that passed on `main` now fails in a changed cell. That is a regression.
 
+`main` takes changes only through pull requests, and GitHub requires two checks: `ledger` and `cells-passed`. The second one fails when any job for a changed cell, or the checker's own tests, fails.
+
 **What never blocks a merge:**
 
 - A new cell's failing checks. They are posted as a table on the pull request, and the cell lists them as expected failures before its wave is closed.
