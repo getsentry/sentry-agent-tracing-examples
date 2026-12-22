@@ -2,6 +2,8 @@
 
 [agent-demos.sentry.new](https://agent-demos.sentry.new) lets Sentry employees run an example in the browser and open the trace it leaves. The first demo is the [ticket router](../examples/classifier/js-ai-sdk-decide/). Choose an email, read the reply and select **View this trace in Sentry**.
 
+![A finished run: the billing agent's reply, its score and a link to the trace](docs/ticket-router.png)
+
 ## How it works
 
 1. The [page](public/) sends the name of one of the [prepared emails](public/emails.json). Visitors can't write their own.
