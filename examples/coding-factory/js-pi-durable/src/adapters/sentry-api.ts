@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import type { TicketActivity } from "../core/factory-screen.ts";
 import type { MonitorEvidence } from "../core/monitor.ts";
 import { observationWindow } from "../core/production.ts";
 import type { ReleaseCheck } from "../core/production.ts";
@@ -211,6 +212,61 @@ export class SentryApi {
   // sentry-manual-end
 
   // sentry-manual: operator-evidence
+  async agentTrace(
+    project: string,
+    ticket: string,
+    run: NonNullable<TicketActivity["run"]>
+  ) {
+    const spans = async (query: string, fields: string[]) => {
+      const params = new URLSearchParams({
+        project,
+        dataset: "spans",
+        query,
+        start: new Date(run.startedAt - 30_000).toISOString(),
+        end: new Date(
+          Math.min(Date.now(), run.finishedAt + 30_000)
+        ).toISOString(),
+        sort: "-timestamp",
+        per_page: "100",
+        sampling: "HIGHEST_ACCURACY",
+      });
+      for (const field of ["timestamp", ...fields]) {
+        params.append("field", field);
+      }
+      const url = `/organizations/${this.#options.org}/events/?${params.toString()}`;
+      const { data } = await SentryApi.#run(this.#json("GET", url, EventsBody));
+      return data;
+    };
+    const agents = await spans(
+      `span.op:gen_ai.invoke_agent factory.run_id:"${run.id}" gen_ai.conversation.id:"${ticket}"`,
+      ["trace", "factory.run_id", "gen_ai.conversation.id", "gen_ai.agent.name"]
+    );
+    const traceId = agents.find(
+      (row) =>
+        row["factory.run_id"] === run.id &&
+        row["gen_ai.conversation.id"] === ticket &&
+        row["gen_ai.agent.name"] === run.role
+    )?.trace;
+    if (typeof traceId !== "string" || !/^[a-f0-9]{32}$/u.test(traceId)) {
+      return null;
+    }
+    const tools = await spans(`trace:${traceId} span.op:gen_ai.execute_tool`, [
+      "gen_ai.tool.name",
+      "span.status",
+      "span.duration",
+    ]);
+    return {
+      traceId,
+      url: `https://${this.#options.org}.sentry.io/explore/traces/trace/${traceId}/`,
+      toolLimitReached: tools.length === 100,
+      tools: tools.toReversed().map((row) => ({
+        name: row["gen_ai.tool.name"],
+        status: row["span.status"],
+        durationMs: row["span.duration"],
+      })),
+    };
+  }
+
   releaseCounts(path: ReleaseCheck, release: string, since: number) {
     const params = new URLSearchParams({
       project: path.project,

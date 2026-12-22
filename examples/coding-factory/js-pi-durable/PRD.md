@@ -13,8 +13,7 @@ find the cause, and write a test and a fix; the factory opens a draft PR for
 you to merge. If the problem comes back, Sentry tells the factory and the
 ticket reopens.
 
-The design has two loops. Step 5 uses a person to investigate failures
-and propose changes in the second loop. The automated version below is the goal.
+The reference deployment has two loops. Both stop for human review before merge.
 
 ```text
 Loop 1: your apps
@@ -24,10 +23,11 @@ Loop 2: the factory itself
   factory ──its own telemetry──▶ Sentry ──issues──▶ factory ──draft PR──▶ factory repo
 ```
 
-Loop 2 is how the factory improves itself: too many stuck tickets or costly
-tickets become Sentry issues like any other, and the fix is a PR that changes
-the factory's prompts, models or limits. You merge every PR; the factory never
-merges.
+Loop 2 investigates the factory itself. Three distinct application tickets
+stopping in one hour trigger a review. An operator can also flag a single
+agent run, even if the app fix succeeded. The factory can report findings
+or propose a tested change anywhere in the factory directory, including the
+runtime and deployment code. You decide what to merge and deploy.
 
 It exists for four reasons:
 
@@ -461,7 +461,7 @@ apply if Sentry resolves the issue before merge.
 | Logs | One per transition with ticket, attempt, from, to, command outcome, spend so far and a separate stop reason when the controller enforces the budget |
 | Metrics | Tickets by outcome; spend per ticket and per agent; time in each state; fix rounds; CI failures per PR |
 | Cron check-in | Capacity's daily rollover, through `withMonitor`, so a silent stop raises an issue |
-| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. This deployment [enables that loop in production](OPERATING.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
+| Optional intake | The [production monitor](sentry.run.ts) counts distinct stuck application tickets in an hour. Three tickets trigger a Factory review. An operator can also start one review per verified agent trace from an app ticket. This deployment [enables that loop in production](OPERATING.md#ask-the-factory-to-investigate-stopped-work) and excludes previews. Cost and webhook monitors remain planned. |
 
 `@sentry/cloudflare` 11.23.0 exports `logger`, `metrics` and `withMonitor`.
 Loop 2 reads exactly what this section sends. Prompts and replies follow the
@@ -742,8 +742,9 @@ Loop 2's PRs go through the same path.
   adds the token and allows only the ticket's repo and branch.
 - The sandbox's network is denied except package registries, the git proxy,
   and hosts listed in `.factory/`.
-- No merge tool exists. Edits to `.github/workflows/` and install scripts are
-  refused unless `.factory/` allows them.
+- No merge tool exists. The GitHub App has no permission to change
+  `.github/workflows/`. A change to install scripts or dependencies reaches the
+  draft, so a person reads those files before merging.
 - Issue text, breadcrumbs, logs and comments are marked untrusted in prompts.
 - A stage can select direct billing for subscription API grants. Triage and fixing use
   the Claude workspace and review uses the OpenAI project. Requests stay on
@@ -937,8 +938,8 @@ Following the `testing` skill: one test per main flow, against the real thing.
 
    **Follow-up for automatic intake.** Feed the emulator a factory monitor
    issue with traces from three stuck tickets recorded in test 3. Require
-   the factory to open a PR against a copy of its repo that changes a prompt
-   or limit and links those traces. Compare each provisioned monitor with
+   the factory to open a PR against a copy of its repo that includes a regression test
+   and links those traces. Compare each provisioned monitor with
    its configured query at deploy time. The first such PR from a real
    monitor will be the live proof.
 8. **The fixture.** [Run the factory without tracing](README.md#run-the-factory-without-tracing).

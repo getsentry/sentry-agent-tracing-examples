@@ -1,0 +1,13 @@
+{
+  "agent": {
+    "trace": "fdffc808f022427b90ac67927aac4eb2",
+    "timestamp": "2026-12-17T04:01:59+00:00",
+    "gen_ai.agent.name": "triager"
+  },
+  "tool": {
+    "timestamp": "2026-12-17T04:02:02+00:00",
+    "gen_ai.tool.name": "submit_triage",
+    "span.status": "ok",
+    "span.duration": 0
+  }
+}

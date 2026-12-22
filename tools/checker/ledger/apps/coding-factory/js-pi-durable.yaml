@@ -99,8 +99,8 @@ entries:
   since: 2026-12-15
 
 - id: operator-evidence
-  what: Checks the DSN project ID before deploy, waits for the event timestamp in the alert or regression webhook and reads Sentry source links, grouped spans for each configured release check, ticket conversations and model costs by agent from the configured telemetry project.
-  why: A webhook can arrive while the latest event and trace still belong to the previous attempt. Agents need the repository path for an application error. Operators need to know when a source lookup failed and whether their application returned the expected results after a release. Counting only model spans avoids counting parent spans twice.
+  what: Checks the DSN project ID before deploy, waits for the event timestamp in the alert or regression webhook and reads Sentry source links, grouped spans for each configured release check, selected agent runs and their tool names, statuses and durations, ticket conversations and model costs by agent from the configured telemetry project.
+  why: A webhook can arrive while the latest event and trace still belong to the previous attempt. Agents need the repository path for an application error. Operators need to know when a source lookup failed and whether their application returned the expected results after a release. An operator can flag a workaround even on a successful run without copying a transcript. Counting only model spans avoids counting parent spans twice.
   class: app
   owner: this-repo
   status: app-choice

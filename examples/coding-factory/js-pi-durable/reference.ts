@@ -56,7 +56,7 @@ export const pagination = {
 } satisfies ReleaseCheck;
 // sentry-manual-end
 
-// Production reviews stopped app tickets. A review cannot trigger another review.
+// Production reviews stopped app tickets and individual agent runs. A review cannot trigger another review.
 export const factoryReview = {
   reviewStoppedTickets: true,
   source: sentry({
@@ -68,26 +68,30 @@ export const factoryReview = {
   runner: cloudflareSandbox(),
   afterFix: [
     defineStep({
-      name: "agent-files-only",
+      name: "factory-change",
       async run({ patch }) {
         const diff = await patch();
-        const files = diff
-          .split("\n")
-          .filter((line) => line.startsWith("diff --git "));
+        const files = diff.split(/^diff --git /mu).slice(1);
         const allowed =
-          /^diff --git a\/(?<path>examples\/coding-factory\/js-pi-durable\/(?:src\/agents\/[\w.-]+\.ts|factory\/(?:factory\.yaml|workers\/(?:triager|fixer|reviewer)\/(?:worker\.md|skills\/[a-z0-9-]+\/SKILL\.md))|scenarios\/run\.ts|emulate\.yaml)) b\/\k<path>$/u;
-        if (!files.every((line) => allowed.test(line))) {
+          /^a\/(?<path>examples\/coding-factory\/js-pi-durable\/[\w./-]+|docs\/system\/(?:ledger-table\.md|metrics\.csv)) b\/\k<path>\n/u;
+        if (!files.length || files.some((file) => !allowed.test(file))) {
           return {
             pass: false,
             reason:
-              "Limit changes to the Factory agent TypeScript, worker instructions, skills, blueprint, scenarios/run.ts and emulate.yaml.",
+              "Keep every change inside examples/coding-factory/js-pi-durable/, apart from the generated docs/system/ledger-table.md and metrics.csv.",
           };
         }
-        if (
-          !files.some((line) =>
-            /(?:\.test\.ts|\/scenarios\/run\.ts|\/emulate\.yaml)$/u.test(line)
-          )
-        ) {
+        const regression = (file: string) => {
+          const path = allowed.exec(file)?.groups?.path;
+          return (
+            path !== undefined &&
+            /(?:\.test\.ts|\/scenarios\/run\.ts|\/emulate\.yaml)$/u.test(
+              path
+            ) &&
+            /^\+(?!\+\+ ).*\S/mu.test(file)
+          );
+        };
+        if (!files.some(regression)) {
           return {
             pass: false,
             reason: "Include a regression test or a replay of the failure.",

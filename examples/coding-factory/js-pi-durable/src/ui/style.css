@@ -690,6 +690,36 @@ dialog header button {
   text-align: right;
   color: var(--secondary);
 }
+.review {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.review summary {
+  min-height: 44px;
+  line-height: 28px;
+  color: var(--blue);
+  cursor: pointer;
+  padding-block: 8px;
+}
+.review form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 8px;
+}
+.review select {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+}
+.review button {
+  min-height: 44px;
+  justify-self: start;
+}
+.review-note p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .activity {
   margin-top: 16px;
   border-top: 1px solid var(--line);

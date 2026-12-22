@@ -150,14 +150,26 @@ This deployment enables [Factory review](reference.ts) in production. Previews o
 1. The starter omits this loop. To add it, adapt the [reference loop](reference.ts) and [monitor declaration](factory.config.ts) to your agent project, repository and allowed paths. Keep the application loop named `apps` and the review loop named `factory`. The evidence reader matches the [exact monitor query](src/core/stuck-monitor.ts), and the monitor declaration looks for that review loop by name. Production setup requires GitHub App access to both repositories.
 2. [Plan and deploy the production monitors](#manage-production-monitors) before you deploy the Worker. To plan and deploy just the review monitor, append `--include StuckAppTickets` to each command. The hand-off alert needs the new monitor's ID. To turn the loop off, remove the entry, deploy the Worker, then update the monitor stack.
 3. Three distinct app tickets that enter `stuck` within one hour trigger one monitor incident. The Worker looks at the 100 newest matching transitions in that hour and selects the most recent trace per ticket. If it cannot find three, it pauses for investigation. If Sentry reopens a previously reported monitor issue as a regression, the Factory waits for a newer reading before it runs the triager again. Operators can also assign a specific Factory error to the team.
-4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem. A [pre-push check](reference.ts) requires a test or replay change and limits edits to the [blueprint](factory/factory.yaml), worker instructions and local skills, TypeScript agent files, [scenario runner](scenarios/run.ts) and [scripted replies](emulate.yaml). A person reviews and merges any draft and checks the next week's results before resolving the monitor.
+4. The monitor supplies three ticket keys, short outcome codes and trace links. When a command uses the last of the attempt budget, the next paid step pauses. For example, `budget_spent after run_fixer: change_submitted` means the fixer submitted a change and review has yet to run. A person can inspect the traces in Sentry. The agents receive no transcripts from those tickets. They should report unrelated causes and propose a tested change only for a shared problem.
+
+### Review a single run
+
+A ticket can finish successfully even when the agent took a shortcut. Open the application ticket and expand **Investigate an agent run** under **Agent runs**. Choose a recent run from the current attempt and describe what you observed. Leave secrets and transcripts out. [See the review form](docs/trace-review.png).
+
+The signed-in operator can start this review in production when the `factory` loop is enabled. The Worker looks up the saved run ID, ticket and role in the first Sentry project on that loop. If Sentry has no matching trace yet, no work starts. The agents get the observation, the public run summary, the trace link and the names, statuses and durations of up to 100 recent tool calls. The evidence flags when the list reaches that limit. They get no shell commands or tool output from that trace.
+
+The first submission starts a separate ticket with the normal budget. Submitting the same trace again opens that review and keeps the original observation. Findings stay on the review ticket. The application ticket and its Sentry issue stay unchanged.
+
+### What a review can change
+
+Both paths can propose a change anywhere inside `examples/coding-factory/js-pi-durable/`, including the sandbox runtime, sign-in, budgets and deployment code. They can also update the two generated tables in `docs/system/`. The [pre-push check](reference.ts) requires added lines in a `.test.ts` file, the [scenario runner](scenarios/run.ts) or the [scripted replay](emulate.yaml). The agents are asked to prove that the test fails before and passes after. The file check alone cannot prove that. A person reviews the draft, merges and deploys it, then checks later runs for the same behavior. For a stopped-work review, check the next week's results before you resolve the monitor.
 
 ### Repeat the deployed test
 
 1. Get permission for model spend and external writes. Then follow [tests 1 and 3](PRD.md#16-tests). Give each run a fresh `RUN_ID`.
 2. After the merge, register a release for just the fixture project, with the repository and merge SHA. Wait for resolution. A merge alone can leave Sentry waiting for a release.
 3. Restore the planted bug, register the new commit as a later release, and send the same fingerprint with that release in the event.
-4. After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this folder with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions. Automatic hand-off from this monitor is not enabled.
+4. After indexing, run `node scenarios/check-stuck.ts <ticket-key>` from this folder with the Sentry CLI signed in. It checks the [configured log query](factory.config.ts) against the last day of Factory transitions.
 
 ## Verify a production fix
 

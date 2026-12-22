@@ -14,6 +14,7 @@ import { decodeControl } from "../core/ticket-control.ts";
 import {
   callback as finishSignIn,
   githubState,
+  backToTicket,
   redirect,
   signIn,
   signInConfigured,
@@ -29,6 +30,7 @@ import {
   watchedProjectsOf,
 } from "./stage.ts";
 import type { TicketView } from "./ticket-object.ts";
+import { requestReview, reviewProject } from "./trace-review.ts";
 import type { FactoryWorkerEnv } from "./worker-env.ts";
 
 const GITHUB_CALLBACK = "/api/factory/github";
@@ -36,7 +38,7 @@ const PAGE_SIZE = 20;
 const canSave = (env: FactoryWorkerEnv) =>
   (env.FACTORY_ENCRYPTION_KEY?.length ?? 0) >= 32;
 
-const row = (view: TicketView): TicketRow => {
+const row = (view: TicketView, reviewsEnabled: boolean): TicketRow => {
   // When a PR closes the machine keeps its identity for late GitHub deliveries.
   const [repo, number] = view.lastPull?.split(":") ?? [];
   const closed = ["merged", "resolved", "abandoned"].includes(view.state);
@@ -69,6 +71,11 @@ const row = (view: TicketView): TicketRow => {
     activity: view.meta.activity ?? [],
     issueUrl: view.meta.issueUrl,
     issueTraceId: view.meta.issueTraceId,
+    reviewNote: view.meta.reviewNote,
+    reviewBudget:
+      reviewsEnabled && view.meta.loop === "apps"
+        ? factoryConfig.rules.ticketBudget
+        : undefined,
     title: view.meta.title ?? view.ticketKey,
     attempt: view.attempt,
     state: view.state,
@@ -141,8 +148,11 @@ const screen = async (
   );
   const capacity = env.CAPACITY.getByName("capacity");
   const { ticketKeys, total, ...limits } = await capacity.view(page, PAGE_SIZE);
+  const reviewsEnabled = hasText(reviewProject(env));
   const tickets = await Promise.all(
-    ticketKeys.map(async (key) => row(await env.TICKET.getByName(key).view()))
+    ticketKeys.map(async (key) =>
+      row(await env.TICKET.getByName(key).view(), reviewsEnabled)
+    )
   );
   return FactoryScreenSchema.cases.Floor.make({
     ...stage,
@@ -281,6 +291,21 @@ const readPage = async (env: FactoryWorkerEnv, url: URL, state: string) => {
   }
   return missing();
 };
+const applyControl = async (env: FactoryWorkerEnv, form: URLSearchParams) => {
+  const control = decodeControl({
+    ticket: form.get("ticket"),
+    revision: form.get("revision"),
+    action: form.get("action"),
+    hint: nonEmpty(form.get("hint")?.trim()),
+  });
+  if (Option.isNone(control)) {
+    return new Response(null, { status: 400 });
+  }
+  const command = control.value;
+  const applied = await env.TICKET.getByName(command.ticket).control(command);
+  return backToTicket(form, command.ticket, applied ? undefined : "changed");
+};
+
 const submitForm = async (
   req: Request,
   env: FactoryWorkerEnv,
@@ -300,27 +325,11 @@ const submitForm = async (
     return new Response(null, { status: 413 });
   }
   const form = new URLSearchParams(new TextDecoder().decode(bytes));
+  if (setup === "ready" && path === "/api/factory/review") {
+    return await requestReview(env, form);
+  }
   if (setup === "ready" && path === "/api/factory/control") {
-    const control = decodeControl({
-      ticket: form.get("ticket"),
-      revision: form.get("revision"),
-      action: form.get("action"),
-      hint: nonEmpty(form.get("hint")?.trim()),
-    });
-    if (Option.isNone(control)) {
-      return new Response(null, { status: 400 });
-    }
-    const command = control.value;
-    const applied = await env.TICKET.getByName(command.ticket).control(command);
-    const back = new URLSearchParams({ ticket: command.ticket });
-    const page = form.get("page");
-    if (hasText(page) && /^[1-9]\d*$/u.test(page)) {
-      back.set("page", page);
-    }
-    if (!applied) {
-      back.set("notice", "changed");
-    }
-    return redirect(`/?${back.toString()}`);
+    return await applyControl(env, form);
   }
   if (setup === "needs_github_app" && path === "/api/factory/installed") {
     return await checkInstallation(env);

@@ -21,8 +21,10 @@ export class Checkout extends DurableObject<{ CHECKOUT_URL: string }> {
     if ((await this.ctx.storage.get("base")) !== "base") {
       throw new Error("No checkout");
     }
-    const path = "examples/coding-factory/js-pi-durable/src/agents/roles.ts";
-    const replay = "examples/coding-factory/js-pi-durable/emulate.yaml";
+    const path =
+      "examples/coding-factory/js-pi-durable/src/runtime/sandbox-object.ts";
+    const replay =
+      "examples/coding-factory/js-pi-durable/src/runtime/sandbox-object.test.ts";
     return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-Commit the change.\n+Check the commit before submitting.\ndiff --git a/${replay} b/${replay}\n--- a/${replay}\n+++ b/${replay}\n@@ -1 +1 @@\n-  times: 1\n+  times: 2`;
   }
   async push() {
