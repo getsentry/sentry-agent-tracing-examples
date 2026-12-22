@@ -1115,7 +1115,7 @@ What 3a decided and found:
   Worker don't depend on each other's deploy.
 - **State in R2, without a Secrets Store.** `infra/r2-state.ts` gives
   Alchemy's bucket state backend an R2 client over the REST API, so no admin
-  role is needed. Secrets in state are encrypted with
+  role is needed. The backend encrypts every object with
   `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores `If-Match` and
   `If-None-Match`, so the backend reads before it writes; deploying each stage
   from one place at a time is the lock.
