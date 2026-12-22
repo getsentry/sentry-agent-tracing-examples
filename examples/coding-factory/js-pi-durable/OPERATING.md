@@ -22,14 +22,12 @@ Run every command here from `examples/coding-factory/js-pi-durable/`. The folder
 
 Merging a change in this folder to `main` deploys it to `https://factory.sentry.new`. The [deploy workflow](../../../.github/workflows/deploy-factory.yml) checks the merged code, plans, deploys and then checks the live site. One deploy runs at a time. To deploy again without a change, run the workflow by hand from `main`.
 
-The workflow only deploys the app itself: the Worker and its sandbox image. It stops before deploying when the plan would do anything else:
+Two kinds of change make the deploy fail until a person steps in:
 
-- **Change the Sentry or GitHub setup**, such as the team, the integration, a hand-off alert or a webhook. The workflow can only read those, so its credentials cannot change them.
-- **Replace the Worker or remove something from it.** Removing a Durable Object deletes the tickets it stores.
+- **A change to the Sentry or GitHub setup**, such as the team, the integration, a hand-off alert or a webhook. The workflow's credentials can only read those. Review the change, then run `pnpm stage:plan --stage prod` and `pnpm stage:deploy --stage prod` from your machine with your own credentials. Check that no workflow deploy is running first. [Production monitors](#manage-production-monitors) also stay manual.
+- **Deleting or replacing the Worker, or deleting one of its Durable Objects.** That deletes the tickets it stores, so the [stack](alchemy.run.ts) protects them in production. To do it on purpose, remove the protection in its own pull request first.
 
-Review such a change, then apply it from your machine with your own credentials: `pnpm stage:plan --stage prod`, then `pnpm stage:deploy --stage prod`. Check that no workflow deploy is running first. [Production monitors](#manage-production-monitors) also stay manual.
-
-**To undo a deploy**, revert its pull request. The revert deploys like any other change.
+**To undo a deploy**, revert its pull request. The revert deploys like any other change. Rerunning an older run does not go back: it deploys the latest `main`.
 
 The secrets live in the `factory-production` [environment](https://github.com/getsentry/sentry-agent-tracing-examples/settings/environments), which only runs on `main` can use. To rotate one, replace it there and run the workflow. Never replace `ALCHEMY_STATE_PASSPHRASE` or `FACTORY_ENCRYPTION_KEY`: saved data becomes unreadable.
 

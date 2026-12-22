@@ -695,7 +695,7 @@ const fixLoop = machine({
 
 Follow the [self-hosting guide](SELF_HOSTING.md). Configure an existing Sentry project for agent telemetry and a separate application project. Run `stage:check` locally, inspect `stage:plan` against your accounts and run `stage:deploy`. Use the signed-in wizard to connect GitHub and the Sentry internal integration. Start by assigning one issue to the stage’s team.
 
-Ship configuration changes by pull request. Run the checks, rehearse on a [preview stage](OPERATING.md#set-up-a-preview), then merge. The [deploy workflow](OPERATING.md#deploy-production) deploys app changes to production and stops for a person when the plan changes anything else. Destroy the preview separately. [Production monitors](sentry.run.ts) have their own plan and deploy.
+Ship configuration changes by pull request. Run the checks, rehearse on a [preview stage](OPERATING.md#set-up-a-preview), then merge. The [deploy workflow](OPERATING.md#deploy-production) deploys app changes to production. Changes to the Sentry or GitHub setup still need a person. Destroy the preview separately. [Production monitors](sentry.run.ts) have their own plan and deploy.
 
 ### Planned automation
 
