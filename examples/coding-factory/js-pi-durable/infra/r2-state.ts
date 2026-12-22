@@ -1,4 +1,3 @@
-import { State, StateStoreError } from "alchemy/State";
 // Alchemy state in an R2 bucket, over Cloudflare's REST API.
 //
 // Alchemy's built-in Cloudflare state store needs an account Secrets Store, and the Sentry
@@ -10,6 +9,18 @@ import { State, StateStoreError } from "alchemy/State";
 // store uses for its deploy lock are a read followed by a write here: two deploys of one
 // stage that start in the same second can both take the lock. Serialize deployments per stage,
 // for example with a GitHub Actions concurrency group.
+//
+// Every object is encrypted as a whole. Alchemy's own passphrase encryption covers only values
+// still marked as secrets, and the Worker resource unwraps its secrets before they are saved
+// (alchemy 2.0.0-beta.88), so those would be readable to anyone who can read the bucket.
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync,
+} from "node:crypto";
+
+import { State, StateStoreError } from "alchemy/State";
 import { makeBucketState } from "alchemy/State/BucketState";
 import type { BucketObjects, WriteCondition } from "alchemy/State/BucketState";
 import * as Config from "effect/Config";
@@ -49,9 +60,48 @@ const fail = (message: string, cause?: unknown) =>
     cause: cause instanceof Error ? cause : undefined,
   });
 
+const SEALED = "coding-factory:sealed:1";
+const CIPHER = "aes-256-gcm";
+
+/** The key and IV for one stored object. Each write has a new salt, so neither is ever reused. */
+const derive = (passphrase: string, salt: string) => {
+  const bytes = scryptSync(passphrase, salt, 44);
+  return { secret: bytes.subarray(0, 32), iv: bytes.subarray(32) };
+};
+
+// The object's own key is authenticated too, so one object can't stand in for another.
+const authenticated = (key: string) => new TextEncoder().encode(key);
+
+const seal = (passphrase: string, key: string, text: string) => {
+  const salt = randomBytes(16).toString("base64");
+  const { secret, iv } = derive(passphrase, salt);
+  const cipher = createCipheriv(CIPHER, secret, iv).setAAD(authenticated(key));
+  const sealed =
+    cipher.update(text, "utf-8", "base64") + cipher.final("base64");
+  return `${SEALED}:${salt}:${cipher.getAuthTag().toString("base64")}:${sealed}`;
+};
+
+const unseal = (passphrase: string, key: string, stored: string) => {
+  // Saved before objects were encrypted. The next deploy that writes it encrypts it.
+  if (!stored.startsWith(`${SEALED}:`)) {
+    return stored;
+  }
+  const [salt = "", tag = "", sealed = ""] = stored
+    .slice(SEALED.length + 1)
+    .split(":");
+  const { secret, iv } = derive(passphrase, salt);
+  const decipher = createDecipheriv(CIPHER, secret, iv)
+    .setAAD(authenticated(key))
+    .setAuthTag(tag, "base64");
+  return decipher.update(sealed, "base64", "utf-8") + decipher.final("utf-8");
+};
+
 const makeObjects = Effect.gen(function* openBucket() {
   const accountId = yield* Config.String("CLOUDFLARE_ACCOUNT_ID");
   const token = yield* Config.Redacted("CLOUDFLARE_API_TOKEN");
+  const passphrase = Redacted.value(
+    yield* Config.Redacted("ALCHEMY_STATE_PASSPHRASE")
+  );
   return (bucket: string): BucketObjects => {
     const base = `${API}/accounts/${accountId}/r2/buckets/${encodeURIComponent(bucket)}/objects`;
     const objectUrl = (key: string) =>
@@ -78,7 +128,15 @@ const makeObjects = Effect.gen(function* openBucket() {
         if (!response.ok) {
           return yield* fail(`read ${key}: HTTP ${response.status}`);
         }
-        const text = yield* Effect.promise(() => response.text());
+        const stored = yield* Effect.promise(() => response.text());
+        const text = yield* Effect.try({
+          try: () => unseal(passphrase, key, stored),
+          catch: (cause) =>
+            fail(
+              `cannot decrypt ${key}. Check ALCHEMY_STATE_PASSPHRASE`,
+              cause
+            ),
+        });
         // The REST API quotes the ETag header, as HTTP does; the list call returns it bare.
         const version = (response.headers.get("etag") ?? "").replaceAll(
           '"',
@@ -164,8 +222,8 @@ const makeObjects = Effect.gen(function* openBucket() {
           }
           const response = yield* call(objectUrl(key), {
             method: "PUT",
-            headers: { "content-type": "application/json" },
-            body,
+            headers: { "content-type": "text/plain" },
+            body: seal(passphrase, key, body),
           });
           if (!response.ok) {
             return yield* fail(`write ${key}: HTTP ${response.status}`);
