@@ -1,4 +1,4 @@
-/* Only what Scraps has no component for: whole-row links and the bars of a recorded run. */
+/* Only what Scraps has no component for: whole-row links, touch sizes and text for screen readers. */
 
 .plain-list {
   margin: 0;
@@ -69,52 +69,5 @@ a:has(> [data-button-label]) {
 
   header nav a {
     padding-block: 14px;
-  }
-}
-
-.trace-bars {
-  margin: 0;
-}
-
-.trace-bars li {
-  display: grid;
-  grid-template-columns: 8rem 1fr;
-  align-items: center;
-  height: 1.5rem;
-}
-
-.trace-bars li > :first-child {
-  padding-left: calc(var(--depth) * 0.75rem);
-}
-
-.trace-bars li::after {
-  content: "";
-  height: 0.5rem;
-  min-width: 3px;
-  width: calc(var(--took) / var(--total) * 100%);
-  margin-left: calc(var(--at) / var(--total) * 100%);
-  border-radius: 2px;
-  background: var(--scraps-graphics-neutral-vibrant);
-  transform-origin: left;
-  animation: draw calc(var(--took) * 1ms) linear calc(var(--at) * 1ms) backwards;
-}
-
-.trace-bars li[data-model]::after {
-  background: var(--scraps-background-accent-vibrant);
-}
-
-.trace-bars figcaption {
-  margin: 0.5rem 0 0 8rem;
-}
-
-@keyframes draw {
-  from {
-    transform: scaleX(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .trace-bars li::after {
-    animation: none;
   }
 }

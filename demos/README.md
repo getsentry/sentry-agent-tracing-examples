@@ -20,7 +20,7 @@ One Worker serves every demo, so the Okta sign-in covers each new one.
 
 1. Give the example a Dockerfile, a container and a Durable Object class in [wrangler.jsonc](wrangler.jsonc), and a route in the [Worker](src/worker.ts).
 2. Add its page to [web](web/) and wrap it in the shared [page](web/page.tsx). Give it an `index.html` in its own folder, like [ticket-router](ticket-router/index.html), and add that file to [vite.config.ts](vite.config.ts).
-3. Add it to the [list](web/demo-list.tsx). Copy the bar timings from a real trace into [recorded-runs.ts](web/recorded-runs.ts).
+3. Add it to the [list](web/demo-list.tsx).
 
 ## Run it locally
 
