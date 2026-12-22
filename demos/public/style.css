@@ -1,0 +1,171 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, #1c1a20);
+  --desk: light-dark(#eceaf0, #131116);
+  --ink: light-dark(#1f1a27, #eeebf3);
+  --quiet: light-dark(#625b6e, #a49db1);
+  --rule: light-dark(#d5d0dd, #38333f);
+  --action: light-dark(#3d2a63, #d9ccf5);
+  --on-action: light-dark(#fff, #1f1a27);
+  --fault: light-dark(#a3242b, #ff9a9a);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  background: var(--desk);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 5vw, 4rem) 1.25rem;
+  display: grid;
+  gap: 2rem;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+header p {
+  margin-top: 0.75rem;
+  max-width: 60ch;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+/* The emails are one stack of mail, split by rules. */
+#inbox {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+article {
+  display: grid;
+  grid-template-columns: 9rem 1fr auto;
+  gap: 0.25rem 1.5rem;
+  align-items: start;
+  padding: 1.25rem;
+}
+
+article + article {
+  border-top: 1px solid var(--rule);
+}
+
+h2 {
+  font-size: 1rem;
+  grid-row: span 2;
+}
+
+.expect {
+  grid-column: 2;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+button {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  min-width: 6rem;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--action);
+  color: var(--on-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 3px;
+}
+
+#result {
+  display: grid;
+  gap: 1rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0.75rem 1.5rem;
+  padding: 0 1.25rem;
+}
+
+dt {
+  color: var(--quiet);
+}
+
+dd {
+  max-width: 62ch;
+  overflow-wrap: anywhere;
+}
+
+.fault {
+  color: var(--fault);
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+.trace {
+  justify-self: start;
+  margin-left: 1.25rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--action);
+}
+
+.wait {
+  margin: -0.75rem 0 0 1.25rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+footer {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  max-width: 70ch;
+}
+
+@media (max-width: 40rem) {
+  article,
+  dl {
+    grid-template-columns: 1fr;
+  }
+  h2,
+  .expect,
+  button {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  button {
+    margin-top: 0.5rem;
+  }
+  dl {
+    gap: 0.25rem;
+  }
+  dd {
+    margin-bottom: 0.75rem;
+  }
+}

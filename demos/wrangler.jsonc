@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agent-demos",
+  "main": "src/worker.ts",
+  "account_id": "20d94f53c7cab0b469521b703ff1923c", // Sentry Internal
+  "compatibility_date": "2026-12-15",
+  // Okta guards only the custom domain, so the Worker must have no other address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "agent-demos.sentry.new", "custom_domain": true }],
+  "assets": { "directory": "public", "run_worker_first": ["/api/*"] },
+  "containers": [
+    {
+      "class_name": "TicketRouter",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "app": {
+          "dockerfile": "ticket-router.Dockerfile",
+          "build_context": "../examples/classifier/js-ai-sdk-decide"
+        }
+      }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "TICKET_ROUTER", "class_name": "TicketRouter" }] },
+  "exports": { "TicketRouter": { "type": "durable-object", "storage": "sqlite" } },
+  "observability": { "enabled": true }
+}

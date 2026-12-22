@@ -1,0 +1,35 @@
+name: demos
+
+on:
+  pull_request:
+    paths:
+      - demos/**
+      - examples/classifier/js-ai-sdk-decide/**
+      - .github/workflows/demos.yml
+  push:
+    branches: [main]
+    paths:
+      - demos/**
+      - examples/classifier/js-ai-sdk-decide/**
+      - .github/workflows/demos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Types and image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-checker
+        with:
+          extra-lockfiles: demos/pnpm-lock.yaml
+      - run: pnpm --dir demos install --frozen-lockfile
+      - run: pnpm --dir demos typecheck
+      # Cloudflare reaches the app from outside its container, so ask from outside too.
+      - name: Start the ticket router in its container
+        run: |
+          docker build -f demos/ticket-router.Dockerfile -t ticket-router examples/classifier/js-ai-sdk-decide
+          docker run -d --name ticket-router -p 3000:3000 ticket-router
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/health
