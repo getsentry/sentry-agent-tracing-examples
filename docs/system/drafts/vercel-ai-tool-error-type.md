@@ -1,8 +1,10 @@
 # Vercel AI omits PaymentNotFoundError from the failed tool span
 
+> Fixed in `@sentry/node` 11.29.0 by [sentry-javascript#27601](https://github.com/getsentry/sentry-javascript/pull/27601) for thrown errors and [sentry-javascript#27583](https://github.com/getsentry/sentry-javascript/pull/27583) for returned MCP errors. The steps below show the behavior in 11.27.0.
+>
 > Evidence for the [tool error discussion](https://github.com/getsentry/sentry-javascript/discussions/27457).
 > Use alongside the Flue evidence. Returned MCP errors have a different cause.
-> The [MCP client](../../../tools/checker/mcp-client/README.md#what-each-example-still-checks) handles a normal return with `isError: true`. Its [ledger entry](../../../tools/checker/mcp-client/sentry-manual.yaml) tracks that separate case here.
+> The [MCP client](../../../tools/checker/mcp-client/README.md#what-each-example-still-checks) handles a normal return with `isError: true`.
 
 ---
 

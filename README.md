@@ -64,7 +64,7 @@ These examples use PostgreSQL with pgvector and need Docker. The same note can a
 
 | Example | Recorded automatically | What the app adds |
 | --- | --- | --- |
-| [JavaScript client and server](examples/mcp/js-mcp-sdk/) | AI SDK client calls and MCP server spans | Limits trace headers, hides the key and marks client tool errors |
+| [JavaScript client and server](examples/mcp/js-mcp-sdk/) | AI SDK client calls and MCP server spans | Limits trace headers and hides the key |
 | [Python and FastMCP](examples/mcp/python-fastmcp/) | OpenAI Agents client and FastMCP server spans | Hides the key and marks failures on both sides of an HTTP 200 |
 | [Go server](examples/mcp/go-mcp-sdk/) or [Rust server](examples/mcp/rust-rmcp/) | The shared JavaScript client records agent, model and tool calls | Server handlers continue the client trace and record tool failures |
 

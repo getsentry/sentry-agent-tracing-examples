@@ -4,7 +4,6 @@
 
 | Report | Evidence or next check |
 | --- | --- |
-| [Flue delegated names](https://github.com/getsentry/sentry-agent-tracing-examples/issues/7) | The lead name still appears for every agent. Retest the [delegate fix](https://github.com/getsentry/sentry-javascript/pull/27453) once released. |
 | [Flue conversations](https://github.com/getsentry/sentry-agent-tracing-examples/issues/8) | Each review has three IDs. Decide whether a shared view should group independent tasks. |
 | [Flue metrics](https://github.com/getsentry/sentry-agent-tracing-examples/issues/10) | The current adapter checks traces. Reproduce metrics with an OpenTelemetry meter provider as the control. |
 | [Migration defaults](https://github.com/getsentry/sentry-agent-tracing-examples/issues/14) | Check the suggested v10 defaults against the v11 frame context and GraphQL settings. |

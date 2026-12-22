@@ -18,7 +18,7 @@ entries:
 
 - id: no-agent-name
   what: Leaves gen_ai.agent.name unset on the agent and its children.
-  why: "@sentry/node 11.26.0 records telemetry.functionId as gen_ai.function_id on the agent span only."
+  why: "@sentry/node 11.29.0 records telemetry.functionId as gen_ai.function_id on the agent, model and tool spans, and leaves gen_ai.agent.name empty."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md

@@ -10,7 +10,7 @@ A rider asks "How long will the shop hold my repaired bike?" in a command-line a
 
 ### How tracing works
 
-**Automatic tracing with `@sentry/node` 11.27.0**
+**Automatic tracing with `@sentry/node` 11.29.0**
 
 The command loads the [Sentry setup](instrument.mjs) with `node --import` before any other import.
 

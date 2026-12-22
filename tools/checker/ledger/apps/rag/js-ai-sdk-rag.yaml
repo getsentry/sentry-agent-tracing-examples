@@ -1,7 +1,6 @@
 expected-failures:
   - { check: agents-named, ledger: no-agent-name, hosted: required }
   - { check: agent-name-on-children, ledger: no-agent-name }
-  - { check: failed-tool-is-error, ledger: no-tool-error-type, missing: error.type }
 
 entries:
 - id: cli-trace
@@ -51,20 +50,10 @@ entries:
 
 - id: no-agent-name
   what: Leaves gen_ai.agent.name unset on the agent and its children.
-  why: "@sentry/node 11.27.0 records telemetry.functionId as gen_ai.function_id on the agent span only."
+  why: "@sentry/node 11.29.0 records telemetry.functionId as gen_ai.function_id on the agent, model and tool spans, and never as gen_ai.agent.name."
   class: product
   owner: sentry-product
   tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
   status: visible
   checks: [agents-named, agent-name-on-children]
-  since: 2026-12-15
-
-- id: no-tool-error-type
-  what: Leaves error.type unset on the failed tool span.
-  why: "@sentry/node 11.27.0 reports the tool error status and exception but omits the error type."
-  class: sdk
-  owner: sentry-javascript
-  tracking: draft:docs/system/drafts/vercel-ai-tool-error-type.md
-  status: visible
-  checks: [failed-tool-is-error]
-  since: 2026-12-14
+  since: 2026-12-21
