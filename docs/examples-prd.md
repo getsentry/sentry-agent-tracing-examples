@@ -323,7 +323,7 @@ All research was done 2026-12-04/05 against the newest sources available. The da
 - **Every SDK records prompts and replies by default,** except sentry-laravel 4.x, which records none until `data_collection` is set. OpenTelemetry's own default is none.
 - **Only JS can decide per call.** Since 11.15.0 (2026-11-19), `recordInputs` and `recordOutputs` can be functions that run in the request's context, so they can read the tenant or user. Python 3.x removed its per-integration switch; PHP has none.
 - **Server-side scrubbing reaches AI content.** Since Relay 26.11.0 (2026-11-15), the default scrubbers replace emails, card numbers, IBANs, US SSNs and bearer tokens inside `gen_ai.*` attributes.
-- **eve plus Sentry records DMs.** `Sentry.eveInstrumentation()` always asks eve for full content, which overrides eve's metadata-only rule for Slack DMs and private channels.
+- **eve plus Sentry recorded DMs until eve 1.14.** `Sentry.eveInstrumentation()` asks eve for full content, which overrode eve's metadata-only rule for Slack DMs and private channels. Later versions keep that rule in production.
 
 ### Model access and fake replies (2026-12-05)
 
