@@ -6,10 +6,10 @@ entries:
 
 - id: conversation-id-hook
   what: Stores the ticket key as each pi-durable conversation's provider session id in conversationCreated.
-  why: "piDurableIntegration in @sentry/cloudflare 11.23.0 sets gen_ai.conversation.id from the pi.provider session id (a UUIDv7 per conversation) and has no option to choose it, so one ticket would otherwise be one conversation per Agent object."
+  why: "piDurableIntegration in @sentry/cloudflare 11.29.0 sets gen_ai.conversation.id from the pi.provider session id (a UUIDv7 per conversation) and has no option to choose it, so one ticket would otherwise be one conversation per Agent object."
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/pi-durable-conversation-id.md
+  tracking: https://github.com/getsentry/sentry-javascript/issues/27735
   status: worked-around
   checks: [conversation-is-ticket]
   since: 2026-12-09
@@ -72,10 +72,10 @@ entries:
 
 - id: agent-name-per-role
   what: Uses async-local run metadata and the root span to name each agent and its children, including after a restart. Cloudflare shares a client across objects in one isolate.
-  why: "piDurableIntegration in @sentry/cloudflare 11.23.0 starts invoke_agent with only the operation name and conversation id, and PiHarness's agentName reaches only its own OpenTelemetry tracing, so Sentry shows triager, fixer and reviewer runs as one unnamed agent (PRD 14)."
+  why: "piDurableIntegration in @sentry/cloudflare 11.29.0 starts invoke_agent with only the operation name and conversation id, and PiHarness's agentName reaches only its own OpenTelemetry tracing, so Sentry shows triager, fixer and reviewer runs as one unnamed agent (PRD 14)."
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/pi-durable-agent-name.md
+  tracking: https://github.com/getsentry/sentry-javascript/issues/27735
   status: worked-around
   checks: [agents-named, agent-name-on-children]
   since: 2026-12-10
