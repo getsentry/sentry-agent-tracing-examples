@@ -20,7 +20,7 @@ Code inside the baseline needs no marker. Everything else is a manual item ([`le
 
 ## Per column
 
-The versions are the latest releases on 2026-12-04. Re-check this table whenever a cell moves to a new major version.
+Each version was the latest release when its row was last updated, first on 2026-12-04. Re-check this table whenever a cell moves to a new major version.
 
 | Column | Package (latest, date) | Baseline |
 | --- | --- | --- |

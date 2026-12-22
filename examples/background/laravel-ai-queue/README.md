@@ -48,7 +48,7 @@ Look for `PASS`. The checker writes the recorded model calls, captured envelopes
 What each trace holds:
 
 - `run` has two traces. Each has a `queue.process` root named for the stock report, with the agent, its model calls and the `CheckStock` lookup under one conversation ID per job. Both traces include messages.
-- `tool-failure` has a `CheckStock` span for BOWL with error status and `error.type=RuntimeException`. The next model call sits beside it, under the agent.
+- `tool-failure` has a `CheckStock` span for BOWL with error status, but no `error.type`. The exception is a separate error event in the same trace. The next model call sits beside it, under the agent.
 - `production` keeps the model, tokens and timings. No AI content fields and no copy of the synthetic email `night-shift@example.com` reach the receiver.
 
 ## Setup notes
