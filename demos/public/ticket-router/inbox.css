@@ -169,9 +169,11 @@ article {
   background: var(--on-action);
   opacity: 0.7;
   transform-origin: left;
-  transition: transform 65s linear;
+  animation: fill 65s linear calc(var(--waited) * -1ms) backwards;
+}
 
-  @starting-style {
+@keyframes fill {
+  from {
     transform: scaleX(0);
   }
 }

@@ -27,7 +27,8 @@ pick();
 /** Opens the email named in the address, so a link can point at one. */
 function pick() {
   const name = threads.has(location.hash.slice(1)) ? location.hash.slice(1) : threads.keys().next().value;
-  for (const [each, { row, thread }] of threads) {
+  for (const [each, { row, thread, finished }] of threads) {
+    if (each === name && thread.hidden) thread.style.setProperty("--waited", performance.now() - finished);
     thread.hidden = each !== name;
     if (each === name) row.setAttribute("aria-current", "true");
     else row.removeAttribute("aria-current");
@@ -46,11 +47,12 @@ async function loadEmails() {
 async function send(name) {
   const { row, thread } = threads.get(name);
   const button = thread.querySelector("button");
+  if (button.ariaDisabled) return;
   const note = thread.querySelector(".send .note");
   const started = performance.now();
   const seconds = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;
 
-  button.disabled = true;
+  button.ariaDisabled = "true"; // Unlike `disabled`, this keeps keyboard focus on the button.
   button.textContent = "Sending";
   row.querySelector(".team").textContent = "";
   thread.querySelector(".steps").hidden = true;
@@ -66,10 +68,10 @@ async function send(name) {
     run = await response.json();
   } catch {
     // An expired Okta session redirects the request to another site, which the browser blocks.
-    run = { error: "No answer from the demo", help: "Reload the page to sign in again." };
+    run = { error: "No answer from the demo", help: "Check your connection and send it again. If that fails, reload the page to sign in." };
   }
   clearInterval(clock);
-  button.disabled = false;
+  button.ariaDisabled = null;
   button.textContent = "Send again";
   button.classList.add("second");
   note.textContent = run.error ? "" : `Answered in ${seconds()}`;
@@ -78,8 +80,9 @@ async function send(name) {
   if (!run.error) row.querySelector(".team").textContent = run.department ?? "No team";
   thread.querySelector(".steps").replaceChildren(...steps);
   thread.querySelector(".steps").hidden = false;
-  spoken.textContent = steps.map((step) => step.textContent).join(" ");
-  if (run.traceUrl) linkTrace(thread.querySelector(".trace"), run.traceUrl);
+  const parts = steps.flatMap((step) => [...step.children].map((part) => part.textContent));
+  spoken.textContent = [row.querySelector(".subject").textContent, ...parts].join(". ");
+  if (run.traceUrl) linkTrace(name, run.traceUrl);
 }
 
 function describe({ department, reply, score }) {
@@ -110,7 +113,11 @@ function step(index, title, text) {
   return item;
 }
 
-function linkTrace(trace, url) {
+function linkTrace(name, url) {
+  const email = threads.get(name);
+  const trace = email.thread.querySelector(".trace");
+  email.finished = performance.now();
+  email.thread.style.setProperty("--waited", 0);
   const link = trace.querySelector("a");
   const note = trace.querySelector(".note");
   link.href = url;
