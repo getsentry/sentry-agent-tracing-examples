@@ -27,7 +27,7 @@ Look for `PASS (4 scenarios)`. The checker saves what the app sent to Sentry Loc
 
 **Logs and errors.** The [Slack handler](agent/channels/slack.ts) identifies the sender. The [app's hook](agent/hooks/sentry.ts) sets the Slack user ID and tags errors with the conversation ID. The [menu lookup](agent/tools/find_restaurants.ts) adds the conversation ID to its log.
 
-**Private messages.** The [recording policy](agent/lib/audience.ts) allows prompts and replies only in public channels. The [calorie tool](agent/tools/estimate_nutrition.ts) applies the same policy because it calls the AI SDK directly. The app also disables HTTP body capture because Slack sends message text in the webhook. In a direct message (DM), the lookup still logs the sender ID and restaurant name but omits food preferences.
+**Private messages.** In production, Eve gives Sentry the prompts and replies of public channels only. Under `eve dev` it gives them for every conversation. The [calorie tool](agent/tools/estimate_nutrition.ts) calls the AI SDK directly, so it applies [the same rule](agent/lib/audience.ts) itself, in every environment. The app also disables HTTP body capture because Slack sends message text in the webhook. In a direct message (DM), the lookup still logs the sender ID and restaurant name but omits food preferences.
 
 ## Scenarios
 

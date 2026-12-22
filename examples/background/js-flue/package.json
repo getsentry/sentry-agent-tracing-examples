@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-ai": "1.10.0",
     "@flue/runtime": "2.3.1",
     "@sentry/node": "11.29.0",
     "valibot": "1.6.0"
@@ -18,8 +18,8 @@
   "devDependencies": {
     "@flue/cli": "2.3.1",
     "@types/node": "24.19.4",
-    "oxlint": "1.97.0",
-    "typescript": "7.0.2"
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": ">=24"
