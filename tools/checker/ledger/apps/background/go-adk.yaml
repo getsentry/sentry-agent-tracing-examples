@@ -34,7 +34,7 @@ entries:
 
 - id: messages
   what: Serialize nested OpenTelemetry messages as JSON on export.
-  why: With ADK v2.11.0 and sentry-go v0.50.1 the local arrays contain a user message, but hosted Sentry stored no messages for three jobs.
+  why: With ADK v2.11.0 and sentry-go v0.50.1 the local arrays contain a user message, but hosted Sentry showed no user role on the first model call of any of three jobs.
   class: product
   owner: sentry-product
   status: worked-around

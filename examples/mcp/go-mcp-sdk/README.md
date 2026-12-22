@@ -6,7 +6,7 @@
 
 An agent asks a Go MCP server where order 1042 is. The server's `getOrder` tool returns tracking ID `PKG-42`, its `trackPackage` tool returns "PKG-42 reached Toronto", and the agent answers with the location. In Sentry, one trace runs from the agent through each client tool call to an `mcp.server` transaction in the Go process. The lesson is that hand-off. sentry-go does not trace incoming MCP calls on its own, so [main.go](main.go) continues the trace from the request headers.
 
-The agent is the repository's [shared JavaScript MCP client](../../../tools/checker/mcp-client/), which the [Rust example](../rust-rmcp/) also uses. Only the Go server lives in this folder. The server runs Go MCP SDK v1.9.0 over Streamable HTTP.
+The agent is the repository's [shared JavaScript MCP client](../../../tools/checker/mcp-client/), which the [Rust example](../rust-rmcp/) also uses. Only the Go server lives in this folder. The server runs Go MCP SDK v1.9.1 over Streamable HTTP.
 
 [Run it locally](#driving-it) with Go 1.27.5, Node 24 and pnpm 12. No accounts, keys or Docker required.
 
