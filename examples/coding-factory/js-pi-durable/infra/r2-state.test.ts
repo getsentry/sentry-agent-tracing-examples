@@ -1,6 +1,6 @@
 import { State } from "alchemy/State";
 import type { CreatedResourceState } from "alchemy/State";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { layerWebCrypto } from "effect/crypto/SecureRandom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -33,9 +33,6 @@ const bucket = new Map<string, string>();
 
 beforeEach(() => {
   bucket.clear();
-  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "account");
-  vi.stubEnv("CLOUDFLARE_API_TOKEN", "token");
-  vi.stubEnv("ALCHEMY_STATE_PASSPHRASE", "a long passphrase");
   vi.stubGlobal("fetch", (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
     const [, name] = url.pathname.split("/objects/");
@@ -68,14 +65,14 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 const withState = <A, E>(
   use: (state: {
     readonly get: Effect.Effect<unknown, unknown>;
     readonly set: Effect.Effect<unknown, unknown>;
-  }) => Effect.Effect<A, E>
+  }) => Effect.Effect<A, E>,
+  passphrase = "a long passphrase"
 ) =>
   Effect.runPromise(
     Effect.gen(function* openState() {
@@ -86,7 +83,18 @@ const withState = <A, E>(
       });
     }).pipe(
       Effect.provide(
-        r2State({ bucket: "state" }).pipe(Layer.provideMerge(layerWebCrypto))
+        r2State({ bucket: "state" }).pipe(
+          Layer.provideMerge(layerWebCrypto),
+          Layer.provideMerge(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                CLOUDFLARE_ACCOUNT_ID: "account",
+                CLOUDFLARE_API_TOKEN: "token",
+                ALCHEMY_STATE_PASSPHRASE: passphrase,
+              })
+            )
+          )
+        )
       ),
       Effect.scoped
     )
@@ -100,6 +108,13 @@ test("a Worker secret is unreadable in the bucket and comes back on the next dep
   await expect(withState(({ get }) => get)).resolves.toMatchObject({
     bindings: value.bindings,
   });
+});
+
+test("saved state opens only with its own passphrase", async () => {
+  await withState(({ set }) => set);
+  await expect(
+    withState(({ get }) => get, "another passphrase")
+  ).rejects.toThrow("Check ALCHEMY_STATE_PASSPHRASE");
 });
 
 test("state saved before encryption still loads", async () => {

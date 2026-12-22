@@ -188,7 +188,7 @@ The copy's tests exercise the application. The full ticket scenario uses the emu
 - **Alerts fire late.** The hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives. So it fires on the third event of a new issue, not the first.
 - **No content-capture environment variables.** Following [`docs/system/baseline.md`](../../../docs/system/baseline.md) and [section 7.3 of the PRD](PRD.md#73-the-factorys-own-telemetry), prompt and completion capture uses the SDK default and reads no environment variable.
 - **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command.
-- **Alchemy state lives in R2 through a small backend.** [The state store](infra/r2-state.ts) uses the configured R2 bucket and encrypts everything it stores with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
+- **Alchemy state lives in R2 through a small backend.** [The state store](infra/r2-state.ts) uses the configured R2 bucket and encrypts everything it stores with `ALCHEMY_STATE_PASSPHRASE`. A file saved before December 23, 2026 can hold readable Worker secrets until a deploy changes the Worker. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
 
 ## Run it for real
 
