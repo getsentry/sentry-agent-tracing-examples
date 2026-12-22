@@ -993,9 +993,8 @@ For the examples-system work, which owns `docs/system/`:
    integration doesn't create one today.
 3. Say in the baseline how Sentry's Vite plugin is used when Alchemy, not
    Wrangler, builds a Worker: the plugin is `sentryCloudflareVitePlugin` from
-   `@sentry/cloudflare/vite` (not `@sentry/vite-plugin`), `wrangler` must be
-   installed for it to load, and `withSentry` plus
-   `instrumentDurableObjectWithSentry` are the baseline wrap.
+   `@sentry/cloudflare/vite` (not `@sentry/vite-plugin`), and `withSentry`
+   plus `instrumentDurableObjectWithSentry` are the baseline wrap.
 4. Allow the live run for a cell whose owner runs nothing locally to run on a
    GitHub Actions runner with repository secrets, instead of on a
    maintainer's machine. The app still runs next to the checker, as in
@@ -1061,7 +1060,7 @@ but pi-env in the same container passes".
 | P1: which Sentry webhook arrives for a regression? | `issue.unresolved`, with the issue's `status: "unresolved"` and `substatus: "regressed"`, the same webhook as a manual unresolve. The integration also delivered issues from another project in the org, so filtering by project is step 3 work. | A temporary internal integration sent `issue.resolved` and then `issue.unresolved` / `regressed` for [CODING-FACTORY-JS-PI-DURABLE-2](https://sentry-developer-experience.sentry.io/issues/7891622965/) to the stage's signed receiver; it also delivered `issue.created` for two `SLACK-AGENT-EVE` issues from another project. |
 | P1: is creating monitors and alerts through Sentry's API public? | Yes. Both are documented: `POST /organizations/{org}/projects/{project}/detectors/` (monitors) and `POST /organizations/{org}/workflows/` (alerts). A user token with `alerts:write` created a metric monitor and an alert wired to it and the project's issue stream, then deleted both. The older alert rules API isn't needed. | API responses 201 and 204 |
 | P2: does `@cloudflare/sandbox` pass pi-durable's `registerEnvConformance`? | No, and it doesn't need to. `@cloudflare/sandbox` 1.0 isn't an execution environment: it gives files, S3 mounts and backups, while the Container's own `exec` runs commands. The adapter that passes is pi-env's daemon in the container, reached through `exec` stdin and stdout, with pi-env's `RemoteExecutionEnv` as the factory's `ExecutionEnv`. The cell drops `@cloudflare/sandbox`. | That adapter passed 29 of 29 cases against a Cloudflare Container (`pnpm proto:p2`), and against a local copy of the image. The same env runs inside the Sandbox Durable Object: [0b62a9ee](https://sentry-developer-experience.sentry.io/explore/traces/trace/0b62a9eef24047b0a0acd358b0187510/) |
-| P3: does Sentry's Vite plugin work when Alchemy builds the Worker? | Yes. `Website.EffectUI` with `main` builds the Worker through the project's `vite.config.ts`, and `sentryCloudflareVitePlugin()` injects the pi-durable and pi-ai channels, which is where the P1 spans come from. Two gaps: the plugin won't load unless `wrangler` is installed, and without a wrangler config it doesn't wrap the entry or list the Durable Object bindings. | Draft: `docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md`; ledger `trace-propagation-bindings` |
+| P3: does Sentry's Vite plugin work when Alchemy builds the Worker? | Yes. `Website.EffectUI` with `main` builds the Worker through the project's `vite.config.ts`, and `sentryCloudflareVitePlugin()` injects the pi-durable and pi-ai channels, which is where the P1 spans come from. Two gaps: the plugin wouldn't load unless `wrangler` was installed (fixed in 11.25.0), and without a wrangler config it doesn't wrap the entry or list the Durable Object bindings. | Draft: `docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md`; ledger `trace-propagation-bindings` |
 | P3: does Effect UI pass lockfile and supply-chain checks and render from that Worker build? | Yes. It's `effect/ui` in `effect` 4.2.1 on npm, not a separate package. The factory-floor page renders live ticket state from the Ticket objects. | The stage's `/` page |
 
 What changes for step 3:
