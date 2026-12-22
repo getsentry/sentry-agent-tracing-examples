@@ -42,7 +42,7 @@ Open a live ticket to answer two questions. The [guided tour](README.md#what-it-
 
 The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next.
 
-- **Needs you** holds paused tickets and pull requests ready for review.
+- **Needs you** shows the next decision for each draft pull request, paused ticket or failed release check. Open a draft and choose **Review on GitHub** to review the code and tests. The reviewer agent checks the patch first, but it can't merge it.
 - **In progress** includes queued work and drafts still opening on GitHub.
 - **Finished** includes merged, resolved, reported, declined and abandoned tickets.
 
@@ -50,9 +50,9 @@ Search and project filters apply to this page. Spend and review slots cover the 
 
 [Capacity](src/runtime/capacity-object.ts) saves the ticket list and totals when they change. The board and weekly review read that list in order of the latest request or cancellation for each ticket. Older stages import waiting, granted and cancelled requests once.
 
-![The project board with seven example tickets, including a paused fix and a pull request ready for review](docs/factory-ui.png)
+![The board with ten example tickets across four projects, including a draft awaiting human review, a paused fix and a failed release check](docs/factory-ui.png)
 
-Open a card for recent activity, budget and links to the issue, agent conversation and any pull request. Use the arrow keys to move between cards and Escape to return to the board. Draft hints stay in this tab while you switch tickets.
+Open a card for recent activity, budget and links to the issue, agent conversation and any pull request. Press `/` to search this page. Use the arrow keys to move between cards and Escape to return to the board. Draft hints stay in this tab while you switch tickets.
 
 On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the same attempt. Press ⌘ Enter or Ctrl Enter in the hint field to resume. **Ignore** asks for confirmation before it abandons the ticket and schedules branch and PR cleanup. It leaves the Sentry issue unchanged. Rules, models and repositories stay in [git](factory.config.ts).
 

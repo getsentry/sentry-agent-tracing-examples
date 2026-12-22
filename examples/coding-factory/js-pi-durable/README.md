@@ -6,7 +6,9 @@
 
 A Sentry issue arrives by webhook. One agent decides whether to investigate, another writes and tests a fix, and a third reviews it. If the review passes, the factory opens a draft pull request. Each agent runs in a Cloudflare Durable Object. A single issue can span hours and survive restarts. The issue ID groups the work into one conversation in Sentry.
 
-**See it first.** Choose **Take the guided tour** on the sign-in screen, **Tour** on the board, or open `/?demo` on your deployment. Six steps replay [the book service fix](https://github.com/getsentry/coding-factory-fixture/pull/10) from December 17, 2026. [Compare the last page before and after deployment](docs/tour.png), then inspect the three agents' costs and the certificate check the fixer skipped. The replay needs no account, never loads your tickets and can't start a run. Its links into Sentry require access to the example organization.
+**See it first.** Choose **Take the guided tour** on the sign-in screen, **Tour** on the board, or open `/?demo` on your deployment. The [guide](docs/tour.png) runs on top of the same board and ticket details you use in production. **Show me around** goes step by step and **Watch tour** plays by itself. Close it at any point to explore, then choose **Resume tour** to continue. Nine fictional tickets surround one recorded [fix from a test app](https://github.com/getsentry/coding-factory-fixture/pull/10). The demo needs no account, never loads your tickets and can't start a run. Its links into Sentry require access to the example organization.
+
+To see what a reviewer sees, open `/?demo&ticket=CHECKOUT-82` and choose **Review changes**. It shows a sample patch and its regression test.
 
 [Run locally](#driving-it) with Node.js 24, pnpm, Docker and `pgrep`. The first run builds a Linux amd64 image. The scenarios use simulated services and need no credentials.
 
