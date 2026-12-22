@@ -68,6 +68,21 @@ jobs:
           # This run's own token, which cannot change webhooks.
           GITHUB_DEPLOY_TOKEN: ${{ github.token }}
 
+      # This run cannot apply these, so stop before the app is updated without them.
+      - name: Stop if the Sentry or GitHub setup changes
+        run: |
+          plan="$RUNNER_TEMP/plan.ndjson"
+          pnpm --silent stage:plan --stage prod --no-input --log-format json > "$plan" || { cat "$plan"; exit 1; }
+          setup=$(jq -rs '[.[].data
+            | select(.type == "plan.resource.completed" and .action != "noop")
+            | select(.fqn | test("^(Factory|SandboxImage)(/|$)") | not)
+            | "\(.action) \(.fqn)"] | join(", ")' "$plan")
+          if [ -n "$setup" ]; then
+            echo "::error::A person must apply this setup change: $setup. See Deploy production in OPERATING.md."
+            exit 1
+          fi
+        env: *deploy-settings
+
       - name: Deploy
         run: pnpm stage:deploy --stage prod --no-input --yes
         env: *deploy-settings
