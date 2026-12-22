@@ -81,7 +81,7 @@ entries:
   why: AI SDK streamText resolves and sends failures through the stream instead of throwing, so provider 500s create no Sentry error event otherwise (@sentry/nextjs 11.23.0).
   class: sdk
   owner: sentry-javascript
-  tracking: draft:docs/system/drafts/streamtext-provider-error-not-captured.md
+  tracking: https://github.com/getsentry/sentry-javascript/issues/27731
   status: worked-around
   checks: [provider-error-is-issue]
   since: 2026-12-06
