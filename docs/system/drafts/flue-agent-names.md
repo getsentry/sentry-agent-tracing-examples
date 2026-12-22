@@ -1,7 +1,7 @@
 # Flue names the subagent span after its parent
 
-> [Proposed fix in sentry-javascript#27453](https://github.com/getsentry/sentry-javascript/pull/27453)
-> The patch names the delegated agent. Model and tool spans still lack the caller’s name.
+> Fixed for agent spans in `@sentry/node` 11.29.0 by [sentry-javascript#27453](https://github.com/getsentry/sentry-javascript/pull/27453).
+> Model and tool spans still leave the app without the caller’s name. Hosted Sentry fills it in from the agent span. The steps below show the behavior in 11.27.0.
 
 ---
 

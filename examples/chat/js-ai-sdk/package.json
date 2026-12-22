@@ -18,7 +18,7 @@
     "@headlessui/react": "^2.2.10",
     "@heroicons/react": "^2.2.0",
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@sentry/nextjs": "11.24.0",
+    "@sentry/nextjs": "11.29.0",
     "@streamdown/cjk": "^1.0.5",
     "@streamdown/code": "^2.0.1",
     "@streamdown/math": "^1.0.4",

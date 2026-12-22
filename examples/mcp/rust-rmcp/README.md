@@ -14,7 +14,7 @@ The agent is the repository's [shared JavaScript MCP client](../../../tools/chec
 
 **Automatic tracing in the JavaScript client**
 
-The shared client uses the Vercel AI integration in `@sentry/node` 11.26.0.
+The shared client uses the Vercel AI integration in `@sentry/node` 11.29.0.
 
 - The agent run, each model call and each client tool call.
 - Tool names, inputs and results, with default content settings. The synthetic order and tracking IDs appear in client spans.
