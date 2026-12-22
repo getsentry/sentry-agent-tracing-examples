@@ -18,4 +18,3 @@ A `probe` in that file checks behavior outside the normal contract.
 | --- | --- |
 | `current-instructions` | Each Pydantic AI model span carries exactly the one instruction sent with that request, including after a previous turn. |
 | `function-id` | The MCP client's agent, model and tool spans all carry the explicit function ID. |
-| `invalid-photo` | Laravel [rejects a GIF](invalid-photo.php) before HTTP. Sentry Local receives one failed classification span. |

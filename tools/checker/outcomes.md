@@ -110,6 +110,16 @@ For example, [Mastra](../../examples/multi-agent/js-mastra/README.md) omitted th
 4. Run `pnpm --dir tools/checker ledger watch` to see the [weekly read-only report](../../.github/workflows/upstream-watch.yml). It follows ledger links and [fixes outside the ledger](ledger/upstream.yaml). It compares the fixing commit with the highest stable version among the latest 50 GitHub releases. Backports and cherry-picks may need manual confirmation.
 5. The [weekly release check](ledger/retests.md) retests eligible fixes in disposable copies. Review any manual cases, verify hosted claims live and check the deployed page for display problems. Retire a workaround only after the affected scenarios pass without it.
 
+## What Sentry's JavaScript SDK 11.29.0 fixed
+
+On December 21, 2026 we ran the JavaScript examples with real models and searched hosted Sentry for the spans. The December 15 results below describe the older SDK.
+
+| What you're trying to do | On December 15 | With 11.29.0 |
+| --- | --- | --- |
+| Find every AI call of one feature by its function ID in [chat](../../examples/chat/js-ai-sdk/), [Eve](../../examples/channel-bot/js-eve/), [MCP](../../examples/mcp/js-mcp-sdk/), [retrieval](../../examples/rag/js-ai-sdk-rag/) and the [classifier](../../examples/classifier/js-ai-sdk-decide/) | Only the agent spans matched | All 77 model and tool spans matched too. Embeddings and decisions still have no ID. |
+| See which [Flue](../../examples/background/js-flue/) reviewer did the work | All nine agent spans showed the lead's name | The lead and both reviewers each have three agent spans. Their 18 model calls and 12 tools show the right caller. |
+| Group failed tools by cause | `error.type` was missing | Thrown errors carry their class and returned MCP errors carry `tool_error`. Flue still leaves it out. |
+
 ## Earlier results
 
 <details>

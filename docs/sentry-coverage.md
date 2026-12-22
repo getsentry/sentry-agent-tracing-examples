@@ -17,18 +17,18 @@ These counts come from local runs on December 11, 2026. The model replies were s
 
 | Signal | Out of the box | Still missing |
 | --- | --- | --- |
-| **Traces** | The integrations create spans for agents, model calls and tools. The Python router explicitly enables TypeSafe. Laravel requires a setting to record prompts. | Old attribute names in Python, no agent names in the AI SDK, merged model calls in Mastra, and lost failed tools in Laravel. Details per example below. |
+| **Traces** | The integrations create spans for agents, model calls and tools. The Python router explicitly enables TypeSafe. Laravel requires a setting to record prompts. | Old attribute names in Python, no agent names in the AI SDK, and merged model calls in Mastra. Details per example below. |
 | **Errors** | 6 examples have a failing-model scenario, and each reports the failure as an error in the right trace. In the Next.js chat it has to be reported by hand. The Python multi-agent example reports it too, but drops it on purpose for users who opted out. Mastra has no such scenario; its failed tool is reported. | Only the Next.js chat explicitly added the conversation ID to errors in this run. Use the trace ID to look up an error when the conversation ID is missing. |
 | **Logs** | Laravel sends every error as a log once logs are on. The Python router and multi-agent apps log a warning when a request fails. The other apps log nothing. Python's basic setup sends no logs at all until `LoggingIntegration()` is added. | No log carries the conversation id unless the app adds it, as the Next.js chat does. When Uvicorn shuts down, Python can lose the last batch of logs. Both Python apps that log flush on shutdown (`flush-on-exit`). |
 | **Metrics** | Nothing. All three SDKs have a metrics API, but no example calls it and no SDK sends AI metrics by itself. | The checker can't read metrics, and the rules don't ask for any. Token use and cost exist only as span attributes. |
 
 Errors and logs also carry private data. In 3 examples, error reports or logs sent text that the example kept out of traces. That is fixed and tested; see each example's privacy row.
 
-## chat/js-ai-sdk (Next.js, `@sentry/nextjs` 11.24.0)
+## chat/js-ai-sdk (Next.js, `@sentry/nextjs` 11.29.0)
 
 | Signal | Out of the box | We added, and why | Still missing |
 | --- | --- | --- | --- |
-| Traces | Agent, model-call and tool spans from `vercelAIIntegration`. HTTP and database spans. | `function-id`: names the agent's function, the only name the SDK reads. `conversation-id`. `fake-payment-span`: shows the payment call as a span. | No agent name (`no-agent-name`). A failed tool has no error type (`no-tool-error-type`). |
+| Traces | Agent, model-call and tool spans from `vercelAIIntegration`. HTTP and database spans. | `function-id`: names the agent's function, the only name the SDK reads. `conversation-id`. `fake-payment-span`: shows the payment call as a span. | No agent name (`no-agent-name`). |
 | Errors | Server errors that reach Next.js. | `streamtext-on-error`: the AI SDK catches stream failures, so they are reported by hand. `route-error-boundary`, `cart-action-errors`: errors the app catches itself. `conversation-on-errors`: copies the conversation id onto errors. | Without the additions above, a failed model call is never reported. |
 | Logs | Nothing; the app has to log. | `refund-log`, `cart-updated-log`: two business logs. `conversation-on-logs`: adds the conversation id. | — |
 | Metrics | Nothing. | — | — |
@@ -43,17 +43,17 @@ Errors and logs also carry private data. In 3 examples, error reports or logs se
 | Logs | Turned on with `LoggingIntegration()`. The app logs nothing, so none are sent. | — | — |
 | Metrics | Nothing. | — | — |
 
-## chat/laravel-ai (`sentry/sentry-laravel` 4.31.0)
+## chat/laravel-ai (`sentry/sentry-laravel` 4.32.0)
 
 | Signal | Out of the box | We added, and why | Still missing |
 | --- | --- | --- | --- |
-| Traces | Agent, model-call and tool spans, without prompts or replies. | `record-content`: 4.31.0 records no prompts unless told to (5.0.0-beta1 does by default). `no-raw-content`: that setting also turns on user details and request bodies, so they are turned back off. | A failed tool's span is lost (`failed-tool-lost`; fix in [sentry-laravel#1287](https://github.com/getsentry/sentry-laravel/pull/1287)). A failed model call has no prompt (`failed-call-no-prompt`). |
+| Traces | Agent, model-call and tool spans, without prompts or replies. | `record-content`: 4.32.0 records no prompts unless told to (5.0.0-beta1 does by default). `no-raw-content`: that setting also turns on user details and request bodies, so they are turned back off. | A failed tool has no error type (`no-tool-error-type`). |
 | Errors | Reported by the exception handler, in the right trace. | — | No conversation id on the error. |
 | Logs | On (baseline). Laravel logs every error, so each error also arrives as a log: 1 per error in `tool-failure` and `provider-error`. | — | No conversation id on the log. |
 | Metrics | Nothing. | — | — |
 | Privacy | — | `per-customer-opt-out`: for zero-retention customers, removes content from spans, and since 2026-12-11 also error messages and log text. The `provider-error-zdr` scenario has the provider quote the customer's email, and the email doesn't reach Sentry. | — |
 
-## classifier/js-ai-sdk-decide (`@sentry/node` 11.26.0)
+## classifier/js-ai-sdk-decide (`@sentry/node` 11.29.0)
 
 | Signal | Out of the box | We added, and why | Still missing |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ Errors and logs also carry private data. In 3 examples, error reports or logs se
 | Metrics | Nothing. | — | — |
 | Privacy | — | `no-raw-email`: no request bodies or local variables, which hold the email as it arrived. `pii-redaction`: masks emails, card numbers and phone numbers in AI spans. Since 2026-12-11 it also masks them in error reports and logs, and covers international phone numbers. The `provider-error` scenario has the provider quote the email and phone numbers, UK number included, and none of them reaches Sentry. The app's warning log quotes them too, and they are masked there as well. | — |
 
-## classifier/laravel-ai-classify (`sentry/sentry-laravel` 4.31.0)
+## classifier/laravel-ai-classify (`sentry/sentry-laravel` 4.32.0)
 
 | Signal | Out of the box | We added, and why | Still missing |
 | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ Errors and logs also carry private data. In 3 examples, error reports or logs se
 | Logs | On. Each error also arrives as a log. | — | No conversation id on the log. |
 | Metrics | Nothing. | — | — |
 
-## multi-agent/js-mastra (`@sentry/node` 11.26.0)
+## multi-agent/js-mastra (`@sentry/node` 11.29.0)
 
 | Signal | Out of the box | We added, and why | Still missing |
 | --- | --- | --- | --- |
@@ -107,15 +107,15 @@ Each guide links to the code and explains which traces you can reproduce locally
 | Example | What the SDK gives us | What the app adds or still needs |
 | --- | --- | --- |
 | [Eve on Slack](../examples/channel-bot/js-eve/) | AI calls and workflow steps | The lunch bot records message text only in public channels and excludes HTTP bodies. A tool can appear beside the step that requested it. |
-| [Flue review](../examples/background/js-flue/) | Agent, model and tool spans | Flush before process exit. Delegated runs can still show the lead's name. |
-| [Laravel queue](../examples/background/laravel-ai-queue/) | Queue transactions, model calls and tool starts | Finish failed tool spans, keep each job separate and disable production content. |
+| [Flue review](../examples/background/js-flue/) | Agent, model and tool spans | Nothing extra. Model and tool spans have no agent name, and each delegated review has its own conversation ID. |
+| [Laravel queue](../examples/background/laravel-ai-queue/) | Queue transactions, model calls and tools | Keep each job separate and disable production content. A failed tool has no error type. |
 | [Plain PHP](../examples/background/php-openai/) | The PHP tracing API | Start a transaction per parcel and instrument the agent, OpenAI client and lookup. |
-| [AI SDK retrieval](../examples/rag/js-ai-sdk-rag/) | Agent, model, embedding, tool and PostgreSQL spans | Hide private notes while preserving the question and answer. Agent names and failed tool types are missing. |
+| [AI SDK retrieval](../examples/rag/js-ai-sdk-rag/) | Agent, model, embedding, tool and PostgreSQL spans | Hide private notes while preserving the question and answer. Agent names are missing. |
 | [LangChain retrieval](../examples/rag/python-langchain/) | Agent, model, tool and embedding spans | Trace the database query and filter private results. Embedding spans lack the agent name. |
 | [Neuron AI](../examples/rag/php-neuron/) | The PHP tracing API | Trace the Neuron events, embeddings and database calls. Opted-out requests send no telemetry. |
-| [JavaScript MCP](../examples/mcp/js-mcp-sdk/) | Client tools and server requests | Suppress tool arguments and HTTP bodies. Mark returned tool errors on the client. |
+| [JavaScript MCP](../examples/mcp/js-mcp-sdk/) | Client tools and server requests | Suppress tool arguments and HTTP bodies. |
 | [Python MCP](../examples/mcp/python-fastmcp/) | Client tools and server requests | Suppress arguments, local variables and bodies. Mark returned errors on both sides. |
-| [Vercel Board](../examples/multi-agent/js-board/) | AI SDK spans in each process | Pass trace context through tasks, name each process's agent and record the tool exception type. |
+| [Vercel Board](../examples/multi-agent/js-board/) | AI SDK spans in each process | Pass trace context through tasks and name each process's agent. |
 
 ## Go and Rust
 
@@ -124,7 +124,7 @@ Each guide links to the code and explains which traces you can reproduce locally
 | [Go chat](../examples/chat/go-anthropic/) | Anthropic emits agent, model and tool spans. | Trace the HTTP request and order query, pass the chat ID, opt into content for scripted turns and attach a sanitized provider error and log to the failing trace. |
 | [Go stock checks](../examples/background/go-adk/) | ADK traces model calls and tools. | Give each job a trace, copy the session ID onto child spans, serialize messages for search and keep production prompts private. |
 | [Rust dispatch](../examples/background/rust-rig/) | Rig emits model and tool spans. | Trace each job and its agent. Filter events and use a local Collector to mask personal data, convert token counts and mark failed tools. |
-| [Go MCP](../examples/mcp/go-mcp-sdk/) and [Rust MCP](../examples/mcp/rust-rmcp/) | The shared JavaScript agent traces the client tool calls. | Continue the incoming trace in each server handler. Record a returned tool error on both sides even if the HTTP response succeeds. |
+| [Go MCP](../examples/mcp/go-mcp-sdk/) and [Rust MCP](../examples/mcp/rust-rmcp/) | The shared JavaScript agent traces the client tool calls. | Continue the incoming trace in each server handler and record a returned tool error there, even if the HTTP response succeeds. The client SDK marks its own side. |
 
 The provider outage is scripted offline. The two workers and both MCP servers exercise failed tools without requiring a separate exception event. None of these examples exercises application metrics.
 

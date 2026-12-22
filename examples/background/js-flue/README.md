@@ -13,7 +13,7 @@ The command exits as soon as the review finishes. See [how to send spans before 
 
 The workflow sets `PR_NUMBER` from the event. Tools only read that pull request. The lead (`review-lead`, `x-ai/grok-4.5`) runs `read_pull_request`, which saves the diff with `usePersistentState`. Each helper loads the diff with `useInstruction` when Flue starts it. Both `correctness-reviewer` and `style-reviewer` use `openai/gpt-5.6-luna` through OpenRouter. Each run starts a new conversation.
 
-The example uses [Flue](https://flueframework.com) 2.3.1 and `@sentry/node` 11.24.0.
+The example uses [Flue](https://flueframework.com) 2.3.1 and `@sentry/node` 11.29.0.
 
 </details>
 
@@ -45,7 +45,6 @@ To get the same result in your own Flue app, make these changes:
 2. Call `Sentry.init` and then `instrument(Sentry.createFlueInstrumentation())`, as [`src/instrument.ts`](src/instrument.ts) does.
 3. Import that file at the top of the agent module, as [`src/agents/review.ts`](src/agents/review.ts) does. `flue run` loads only the agent module and what it imports.
 4. Start the command with `NODE_OPTIONS='--import=@sentry/node/import'`, as the `review` script in [`package.json`](package.json) does. Without it, model calls get no `chat` spans. See [Setup notes](#setup-notes) for why.
-5. Register the [shutdown hook](src/instrument.ts) before the Sentry integration. Its `dispose()` calls `await Sentry.flush(5000)`, giving buffered spans up to five seconds to leave the process.
 
 **Prompts and replies are recorded.** The example keeps the SDK's default for content and sets no content option. So the pull request's title, description and diff, and the review text, are stored in your Sentry project. Each subagent receives the diff in its system instructions, so the diff also appears in `gen_ai.system_instructions` on its `chat` span. Model requests to OpenRouter set `data_collection: "deny"`.
 
@@ -110,10 +109,10 @@ invoke_agent review-lead                  root span of the run's trace
 ├─ execute_tool read_pull_request         GET pulls/1, GET compare/<base>...<head>
 ├─ chat x-ai/grok-4.5                     delegates both passes in one batch
 ├─ execute_tool task
-│  └─ invoke_agent                        runs the correctness review
+│  └─ invoke_agent correctness-reviewer
 │     └─ chat openai/gpt-5.6-luna
 ├─ execute_tool task
-│  └─ invoke_agent                        runs the style review
+│  └─ invoke_agent style-reviewer
 │     └─ chat openai/gpt-5.6-luna
 ├─ chat x-ai/grok-4.5                     writes the review
 ├─ execute_tool post_review               POST issues/1/comments

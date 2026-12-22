@@ -11,14 +11,13 @@ A warehouse queues a stock report for each item, such as "Check SKU CUP" and "Ch
 ### How tracing works
 
 - **Automatic.** Sentry's Laravel SDK starts a `queue.process` transaction for each job and traces the agent, its model calls and its tools. `sentry/sentry-laravel` 4.x records no prompts or replies unless you turn them on.
-- **App code.** Queue listeners in [`bootstrap/app.php`](bootstrap/app.php) set the conversation ID to the job's UUID. They also finish a tool span when the tool throws and make the agent the parent of the next call again. [`config/sentry.php`](config/sentry.php) turns on prompts and replies only when `APP_ENV` is `local` or `staging`.
+- **App code.** A queue listener in [`bootstrap/app.php`](bootstrap/app.php) sets the conversation ID to the job's UUID. [`config/sentry.php`](config/sentry.php) turns on prompts and replies only when `APP_ENV` is `local` or `staging`.
 - **Delivery.** The PHP SDK sends each job's trace when the job finishes.
 
 To copy this into your app, take these pieces.
 
 1. The `data_collection` block in [`config/sentry.php`](config/sentry.php). It sets `gen_ai.inputs` and `gen_ai.outputs` from `APP_ENV`. It also turns off queue payloads, user details, request bodies, SQL bindings and local variables in error reports, because the shift lead's email could appear in any of them.
 2. The `Queue::before` listener from [`bootstrap/app.php`](bootstrap/app.php), so each job gets its own conversation.
-3. The `ToolFailed` listener in the same file. It marks the lookup as failed and puts the next model call back under the agent.
 
 [`scenario.php`](scenario.php) and [`emulate.yaml`](emulate.yaml) exist only for the checks. The driver creates a temporary SQLite database, queues the jobs and starts the worker. It also turns off queue tracing while it queues the jobs. Your producer does not need that.
 
@@ -49,7 +48,7 @@ Look for `PASS`. The checker writes the recorded model calls, captured envelopes
 What each trace holds:
 
 - `run` has two traces. Each has a `queue.process` root named for the stock report, with the agent, its model calls and the `CheckStock` lookup under one conversation ID per job. Both traces include messages.
-- `tool-failure` has a `CheckStock` span for BOWL with error status and `error.type=RuntimeException`. The next model call sits beside it, under the agent.
+- `tool-failure` has a `CheckStock` span for BOWL with error status, but no `error.type`. The exception is a separate error event in the same trace. The next model call sits beside it, under the agent.
 - `production` keeps the model, tokens and timings. No AI content fields and no copy of the synthetic email `night-shift@example.com` reach the receiver.
 
 ## Setup notes
