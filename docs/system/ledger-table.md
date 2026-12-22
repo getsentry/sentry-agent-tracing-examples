@@ -8,7 +8,7 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`background/go-adk`](../../examples/background/go-adk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 26 | 7 | 5 (2 / 0 / 2 / 1) | 21 | 1 |
 | [`background/js-flue`](../../examples/background/js-flue/) | `@sentry/node` | `11.24.0` | yes (`createFlueInstrumentation`) | 8 | 0 | 6 (0 / 6 / 0 / 0) | 16 | 4 |
 | [`background/laravel-ai-queue`](../../examples/background/laravel-ai-queue/) | `sentry/sentry-laravel` | `4.32.0` | yes (`sentry:publish`) | 0 | 15 | 4 (3 / 1 / 0 / 0) | 19 | 1 |
-| [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `4.40.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 18 | 0 |
+| [`background/php-openai`](../../examples/background/php-openai/) | `sentry/sentry` | `5.0.0` | no | 43 | 52 | 5 (4 / 1 / 0 / 0) | 16 | 0 |
 | [`background/rust-rig`](../../examples/background/rust-rig/) | `sentry` | `0.49.6` | no | 39 | 21 | 7 (3 / 0 / 4 / 0) | 20 | 1 |
 | [`channel-bot/js-eve`](../../examples/channel-bot/js-eve/) | `@sentry/node` | `11.24.0` | yes (`eveInstrumentation`) | 4 | 22 | 11 (6 / 4 / 0 / 1) | 14 | 4 |
 | [`chat/go-anthropic`](../../examples/chat/go-anthropic/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 0 | 20 | 6 (5 / 0 / 1 / 0) | 17 | 2 |
@@ -27,6 +27,6 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`multi-agent/js-mastra`](../../examples/multi-agent/js-mastra/) | `@sentry/node` | `11.26.0` | no | 0 | 6 | 5 (2 / 3 / 0 / 0) | 16 | 3 |
 | [`multi-agent/python-openai-agents`](../../examples/multi-agent/python-openai-agents/) | `sentry-sdk` | `3.1.0` | no | 7 | 22 | 9 (5 / 4 / 0 / 0) | 21 | 2 |
 | [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.27.0` | no | 0 | 16 | 7 (5 / 1 / 0 / 1) | 21 | 3 |
-| [`rag/php-neuron`](../../examples/rag/php-neuron/) | `sentry/sentry` | `4.40.0` | no | 102 | 24 | 5 (4 / 1 / 0 / 0) | 24 | 0 |
+| [`rag/php-neuron`](../../examples/rag/php-neuron/) | `sentry/sentry` | `5.0.0` | no | 102 | 24 | 5 (4 / 1 / 0 / 0) | 21 | 0 |
 | [`rag/python-langchain`](../../examples/rag/python-langchain/) | `sentry-sdk` | `3.1.0` | no | 17 | 14 | 7 (4 / 3 / 0 / 0) | 22 | 2 |
 | [`mistral-support`](../../mistral-support/) | `@sentry/node` | `11.14.0` | no | 48 | 9 | 5 (2 / 3 / 0 / 0) | 18 | 1 |
