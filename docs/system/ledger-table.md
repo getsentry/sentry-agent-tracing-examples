@@ -18,7 +18,7 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`classifier/js-ai-sdk-decide`](../../examples/classifier/js-ai-sdk-decide/) | `@sentry/node` | `11.26.0` | no | 0 | 8 | 4 (3 / 0 / 0 / 1) | 18 | 2 |
 | [`classifier/laravel-ai-classify`](../../examples/classifier/laravel-ai-classify/) | `sentry/sentry-laravel` | `4.31.0` | yes (`sentry:publish`) | 1 | 2 | 3 (1 / 2 / 0 / 0) | 19 | 1 |
 | [`classifier/python-typesafe`](../../examples/classifier/python-typesafe/) | `sentry-sdk` | `3.1.0` | no | 6 | 19 | 6 (4 / 2 / 0 / 0) | 21 | 1 |
-| [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 37 | 1011 | 12 (7 / 4 / 0 / 1) | 17 | 1 |
+| [`coding-factory/js-pi-durable`](../../examples/coding-factory/js-pi-durable/) | `@sentry/cloudflare` | `11.26.0` | yes (`withSentry`) | 37 | 1072 | 12 (7 / 4 / 0 / 1) | 16 | 1 |
 | [`mcp/go-mcp-sdk`](../../examples/mcp/go-mcp-sdk/) | `github.com/getsentry/sentry-go` | `v0.50.1` | no | 9 | 0 | 2 (0 / 1 / 0 / 1) | 19 | 2 |
 | [`mcp/js-mcp-sdk`](../../examples/mcp/js-mcp-sdk/) | `@sentry/node` | `11.27.0` | no | 12 | 9 | 7 (5 / 1 / 0 / 1) | 22 | 2 |
 | [`mcp/python-fastmcp`](../../examples/mcp/python-fastmcp/) | `sentry-sdk` | `3.1.0` | no | 10 | 15 | 6 (4 / 2 / 0 / 0) | 23 | 1 |

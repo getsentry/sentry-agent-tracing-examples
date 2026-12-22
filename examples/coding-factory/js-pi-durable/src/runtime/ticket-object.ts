@@ -92,6 +92,7 @@ const retryDelayMs = (retries: number): number =>
 
 /** What the ticket knows about its issue beyond the machine's state. */
 interface TicketMeta {
+  readonly issueTraceId?: string;
   readonly verification?: Verification;
   readonly monitor?: MonitorReading;
   readonly missing?: readonly string[];
@@ -120,6 +121,11 @@ const releaseCheckFor = (meta: TicketMeta, repo?: string) => {
 };
 
 const evidenceSummary = (evidence: EvidenceBundle | undefined) => ({
+  issueTraceId:
+    typeof evidence?.trace?.traceId === "string" &&
+    /^[a-f0-9]{32}$/u.test(evidence.trace.traceId)
+      ? evidence.trace.traceId
+      : undefined,
   monitor: evidence?.monitor?.reading,
   missing: evidence?.missingSignals.filter((signal) =>
     ["trace", "logs", "trend"].includes(signal)
@@ -821,6 +827,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       capacity: this.env.CAPACITY.getByName("capacity"),
       source: ticketSourceOf(env, key),
       previousDetection: record.state.previousDetection,
+      eventNotBefore: record.state.eventNotBefore,
       writesToSource: writesToSource(this.env),
       forge,
       factoryTeamSlug: this.env.FACTORY_TEAM_SLUG,

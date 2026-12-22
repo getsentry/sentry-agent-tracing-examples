@@ -4,16 +4,18 @@ import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
+import { workerDefines } from "../../infra/definition.ts";
 import { readTicket } from "../testing/read-ticket.ts";
 import { required } from "../testing/required.ts";
 
 test("Linear → blocked commit → Resume → draft → merge while a notification retries", async () => {
   const bundle = await build({
+    define: workerDefines(),
     entryPoints: ["src/runtime/fixtures/extension-worker.ts"],
     bundle: true,
     write: false,
     format: "esm",
-    conditions: ["workerd", "worker", "browser"],
+    conditions: ["factory-scenario", "workerd", "worker", "browser"],
     external: ["cloudflare:*", "node:*"],
   });
   const pushes: string[] = [];

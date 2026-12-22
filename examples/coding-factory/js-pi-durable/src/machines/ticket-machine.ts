@@ -126,6 +126,7 @@ export interface TicketState {
   readonly targetRepo?: string;
   readonly previousFixContext?: string;
   readonly previousDetection?: string;
+  readonly eventNotBefore?: string;
   readonly prNumber?: number;
   readonly prOpenPending?: boolean;
   readonly openPrDispatchedUnconfirmed?: boolean;
@@ -168,6 +169,7 @@ export interface TicketState {
 export type TicketEvent =
   | {
       readonly kind: "alert_fired";
+      readonly eventNotBefore?: string;
       readonly issueUrl: string;
       readonly title: string;
       /** The source's rule that handed the issue over, such as a Sentry alert's name. */
@@ -202,7 +204,11 @@ export type TicketEvent =
       readonly prTitle: string;
       readonly prSummary: string;
     }
-  | { readonly kind: "reviewer_sent_back"; readonly review: string }
+  | {
+      readonly kind: "reviewer_sent_back";
+      readonly review: string;
+      readonly pause?: boolean;
+    }
   | {
       readonly kind: "ci_failed";
       readonly logExcerpt: string;
@@ -230,7 +236,11 @@ export type TicketEvent =
     }
   | { readonly kind: "issue_resolved" }
   | { readonly kind: "issue_resolved_without_merged_pr" }
-  | { readonly kind: "issue_regressed"; readonly previousDetection?: string }
+  | {
+      readonly kind: "issue_regressed";
+      readonly previousDetection?: string;
+      readonly eventNotBefore?: string;
+    }
   | { readonly kind: "issue_ignored" }
   | { readonly kind: "issue_commented"; readonly comment: string }
   | {
@@ -1190,7 +1200,7 @@ const startNewAttemptTriage = (
   state: TicketState,
   estimates: AgentCostEstimates,
   previousFixContext?: string,
-  previousDetection?: string
+  trigger?: Pick<TicketState, "previousDetection" | "eventNotBefore">
 ): MachineTransition<TicketState, TicketCommand> => {
   const freshBase: TicketState = {
     kind: "waiting",
@@ -1216,7 +1226,12 @@ const startNewAttemptTriage = (
     retiredPrKeys: state.retiredPrKeys,
     branchMayExist: false,
     previousFixContext,
-    ...(hasText(previousDetection) ? { previousDetection } : {}),
+    ...(hasText(trigger?.previousDetection)
+      ? { previousDetection: trigger.previousDetection }
+      : {}),
+    ...(hasText(trigger?.eventNotBefore)
+      ? { eventNotBefore: trigger.eventNotBefore }
+      : {}),
     prTitle: undefined,
     prSummary: undefined,
     pendingTriager: undefined,
@@ -1861,6 +1876,13 @@ const executeResumedCommand = (
 const createTicketMachine = (
   estimates: AgentCostEstimates = DEFAULT_AGENT_COST_ESTIMATES
 ) => {
+  const handleRegression = (
+    state: TicketState,
+    event: Extract<
+      TicketEvent,
+      { readonly kind: "issue_regressed" | "alert_fired" }
+    >
+  ) => startNewAttemptTriage(state, estimates, state.previousFixContext, event);
   const handleAbandon = (state: TicketState) => transitionToAbandoned(state);
   const handleNeedsYou = (
     state: TicketState,
@@ -1873,7 +1895,8 @@ const createTicketMachine = (
   return createStateMachine<TicketState, TicketEvent, TicketCommand>({
     table: {
       none: {
-        alert_fired: (state) => startNewAttemptTriage(state, estimates),
+        alert_fired: (state, event) =>
+          startNewAttemptTriage(state, estimates, undefined, event),
         assigned: (state) => startNewAttemptTriage(state, estimates),
       },
 
@@ -2512,18 +2535,30 @@ const createTicketMachine = (
             lastFixRound: nextRound,
             fixLoop: loopResult.next,
           };
+          const stoppedAt = {
+            kind: "run_fixer",
+            goal: loopResult.next.goal,
+            round: nextRound,
+            review: event.review,
+          } as const;
+          if (event.pause === true) {
+            return transitionToStuck(
+              updatedState,
+              "Reviewer requested changes",
+              "The reviewer requested changes. Resume to start another fixer round.",
+              {
+                overrideStoppedAt: stoppedAt,
+                overrideStoppedFixLoop: loopResult.next,
+              }
+            );
+          }
           return buildCapacityWaitTransition(updatedState, {
             waitingFor: "mid_step",
             requestKind: "spend",
             needsSlot: false,
             estimatedMicros: estimates.fixer,
             resumeState: "fixing",
-            stoppedAt: {
-              kind: "run_fixer",
-              goal: loopResult.next.goal,
-              round: nextRound,
-              review: event.review,
-            },
+            stoppedAt,
             stoppedFixLoop: loopResult.next,
             needsSlotOnGrant: false,
           });
@@ -2727,12 +2762,7 @@ const createTicketMachine = (
         // A recovered monitor can regress without an intervening issue.resolved webhook.
         issue_regressed: (state, event) =>
           hasText(event.previousDetection)
-            ? startNewAttemptTriage(
-                state,
-                estimates,
-                undefined,
-                event.previousDetection
-              )
+            ? startNewAttemptTriage(state, estimates, undefined, event)
             : null,
         issue_resolved: (state) => ({
           next: { ...state, kind: "resolved" },
@@ -2754,23 +2784,14 @@ const createTicketMachine = (
           next: { ...state, kind: "resolved" },
           commands: [],
         }),
-        issue_regressed: (state) =>
-          startNewAttemptTriage(state, estimates, state.previousFixContext),
-        alert_fired: (state) =>
-          startNewAttemptTriage(state, estimates, state.previousFixContext),
+        issue_regressed: handleRegression,
+        alert_fired: handleRegression,
         command_needs_you: handleNeedsYou,
       },
 
       resolved: {
-        issue_regressed: (state, event) =>
-          startNewAttemptTriage(
-            state,
-            estimates,
-            state.previousFixContext,
-            event.previousDetection
-          ),
-        alert_fired: (state) =>
-          startNewAttemptTriage(state, estimates, state.previousFixContext),
+        issue_regressed: handleRegression,
+        alert_fired: handleRegression,
         assigned: (state) =>
           startNewAttemptTriage(state, estimates, state.previousFixContext),
         command_needs_you: handleNeedsYou,

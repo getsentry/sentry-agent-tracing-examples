@@ -15,15 +15,19 @@ import { validWebhookSignature } from "./webhook-request.ts";
 
 const watched: WatchedProjects = {
   slugs: new Set(["coding-factory-fixture-prod"]),
+  alerts: new Set(["coding-factory-fixture-prod"]),
   slugById: { "4512575495143424": "coding-factory-fixture-prod" },
 };
 
-const decode = (recorded: { headers: Record<string, string>; body: unknown }) =>
+const decode = (
+  recorded: { headers: Record<string, string>; body: unknown },
+  projects = watched
+) =>
   decodeSentryWebhook(
     recorded.headers["sentry-hook-resource"] ?? "",
     recorded.headers["request-id"] ?? "",
     recorded.body,
-    watched
+    projects
   );
 
 const comment = (text: string) =>
@@ -44,11 +48,16 @@ const comment = (text: string) =>
 
 describe("decodeSentryWebhook on recorded deliveries", () => {
   it("routes the hand-off alert to the issue inbox by numeric project id", () => {
+    expect(decode(eventAlert, { ...watched, alerts: new Set() })).toEqual({
+      route: "drop",
+      reason: "assignment_only",
+    });
     expect(decode(eventAlert)).toMatchObject({
       route: "inbox",
       webhook: {
         kind: "event_alert",
         issueId: "7892075410",
+        eventNotBefore: eventAlert.body.data.event.datetime,
         projectSlug: "coding-factory-fixture-prod",
       },
     });
@@ -75,6 +84,7 @@ describe("decodeSentryWebhook on recorded deliveries", () => {
         kind: "issue_reopened",
         ticketKey: "CODING-FACTORY-FIXTURE-PROD-1",
         regressed: true,
+        eventNotBefore: regressed.body.data.issue.lastSeen,
       },
     });
   });

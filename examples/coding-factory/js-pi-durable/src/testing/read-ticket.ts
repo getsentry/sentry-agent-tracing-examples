@@ -25,6 +25,7 @@ export const readTicket = Schema.decodeUnknownSync(
       })
     ),
     meta: Schema.Struct({
+      issueTraceId: Schema.optional(Schema.String),
       monitor: Schema.optional(MonitorReadingSchema),
       missing: Schema.optional(Schema.Array(Schema.String)),
       activity: Schema.optional(Schema.Array(TicketActivitySchema)),

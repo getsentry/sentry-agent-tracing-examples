@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 
 import { z } from "zod";
 
-import factory, { stuckTicketQuery } from "../factory.config.ts";
+import factory, { hosting } from "../factory.config.ts";
 import { hasText } from "../src/core/text.ts";
 
 const [ticket] = process.argv.slice(2);
@@ -12,7 +12,14 @@ assert.ok(
   hasText(ticket) && /^[A-Z0-9-]+$/u.test(ticket),
   "Supply the Sentry short ID of the paused ticket"
 );
-const { dataset, groupBy, query } = stuckTicketQuery;
+// The operator diagnostic includes previews too.
+// sentry-manual: transition-logs
+const { dataset, groupBy, query } = {
+  dataset: "logs",
+  query: "factory.ticket_state:stuck",
+  groupBy: "factory.ticket_key",
+} as const;
+// sentry-manual-end
 const org = factory.sentryOrg;
 const read = <T>(path: string, schema: z.ZodType<T>) =>
   schema.parse(
@@ -20,7 +27,7 @@ const read = <T>(path: string, schema: z.ZodType<T>) =>
   );
 
 const { id } = read(
-  `/projects/${org}/coding-factory-js-pi-durable/`,
+  `/projects/${org}/${hosting.telemetryProject}/`,
   z.object({ id: z.string() })
 );
 const params = new URLSearchParams({

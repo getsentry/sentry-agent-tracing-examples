@@ -7,22 +7,26 @@ import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { expect, test, vi } from "vitest";
 
+import { workerDefines } from "../../infra/definition.ts";
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
+import alert from "../adapters/fixtures/event-alert.json" with { type: "json" };
 import { FactoryScreenSchema } from "../core/factory-screen.ts";
 import type { TicketRow } from "../core/factory-screen.ts";
 import { hasText } from "../core/text.ts";
 import { required } from "../testing/required.ts";
 
-const origin = "https://factory.example";
-const project = "coding-factory-fixture-prod";
-const ticket = "CODING-FACTORY-FIXTURE-PROD-A";
+const origin = "https://coding-factory-pr-5.acme.workers.dev";
+const project = "catalog-api";
+const ticket = "CATALOG-API-A";
 
 test(
   "only the signed-in operator can finish setup and act on the current stop of a live ticket",
   { timeout: 30_000 },
   async () => {
     const { outputFiles } = await build({
+      define: workerDefines(),
       entryPoints: ["src/worker.ts"],
+      alias: { "#factory": "./factory.starter.ts" },
       bundle: true,
       write: false,
       format: "esm",
@@ -80,9 +84,7 @@ test(
               user: { id: form.get("code") },
             });
           }
-          if (
-            pathname === "/api/0/organizations/sentry-developer-experience/"
-          ) {
+          if (pathname === "/api/0/organizations/acme/") {
             return Response.json({ slug: selectedOrg });
           }
           if (pathname === "/app-manifests/app/conversions") {
@@ -101,7 +103,7 @@ test(
               expires_at: "2030-01-01",
             });
           }
-          if (pathname === "/repos/getsentry/coding-factory-fixture") {
+          if (pathname === "/repos/acme/catalog") {
             return Response.json({ default_branch: "main" });
           }
           if (pathname.endsWith("/chat/completions")) {
@@ -142,6 +144,7 @@ test(
             if (issueAccess && pathname.endsWith("/events/latest/")) {
               return Response.json({
                 ...bookException,
+                contexts: alert.body.data.event.contexts,
                 title: "Missing book",
                 platform: "node",
               });
@@ -188,7 +191,7 @@ test(
       });
       expect(await signedOut.json()).toEqual(signedOutScreen);
       expect(await login("42")).toBeUndefined();
-      selectedOrg = "sentry-developer-experience";
+      selectedOrg = "acme";
       expect(await login("other")).toBeUndefined();
       const cookie = required(await login("42"));
       expect(cookie).toBeTruthy();
@@ -225,9 +228,13 @@ test(
       expect(personal.headers.get("location")).toBe("/?notice=token");
       await post("connect", { token: "read-only" });
       const floor = await read();
-      expect(FactoryScreenSchema.guards.Floor(floor) && floor.tickets).toEqual(
-        []
-      );
+      expect(floor).toMatchObject({
+        org: "acme",
+        projects: ["catalog-api"],
+        repos: ["acme/catalog"],
+        tickets: [],
+        capacity: { reviewSlots: 1, dailySpendMicros: 10_000_000 },
+      });
 
       const body = JSON.stringify({
         action: "assigned",
@@ -293,7 +300,11 @@ test(
       expect(accepted.headers.get("location")).toBe(`/?ticket=${ticket}`);
       const next = await stopped(firstStop.revision);
       expect(agentRequest).toContain(resume.hint);
+      expect(agentRequest).toContain("acme/catalog");
       expect(next.sourceWarning).toMatch(/no .*mapping/iu);
+      expect(next.issueTraceId).toBe(
+        alert.body.data.event.contexts.trace.trace_id
+      );
       expect(next.attempt).toBe(firstStop.attempt);
       expect(next.activity).toContainEqual(
         expect.objectContaining({ event: "resume", attempt: firstStop.attempt })

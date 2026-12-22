@@ -80,7 +80,12 @@ export class IssueInboxObject extends DurableObject<FactoryWorkerEnv> {
     const forward = async (delivery: PendingDelivery) => {
       const { webhook } = delivery;
       // The project may have left the stage's config while this waited.
-      if (!watchedProjectsOf(this.env).slugs.has(webhook.projectSlug)) {
+      const watched = watchedProjectsOf(this.env);
+      if (
+        !watched.slugs.has(webhook.projectSlug) ||
+        (webhook.kind !== "issue_comment" &&
+          !watched.alerts.has(webhook.projectSlug))
+      ) {
         recordDrop(
           `sentry ${webhook.kind}`,
           "unconfigured_project",
@@ -215,6 +220,8 @@ const toTicketWebhook = (
     kind: "handed_off",
     ...common,
     handedOffBy: webhook.ruleName,
+    eventNotBefore:
+      webhook.kind === "event_alert" ? webhook.eventNotBefore : undefined,
     // An alert someone else pointed at the factory by hand (PRD 7.2): accepted, and logged as such.
     routedOutsideConfig: !configured,
     issueUrl: issue.url,

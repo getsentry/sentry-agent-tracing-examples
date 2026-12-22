@@ -10,7 +10,8 @@ A Sentry issue arrives by webhook. One agent decides whether to investigate, ano
 
 - [Check the code without Docker](#check-the-code-without-docker) or [start with a copy that has no tracing](#run-the-factory-without-tracing).
 - [Adapt the Cloudflare tracing setup](#how-tracing-works) for your own Worker.
-- [Deploy or operate the factory](#run-it-for-real) with Cloudflare, Sentry admin access, a GitHub App and model keys.
+- [Run your own factory](SELF_HOSTING.md) with one application, one repository and manual assignment.
+- [Operate the factory](#run-it-for-real), or [edit its workflow](OPERATING.md#define-the-factory) and compare a proposal on past incidents.
 
 ### Where the code is
 
@@ -20,9 +21,11 @@ A Sentry issue arrives by webhook. One agent decides whether to investigate, ano
 | [`src/runtime/ticket-object.ts`](src/runtime/ticket-object.ts) | The Ticket Durable Object, which saves each ticket's state and records its transitions |
 | [`src/machines/ticket-machine.ts`](src/machines/ticket-machine.ts) | The ticket state machine |
 | [`src/runtime/agent-object.ts`](src/runtime/agent-object.ts) | The base for the three agent Durable Objects that run pi-durable |
-| [`src/agents/models.ts`](src/agents/models.ts) | The model and prices for each agent |
+| [`factory/`](factory/factory.yaml) | The workflow, and each agent's instructions, model and tools |
+| [`src/agents/models.ts`](src/agents/models.ts) | The supported models and their prices |
 | [`src/runtime/sentry-source.ts`](src/runtime/sentry-source.ts) | The Sentry webhook source, which checks and decodes deliveries |
-| [`factory.config.ts`](factory.config.ts) | The loops, repositories, rules and monitors of this deployment |
+| [`factory.config.ts`](factory.config.ts) | The maintainers' deployment. Copy the [starter](factory.starter.ts) for your own. |
+| [`reference.ts`](reference.ts) | The loops that the checker's scenarios exercise |
 | [`src/sentry/`](src/sentry/) | All of the Sentry setup, described in [How tracing works](#how-tracing-works) |
 | [`vite.config.ts`](vite.config.ts) | The build, with Sentry's Cloudflare Vite plugin |
 | [`container/Dockerfile`](container/Dockerfile) | The sandbox image the agents run git, pi-env and Node tests in |
@@ -63,7 +66,7 @@ Run any scenario alone from the repository root after the [install step](#drivin
 
 | Scenario | What it plays | Command |
 | --- | --- | --- |
-| `ticket` (2 turns) | A hand-off alert opens a ticket. The factory fixes it and opens a draft PR, which merges. The issue resolves, then a post-merge regression is handled on a new attempt. | `pnpm --dir tools/checker check coding-factory/js-pi-durable --scenario ticket` |
+| `ticket` (2 turns) | An alert opens a ticket. The factory fixes it, reviews it and opens a draft PR, which merges in the emulator. A release check replays [recorded page counts](src/adapters/fixtures/pages.json) for the merge. A regression then starts a second attempt, which must link to the new trace even though Sentry first returns the old event. | `pnpm --dir tools/checker check coding-factory/js-pi-durable --scenario ticket` |
 | `ticket-restart` (1 turn, emulated only) | Kills workerd and stops the sandbox in the middle of the `fixer`, restarts, and completes without repeating finished pushes, notes or PRs. The fixer reads a feature flag through pi, and both fixes run the scan before push. | `pnpm --dir tools/checker check coding-factory/js-pi-durable --scenario ticket-restart` |
 | `stuck` (2 turns) | Hits the per-attempt budget cap and saves state in `stuck` with a note and a pushed branch. On reassignment it resumes in the same conversation. | `pnpm --dir tools/checker check coding-factory/js-pi-durable --scenario stuck` |
 | `decline` (1 turn) | The `triager` declines an unactionable issue and posts the reason, without error status. | `pnpm --dir tools/checker check coding-factory/js-pi-durable --scenario decline` |
@@ -81,7 +84,7 @@ The checker runs `pnpm scenario <name>` from this folder. That command works onl
 - **`GET /api/health`** returns only the stage name and setup state. The stage needs both providers to be ready for intake.
 - **`GET /`** opens the [Effect UI](src/ui/main.ts). [The Worker](src/runtime/factory-ui.ts) serves the dashboard and accepts operator actions under `/api/factory`. Anonymous visitors can see whether sign-in is configured.
 
-Production serves at `https://factory.sentry.new`. A preview stage `pr-<N>` serves at `https://coding-factory-pr-<N>.sentry-internal.workers.dev`.
+Run `pnpm stage:check --stage prod` or `pnpm stage:check --stage pr-123` for the exact URL. [The maintainers’ deployment](https://factory.sentry.new/) requires operator sign-in.
 
 ## Driving it
 
@@ -96,6 +99,8 @@ pnpm --dir tools/checker check coding-factory/js-pi-durable
 Look for `PASS (5 scenarios)`. The first run builds a [Linux amd64 image](container/Dockerfile) and needs network access to download its dependencies. If Docker Hub is unavailable and you already built this image, set `FACTORY_SANDBOX_IMAGE` to its local image ID before running the check. Use `docker image ls` to find the ID.
 
 To run one scenario, add `--scenario <name>`, as the [Scenarios](#scenarios) table shows. For a result you did not expect, start with [doctor](../../../tools/checker/README.md#reading-a-run).
+
+The `ticket` scenario also writes `runs/examples/coding-factory/js-pi-durable/ticket/loop.json`. The [scenario](scenarios/run.ts) records each role, model, version, outcome and elapsed time there, with the regression test and the replayed release result. Scripted calls have no bill, so the cost is null. Match each run ID to `factory.run_id` in the trace capture next to it.
 
 ### What the trace holds
 
@@ -179,8 +184,8 @@ The copy's tests exercise the application. The full ticket scenario uses the emu
 - **Alerts fire late.** The hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives. So it fires on the third event of a new issue, not the first.
 - **No content-capture environment variables.** Following [`docs/system/baseline.md`](../../../docs/system/baseline.md) and [section 7.3 of the PRD](PRD.md#73-the-factorys-own-telemetry), prompt and completion capture uses the SDK default and reads no environment variable.
 - **Sentry's Vite plugin needs `wrangler`.** `@sentry/cloudflare/vite` imports it even though nothing here runs Wrangler, so it stays a dev dependency.
-- **Preview cleanup.** If Sentry denies a deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command. The shared preview token stays in place.
-- **Alchemy state lives in R2 through a small backend.** Alchemy's own Cloudflare state store needs a Secrets Store role nobody on the team has. So [infra/r2-state.ts](infra/r2-state.ts) keeps state in the R2 bucket `coding-factory-alchemy-state` over the REST API, encrypted with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time. The deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
+- **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command.
+- **Alchemy state lives in R2 through a small backend.** [The state store](infra/r2-state.ts) uses the configured R2 bucket and encrypts secrets with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
 
 ## Run it for real
 
@@ -190,6 +195,7 @@ The guide covers these tasks:
 
 - <a id="set-up-a-preview"></a>[Set up a preview](OPERATING.md#set-up-a-preview) covers credentials, the OAuth application, `pnpm stage:deploy`, the setup wizard and removing a preview.
 - <a id="watch-and-act"></a>[Watch and act](OPERATING.md#watch-and-act) covers the board, **Resume** and **Ignore**, run records and the ticket journal.
+- <a id="define-the-factory"></a>[Define the Factory](OPERATING.md#define-the-factory) edits, exports and benchmarks the workflow, workers and routes.
 - <a id="choose-the-model-accounts"></a>[Choose the model accounts](OPERATING.md#choose-the-model-accounts) compares OpenRouter with direct Anthropic and OpenAI keys, and warns about spending subscription credits.
 - <a id="hand-off-a-span-log-or-metric-monitor"></a>[Hand off a span, log or metric monitor](OPERATING.md#hand-off-a-span-log-or-metric-monitor) sends monitor issues to the factory.
 - <a id="find-the-source-file"></a>[Find the source file](OPERATING.md#find-the-source-file) covers code mappings and the source-file warning.

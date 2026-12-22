@@ -8,7 +8,11 @@ import type {
   Tool,
 } from "./extensions.ts";
 import { MICROS_PER_USD, asUsdMicros } from "./factory-types.ts";
-import type { UsdAmountString, UsdMicros } from "./factory-types.ts";
+import type {
+  FactoryStage,
+  UsdAmountString,
+  UsdMicros,
+} from "./factory-types.ts";
 import type { ReleaseCheck } from "./production.ts";
 
 /** Cost, concurrency, and review limits enforced by the factory Capacity object. */
@@ -53,6 +57,8 @@ export interface LoopConfig {
   readonly forge: GitHubForgeConfig | ReturnType<typeof defineForge>;
   readonly runner: CloudflareSandboxConfig | ReturnType<typeof defineRunner>;
   readonly runtime?: ReturnType<typeof defineAgentRuntime>;
+  /** The reference monitor and evidence query require loops named apps and factory. Set this on factory. */
+  readonly reviewStoppedTickets?: boolean;
   readonly releaseCheck?: ReleaseCheck;
   readonly afterFix?: readonly Step[];
   readonly reactions?: readonly Reaction[];
@@ -99,6 +105,22 @@ export interface FactoryConfig {
   readonly loops: Readonly<Record<string, LoopConfig>>;
   readonly rules: FactoryRulesConfig;
 }
+
+/** Preview stages never review production tickets or need access to the Factory repository. */
+export const factoryForStage = (
+  config: FactoryConfig,
+  stage: FactoryStage
+): FactoryConfig =>
+  stage === "prod"
+    ? config
+    : {
+        ...config,
+        loops: Object.fromEntries(
+          Object.entries(config.loops).filter(
+            ([, loop]) => loop.reviewStoppedTickets !== true
+          )
+        ),
+      };
 
 /** Repositories served by the stage's GitHub App. */
 export const githubRepositories = (
@@ -176,6 +198,36 @@ const checkNames = (
   }
 };
 
+const validateTargets = (loop: LoopConfig, watched: Set<string>) => {
+  const { source, forge, releaseCheck } = loop;
+  if (source.kind === "sentry") {
+    for (const project of source.projects) {
+      if (!/^[\w.-]+$/u.test(project) || watched.has(project)) {
+        throw new Error(
+          `Expected a unique Sentry project slug per loop. Check "${project}".`
+        );
+      }
+      watched.add(project);
+    }
+  }
+  if (
+    forge.kind === "github" &&
+    forge.repos.some((repo) => !/^[\w-]+\/[\w.-]+$/u.test(repo))
+  ) {
+    throw new Error("Use owner/repository for every GitHub repository.");
+  }
+  if (
+    releaseCheck &&
+    (source.kind !== "sentry" ||
+      !source.projects.includes(releaseCheck.project) ||
+      !forge.repos.includes(releaseCheck.repo))
+  ) {
+    throw new Error(
+      `Release check "${releaseCheck.label}" must target a project and repository in its loop.`
+    );
+  }
+};
+
 export const defineFactory = (config: FactoryConfig): FactoryConfig => {
   validateLimits(config);
   if (Object.keys(config.loops).length === 0) {
@@ -183,6 +235,10 @@ export const defineFactory = (config: FactoryConfig): FactoryConfig => {
       "Invalid factory config: at least one loop must be configured"
     );
   }
+  if (!/^[\w-]+$/u.test(config.sentryOrg)) {
+    throw new Error("Use a Sentry organization slug, not a URL.");
+  }
+  const watched = new Set<string>();
   const routes = new Set(["sentry", "github"]);
   const forges = new Set<LoopConfig["forge"]>();
 
@@ -207,6 +263,7 @@ export const defineFactory = (config: FactoryConfig): FactoryConfig => {
     }
   }
   for (const loop of Object.values(config.loops)) {
+    validateTargets(loop, watched);
     checkNames(loop.afterFix ?? []);
     checkNames(loop.reactions ?? []);
     for (const adapter of [loop.source, loop.forge]) {

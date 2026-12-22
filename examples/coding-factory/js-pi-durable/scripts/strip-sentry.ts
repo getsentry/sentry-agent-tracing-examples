@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { readFactory } from "../infra/definition.ts";
 import manifest from "../package.json" with { type: "json" };
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -10,6 +11,8 @@ const root = path.resolve(import.meta.dirname, "..");
 // Keep the issue client and signed webhooks. They are how the factory gets work.
 const sources = [
   "src",
+  "factory",
+  "infra/definition.ts",
   ":!src/sentry",
   "extensions",
   "container",
@@ -17,7 +20,8 @@ const sources = [
   "scenarios/fixture",
   "scenarios/run.ts",
   "scenarios/worker.ts",
-  "factory.config.ts",
+  "reference.ts",
+  "factory.starter.ts",
   "emulate.yaml",
   "index.html",
   "public",
@@ -60,6 +64,13 @@ const stripSentry = (destination: string) => {
     "src/telemetry.ts",
     readFileSync(path.join(root, "scripts/uninstrumented.ts"), "utf-8")
   );
+  // Standalone evaluation tools can bundle without the Factory Vite configuration.
+  write(
+    "src/agents/program.ts",
+    `import type {Program} from "../../infra/definition.ts";\ndeclare const __FACTORY_PROGRAM__:Program;\nexport const program:Program = typeof __FACTORY_PROGRAM__ === "undefined" ? ${JSON.stringify(readFactory("factory").program)} : __FACTORY_PROGRAM__;\n`
+  );
+  // Evaluations never copy the operator's deployment settings.
+  write("factory.config.ts", 'export { default } from "./reference.ts";\n');
   const dependencies = Object.fromEntries(
     Object.entries(manifest.dependencies).filter(
       ([key]) => !key.startsWith("@sentry/")
@@ -81,6 +92,7 @@ const stripSentry = (destination: string) => {
       typescript: dev.typescript,
       vite: dev.vite,
       vitest: dev.vitest,
+      yaml: dev.yaml,
     },
   };
   write("package.json", `${JSON.stringify(pkg, null, 2)}\n`);

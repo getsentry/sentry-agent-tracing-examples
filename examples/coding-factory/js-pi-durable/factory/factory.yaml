@@ -1,0 +1,35 @@
+schemaVersion: "0.2.0"
+name: Sentry issue repair
+# The ticket's loop supplies its repository allowlist at runtime.
+repositories: []
+workerDefaults:
+  model: anthropic/claude-haiku-5.5
+blueprint:
+  worker: triager
+  start:
+    to: assess
+  stages:
+    assess:
+      worker: triager
+      prompt: >-
+        Submit exactly one decision with submit_triage, including on a regression.
+        A text reply cannot advance this ticket.
+      to:
+        - { stage: change, when: fix }
+        - { stage: change, when: instrument }
+        - { stage: end, when: report }
+        - { stage: end, when: decline }
+    change:
+      worker: fixer
+      prompt: >-
+        If you cannot make the change safely, call submit_fix with outcome "needs_you" and say why.
+        Don't push. The factory pushes.
+      to: check
+    check:
+      worker: reviewer
+      prompt: >-
+        Call submit_review once with "passed" and a pull request title and summary,
+        or "sent_back" with what the fixer must change.
+      to:
+        - { stage: change, when: sent_back }
+        - { stage: end, when: passed }

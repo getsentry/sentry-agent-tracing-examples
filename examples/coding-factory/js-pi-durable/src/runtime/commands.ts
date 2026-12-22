@@ -1,5 +1,6 @@
 // Runs one ticket command and turns the outcome into a result for the ticket machine
 // (PRD 6.7). Every command here is safe to send twice.
+import { program } from "../agents/program.ts";
 import { fixerPrompt, reviewerPrompt, triagerPrompt } from "../agents/roles.ts";
 import type { FinishedRun } from "../agents/run.ts";
 import type { Step, TicketContext } from "../core/extensions.ts";
@@ -44,6 +45,7 @@ export interface CommandContext extends TicketContext {
   /** Where the ticket came from: its issue is read, claimed and noted there. */
   readonly source: TicketSource;
   readonly previousDetection?: string;
+  readonly eventNotBefore?: string;
   readonly writesToSource: boolean;
   /** Where the ticket's branch and pull request live. */
   readonly forge: CodeForge;
@@ -136,7 +138,11 @@ const runReviewer = async (
           prTitle: result.prTitle,
           prSummary: result.prSummary,
         }
-      : { kind: "reviewer_sent_back", review: result.review }
+      : {
+          kind: "reviewer_sent_back",
+          review: result.review,
+          pause: program.review.sent_back === "end",
+        }
   );
 };
 
@@ -282,7 +288,16 @@ const runTriager = async (
       }
       return result.summary;
     };
-    await context.notes.saveTriage(triageSummary());
+    const findings = triageSummary();
+    await context.notes.saveTriage(findings);
+    if ("targetRepo" in result && program.triage[result.verdict] === "end") {
+      return {
+        kind: "triaged",
+        verdict: "report",
+        summary: result.summary,
+        findings,
+      };
+    }
     return {
       kind: "triaged",
       verdict: result.verdict,
@@ -436,7 +451,10 @@ const pushBranch = async (
 const gatherEvidence = async (
   context: CommandContext
 ): Promise<CommandOutcome> => {
-  const evidence = await context.source.gatherEvidence(context.ticketKey);
+  const evidence = await context.source.gatherEvidence(
+    context.ticketKey,
+    context.eventNotBefore
+  );
   // Sentry can announce a regression before its latest event is readable.
   if (
     hasText(context.previousDetection) &&
@@ -625,7 +643,10 @@ const evidenceOf = async (context: CommandContext): Promise<EvidenceBundle> => {
   if (saved) {
     return saved;
   }
-  const evidence = await context.source.gatherEvidence(context.ticketKey);
+  const evidence = await context.source.gatherEvidence(
+    context.ticketKey,
+    context.eventNotBefore
+  );
   await context.notes.saveEvidence(evidence);
   return evidence;
 };

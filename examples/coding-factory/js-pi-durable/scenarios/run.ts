@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHmac, generateKeyPairSync, randomUUID } from "node:crypto";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import paths from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,6 +17,7 @@ import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { build } from "vite";
 import { z } from "zod";
 
+import pages from "../src/adapters/fixtures/pages.json" with { type: "json" };
 import { ActivityPageSchema } from "../src/core/factory-screen.ts";
 import { hasText } from "../src/core/text.ts";
 import { readTicket } from "../src/testing/read-ticket.ts";
@@ -49,6 +56,7 @@ const models = local("MODEL_BASE_URL");
 const dsn = local("SENTRY_DSN");
 const event = {
   title: issue.title,
+  dateCreated: "2026-12-16T01:20:30.994000Z",
   eventID: "a".repeat(32),
   contexts: { trace: { trace_id: "b".repeat(32) } },
   entries: [
@@ -94,7 +102,15 @@ const bundle = await build({
   ssr: {
     noExternal: true,
     target: "webworker",
-    resolve: { conditions: ["workerd", "worker", "browser", "module"] },
+    resolve: {
+      conditions: [
+        "factory-scenario",
+        "workerd",
+        "worker",
+        "browser",
+        "module",
+      ],
+    },
   },
   build: {
     ssr: "scenarios/worker.ts",
@@ -116,6 +132,19 @@ const release = Promise.withResolvers<true>();
 const restarted = Promise.withResolvers<true>();
 let blocked = false;
 let flagRead = false;
+let deployedRelease: string | undefined;
+let previousEvent: typeof event | undefined;
+// Only the merged build has recorded page spans. Other releases have no traffic.
+const matchesRelease = ({ origin: host, pathname, searchParams }: URL) =>
+  hasText(deployedRelease) &&
+  host === new URL(sentry).origin &&
+  pathname.endsWith("/events/") &&
+  searchParams.get("dataset") === "spans" &&
+  searchParams.get("project") === project &&
+  searchParams.get("environment") === "production" &&
+  searchParams.get("query") ===
+    `span.op:books.page release:"${deployedRelease}"`;
+
 const start = () =>
   new Miniflare(
     convertV4MiniflareOptions({
@@ -161,6 +190,14 @@ const start = () =>
       async outboundService(request) {
         const url = new URL(request.url);
         assert.ok(localOrigins.has(url.origin), url.origin);
+        if (previousEvent && url.pathname.endsWith("/events/latest/")) {
+          const stale = previousEvent;
+          previousEvent = undefined;
+          return Response.json(stale);
+        }
+        if (matchesRelease(url)) {
+          return Response.json({ data: pages.fix });
+        }
         if (url.origin === github && url.pathname.endsWith("/installation")) {
           return Response.json({ id: 2 });
         }
@@ -275,7 +312,15 @@ const waitFor = async (state: string) => {
       console.log(where, current.spendMicros, current.stuckReason ?? "");
     }
 
-    if (!current.pendingCommands.length && current.state === state) {
+    const awaitingCheck =
+      state === "merged" &&
+      current.meta.verification?.status === "waiting" &&
+      current.meta.verification.checkedAt === undefined;
+    if (
+      !current.pendingCommands.length &&
+      current.state === state &&
+      !awaitingCheck
+    ) {
       return current;
     }
     const ended = ["stuck", "declined", "reported", "abandoned"].includes(
@@ -314,6 +359,11 @@ const readRuns = async (current: ReturnType<typeof readTicket>) => {
 };
 
 const evidenceFile = process.env.CHECKER_EVIDENCE_FILE;
+const captureFile = process.env.CHECKER_CAPTURE_FILE;
+const reportPath =
+  scenario === "ticket" && hasText(captureFile)
+    ? paths.join(paths.dirname(captureFile), "loop.json")
+    : undefined;
 const recordedRuns = new Set<string>();
 const recordJob = async () => {
   if (!hasText(evidenceFile)) {
@@ -487,17 +537,30 @@ const scenarioRun = async () => {
     .object({ merged: z.boolean(), sha: z.string() })
     .parse(await sandbox.api(`${path}/merge`, "PUT", { sha: pr.head.sha }));
   assert.ok(merge.merged);
+  deployedRelease = merge.sha;
   await send("pull_request", {
     action: "closed",
     repository,
-    pull_request: { ...pr, merged: true, merge_commit_sha: merge.sha },
+    // A delayed delivery makes the first production check due now.
+    pull_request: {
+      ...pr,
+      merged: true,
+      merge_commit_sha: merge.sha,
+      merged_at: new Date(Date.now() - 125_000).toISOString(),
+    },
   });
-  await waitFor("merged");
+  const merged = await waitFor("merged");
+  const check = merged.meta.verification;
+  assert.equal(check?.release, merge.sha);
+  assert.equal(check?.status, "verified");
   await issueEvent("resolved");
   await waitFor("resolved");
   // The latest event came from the old release. A person needs the deployment report.
   const oldRelease = {
     ...event,
+    eventID: "c".repeat(32),
+    dateCreated: "2026-12-17T01:20:30.994000Z",
+    contexts: { trace: { trace_id: "d".repeat(32) } },
     title: "The fix has merged but the running release still predates it",
     entries: [
       {
@@ -514,9 +577,16 @@ const scenarioRun = async () => {
     body: JSON.stringify({ issue, event: oldRelease }),
   });
   assert.ok(update.ok);
-  await issueEvent("unresolved", { substatus: "regressed" });
+  // Regression delivery can beat event indexing. The first read still has yesterday’s trace.
+  previousEvent = event;
+  await issueEvent("unresolved", {
+    substatus: "regressed",
+    lastSeen: oldRelease.dateCreated,
+  });
   const regressed = await waitFor("reported");
   assert.equal(regressed.attempt, draft.attempt + 1);
+  assert.equal(regressed.meta.verification, undefined);
+  assert.equal(regressed.meta.issueTraceId, oldRelease.contexts.trace.trace_id);
   await recordJob();
   await issueEvent("ignored");
   await waitFor("abandoned");
@@ -537,6 +607,31 @@ const scenarioRun = async () => {
     0
   );
   assert.deepEqual(await sandbox.api("/pulls?state=open"), []);
+
+  if (hasText(reportPath)) {
+    const attempts = await readRuns(regressed);
+    const report = {
+      ticket,
+      models: apiKey === "emulate" ? "scripted" : "live",
+      runs: attempts.map((run) => ({
+        id: run.id,
+        role: run.role,
+        model: run.model,
+        version: run.version.slice(0, 8),
+        outcome: run.outcome,
+        elapsedMs: run.finishedAt - run.startedAt,
+        costMicros: apiKey === "emulate" ? null : run.costMicros,
+      })),
+      regressionTest: "failed on original, passed on fix",
+      replayedRelease: {
+        path: check.label,
+        status: check.status,
+        summary: check.summary,
+      },
+      afterRegression: regressed.state,
+    };
+    writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+  }
 };
 
 const checkCapture = async (
@@ -596,14 +691,16 @@ const checkCapture = async (
 };
 
 try {
+  if (hasText(reportPath)) {
+    rmSync(reportPath, { force: true });
+  }
   await scenarioRun();
-  const capture = process.env.CHECKER_CAPTURE_FILE;
   if (
     (scenario === "tool-failure" || scenario === "stuck") &&
     apiKey === "emulate" &&
-    hasText(capture)
+    hasText(captureFile)
   ) {
-    await checkCapture(capture);
+    await checkCapture(captureFile);
   }
 } finally {
   release.resolve(true);
