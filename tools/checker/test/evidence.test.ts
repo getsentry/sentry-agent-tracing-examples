@@ -68,6 +68,7 @@ test("a reviewer named after the lead and a missing reviewer run are both regres
   const names = result.checks.find(c => c.id === "agents-named");
   assert.equal(names?.status, "fail");
   assert.ok(result.unexpectedFailures.includes("agents-named"));
+  assert.ok(result.unexpectedFailures.includes("hosted/agents-named"));
   assert.equal(result.checks.find(c => c.id === "task-runs")?.status, "pass");
   assert.equal(result.checks.find(c => c.id === "observed-tools")?.hosted?.status, "pass");
   const incomplete = run();
