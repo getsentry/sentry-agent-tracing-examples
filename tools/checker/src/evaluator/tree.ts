@@ -211,6 +211,14 @@ export function getTraceRoots(traceSpans: CapturedSpan[], byKey: Map<string, Cap
   });
 }
 
+/**
+ * The agent runs in a trace that no other agent run started. An agent that continues the trace of
+ * the code that submitted its input has that code's spans above it.
+ */
+export function getTopAgentSpans(traceSpans: CapturedSpan[], byKey: Map<string, CapturedSpan>): CapturedSpan[] {
+  return traceSpans.filter((s) => isAgentSpan(s) && !nearestAncestor(s, byKey, isAgentSpan));
+}
+
 function findTraceJoinValue(
   traceSpans: CapturedSpan[],
   roots: CapturedSpan[],

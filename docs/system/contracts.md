@@ -13,7 +13,7 @@ All of these come from [sentry-conventions](https://github.com/getsentry/sentry-
 - **Agent span:** `gen_ai.operation.name = invoke_agent`.
 - **Tool span:** `gen_ai.operation.name = execute_tool`.
 - **AI span:** any span with a `gen_ai.operation.name`, or with an op that starts with `gen_ai.`.
-- **Turn:** one use of the entry point, as played by the scenario. Each scenario declares how many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn split across two traces from two turns. A `chat` turn is one HTTP request; a `background` turn is one run. In `coding-factory`, a webhook trace and the agent-run traces whose roots share its `factory.delivery_id` join into one turn. The checker orders turns by the start time of their root span.
+- **Turn:** one use of the entry point, as played by the scenario. Each scenario declares how many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn split across two traces from two turns. A `chat` turn is one HTTP request; a `background` turn is one run. In `coding-factory`, a webhook trace and the traces of the agent runs that share its `factory.delivery_id` join into one turn. The checker orders turns by the start time of their root span.
 - **Error status:** the span's status is not ok. SDKs spell this differently: `internal_error`, `error`, or OTLP status code 2.
 
 Check results:
@@ -47,7 +47,7 @@ Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/sh
 | `conversation-on-ai-spans` | required | Every AI span has `gen_ai.conversation.id`. |
 | `conversation-boundary` | required | Turns share or differ in conversation id exactly as the row's scenario says. See each row below. |
 | `transcript-has-user-message` | required | The first `chat`, `generate_content` or `text_completion` span of each conversation has a `role: "user"` message in `gen_ai.input.messages`. Decide spans have their own input shape, checked by `decision-content`. Conversations takes its title from it. This check is skipped in scenarios where a [privacy pattern](privacy.md) turns content off. |
-| `turn-is-one-trace` | required | The capture has exactly as many turns (or distinct traces with AI spans, except where multi-trace turn join applies) as the scenario declares turns. Each trace has one root, and that root is the row's entry kind. In the Board cell, a worker that continues the lead's trace is part of the lead's trace, so the count may be lower by the number of such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a webhook trace and the agent-run traces whose roots carry the same `factory.delivery_id` join into one turn: the webhook trace's root is `webhook`, and each joined agent-run trace's root is an agent span carrying `factory.delivery_id`. |
+| `turn-is-one-trace` | required | The capture has exactly as many turns (or distinct traces with AI spans, except where multi-trace turn join applies) as the scenario declares turns. Each trace has one root, and that root is the row's entry kind. In the Board cell, a worker that continues the lead's trace is part of the lead's trace, so the count may be lower by the number of such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a webhook trace and the traces of the agent runs that carry the same `factory.delivery_id` join into one turn: the webhook trace's root is `webhook`, and each agent run continues the trace of the Durable Object alarm that submitted it. |
 | `errors-in-turn-trace` | required | Every error event captured during a turn carries the trace id of a trace belonging to that turn. |
 | `errors-carry-conversation` | pending | Every error event captured during a turn carries the turn's conversation id. Proposed key: tag `gen_ai.conversation.id`. |
 | `logs-delivered` | pending | In `provider-error`, where the app logs the failure, at least one log reaches the receiver. Without it, a log filter (`before_send_log`) passes the privacy checks by sending nothing, and a lost shutdown flush goes unnoticed. |
@@ -196,7 +196,7 @@ Source: [`tools/checker/contracts/rows/coding-factory.yaml`](../../tools/checker
 
 Owned by the factory work (`examples/coding-factory/js-pi-durable/`). A webhook turn triggers one or more durable agent runs, joined into one logical turn by `factory.delivery_id`.
 
-- **Entry:** `webhook`. One webhook trace (`http.server` root) plus the agent-run traces whose `gen_ai.invoke_agent` roots carry the same `factory.delivery_id` join into one turn.
+- **Entry:** `webhook`. One webhook trace (`http.server` root) plus the traces of the agent runs that carry the same `factory.delivery_id` join into one turn. Each run sits under the Durable Object alarm that submitted it.
 - **Scenarios:**
   - `ticket`: hand-off alert to merged PR to regression
   - `ticket-restart`: `ticket` with workerd killed and the sandbox container stopped during `fixer`'s run, then workerd started again

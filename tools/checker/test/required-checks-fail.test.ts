@@ -961,13 +961,17 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
     }
   }
 
+  // A run continues the trace of the Durable Object alarm that submitted it.
+  const alarmRoot = structuredClone(turn1.roots[0]);
+  Object.assign(alarmRoot, { trace_id: agentTraceId, span_id: "aaaaaaaaaaaaaaaa", parent_span_id: undefined, op: "function", name: "alarm" });
+
   const agentSpans = turn1.spans
     .filter((s) => agentSubtreeIds.has(s.span_id))
     .map((s) => {
       const cloned = structuredClone(s);
       cloned.trace_id = agentTraceId;
       if (cloned.span_id === agentRoot.span_id) {
-        cloned.parent_span_id = undefined;
+        cloned.parent_span_id = alarmRoot.span_id;
         cloned.data["factory.delivery_id"] = "deliv-wave0-1";
         cloned.data["factory.resumed"] = true;
       }
@@ -980,7 +984,7 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
       return cloned;
     });
 
-  const combinedSpans = [webhookRoot, ...agentSpans];
+  const combinedSpans = [webhookRoot, alarmRoot, ...agentSpans];
   const githubWriteCall = {
     seq: 10,
     time: new Date().toISOString(),

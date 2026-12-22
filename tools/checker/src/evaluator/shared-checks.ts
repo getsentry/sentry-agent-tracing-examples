@@ -7,6 +7,7 @@ import type { CapturedSpan } from "../receiver/types.ts";
 import {
   findAncestors,
   getOperationName,
+  getTopAgentSpans,
   isAgentSpan,
   isAiSpan,
   isDecideSpan,
@@ -611,12 +612,12 @@ export function evaluateSharedChecks(
             const webhookRoots = turn.roots.filter(
               (r) => r.op.startsWith("http.server") || r.op === "webhook",
             );
-            const agentRoots = turn.roots.filter((r) => isAgentSpan(r));
+            const agentRuns = getTopAgentSpans(turn.spans, tree.byKey);
             if (webhookRoots.length !== 1) {
               issues.push(`turn ${i + 1}: expected 1 webhook root, got ${webhookRoots.length}`);
             }
-            if (agentRoots.length < 1) {
-              issues.push(`turn ${i + 1}: expected at least 1 joined invoke_agent root`);
+            if (agentRuns.length < 1) {
+              issues.push(`turn ${i + 1}: expected at least 1 joined invoke_agent run`);
             }
             if (turn.traceIds.size < 2) {
               issues.push(
@@ -630,14 +631,17 @@ export function evaluateSharedChecks(
               const list = rootsByTrace.get(r.trace_id) ?? [];
               list.push(r);
               rootsByTrace.set(r.trace_id, list);
-              const deliv = asNonEmptyString(r.data["factory.delivery_id"]);
+              // A Durable Object alarm submits each run, and the run continues the alarm's trace.
+              if (!webhookRoots.includes(r) && r.op !== "function") {
+                issues.push(`turn ${i + 1}: unexpected root op "${r.op}"`);
+              }
+            }
+            for (const s of [...webhookRoots, ...agentRuns]) {
+              const deliv = asNonEmptyString(s.data["factory.delivery_id"]);
               if (!deliv) {
-                issues.push(`turn ${i + 1}: root ${r.span_id} (${r.op}) missing factory.delivery_id`);
+                issues.push(`turn ${i + 1}: ${s.op} ${s.span_id} missing factory.delivery_id`);
               } else {
                 deliveryIds.add(deliv);
-              }
-              if (!webhookRoots.includes(r) && !agentRoots.includes(r)) {
-                issues.push(`turn ${i + 1}: unexpected root op "${r.op}"`);
               }
             }
             for (const tid of turn.traceIds) {
@@ -650,7 +654,7 @@ export function evaluateSharedChecks(
             }
             if (deliveryIds.size > 1) {
               issues.push(
-                `turn ${i + 1}: mismatched factory.delivery_id across roots (${[...deliveryIds].join(", ")})`,
+                `turn ${i + 1}: mismatched factory.delivery_id across the webhook and its agent runs (${[...deliveryIds].join(", ")})`,
               );
             }
             continue;
