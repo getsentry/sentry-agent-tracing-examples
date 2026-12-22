@@ -44,7 +44,7 @@ entries:
 
 - id: caller
   what: Model spans have no agent name in the SDK output.
-  why: Node 11.28.0 records the model call. Hosted Sentry attributes it to the enclosing Order Support agent.
+  why: Node 11.29.0 records the model call. Hosted Sentry attributes it to the enclosing Order Support agent.
   class: sdk
   owner: getsentry/sentry-javascript
   status: visible
