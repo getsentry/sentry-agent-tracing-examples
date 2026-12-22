@@ -5,7 +5,7 @@ expected-failures:
 entries:
 - id: record-content
   what: Turns on data_collection.gen_ai, so that Sentry records questions, answers, prompts and replies, and turns off http_bodies, which setting data_collection would turn on.
-  why: sentry-laravel 4.31.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.
+  why: sentry-laravel 4.32.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.
   class: sdk
   owner: sentry-laravel
   tracking: https://github.com/getsentry/sentry-laravel/releases/tag/5.0.0-beta1
@@ -24,10 +24,10 @@ entries:
 
 - id: deprecated-evaluate
   what: Leaves decisions as gen_ai.evaluate spans.
-  why: sentry-laravel 4.31.0 uses the name from before sentry-conventions renamed it to gen_ai.decide.
+  why: sentry-laravel 4.32.0 uses the name from before sentry-conventions renamed it to gen_ai.decide.
   class: sdk
   owner: sentry-laravel
   tracking: https://github.com/getsentry/sentry-laravel/pull/1317
   status: visible
   checks: [decision-span]
-  since: 2026-12-11
+  since: 2026-12-21

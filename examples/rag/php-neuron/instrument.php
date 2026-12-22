@@ -10,7 +10,7 @@ use NeuronAI\Agent\Observability\ToolCalling;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\HttpClient\HttpResponse;
 use NeuronAI\Tools\ToolOutput;
-use Sentry\State\Scope;
+use Sentry\State\IsolationScope;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanContext;
 use Sentry\Tracing\SpanStatus;
@@ -34,7 +34,7 @@ final class ShopTrace
             'enable_logs' => true,
         ]);
         $this->userId = hash('sha256', $rider);
-        \Sentry\configureScope(fn (Scope $scope) => $scope->setUser(['id' => $this->userId]));
+        \Sentry\configureIsolationScope(fn (IsolationScope $scope) => $scope->setUser(['id' => $this->userId]));
     }
 
     // sentry-manual: neuron-spans, conversation-id, opt-out
