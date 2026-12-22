@@ -29,4 +29,4 @@ Summary across every enrolled cell. **Gap lines** counts unique non-blank, non-c
 | [`rag/js-ai-sdk-rag`](../../examples/rag/js-ai-sdk-rag/) | `@sentry/node` | `11.29.0` | no | 0 | 16 | 6 (5 / 0 / 0 / 1) | 19 | 2 |
 | [`rag/php-neuron`](../../examples/rag/php-neuron/) | `sentry/sentry` | `5.0.0` | no | 102 | 24 | 5 (4 / 1 / 0 / 0) | 21 | 0 |
 | [`rag/python-langchain`](../../examples/rag/python-langchain/) | `sentry-sdk` | `3.1.0` | no | 17 | 14 | 7 (4 / 3 / 0 / 0) | 22 | 2 |
-| [`mistral-support`](../../mistral-support/) | `@sentry/node` | `11.14.0` | no | 48 | 9 | 5 (2 / 3 / 0 / 0) | 18 | 1 |
+| [`mistral-support`](../../mistral-support/) | `@sentry/node` | `11.28.0` | no | 48 | 9 | 5 (2 / 3 / 0 / 0) | 17 | 1 |

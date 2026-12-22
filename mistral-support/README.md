@@ -60,7 +60,7 @@ These files exist only for the checks, so you can skip them:
 
 ### Versions
 
-`package.json` sets the minimum versions: Sentry JavaScript SDK 11.11.0 or later, which traces Mistral SDK 3.x. `pnpm install` uses `pnpm-lock.yaml`, which records the latest combination that passed the checks. The [supported versions](https://docs.sentry.io/platforms/javascript/guides/node/configuration/integrations/mistral/#supported-versions) page lists every Mistral version that the integration traces.
+`package.json` sets the minimum versions: Sentry JavaScript SDK 11.23.0 or later, [the first version](https://github.com/getsentry/sentry-javascript/releases/tag/11.23.0) that traces Mistral SDK 4.x. `pnpm install` uses `pnpm-lock.yaml`, which records the latest combination that passed the checks.
 
 `pnpm test` runs the example against a mocked Mistral API, with no API keys. It fails if the installed SDKs do not produce the model, agent and tool spans that this README describes. CI runs it on every change. Each week, Dependabot refreshes the lockfile, and CI repeats the test with the latest release of each SDK, so a new major version fails in CI before it reaches readers.
 
