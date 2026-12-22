@@ -34,7 +34,7 @@ entries:
 
 - id: content
   what: Record messages for the synthetic scenarios only.
-  why: Anthropic v2.18.0 defaults to metadata only. The checker needs the actual exchange to verify the transcript.
+  why: Anthropic v2.26.0 defaults to metadata only. The checker needs the actual exchange to verify the transcript.
   class: app
   owner: this-repo
   status: app-choice
@@ -52,7 +52,7 @@ entries:
 
 - id: runner-name
   what: Leave the order assistant unnamed in the trace.
-  why: The Anthropic v2.18.0 tool runner emits agent spans without a name. Hosted Sentry also lacks a caller name.
+  why: The Anthropic v2.26.0 tool runner emits agent spans without a name. Hosted Sentry also lacks a caller name.
   class: framework
   owner: anthropics/anthropic-sdk-go
   status: visible

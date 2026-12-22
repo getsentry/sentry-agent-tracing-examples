@@ -106,7 +106,7 @@ The `ticket` scenario also writes `runs/examples/coding-factory/js-pi-durable/ti
 
 Each run writes `runs/examples/coding-factory/js-pi-durable/<scenario>/capture.ndjson`. In every scenario, look for these:
 
-- Each turn has one webhook trace, whose root is the webhook request, and one or more agent-run traces. Each agent-run root carries the same `factory.delivery_id` as the webhook, and the checker joins them into one turn by that id.
+- Each turn has one webhook trace, whose root is the webhook request, and one or more agent-run traces. Each agent run sits under the Durable Object alarm that submitted it and carries the same `factory.delivery_id` as the webhook. The checker joins them into one turn by that ID.
 - `invoke_agent` spans and their children carry `gen_ai.agent.name` set to `triager`, `fixer` or `reviewer`.
 - Every AI span carries `gen_ai.conversation.id` set to the ticket key, `CODING-FACTORY-FIXTURE-PROD-1`, across attempts and restarts.
 - Ticket spans carry `factory.ticket_key`, `factory.attempt` and `factory.ticket_state` to identify the ticket, attempt and current state.

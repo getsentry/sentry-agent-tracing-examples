@@ -6,7 +6,7 @@
 
 Stop Uvicorn immediately after a successful request and the app’s last warning disappears. Waiting seven seconds before SIGTERM delivers one copy of the warning. Flushing in the FastAPI lifespan shutdown hook also delivers one.
 
-Can the ASGI integration flush pending logs on graceful shutdown? [Uvicorn re-raises SIGTERM](https://github.com/encode/uvicorn/blob/0.56.0/uvicorn/server.py#L329-L346), which can bypass [the SDK’s exit handler](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/atexit.py#L38-L51).
+Can the ASGI integration flush pending logs on graceful shutdown? [Uvicorn re-raises SIGTERM](https://github.com/encode/uvicorn/blob/0.58.0/uvicorn/server.py#L346-L363), which can bypass [the SDK’s exit handler](https://github.com/getsentry/sentry-python/blob/3.1.0/sentry_sdk/integrations/atexit.py#L38-L51).
 
 <details>
 <summary>Reproduce locally</summary>
@@ -22,7 +22,7 @@ In a second terminal, use a local DSN so the SDK sends only to this receiver.
 ```sh
 unset SENTRY_SPOTLIGHT
 export SENTRY_DSN=http://public@127.0.0.1:8969/1
-python -m pip install sentry-sdk==3.1.0 uvicorn==0.56.0 fastapi==0.167.0
+python -m pip install sentry-sdk==3.1.0 uvicorn==0.58.0 fastapi==0.168.4
 ```
 
 Use Python 3.14 and a free port. Save as `app.py`.
