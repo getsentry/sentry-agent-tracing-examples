@@ -25,9 +25,8 @@ async function send(name, button) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: name }),
     });
-    const run = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
-    if (!run) show([["Status", "The app did not start. Try again in a minute."]], undefined, true);
-    else if (run.error) show([["Status", `${run.error}. The trace shows where.`]], run.traceUrl, true);
+    const run = await response.json();
+    if (run.error) show([["Status", `${run.error}. The trace shows where.`]], run.traceUrl, true);
     else show(describe(run), run.traceUrl);
   } catch {
     // An expired Okta session redirects the request to another site, which the browser blocks.

@@ -44,7 +44,6 @@ header p {
   text-wrap: pretty;
 }
 
-/* The emails are one stack of mail, split by rules. */
 #inbox {
   background: var(--paper);
   border: 1px solid var(--rule);
@@ -130,14 +129,15 @@ a {
 
 .trace {
   justify-self: start;
-  margin-left: 1.25rem;
+  margin: -0.5rem 0 0 1.25rem;
+  padding-block: 0.55rem;
   font-size: 1.125rem;
   font-weight: 600;
   color: var(--action);
 }
 
 .wait {
-  margin: -0.75rem 0 0 1.25rem;
+  margin: -1.25rem 0 0 1.25rem;
   color: var(--quiet);
   font-size: 0.875rem;
 }

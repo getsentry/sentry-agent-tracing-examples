@@ -7,10 +7,10 @@
 ## How it works
 
 1. The [page](public/) sends the name of one of the [prepared emails](public/emails.json). Visitors can't write their own.
-2. The [Worker](src/worker.ts) starts a trace and forwards the email to the example, which runs in a [container](ticket-router.Dockerfile). The container sleeps after 10 minutes without emails.
+2. The [Worker](src/worker.ts) starts a trace and forwards the email to the example, which runs in a [container](ticket-router.Dockerfile). The container stops a few minutes after the last email, and the next email starts it again.
 3. The example continues the same trace. Both send to the `classifier-js-ai-sdk-decide` project with the environment `demo`. A trace takes about a minute to appear.
 
-Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The Access headers and cookies stay out of Sentry.
+Okta sign-in comes from the Cloudflare Access application `agent-demos.sentry.new` in the Sentry Internal account. The Worker has no other public address. The visitor's email, IP address, Access token and cookies stay out of Sentry. The Worker's spans do record the browser version and time zone.
 
 ## Run it locally
 
@@ -31,6 +31,10 @@ Sign in once with `npx wrangler auth create sentry` and choose the **Sentry Inte
 pnpm --dir demos run deploy
 ```
 
-The deploy keeps the stored secrets. To replace one, run `npx wrangler secret put OPENROUTER_API_KEY --profile sentry` from this folder. The OpenRouter key has its own monthly spending limit, which caps what the demos can cost.
+Then send one email on the live page and open its trace. CI has no model key, so it checks only the types and that the container starts.
+
+The deploy keeps the stored secrets. To replace one, run `npx wrangler secret put OPENROUTER_API_KEY --profile sentry` from this folder.
+
+The OpenRouter key has its own monthly spending limit, which covers the model calls. Cloudflare bills the container separately, at most about $20 a month if it never stopped.
 
 If the app does not start, look for the error in the [Sentry project](https://sentry-developer-experience.sentry.io/issues/?project=4512584132526081&environment=demo).

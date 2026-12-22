@@ -19,22 +19,21 @@ export class TicketRouter extends DurableObject<Env> {
   /** Settles when the app can answer. Emails that arrive during startup share it. */
   private ready?: Promise<void>;
 
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const container = ctx.container!;
+    // After a deploy, the old container still runs the old image and may have lost its internet access.
+    if (container.running) ctx.blockConcurrencyWhile(() => container.destroy());
+  }
+
   async fetch(request: Request): Promise<Response> {
     const container = this.ctx.container!;
-    this.ready ??= this.startApp(container);
-    try {
-      await this.ready;
-    } catch (error) {
-      this.ready = undefined;
-      throw error;
-    }
-    await container.setInactivityTimeout(10 * 60_000);
+    if (!container.running) this.ready = this.startApp(container);
+    await this.ready;
     return container.getTcpPort(PORT).fetch(request);
   }
 
   private async startApp(container: Container): Promise<void> {
-    // After a deploy, the old container still runs the old image and may have lost its internet access.
-    if (container.running) await container.destroy();
     container.start({
       image: container.images.app,
       instance: "basic",
@@ -45,12 +44,10 @@ export class TicketRouter extends DurableObject<Env> {
         SENTRY_ENVIRONMENT: ENVIRONMENT,
       },
     });
-    // The app went to sleep or crashed, so the next email starts it again.
-    const stopped = () => (this.ready = undefined);
-    container.monitor().then(stopped, stopped);
 
     let cause: unknown;
-    for (const started = Date.now(); Date.now() - started < 60_000; await scheduler.wait(250)) {
+    const deadline = Date.now() + 60_000;
+    while (container.running && Date.now() < deadline) {
       try {
         const signal = AbortSignal.timeout(2000);
         const health = await container.getTcpPort(PORT).fetch("http://app/health", { signal });
@@ -58,8 +55,11 @@ export class TicketRouter extends DurableObject<Env> {
       } catch (error) {
         cause = error;
       }
+      await scheduler.wait(250);
     }
-    throw new Error("The ticket router did not start in 60 seconds.", { cause });
+    // Stop a stuck app, so the next email starts a new one.
+    if (container.running) await container.destroy();
+    throw new Error("The ticket router did not start.", { cause });
   }
 }
 
@@ -72,13 +72,18 @@ async function sendEmail(request: Request, env: Env): Promise<Response> {
   const traceId = Sentry.getActiveSpan()?.spanContext().traceId;
   const traceUrl = `${SENTRY_ORG}/explore/traces/trace/${traceId}/`;
 
-  const response = await env.TICKET_ROUTER.getByName("ticket-router").fetch("http://app/emails", {
-    method: "POST",
-    headers: { "content-type": "application/json", ...Sentry.getTraceData() },
-    body: JSON.stringify({ ticketId, body: emails[email as keyof typeof emails].body }),
-  });
-  if (!response.ok) return Response.json({ ticketId, traceUrl, error: "The app failed" }, { status: 502 });
-  return Response.json({ ticketId, traceUrl, ...(await response.json<object>()) });
+  try {
+    const response = await env.TICKET_ROUTER.getByName("ticket-router").fetch("http://app/emails", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...Sentry.getTraceData() },
+      body: JSON.stringify({ ticketId, body: emails[email as keyof typeof emails].body }),
+    });
+    if (!response.ok) throw new Error(`The ticket router answered ${response.status}.`);
+    return Response.json({ ticketId, traceUrl, ...(await response.json<object>()) });
+  } catch (error) {
+    Sentry.captureException(error);
+    return Response.json({ ticketId, traceUrl, error: "The app failed" }, { status: 502 });
+  }
 }
 
 export default Sentry.withSentry(
