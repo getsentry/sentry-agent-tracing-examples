@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 
 import type { Request } from "miniflare";
 import { Response, WebSocket, WebSocketPair } from "miniflare";
@@ -120,7 +121,8 @@ export class Docker {
   }
 
   // Run the proposed tests against both versions, independently of the model's verdict.
-  checkFix() {
+  // Asynchronous, because the local Worker drops its connection if Node is blocked for about 20 seconds.
+  async checkFix() {
     this.start();
     if (this.rejectFirstCommit) {
       docker(
@@ -133,19 +135,18 @@ export class Docker {
     }
     const head = this.pushes.at(-1);
     assert.ok(hasText(head));
-    docker(
-      "exec",
-      this.name,
-      "sh",
-      "-ec",
-      `
+    const script = `
       git clone -q /remote/${repo}.git /check && cd /check
       git checkout -q --detach ${head}
       node --test
       git checkout baseline -- src/books.ts
       if node --test; then echo "The test missed the original defect" >&2; exit 1; fi
-    `
-    );
+    `;
+    const check = spawn("docker", ["exec", this.name, "sh", "-ec", script], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    await once(check, "exit");
+    assert.equal(check.exitCode, 0);
     this.stop();
   }
 
