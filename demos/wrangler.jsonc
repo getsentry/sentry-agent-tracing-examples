@@ -10,7 +10,7 @@
   "routes": [{ "pattern": "agent-demos.sentry.new", "custom_domain": true }],
   // Builds the pages before each deploy, and again when one changes during `wrangler dev`.
   "build": { "command": "pnpm build", "watch_dir": "web" },
-  "assets": { "directory": "dist", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "dist", "run_worker_first": ["/api/*", "/storefront", "/storefront/*"] },
   "containers": [
     {
       "class_name": "TicketRouter",
@@ -21,9 +21,27 @@
           "build_context": "../examples/classifier/js-ai-sdk-decide"
         }
       }
+    },
+    {
+      "class_name": "Storefront",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "app": {
+          "dockerfile": "storefront.Dockerfile",
+          "build_context": "../examples/chat/js-ai-sdk"
+        }
+      }
     }
   ],
-  "durable_objects": { "bindings": [{ "name": "TICKET_ROUTER", "class_name": "TicketRouter" }] },
-  "exports": { "TicketRouter": { "type": "durable-object", "storage": "sqlite" } },
+  "durable_objects": {
+    "bindings": [
+      { "name": "TICKET_ROUTER", "class_name": "TicketRouter" },
+      { "name": "STOREFRONT", "class_name": "Storefront" }
+    ]
+  },
+  "exports": {
+    "TicketRouter": { "type": "durable-object", "storage": "sqlite" },
+    "Storefront": { "type": "durable-object", "storage": "sqlite" }
+  },
   "observability": { "enabled": true }
 }

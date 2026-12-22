@@ -19,6 +19,12 @@ const DEMOS: Demo[] = [
     about: "Sends a customer's email to the right support team, replies to it and scores the reply.",
     stack: ["JavaScript", "Fastify", "Vercel AI SDK"],
   },
+  {
+    name: "Storefront",
+    path: "/storefront",
+    about: "Chat with a store's assistant. It finds products, looks up orders and gives refunds. Order 1029 always fails.",
+    stack: ["JavaScript", "Next.js", "Vercel AI SDK"],
+  },
 ];
 
 function DemoRow({ name, path, about, stack }: Demo) {

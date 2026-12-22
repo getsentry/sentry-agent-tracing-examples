@@ -7,7 +7,7 @@
     "build": "vite build",
     "deploy": "wrangler deploy --profile sentry",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
-    "test": "node --test ticket-router.test.ts"
+    "test": "node --test demos.test.ts"
   },
   "dependencies": {
     "@sentry/cloudflare": "11.27.0"
