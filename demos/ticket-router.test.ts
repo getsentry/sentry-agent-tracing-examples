@@ -1,4 +1,4 @@
-/** Sends the refund email through the Worker and its container. The model's replies are scripted. */
+/** Sends the refund email from the page, through the Worker and its container. The model's replies are scripted. */
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -8,6 +8,8 @@ import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { chromium } from "playwright-core";
 
 import { EmulateHarness } from "../tools/checker/src/emulate/server.ts";
 import { parse } from "../tools/checker/node_modules/yaml/dist/index.js";
@@ -49,14 +51,17 @@ test("an email gets a reply and a link to its own trace", { timeout: 240_000 }, 
     await sleep(500);
   }
 
-  const response = await fetch(`${WORKER}/api/ticket-router`, {
-    method: "POST",
-    body: JSON.stringify({ email: "refund" }),
-  });
-  const run = await response.json();
-  assert.equal(run.department, "billing", JSON.stringify(run));
-  assert.match(run.reply, /order 1042/);
+  const browser = await chromium.launch({ channel: "chrome" });
+  after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${WORKER}/ticket-router/#refund`);
+  await page.getByRole("button", { name: "Send email" }).click();
+  // Scraps gives links that look like buttons the button role.
+  const trace = page.getByRole("button", { name: "Open the trace in Sentry" });
+  const traceUrl = await trace.getAttribute("href", { timeout: 90_000 });
+  const answer = await page.getByRole("article").innerText();
+  assert.match(answer, /Team\s+billing\s+Reply\s.*order 1042/);
 
   const [traceId] = model.getRecordedCalls()[0].headers["sentry-trace"].split("-");
-  assert.equal(new URL(run.traceUrl).pathname, `/explore/traces/trace/${traceId}/`);
+  assert.equal(new URL(traceUrl!).pathname, `/explore/traces/trace/${traceId}/`);
 });

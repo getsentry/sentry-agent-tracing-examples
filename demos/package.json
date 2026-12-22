@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "build": "vite build",
     "deploy": "wrangler deploy --profile sentry",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "node --test ticket-router.test.ts"
   },
   "dependencies": {
@@ -13,7 +14,17 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261203.1",
+    "@emotion/react": "11.14.0",
+    "@sentry/icons": "0.2.0",
+    "@sentry/scraps": "0.10.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.2.0",
+    "playwright-core": "1.66.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "typescript": "7.0.2",
+    "vite": "7.3.8",
     "wrangler": "4.171.0"
   }
 }
