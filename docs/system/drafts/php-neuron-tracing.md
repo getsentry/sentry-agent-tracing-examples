@@ -6,7 +6,7 @@ Could the SDK offer an opt-in Neuron integration for agent runs, inference and t
 
 With sentry/sentry 4.40.0, four model requests produced only the CLI transaction in Sentry Local. Adding the application hooks yielded two chat spans, two embeddings, a tool, an agent and a database span.
 
-Neuron AI 4.1.39 emits `InferenceStart`, `InferenceStop`, `ToolCalling` and `ToolCalled`. An application using sentry/sentry 4.40.0 has to turn these into Sentry spans itself.
+Neuron AI 4.1.39 emits `InferenceStart`, `InferenceStop`, `ToolCalling` and `ToolCalled`. An application using sentry/sentry 5.0.0 has to turn these into Sentry spans itself.
 
 <details>
 <summary>Reproduce with Sentry Local</summary>
