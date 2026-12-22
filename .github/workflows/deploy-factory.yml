@@ -1,0 +1,84 @@
+name: deploy-factory
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - examples/coding-factory/js-pi-durable/**
+      - .github/workflows/deploy-factory.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The deploy state has no safe lock, so never run two deploys at once or stop one halfway.
+concurrency:
+  group: deploy-factory-prod
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: examples/coding-factory/js-pi-durable
+
+jobs:
+  deploy:
+    name: deploy-factory
+    if: github.repository == 'getsentry/sentry-agent-tracing-examples'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Holds the production secrets. GitHub gives them only to runs on main.
+    environment:
+      name: factory-production
+      url: https://factory.sentry.new
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      # Pull requests are checked before the merge. Check the merged code too.
+      - run: pnpm typecheck
+      - run: pnpm test
+
+      - name: Check the settings
+        run: pnpm stage:check --stage prod
+        env: &deploy-settings
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALCHEMY_STATE_PASSPHRASE: ${{ secrets.ALCHEMY_STATE_PASSPHRASE }}
+          # Read-only. Changes to the factory's Sentry setup stop at the plan check.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_UPLOAD_TOKEN: ${{ secrets.SENTRY_UPLOAD_TOKEN }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_INTERNAL_TOKEN: ${{ secrets.SENTRY_INTERNAL_TOKEN }}
+          SENTRY_OAUTH_CLIENT_ID: ${{ secrets.SENTRY_OAUTH_CLIENT_ID }}
+          SENTRY_OAUTH_CLIENT_SECRET: ${{ secrets.SENTRY_OAUTH_CLIENT_SECRET }}
+          FACTORY_OPERATOR_ID: ${{ secrets.FACTORY_OPERATOR_ID }}
+          FACTORY_ENCRYPTION_KEY: ${{ secrets.FACTORY_ENCRYPTION_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.FACTORY_OPENROUTER_API_KEY }}
+          GITHUB_APP_ID: ${{ secrets.FACTORY_GITHUB_APP_ID }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.FACTORY_GITHUB_APP_PRIVATE_KEY }}
+          # This run's own token. It cannot change webhooks, which also stop at the plan check.
+          GITHUB_DEPLOY_TOKEN: ${{ github.token }}
+
+      - name: Plan, and stop unless only the app changes
+        run: |
+          pnpm --silent stage:plan --stage prod --no-input --log-format json > "$RUNNER_TEMP/plan.ndjson" ||
+            { jq -r 'select(.kind == "log").data.message' "$RUNNER_TEMP/plan.ndjson"; exit 1; }
+          node scripts/check-plan.ts "$RUNNER_TEMP/plan.ndjson"
+        env: *deploy-settings
+
+      - name: Deploy
+        run: pnpm stage:deploy --stage prod --no-input --yes
+        env: *deploy-settings
+
+      - name: Check the live site
+        run: |
+          sleep 30 # Cloudflare needs a moment to move all traffic to the new version.
+          curl -fsS --max-time 20 --retry 3 --retry-all-errors https://factory.sentry.new/api/health |
+            tee /dev/stderr | jq -e '.stage == "prod" and .setup == "ready"'

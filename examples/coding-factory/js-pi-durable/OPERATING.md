@@ -4,6 +4,7 @@ This guide is for the people who deploy and run the factory as a service, at `ht
 
 Run every command here from `examples/coding-factory/js-pi-durable/`. The folder has its own lockfile.
 
+- [Deploy production](#deploy-production)
 - [Set up a preview](#set-up-a-preview)
 - [Watch and act](#watch-and-act)
 - [Define the Factory](#define-the-factory)
@@ -16,6 +17,21 @@ Run every command here from `examples/coding-factory/js-pi-durable/`. The folder
 - [Improve an agent](#improve-an-agent)
 - [Extend a loop](#extend-a-loop)
 - [Connect another system](#connect-another-system)
+
+## Deploy production
+
+Merging a change in this folder to `main` deploys it to `https://factory.sentry.new`. The [deploy workflow](../../../.github/workflows/deploy-factory.yml) checks the merged code, plans, deploys and then checks the live site. One deploy runs at a time. To deploy again without a change, run the workflow by hand from `main`.
+
+The workflow only deploys the app itself: the Worker and its sandbox image. It stops before deploying when the plan would do anything else:
+
+- **Change the Sentry or GitHub setup**, such as the team, the integration, a hand-off alert or a webhook. The workflow can only read those, so its credentials cannot change them.
+- **Replace the Worker or remove something from it.** Removing a Durable Object deletes the tickets it stores.
+
+Review such a change, then apply it from your machine with your own credentials: `pnpm stage:plan --stage prod`, then `pnpm stage:deploy --stage prod`. Check that no workflow deploy is running first. [Production monitors](#manage-production-monitors) also stay manual.
+
+**To undo a deploy**, revert its pull request. The revert deploys like any other change.
+
+The secrets live in the `factory-production` [environment](https://github.com/getsentry/sentry-agent-tracing-examples/settings/environments), which only runs on `main` can use. To rotate one, replace it there and run the workflow. Never replace `ALCHEMY_STATE_PASSPHRASE` or `FACTORY_ENCRYPTION_KEY`: saved data becomes unreadable.
 
 ## Set up a preview
 

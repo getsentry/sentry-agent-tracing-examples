@@ -188,7 +188,7 @@ The copy's tests exercise the application. The full ticket scenario uses the emu
 - **Alerts fire late.** The hand-off alert's "seen 3 times within an hour" filter is checked when an event arrives. So it fires on the third event of a new issue, not the first.
 - **No content-capture environment variables.** Following [`docs/system/baseline.md`](../../../docs/system/baseline.md) and [section 7.3 of the PRD](PRD.md#73-the-factorys-own-telemetry), prompt and completion capture uses the SDK default and reads no environment variable.
 - **Preview cleanup.** If Sentry denies deletion, destroy fails. It tries to turn off deliveries to the retired Worker. Restore the deployer's permissions and repeat the same destroy command.
-- **Alchemy state lives in R2 through a small backend.** [The state store](infra/r2-state.ts) uses the configured R2 bucket and encrypts secrets with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time; the deploy workflow planned in PRD section 14 will hold one deploy per stage with a concurrency group.
+- **Alchemy state lives in R2 through a small backend.** [The state store](infra/r2-state.ts) uses the configured R2 bucket and encrypts secrets with `ALCHEMY_STATE_PASSPHRASE`. R2's REST API ignores conditional headers, so two deploys of one stage at once could overwrite each other. Deploy each stage from one place at a time. The [deploy workflow](OPERATING.md#deploy-production) runs one production deploy at a time.
 
 ## Run it for real
 
@@ -196,6 +196,7 @@ Running the factory for real means deploying a stage to Cloudflare with Alchemy,
 
 The guide covers these tasks:
 
+- <a id="deploy-production"></a>[Deploy production](OPERATING.md#deploy-production) covers what happens after a merge, what still needs a person and how to undo a deploy.
 - <a id="set-up-a-preview"></a>[Set up a preview](OPERATING.md#set-up-a-preview) covers credentials, the OAuth application, `pnpm stage:deploy`, the setup wizard and removing a preview.
 - <a id="watch-and-act"></a>[Watch and act](OPERATING.md#watch-and-act) covers the board, **Resume** and **Ignore**, run records and the ticket journal.
 - <a id="define-the-factory"></a>[Define the Factory](OPERATING.md#define-the-factory) edits, exports and benchmarks the workflow, workers and routes.
