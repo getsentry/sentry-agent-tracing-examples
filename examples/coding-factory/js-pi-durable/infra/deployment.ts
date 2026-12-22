@@ -148,6 +148,7 @@ export const stageCredentials = ({
       "CLOUDFLARE_API_TOKEN",
       "ALCHEMY_STATE_PASSPHRASE",
       "SENTRY_AUTH_TOKEN",
+      "SENTRY_UPLOAD_TOKEN",
       "SENTRY_DSN",
       ...(repos.length ? ["GITHUB_DEPLOY_TOKEN"] : []),
       ...(route === "direct"

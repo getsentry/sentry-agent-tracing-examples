@@ -40,6 +40,7 @@ Use a secrets manager or the ignored local environment file. Follow [the variabl
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Account with Workers and Containers deployment access, subdomain read and R2 object read/write. Custom domains also require zone read and permission to attach the hostname. |
 | `ALCHEMY_STATE_PASSPHRASE` | Generate once with `openssl rand -hex 32`. Back it up with the state bucket. Keep it stable across deployments of both stacks. |
 | `SENTRY_AUTH_TOKEN` | The deploying user's Sentry credential for project, team, integration and alert management. See [the scopes](.env.example). |
+| `SENTRY_UPLOAD_TOKEN` | A Sentry [organization token](https://docs.sentry.io/account/auth-tokens/#organization-auth-tokens). The build uses it to name the release after the Git commit and upload source maps, so errors point to your source files. |
 | `GITHUB_DEPLOY_TOKEN` | A repository administrator's token with webhook read/write on just the listed repositories. |
 | `SENTRY_DSN`, `OPENROUTER_API_KEY` | The agent project DSN and the model account key for the default route. |
 | `FACTORY_OPERATOR_ID` | Your numeric Sentry user ID. A signed-in Sentry CLI can read it with `sentry api https://sentry.io/api/0/users/me/`. |
