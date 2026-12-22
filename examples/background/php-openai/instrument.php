@@ -2,7 +2,7 @@
 
 use OpenAI\Responses\Chat\CreateResponse;
 use Sentry\SentrySdk;
-use Sentry\State\Scope;
+use Sentry\State\IsolationScope;
 use Sentry\Tracing\SpanContext;
 use Sentry\Tracing\SpanStatus;
 use Sentry\Tracing\TransactionContext;
@@ -17,7 +17,7 @@ use Sentry\Tracing\TransactionContext;
 function runJob(Closure $job): string
 {
     $root = \Sentry\startTransaction(TransactionContext::make()->setName('audit-parcel')->setOp('cli.command'));
-    SentrySdk::getCurrentHub()->setSpan($root);
+    SentrySdk::getIsolationScope()->setSpan($root);
     try {
         return aiSpan('invoke_agent', 'parcel-auditor', [], $job);
     } catch (Throwable $error) {
@@ -59,11 +59,11 @@ function aiSpan(string $operation, string $name, array $data, Closure $work): mi
         ->setData([
             'gen_ai.operation.name' => $operation,
             'gen_ai.agent.name' => 'parcel-auditor',
-            'gen_ai.conversation.id' => (string) SentrySdk::getCurrentHub()->getSpan()->getTraceId(),
+            'gen_ai.conversation.id' => (string) SentrySdk::getIsolationScope()->getSpan()->getTraceId(),
         ] + $data);
 
     // sentry-manual: agent-span, tool-spans
-    return \Sentry\trace(function (Scope $scope) use ($work, $operation) {
+    return \Sentry\trace(function (IsolationScope $scope) use ($work, $operation) {
         $span = $scope->getSpan();
         try {
             $result = $work();
