@@ -69,7 +69,8 @@ Ranked by real use (after removing installs pulled in by other packages) and by 
 | 7 | `mcp/php-mcp-sdk` | `mcp/sdk` 2.6M/month | None | Fills the empty plain PHP `mcp` cell |
 | 8 | `multi-agent/python-crewai` | `crewai` 2.5M, but 61.5k stars and 19.7k dependent repos | None | Popular by every measure except downloads |
 | 9 | `chat/rust-async-openai`, `chat/go-openai` | `async-openai` 4.0M/90 days; `openai-go` about 1,300 importers | None; no spans at all | The raw-client gap in two more languages |
-| 10 | `channel-bot/js-chat-sdk` | `chat` (Vercel Chat SDK) 31.5M/month | No AI part | A second bot cell; lower priority because eve covers the row |
+| 10 | `chat/rust-anthropic` | [`anthropic`](https://github.com/anthropics/anthropic-sdk-rust) 0.4.0, the official Rust SDK. Public beta, first release 2026-12-16; 20,787 recent downloads on 2026-12-21, some from an older package with the same name | No Sentry integration. The opt-in `opentelemetry-0_33` feature emits one `gen_ai` span per API call | Whether the SDK's own spans are enough for Sentry, like `chat/go-anthropic`. It has no tool runner, so the app would create the agent and tool spans. |
+| 11 | `channel-bot/js-chat-sdk` | `chat` (Vercel Chat SDK) 31.5M/month | No AI part | A second bot cell; lower priority because eve covers the row |
 
 **Watch, not yet:**
 
