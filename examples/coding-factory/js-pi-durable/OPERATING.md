@@ -35,7 +35,7 @@ Remove the preview with `pnpm stage:destroy --stage pr-<N> --yes` after the PR m
 
 Once health reports `ready`, assign an issue in a configured project to `factory` in production or `factory-pr-<N>` in a preview. The starter requires this assignment to open a ticket.
 
-Open a ticket to answer two questions.
+Open a live ticket to answer two questions. The [guided tour](README.md#what-it-is) walks through both with recorded evidence.
 
 - **Did the change work?** When the event has a trace, **Issue trace** opens the request the agents investigated. After merge, a configured [production check](#verify-a-production-fix) looks for evidence from the new release. A later failure brings the ticket back to **Needs you**.
 - **How did the agents do?** **Agent runs** shows each recent decision in this attempt, how long it took and what it cost. **Agent traces** opens the ticket's Sentry conversation across attempts. Inspect the model and tool calls there, then [replay a failure](#improve-an-agent) before you change a worker.

@@ -1,4 +1,5 @@
 @import "@fontsource-variable/geist";
+@import "./tour.css";
 :root {
   color-scheme: light;
   --ink: #191b23;

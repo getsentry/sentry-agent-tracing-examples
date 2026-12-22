@@ -11,6 +11,7 @@ import type { Verification } from "../core/production.ts";
 import { hasText, nonEmpty } from "../core/text.ts";
 import type { TicketControl } from "../core/ticket-control.ts";
 import { ReadActivity } from "./read-activity.ts";
+import { GuidedTour } from "./tour.ts";
 
 const params = new URLSearchParams(location.search);
 // Form redirects select a ticket once. Reloading the board keeps only its page.
@@ -159,7 +160,7 @@ const FactoryHome = Html.component({
               .children(
                 h.h1("Software factory"),
                 h.p(
-                  "Follow an issue through the agents’ work and see how the change performs in production."
+                  "The Factory turns production problems into tested code changes. People decide what ships."
                 ),
                 notice(h, model.notice),
                 value.configured
@@ -175,7 +176,11 @@ const FactoryHome = Html.component({
                       .class("notice")
                       .children(
                         "Sign-in is unavailable. Configure the Sentry application and operator at deploy time."
-                      )
+                      ),
+                h.a
+                  .class("open-tour")
+                  .attr("href", "?demo")
+                  .children("Take the guided tour", icon(h, "right"))
               )
           );
       }
@@ -195,6 +200,7 @@ const FactoryHome = Html.component({
                   : "Updates every five seconds",
               })
               .children(offline ? "Reconnecting…" : "Live"),
+          h.a.class("tour-link").attr("href", "?demo").children("Tour"),
           post(h, "sign-out").children(
             h.button.class("quiet").children(icon(h, "exit"), "Sign out")
           )
@@ -1385,8 +1391,11 @@ const root = document.querySelector<HTMLElement>("#app");
 if (!root) {
   throw new Error("Missing factory mount point");
 }
-Layer.launch(
-  Layer.suspend(() => BrowserHost.mount(FactoryHome, {}, root)).pipe(
-    Layer.provide(FetchHttpClient.layer)
-  )
-).pipe(Effect.runFork);
+const screen = Layer.suspend(() =>
+  params.has("demo")
+    ? BrowserHost.mount(GuidedTour, {}, root)
+    : BrowserHost.mount(FactoryHome, {}, root).pipe(
+        Layer.provide(FetchHttpClient.layer)
+      )
+);
+Layer.launch(screen).pipe(Effect.runFork);
