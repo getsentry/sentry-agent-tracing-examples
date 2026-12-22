@@ -4,7 +4,11 @@
 
 An alert or assignment in Sentry starts one ticket. The triager checks the evidence. If the issue needs a fix, the fixer writes code and a regression test. A separate reviewer checks the change before the Factory opens a draft PR. Your team decides what to merge and deploy.
 
-Choose **Take the guided tour** on the sign-in screen, **Tour** on the board, or open `/?demo` on your deployment. The six steps replay [the book service fix](https://github.com/getsentry/coding-factory-fixture/pull/10) from December 17, 2026. [Compare the last page before and after deployment](docs/tour.png), then inspect the three agents’ costs and the certificate check the fixer skipped. The replay works without an account. It uses recorded evidence, never loads your tickets and can’t start a run. Optional Sentry links require access to the example organization.
+Choose **Take the guided tour** when signed out, **Tour** on the board, or open `/?demo`. The [guide](docs/tour.png) overlays the same board and ticket details you use in production. Filter four projects, search tickets or open a card. Close the guide at any point to keep exploring. **Resume tour** returns to your place.
+
+Choose **Show me around** to step through the tour or **Watch tour** for automatic playback. Nine fictional tickets surround one recorded [fix from a test app](https://github.com/getsentry/coding-factory-fixture/pull/10). Follow it from a Sentry issue to a draft, human review and a release check. Then inspect how the agents worked. The demo uses local data, needs no login and cannot start work or change live tickets. Links into Sentry require access to the example organization.
+
+For a quick review demo, open `/?demo&ticket=CHECKOUT-82` or choose **Review PR #182** under **Needs you**. Select **Review changes** to inspect the sample patch and its regression test without a GitHub account.
 
 Open a live ticket to answer two questions.
 
@@ -204,13 +208,13 @@ Previews use workers.dev and leave out the production review loop. They can spen
 
 Once health reports `ready`, assign an issue in a configured project to `factory` in production or `factory-pr-<N>` in a preview. The starter requires this assignment to open a ticket.
 
-The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next. **Needs you** holds paused tickets and pull requests ready for review. **In progress** includes queued work and drafts still opening on GitHub. **Finished** includes merged, resolved, reported, declined and abandoned tickets. Search and project filters apply to this page. Spend and review slots cover the whole stage.
+The Effect UI board refreshes every five seconds. Each page groups up to 20 tickets by who acts next. **Needs you** shows the next decision for each draft PR, paused ticket or failed release check. Open a draft and choose **Review on GitHub** to review the code and tests. The reviewer agent checks the patch before handing it to a person. It cannot merge it. **In progress** includes queued work and drafts still opening on GitHub. **Finished** includes merged, resolved, reported, declined and abandoned tickets. Search and project filters apply to this page. Spend and review slots cover the whole stage.
 
 [Capacity](src/runtime/capacity-object.ts) saves the ticket list and totals when they change. The board and weekly review read that list in order of the latest request or cancellation for each ticket. Older stages import waiting, granted and cancelled requests once.
 
-![The project board with seven example tickets, including a paused fix and a pull request ready for review](docs/factory-ui.png)
+![The board with ten example tickets across four projects, including a draft awaiting human review, a paused fix and a failed release check](docs/factory-ui.png)
 
-Open a card for recent activity, budget and links to the issue, agent conversation and any pull request. Use the arrow keys to move between cards and Escape to return to the board. Draft hints stay in this tab while switching tickets.
+Open a card for recent activity, budget and links to the issue, agent conversation and any pull request. Press `/` to search this page. Use the arrow keys to move between cards and Escape to return to the board. Draft hints stay in this tab while switching tickets.
 
 On a paused ticket, **Resume** can pass a hint and grants a fresh budget on the same attempt. Press ⌘ Enter or Ctrl Enter in the hint field to resume. **Ignore** asks for confirmation before abandoning the ticket and scheduling branch and PR cleanup. It leaves the Sentry issue unchanged. Rules, models and repositories stay in [git](factory.config.ts).
 
