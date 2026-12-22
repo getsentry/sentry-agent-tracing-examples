@@ -24,7 +24,7 @@ entries:
 
 - id: job-context
   what: Attach the ADK session ID to the job's child spans.
-  why: ADK v2.9.0 emitted the ID on the agent but omitted it on six model and tool spans across two jobs.
+  why: ADK v2.11.0 emits the ID on the agent and workflow spans but omits it on model and tool spans.
   class: framework
   owner: google/adk-go
   status: worked-around
@@ -34,7 +34,7 @@ entries:
 
 - id: messages
   what: Serialize nested OpenTelemetry messages as JSON on export.
-  why: With ADK v2.9.0 and sentry-go v0.50.1 the local arrays contained a user message but neither job had a searchable user role in hosted Sentry.
+  why: With ADK v2.11.0 and sentry-go v0.50.1 the local arrays contain a user message, but hosted Sentry stored no messages for three jobs.
   class: product
   owner: sentry-product
   status: worked-around
@@ -43,8 +43,8 @@ entries:
   since: 2026-12-15
 
 - id: child-context
-  what: Leave the caller name absent on model and tool spans.
-  why: ADK v2.9.0 sets the agent name on its own span. Hosted Sentry attributed every child to it.
+  what: Leave the caller name absent on model spans.
+  why: ADK v2.11.0 sets the agent name on its agent and tool spans, not on model spans. Hosted Sentry attributes those to the agent.
   class: framework
   owner: google/adk-go
   status: visible
