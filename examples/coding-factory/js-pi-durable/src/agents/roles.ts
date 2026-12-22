@@ -339,12 +339,25 @@ export const roleExtension = <R extends AgentRole>(
     tools: [submissionTools[role](onSubmit)],
   });
 
+/** Sentry resolves an issue whose key follows "Fix" in a commit, so a trace review never tells the agents that key. */
+const withoutAppTicket = (evidence: EvidenceBundle, prompt: string) => {
+  const ticket = evidence.trace?.ticket;
+  return evidence.ticketKey.startsWith("trace:") && typeof ticket === "string"
+    ? prompt.replaceAll(ticket, "the application ticket")
+    : prompt;
+};
+
 const evidenceForPrompt = (evidence: EvidenceBundle) => {
   const data = JSON.stringify(evidence, null, 2);
   if (!evidence.factoryReview) {
     return data;
   }
-  return `Investigate the Factory failure. Only propose a change for a reproducible problem shared by the examples. A budget_spent stop means the ticket reached its attempt budget before the next paid step. Report that limit without assuming the preceding command failed or changing budgets. For unrelated causes or an infrastructure failure, report the findings. Work in examples/coding-factory/js-pi-durable. Only edit factory/factory.yaml, factory/workers/<role>/worker.md, factory/workers/<role>/skills/<name>/SKILL.md, src/agents/*.ts, scenarios/run.ts or emulate.yaml. Include a regression test in src/agents/*.test.ts or a replay in the scenario files. Never include private inputs or transcripts.\n${data}`;
+  const focus = evidence.factoryReview.stuckTickets
+    ? "Look for a shared cause across the stopped tickets. Report unrelated causes. A budget_spent stop means the next paid step exceeded the budget, even if the preceding command succeeded."
+    : "Investigate this single run or error. A successful outcome can hide a workaround. Treat operator observations as leads to verify.";
+  return `Investigate the Factory itself. ${focus}
+Only propose a change for a reproducible problem. Otherwise report what you found. Work only in examples/coding-factory/js-pi-durable/, including runtime and infrastructure. Before you commit, run "export NODE_EXTRA_CA_CERTS=/etc/cloudflare/certs/cloudflare-containers-ca.crt && npx --yes pnpm@12 --dir tools/checker install --frozen-lockfile && node tools/checker/src/cli.ts ledger report" from the repository root, and include docs/system/ledger-table.md and docs/system/metrics.csv if it changed them. Never turn off certificate verification. Include a regression test in a .test.ts file or a replay in scenarios/run.ts or emulate.yaml. Prove it fails before and passes after. Preserve budgets, permissions, security checks and human merge approval. Never include private inputs or transcripts.
+${data}`;
 };
 
 export const triagerPrompt = (input: {
@@ -353,17 +366,20 @@ export const triagerPrompt = (input: {
   readonly previousFixContext?: string;
   readonly hint?: string;
 }): string =>
-  [
-    `Issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle}`,
-    `Repositories the factory may change: ${input.repos.join(", ")}`,
-    hasText(input.hint) ? `A person added: ${input.hint}` : "",
-    hasText(input.previousFixContext)
-      ? `An earlier attempt: ${input.previousFixContext}`
-      : "",
-    `Evidence:\n${evidenceForPrompt(input.evidence)}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  withoutAppTicket(
+    input.evidence,
+    [
+      `Issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle}`,
+      `Repositories the factory may change: ${input.repos.join(", ")}`,
+      hasText(input.hint) ? `A person added: ${input.hint}` : "",
+      hasText(input.previousFixContext)
+        ? `An earlier attempt: ${input.previousFixContext}`
+        : "",
+      `Evidence:\n${evidenceForPrompt(input.evidence)}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+  );
 
 export const fixerPrompt = (input: {
   readonly goal: FixLoopGoal;
@@ -374,20 +390,25 @@ export const fixerPrompt = (input: {
   readonly ciOrPrFeedback?: string;
   readonly hint?: string;
 }): string =>
-  [
-    `${input.goal === "instrument" ? "Instrumentation only for" : "Fix"} issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
-    `Triage: ${input.triage}`,
-    hasText(input.review)
-      ? `The reviewer sent your last commit back:\n${input.review}`
-      : "",
-    hasText(input.ciOrPrFeedback)
-      ? `Feedback from CI or the pull request:\n${input.ciOrPrFeedback}`
-      : "",
-    hasText(input.hint) ? `A person added: ${input.hint}` : "",
-    input.round === 1 ? `Evidence:\n${evidenceForPrompt(input.evidence)}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  withoutAppTicket(
+    input.evidence,
+    [
+      `${input.goal === "instrument" ? "Instrumentation only for" : "Fix"} issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
+      `Triage: ${input.triage}`,
+      hasText(input.review)
+        ? `The reviewer sent your last commit back:\n${input.review}`
+        : "",
+      hasText(input.ciOrPrFeedback)
+        ? `Feedback from CI or the pull request:\n${input.ciOrPrFeedback}`
+        : "",
+      hasText(input.hint) ? `A person added: ${input.hint}` : "",
+      input.round === 1
+        ? `Evidence:\n${evidenceForPrompt(input.evidence)}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+  );
 
 export const reviewerPrompt = (input: {
   readonly instrumentation?: string;
@@ -396,13 +417,18 @@ export const reviewerPrompt = (input: {
   readonly round: number;
   readonly hint?: string;
 }): string =>
-  [
-    hasText(input.hint) ? `A person added: ${input.hint}` : "",
-    hasText(input.instrumentation)
-      ? `Instrumentation only. Verify the requested signal: ${input.instrumentation}`
-      : "",
-    `Review commit ${input.commitSha} for issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
-    input.round === 1 ? `Evidence:\n${evidenceForPrompt(input.evidence)}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  withoutAppTicket(
+    input.evidence,
+    [
+      hasText(input.hint) ? `A person added: ${input.hint}` : "",
+      hasText(input.instrumentation)
+        ? `Instrumentation only. Verify the requested signal: ${input.instrumentation}`
+        : "",
+      `Review commit ${input.commitSha} for issue ${input.evidence.ticketKey}: ${input.evidence.issueTitle} (round ${input.round}).`,
+      input.round === 1
+        ? `Evidence:\n${evidenceForPrompt(input.evidence)}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+  );

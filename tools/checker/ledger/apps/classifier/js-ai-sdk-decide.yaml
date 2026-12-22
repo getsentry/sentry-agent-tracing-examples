@@ -1,0 +1,44 @@
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+
+entries:
+- id: conversation-id
+  what: Calls Sentry.setConversationId with the ticket id.
+  why: Defines one support ticket as one Sentry Conversation, so its decisions and its agent's reply show together.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-on-ai-spans, conversation-boundary, judge-after-agent]
+  since: 2026-12-11
+
+- id: function-id
+  what: Passes the ToolLoopAgent ID as telemetry.functionId.
+  why: Distinguishes the billing and technical agents in Sentry. The AI SDK does not use the agent ID as the function ID automatically.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [agents-named]
+  since: 2026-12-15
+
+- id: no-agent-name
+  what: Leaves gen_ai.agent.name unset on the agent and its children.
+  why: "@sentry/node 11.29.0 records telemetry.functionId as gen_ai.function_id on the agent, model and tool spans, and never as gen_ai.agent.name."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: visible
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-21
+
+- id: flush-on-exit
+  what: Calls Sentry.close when the process is told to stop.
+  why: "@sentry/node 11.26.0 sends spans in batches and does not send the last batch on SIGTERM, so a deploy or a stopped server would lose them."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [ai-spans-have-operation, model-calls-complete]
+  since: 2026-12-11

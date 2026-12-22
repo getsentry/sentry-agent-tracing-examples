@@ -4,12 +4,14 @@ import path from "node:path";
 import YAML from "yaml";
 import { checkerRootDir } from "./conventions/sync.ts";
 import type { EmulateRulesPayload } from "./emulate/server.ts";
+import { readLedger, type ExpectedFailureSpec, type LedgerEntry } from "./ledger/entries.ts";
 
 export interface ScenarioSpec {
   name: string;
   run: string;
   turns: number;
   conversations?: string[];
+  outcome?: "tool-error";
   modes?: Array<"emulated" | "live">;
 }
 
@@ -24,15 +26,6 @@ export interface PrivacyPatternSpec {
   off?: string;
   on?: string;
   seeded?: string[];
-}
-
-export interface ExpectedFailureSpec {
-  check: string;
-  ledger: string;
-  hosted?: "required";
-  frontend?: "blank-reply";
-  /** When set, the failure is expected only if the check reports exactly these as missing, or a subset. */
-  missing?: string[];
 }
 
 export type Routing = { choice: string; gate?: { field: string; minimum: number } };
@@ -51,12 +44,14 @@ export interface ExampleManifest {
   mcpClient?: "shared";
   routing?: Routing;
   tools?: "all" | "subset";
+  toolIO?: "in-memory";
   scenarios: Record<string, ScenarioSpec>;
   ci: "emulated" | "live-only";
   emulate: string[];
   upstreams: Record<string, UpstreamSpec>;
   privacy: PrivacyPatternSpec[];
   expectedFailures: ExpectedFailureSpec[];
+  ledger?: LedgerEntry[];
   sentryProject?: string;
 }
 
@@ -100,7 +95,7 @@ function asStringArray(val: unknown, label: string): string[] {
   return val.map((item, idx) => asNonEmptyString(item, `${label}[${idx}]`));
 }
 
-export function loadExampleManifest(cellDir: string): ExampleManifest {
+export function loadExampleManifest(cellDir: string, repoRoot = repoRootDir()): ExampleManifest {
   const manifestPath = path.join(cellDir, "example.yaml");
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Missing ${manifestPath}`);
@@ -141,7 +136,11 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     if (conversations && conversations.length !== turns) {
       throw new Error(`Expected one conversation label per turn in ${name}`);
     }
+    if (obj.outcome !== undefined && (obj.outcome !== "tool-error" || name !== "tool-failure" || raw.tools !== "all")) {
+      throw new Error("Use outcome: tool-error only for tool-failure with tools: all");
+    }
     scenarios[name] = {
+      outcome: obj.outcome,
       conversations,
       name,
       run: asNonEmptyString(obj.run, `scenarios.${name}.run`),
@@ -175,23 +174,10 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     };
   });
 
-  const rawExpectedFailures = Array.isArray(raw["expected-failures"])
-    ? raw["expected-failures"]
-    : [];
-  const expectedFailures: ExpectedFailureSpec[] = rawExpectedFailures.map((item, idx) => {
-    const obj = item as Record<string, unknown>;
-    if (obj.hosted !== undefined && obj.hosted !== "required") throw new Error("Expected hosted: required");
-    if (obj.frontend !== undefined && obj.frontend !== "blank-reply") throw new Error("Expected frontend: blank-reply");
-    const missing =
-      typeof obj.missing === "string" ? [obj.missing] : Array.isArray(obj.missing) ? obj.missing.map(String) : undefined;
-    return {
-      check: asNonEmptyString(obj.check, `expected-failures[${idx}].check`),
-      ledger: asNonEmptyString(obj.ledger, `expected-failures[${idx}].ledger`),
-      ...(obj.hosted ? { hosted: obj.hosted } : {}),
-      ...(obj.frontend ? { frontend: obj.frontend } : {}),
-      ...(missing ? { missing } : {}),
-    };
-  });
+  const rel = path.relative(repoRoot, cellDir).replaceAll(path.sep, "/");
+  const id = rel.replace(/^examples\//, "");
+  if ("expected-failures" in raw) throw new Error(`Move expected-failures out of ${manifestPath} into the checker ledger`);
+  const { ledger, expectedFailures } = readLedger(repoRoot, id);
 
   const { evidence, delegation } = raw;
   if (evidence !== "turn" && evidence !== "task" && evidence !== "decision") {
@@ -209,6 +195,10 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
       if (!Number.isFinite(minimum) || minimum < 0 || minimum > 1) throw new Error("Invalid routing.gate.minimum");
       routing.gate = { field: asNonEmptyString(field, "routing.gate.field"), minimum };
     }
+  }
+  const toolIO = raw["tool-io"];
+  if (toolIO !== undefined && (toolIO !== "in-memory" || raw.row !== "chat" || raw.tools !== "all")) {
+    throw new Error("Only chat examples with tools: all can declare tool-io: in-memory");
   }
   const tools = raw.tools;
   if (tools !== undefined && (evidence === "decision" || (tools !== "all" && tools !== "subset"))) {
@@ -240,11 +230,13 @@ export function loadExampleManifest(cellDir: string): ExampleManifest {
     mcpClient,
     routing,
     tools,
+    toolIO,
     ci: ciRaw,
     emulate: Array.isArray(raw.emulate) ? raw.emulate.map(String) : ["ai"],
     upstreams,
     privacy,
     expectedFailures,
+    ledger,
     ...(typeof raw["sentry-project"] === "string"
       ? { sentryProject: raw["sentry-project"] }
       : {}),
@@ -308,50 +300,15 @@ export function loadEmulateYaml(cellDir: string): Record<string, EmulateRulesPay
 }
 
 export function discoverCells(repoRoot = repoRootDir()): DiscoveredCell[] {
-  const cells: DiscoveredCell[] = [];
-  const examplesDir = path.join(repoRoot, "examples");
-  if (fs.existsSync(examplesDir)) {
-    const rowDirs = fs
-      .readdirSync(examplesDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .sort((a, b) => a.name.localeCompare(b.name));
-    for (const rowDir of rowDirs) {
-      const rowPath = path.join(examplesDir, rowDir.name);
-      const cellDirs = fs
-        .readdirSync(rowPath, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .sort((a, b) => a.name.localeCompare(b.name));
-      for (const cellDir of cellDirs) {
-        const absPath = path.join(rowPath, cellDir.name);
-        if (!fs.existsSync(path.join(absPath, "example.yaml"))) continue;
-        const manifest = loadExampleManifest(absPath);
-        cells.push({
-          id: `${rowDir.name}/${cellDir.name}`,
-          relPath: path.posix.join("examples", rowDir.name, cellDir.name),
-          absPath,
-          manifest,
-        });
-      }
-    }
-  }
-
-  // Also check top-level directories with example.yaml (e.g., mistral-support if enrolled).
-  for (const entry of fs.readdirSync(repoRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === "examples" || entry.name === "tools" || entry.name.startsWith(".")) {
-      continue;
-    }
-    const absPath = path.join(repoRoot, entry.name);
-    if (!fs.existsSync(path.join(absPath, "example.yaml"))) continue;
-    const manifest = loadExampleManifest(absPath);
-    cells.push({
-      id: entry.name,
-      relPath: entry.name,
-      absPath,
-      manifest,
+  const manifests = fs.globSync(["examples/*/*/example.yaml", "*/example.yaml"], { cwd: repoRoot });
+  return manifests
+    .map(file => path.dirname(file).replaceAll(path.sep, "/"))
+    .filter(dir => dir !== "examples" && dir !== "tools")
+    .sort((a, b) => a.localeCompare(b))
+    .map(relPath => {
+      const absPath = path.join(repoRoot, relPath);
+      return { id: relPath.replace(/^examples\//, ""), relPath, absPath, manifest: loadExampleManifest(absPath, repoRoot) };
     });
-  }
-
-  return cells;
 }
 
 function normalizePythonPkg(name: string): string {

@@ -1,9 +1,10 @@
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/node"; // sentry-manual: agent, lookup
 import type { ToolCall } from "@mistralai/mistralai/models/components";
 import { lookupOrder as runLookupOrder } from "./orders.ts";
 
+// sentry-manual: agent
 export function traceTurn<T>(run: () => Promise<T>): Promise<T> {
-  return Sentry.startSpan(
+  return Sentry.startNewTrace(() => Sentry.startSpan(
     {
       name: "invoke_agent Order Support",
       op: "gen_ai.invoke_agent",
@@ -20,9 +21,10 @@ export function traceTurn<T>(run: () => Promise<T>): Promise<T> {
         throw error;
       }
     },
-  );
+  ));
 }
 
+// sentry-manual: lookup
 export function lookupOrder(call: ToolCall, failLookup: boolean): Promise<string> {
   return Sentry.startSpan(
     {

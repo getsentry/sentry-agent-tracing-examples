@@ -27,13 +27,13 @@ Re-fetch the numbers before changing the matrix. Some packages count installs pu
 
 | Cell | Library | Use | Sentry support (version checked) |
 | --- | --- | --- | --- |
-| `chat/js-ai-sdk` | `ai` (Vercel AI SDK) 7.1.3 | 200.5M/month | Automatic (`@sentry/node` 11.24.0) |
-| `multi-agent/js-mastra` | `@mastra/core` 1.87.0 | 15.4M/month | Automatic |
+| `chat/js-ai-sdk` | `ai` (Vercel AI SDK) 7.1.16 | 200.5M/month | Automatic (`@sentry/nextjs` 11.29.0) |
+| `multi-agent/js-mastra` | `@mastra/core` 1.91.0 | 15.4M/month | Automatic |
 | `multi-agent/js-board` | `ai` + Board JS SDK | see above | AI SDK automatic; Board none |
 | `background/js-flue` | `@flue/runtime` 2.3.1 | 2.4M/month | Opt-in `createFlueInstrumentation` |
-| `channel-bot/js-eve` | `eve` 1.10.0 | 9.4M/month | Opt-in `eveInstrumentation` |
+| `channel-bot/js-eve` | `eve` 1.21.0 | 9.4M/month | Opt-in `eveInstrumentation` |
 | `rag/js-ai-sdk-rag` | `ai` + `pgvector` | 200.5M + 4.6M | AI SDK automatic; no retrieval span |
-| `mcp/js-mcp-sdk` | `@modelcontextprotocol/sdk` 1.32.2 | 392.7M/month, mostly pulled in by other packages | Server side automatic; client side none |
+| `mcp/js-mcp-sdk` | `@modelcontextprotocol/sdk` 1.32.3 | 392.7M/month, mostly pulled in by other packages | Server side automatic; client side none |
 | `classifier/js-ai-sdk-decide` | `ai` `experimental_decide` | as above | Automatic since 11.18.0 |
 | `chat/python-pydantic-ai` | `pydantic-ai` 2.79.0 | 6.8M/30 days (38.8M for `pydantic-ai-slim`, which others pull in) | Automatic (`sentry-sdk` 3.0.2) |
 | `multi-agent/python-openai-agents` | `openai-agents` 0.26.2 | 20.4M | Automatic |
@@ -69,7 +69,8 @@ Ranked by real use (after removing installs pulled in by other packages) and by 
 | 7 | `mcp/php-mcp-sdk` | `mcp/sdk` 2.6M/month | None | Fills the empty plain PHP `mcp` cell |
 | 8 | `multi-agent/python-crewai` | `crewai` 2.5M, but 61.5k stars and 19.7k dependent repos | None | Popular by every measure except downloads |
 | 9 | `chat/rust-async-openai`, `chat/go-openai` | `async-openai` 4.0M/90 days; `openai-go` about 1,300 importers | None; no spans at all | The raw-client gap in two more languages |
-| 10 | `channel-bot/js-chat-sdk` | `chat` (Vercel Chat SDK) 31.5M/month | No AI part | A second bot cell; lower priority because eve covers the row |
+| 10 | `chat/rust-anthropic` | [`anthropic`](https://github.com/anthropics/anthropic-sdk-rust) 0.4.0, the official Rust SDK. Public beta, first release 2026-12-16; 20,787 recent downloads on 2026-12-21, some from an older package with the same name | No Sentry integration. The opt-in `opentelemetry-0_33` feature emits one `gen_ai` span per API call | Whether the SDK's own spans are enough for Sentry, like `chat/go-anthropic`. It has no tool runner, so the app would create the agent and tool spans. |
+| 11 | `channel-bot/js-chat-sdk` | `chat` (Vercel Chat SDK) 31.5M/month | No AI part | A second bot cell; lower priority because eve covers the row |
 
 **Watch, not yet:**
 

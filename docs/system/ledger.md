@@ -2,7 +2,7 @@
 
 **Status:** draft, updated 2026-12-06.
 
-Every Sentry-related line beyond the [baseline](baseline.md) carries a marker comment. The marker points to an entry in the cell's ledger, `sentry-manual.yaml`, which says what the line does, why it is needed, and who would have to act to remove it. A lint in CI fails on any unmarked Sentry line. A script adds up all ledgers into one table for the repo.
+Every Sentry-related line beyond the [baseline](baseline.md) carries a marker comment. The marker points to an entry in the [checker record](../../tools/checker/ledger/apps/) at `tools/checker/ledger/apps/<example-id>.yaml`, which says what the line does, why it is needed, and who would have to act to remove it. A lint in CI fails on any unmarked Sentry line. A script adds up all ledgers into one table for the repo.
 
 ## The marker
 
@@ -24,27 +24,7 @@ with sentry_sdk.start_span(op="gen_ai.invoke_agent", name="invoke_agent billing-
 
 ## The ledger entry
 
-```yaml
-# examples/chat/python-pydantic-ai/sentry-manual.yaml
-- id: conversation-id
-  what: Sets the conversation id from the chat session id on every request.
-  why: pydantic-ai has no conversation concept, so nothing tells the SDK which turns belong together.
-  class: app
-  owner: this-repo
-  status: app-choice
-  checks: [conversation-boundary]
-  since: 2026-12-04
-
-- id: conversation-on-errors
-  what: Copies the conversation id onto the scope as a tag, so errors carry it.
-  why: set_conversation_id only stamps gen_ai spans (sentry-python 3.0.2).
-  class: sdk
-  owner: sentry-python
-  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
-  status: worked-around
-  checks: [errors-carry-conversation]
-  since: 2026-12-04
-```
+See the [Pydantic AI record](../../tools/checker/ledger/apps/chat/python-pydantic-ai.yaml) for a working example. The [reader](../../tools/checker/src/ledger/entries.ts) loads `entries` and `expected-failures` together. Keep both in that record.
 
 | Field | Meaning |
 | --- | --- |
@@ -73,7 +53,7 @@ with sentry_sdk.start_span(op="gen_ai.invoke_agent", name="invoke_agent billing-
 | --- | --- |
 | `app-choice` | Class `app` only. Stays. |
 | `worked-around` | A gap the cell covers with code. The check passes. |
-| `visible` | A gap the cell leaves showing. There is no code, and the check is listed under `expected-failures` in `example.yaml`. The marker rule does not apply, because there is no line to mark. |
+| `visible` | A gap the cell leaves showing. There is no code, and the check is listed under `expected-failures` in the same record. The marker rule does not apply, because there is no line to mark. |
 | `fixed-upstream` | The upstream fix has shipped. Remove the code and the entry. |
 | `declined` | The upstream owner said no, for example an issue closed as not planned. The item stays until a product decision changes that. |
 | `todo` | Still being written. Allowed while a cell is in progress, so the lint never blocks a showcase; none may remain when the cell's wave closes. |
@@ -89,7 +69,7 @@ It fails when:
 1. A line matches a Sentry pattern for its language, is outside the baseline, and has no marker.
 2. A marker names an id that is not in the cell's ledger.
 3. A ledger entry has no marker and is not `visible`.
-4. An `expected-failures` entry in `example.yaml` does not point to a ledger entry with status `visible`.
+4. An `expected-failures` item in the checker record does not point to a ledger entry with status `visible`.
 5. A required field is missing, or `class`, `status` or `owner` has a value not listed on this page.
 
 **Sentry patterns,** first version. Each column adds to this list when a new manual pattern turns up:
@@ -117,4 +97,4 @@ It writes three generated files into this folder. They appear once the tool exis
 
 ## Watching upstream
 
-A weekly job reads each `tracking` link, read-only through `gh`. When the issue or pull request is closed or merged, it opens a pull request in this repo that sets the entry to re-verify. A `visible` gap needs no watcher: the weekly latest-versions run fails when its expected failure starts passing.
+The [weekly workflow](../../.github/workflows/upstream-watch.yml) reports upstream changes without editing records. A merge alone proves little. [Retest the released SDK](../../tools/checker/ledger/retests.md) in a temporary copy without the workaround or exception. Confirm any hosted result before changing the example.

@@ -25,6 +25,23 @@ export const redirect = (path: string, cookie?: string) => {
   return new Response(null, { status: 303, headers });
 };
 
+/** Returns the operator to the ticket on the board page they came from. */
+export const backToTicket = (
+  form: URLSearchParams,
+  ticket: string,
+  notice?: string
+) => {
+  const back = new URLSearchParams({ ticket });
+  const page = form.get("page");
+  if (hasText(page) && /^[1-9]\d*$/u.test(page)) {
+    back.set("page", page);
+  }
+  if (hasText(notice)) {
+    back.set("notice", notice);
+  }
+  return redirect(`/?${back.toString()}`);
+};
+
 const setCookie = (name: string, value: string, seconds: number) =>
   `${name}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Lax`;
 

@@ -21,12 +21,14 @@ import {
   exportFactory,
 } from "../../infra/definition.ts";
 import { factoryReview, pagination } from "../../reference.ts";
+import agentTrace from "../adapters/fixtures/agent-trace.json" with { type: "json" };
 // Recorded fixture stack and tags with a missing source line and tag value added.
 import bookException from "../adapters/fixtures/book-exception.json" with { type: "json" };
 // Redacted Sentry occurrence, incident lookup and Explore response. Vary the signal
 // and reading below. The signed alert envelope follows Sentry's workflow serializer.
 import monitor from "../adapters/fixtures/monitor.json" with { type: "json" };
 import pages from "../adapters/fixtures/pages.json" with { type: "json" };
+import { FactoryScreenSchema } from "../core/factory-screen.ts";
 import { VerificationSchema } from "../core/production.ts";
 import { stuckMonitor } from "../core/stuck-monitor.ts";
 import { readTicket } from "../testing/read-ticket.ts";
@@ -141,6 +143,141 @@ const monitorCase = (
   return { review, project, repo, issue, upgrade, privateFilter, latest };
 };
 
+const origin = "https://factory.test";
+const factoryProject = required(factoryReview.source.projects[0]);
+const factoryRepo = required(factoryReview.forge.repos[0]);
+const runObservation = "Triage skipped an available signal.";
+
+const reviewEvidence = (pathname: string, searchParams: URLSearchParams) => {
+  if (pathname === "/oauth/token/") {
+    return Response.json({
+      access_token: "offline",
+      user: { id: "42" },
+    });
+  }
+  if (pathname === "/api/0/organizations/sentry-developer-experience/") {
+    return Response.json({ slug: "sentry-developer-experience" });
+  }
+  if (
+    pathname.endsWith("/events/") &&
+    searchParams.get("dataset") === "spans" &&
+    searchParams.get("project") === factoryProject
+  ) {
+    const query = searchParams.get("query");
+    if (
+      query === `trace:${agentTrace.agent.trace} span.op:gen_ai.execute_tool`
+    ) {
+      return Response.json({ data: [agentTrace.tool] });
+    }
+    const run = required(
+      query?.match(
+        /^span\.op:gen_ai\.invoke_agent factory\.run_id:"(?<id>BOOKS-4:a1:triager:\d+)" gen_ai\.conversation\.id:"BOOKS-4"$/u
+      )?.groups?.id
+    );
+    return Response.json({
+      data: [
+        {
+          ...agentTrace.agent,
+          "gen_ai.conversation.id": "BOOKS-4",
+          "factory.run_id": run,
+        },
+      ],
+    });
+  }
+
+  return null;
+};
+
+const reviewRun = async (
+  instance: Miniflare,
+  ticket: string,
+  prompts: readonly string[],
+  verdict: "fix" | "report"
+) => {
+  const earlier = prompts.length;
+  const api = `${origin}/api/factory`;
+  const get = (path: string, cookie = "") =>
+    instance.dispatchFetch(api + path, {
+      headers: { cookie },
+      redirect: "manual",
+    });
+  const start = await get("/sign-in");
+  const state = new URL(
+    required(start.headers.get("location"))
+  ).searchParams.get("state");
+  const back = await get(
+    `/callback?code=operator&state=${state}`,
+    required(start.headers.get("set-cookie")).split(";")[0]
+  );
+  const session = required(
+    back.headers
+      .getSetCookie()
+      .find((header) => header.startsWith("__Host-factory-session="))
+      ?.split(";")[0]
+  );
+  const board = async () => {
+    const response = await get("", session);
+    return Schema.decodeUnknownSync(FactoryScreenSchema.cases.Floor)(
+      await response.json()
+    );
+  };
+  const first = await board();
+  const original = required(first.tickets.find((item) => item.key === ticket));
+  expect(original.reviewBudget).toBe("$5");
+  const run = required(
+    original.activity.find((entry) => entry.run?.role === "triager")?.run
+  );
+  const submit = () =>
+    instance.dispatchFetch(`${api}/review`, {
+      method: "POST",
+      headers: {
+        cookie: session,
+        origin,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        ticket,
+        run: run.id,
+        observation: runObservation,
+      }).toString(),
+      redirect: "manual",
+    });
+  const key = `trace:${agentTrace.agent.trace}`;
+  const attempts = await Promise.all([submit(), submit()]);
+  for (const response of attempts) {
+    expect(response.headers.get("location")).toBe(
+      `/?ticket=${encodeURIComponent(key)}`
+    );
+  }
+  const review = await vi.waitUntil(
+    async () => {
+      const current = await board();
+      const item = current.tickets.find((row) => row.key === key);
+      if (item?.state === "stuck") {
+        throw new Error(item.reason);
+      }
+      return item?.pull || item?.state === "reported" ? item : undefined;
+    },
+    { timeout: 25_000, interval: 100 }
+  );
+  expect(prompts).toHaveLength(earlier + (verdict === "fix" ? 3 : 1));
+  for (const prompt of prompts.slice(earlier)) {
+    // A commit that says "Fix <key>" would resolve the application's issue.
+    expect(prompt).not.toContain(ticket);
+    expect(prompt).toContain(runObservation);
+    expect(prompt).toContain(agentTrace.agent.trace);
+    expect(prompt).toContain("submit_triage");
+  }
+  expect(review.reviewBudget).toBeUndefined();
+  if (verdict === "fix") {
+    expect(review.pull?.repo).toBe(factoryRepo);
+  } else {
+    expect(review.reviewNote).toContain("Check traffic at the origin.");
+  }
+  const last = await board();
+  expect(last.tickets.find((item) => item.key === ticket)).toEqual(original);
+};
+
 test.each([
   { eventType: "trace_item_log", signal: "logs", verdict: "fix", value: 3 },
   { eventType: "trace_item_span", signal: "spans", verdict: "fix", value: 121 },
@@ -168,6 +305,7 @@ test.each([
     const mergedAt = new Date(Date.now() - 60_000).toISOString();
     let observations: typeof pages.fix | undefined = [];
     const notes: string[] = [];
+    const issueWrites: string[] = [];
     const drafts: { title: string; body: string; draft: boolean }[] = [];
     const prompts: string[] = [];
     const identifiers: string[] = [];
@@ -195,7 +333,14 @@ test.each([
           CHECKOUT_URL: "https://checkout.test/run",
           FACTORY_STAGE: "prod",
           FACTORY_TEAM_SLUG: "factory",
-          FACTORY_PROJECTS: JSON.stringify({ "123": project }),
+          FACTORY_PROJECTS: JSON.stringify({
+            "123": project,
+            "234": factoryProject,
+          }),
+          FACTORY_ORIGIN: origin,
+          FACTORY_OPERATOR_ID: "42",
+          SENTRY_OAUTH_CLIENT_ID: "test",
+          SENTRY_OAUTH_CLIENT_SECRET: "offline",
           SENTRY_INTERNAL_TOKEN: "offline",
           SENTRY_WEBHOOK_SECRET: "offline",
           OPENROUTER_API_KEY: "offline",
@@ -289,6 +434,7 @@ test.each([
               return Response.json({ id: "2", slug: "factory" });
             }
             if (request.method === "PUT") {
+              issueWrites.push(pathname);
               return Response.json(issue);
             }
             if (pathname.endsWith("/comments/")) {
@@ -303,7 +449,8 @@ test.each([
             return null;
           };
 
-          const sentryResponse = await sentryRequest();
+          const sentryResponse =
+            reviewEvidence(pathname, searchParams) ?? (await sentryRequest());
           if (sentryResponse) {
             return sentryResponse;
           }
@@ -339,7 +486,9 @@ test.each([
               }
               return triage({
                 verdict,
-                targetRepo: repo,
+                targetRepo: required(prompts.at(-1)).includes(runObservation)
+                  ? factoryRepo
+                  : repo,
                 summary: review
                   ? "Check the commit before submission"
                   : "Fix pagination",
@@ -409,15 +558,19 @@ test.each([
                 draft: z.boolean(),
               })
               .parse(await request.json());
+            const draftRepo = draft.head.startsWith("factory/trace/")
+              ? factoryRepo
+              : repo;
+            expect(pathname).toBe(`/repos/${draftRepo}/pulls`);
             drafts.push(draft);
             return Response.json({
               number: 7,
               state: "open",
               html_url: "https://forge.test/draft",
-              head: { ref: draft.head, repo: { full_name: repo } },
+              head: { ref: draft.head, repo: { full_name: draftRepo } },
             });
           }
-          if (pathname.endsWith(repo)) {
+          if (pathname.endsWith(repo) || pathname.endsWith(factoryRepo)) {
             return Response.json({ default_branch: "main" });
           }
           return new Response(`Unexpected request ${pathname}`, {
@@ -647,6 +800,18 @@ test.each([
         });
         const afterReplay = await fetch("/replay");
         expect(await afterReplay.json()).toBe(true);
+
+        const before = [...notes, ...issueWrites];
+        await reviewRun(instance, ticket.ticketKey, prompts, "fix");
+        expect(drafts).toHaveLength(2);
+        expect(drafts[1]).toMatchObject({
+          draft: true,
+          head: `factory/trace/${agentTrace.agent.trace}`,
+        });
+        const { body: proposal } = required(drafts[1]);
+        expect(proposal).toContain(agentTrace.agent.trace);
+        expect(proposal).not.toContain("Fixes BOOKS-4");
+        expect([...notes, ...issueWrites]).toEqual(before);
       } else if (instrument) {
         expect(ticket.goal).toBe("instrument");
         await alert("resolved");
@@ -700,6 +865,11 @@ test.each([
           );
           const replayed = await fetch("/replay");
           expect(await replayed.json()).toBe(true);
+        } else {
+          const before = [...notes, ...issueWrites];
+          await reviewRun(instance, ticket.ticketKey, prompts, "report");
+          expect([...notes, ...issueWrites]).toEqual(before);
+          expect(drafts).toHaveLength(0);
         }
       }
     } finally {

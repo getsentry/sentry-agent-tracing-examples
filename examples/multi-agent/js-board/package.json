@@ -2,7 +2,9 @@
   "name": "event-planning-board",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "scenario": "node --import ./instrument.mjs planner.ts",
     "test:scenario": "node --test trace-labels.test.ts",
@@ -11,14 +13,14 @@
   },
   "dependencies": {
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@sentry/node": "11.27.0",
-    "@vercel/board": "0.80.1",
-    "ai": "7.1.4",
+    "@sentry/node": "11.29.0",
+    "@vercel/board": "0.87.1",
+    "ai": "7.1.16",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
-    "oxlint": "1.97.0",
-    "typescript": "7.0.2"
+    "@types/node": "24.19.5",
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2"
   }
 }

@@ -1,0 +1,42 @@
+expected-failures:
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
+- id: content-by-environment
+  what: Record prompts, replies and tool data in development and staging only.
+  why: Production stock reports include the shift lead's email. Keep it out of AI spans, queue data, request bodies, SQL bindings and error context.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [content-on-elsewhere, seeded-values-absent]
+  since: 2026-12-14
+
+- id: job-traces
+  what: Leave the scenario's producer uninstrumented and trace the worker.
+  why: An idle CLI producer propagates one parent ID for the whole batch even though it sends no parent span. These reports are independent jobs.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace, delivered-before-exit]
+  since: 2026-12-14
+
+- id: conversation-id
+  what: Use the queue job UUID as the conversation ID.
+  why: A worker runs many unrelated jobs in one process. Each stock report gets its own conversation.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-boundary]
+  since: 2026-12-14
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on the failed tool span.
+  why: sentry-laravel 4.32.0 finishes the span with error status on ToolFailed but does not record the exception class.
+  class: sdk
+  owner: sentry-laravel
+  tracking: draft:docs/system/drafts/laravel-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-21

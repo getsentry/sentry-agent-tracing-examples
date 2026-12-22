@@ -21,16 +21,3 @@ upstreams:
   openrouter:
     env: MODEL_BASE_URL
     url: https://openrouter.ai/api/v1
-expected-failures:
-  - check: agents-named
-    ledger: subagents-named-as-lead
-    missing: distinct participants
-  - check: agent-name-on-children
-    ledger: no-agent-name-on-children
-    missing: gen_ai.agent.name
-  - check: conversation-boundary
-    ledger: subagent-conversations
-    missing: one conversation id per turn
-  - check: failed-tool-is-error
-    ledger: no-tool-error-type
-    missing: error.type

@@ -40,121 +40,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
+      - uses: ./.github/actions/setup-checker
       - id: find
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref || 'main' }}
           BEFORE_SHA: ${{ github.event.before }}
-          INPUT_MODE: ${{ inputs.mode || 'emulated' }}
-          INPUT_CELL: ${{ inputs.cell || '' }}
-        run: |
-          node << 'EOF'
-          const { execFileSync } = require("node:child_process");
-          const fs = require("node:fs");
-          const path = require("node:path");
-
-          const budgets = {
-            "channel-bot/js-eve": 1,
-            "background/js-flue": 0.12,
-            "chat/js-ai-sdk": 0.12,
-            "coding-factory/js-pi-durable": 0.25,
-          };
-          const allCells = [];
-          if (fs.existsSync("examples")) {
-            for (const row of fs.readdirSync("examples", { withFileTypes: true })) {
-              if (!row.isDirectory()) continue;
-              for (const cell of fs.readdirSync(path.join("examples", row.name), { withFileTypes: true })) {
-                if (!cell.isDirectory()) continue;
-                const cellPath = `examples/${row.name}/${cell.name}`;
-                const manifestPath = path.join(cellPath, "example.yaml");
-                if (!fs.existsSync(manifestPath)) continue;
-                const raw = fs.readFileSync(manifestPath, "utf8");
-                const colMatch = /^column:\s*(\S+)/m.exec(raw);
-                const ciMatch = /^ci:\s*(\S+)/m.exec(raw);
-                let isNew = false;
-                try {
-                  execFileSync("git", ["cat-file", "-e", `origin/${process.env.BASE_REF}:${manifestPath}`], { stdio: "ignore" });
-                } catch {
-                  isNew = true;
-                }
-                const id = `${row.name}/${cell.name}`;
-                allCells.push({
-                  id,
-                  max_cost: budgets[id] ?? 0.03,
-                  path: cellPath,
-                  shared_mcp: /^mcp-client:\s*shared\s*$/m.test(raw),
-                  column: colMatch ? colMatch[1] : "js",
-                  ci: ciMatch ? ciMatch[1] : "emulated",
-                  is_new: isNew,
-                });
-              }
-            }
-          }
-
-          let changedFiles = [];
-          if (process.env.EVENT_NAME === "pull_request") {
-            const diffOut = execFileSync(
-              "git",
-              ["diff", "--name-only", `origin/${process.env.BASE_REF}...HEAD`],
-              { encoding: "utf8" },
-            );
-            changedFiles = diffOut.split("\n").filter(Boolean);
-          } else if (process.env.EVENT_NAME === "push" && process.env.BEFORE_SHA && !/^0+$/.test(process.env.BEFORE_SHA)) {
-            const diffOut = execFileSync(
-              "git",
-              ["diff", "--name-only", `${process.env.BEFORE_SHA}...HEAD`],
-              { encoding: "utf8" },
-            );
-            changedFiles = diffOut.split("\n").filter(Boolean);
-          }
-
-          const infraChanged =
-            process.env.EVENT_NAME === "workflow_dispatch" ||
-            changedFiles.length === 0 ||
-            changedFiles.some(
-              (f) =>
-                f.startsWith("tools/checker/") ||
-                f === "docs/system/contracts.md" ||
-                f === ".github/workflows/cells.yml",
-            );
-
-          const weekly = process.env.EVENT_NAME === "schedule";
-          const runMode =
-            weekly || (process.env.EVENT_NAME === "workflow_dispatch" && process.env.INPUT_MODE === "live")
-              ? "live"
-              : "emulated";
-          const inputCell = (process.env.INPUT_CELL || "").trim().replace(/\/+$/, "");
-
-          const selectedBase = infraChanged
-            ? allCells
-            : allCells.filter((c) => changedFiles.some((f) => f.startsWith(`${c.path}/`)));
-          // Only these cells keep external services (including Slack and GitHub)
-          // on emulators during a live run. Live-only cells require an explicit id.
-          const selected = runMode === "live" && !inputCell
-            ? allCells.filter((c) => c.ci === "emulated")
-            : inputCell
-            ? allCells.filter((c) => c.id === inputCell || c.path === inputCell)
-            : selectedBase;
-          if (inputCell && selected.length === 0) {
-            console.error(
-              `Unknown cell "${inputCell}". Available: ${allCells.map((c) => c.id).join(", ")}`,
-            );
-            process.exit(1);
-          }
-
-          const runCheckerTests =
-            runMode !== "live" &&
-            (infraChanged || changedFiles.some((f) => f.startsWith("examples/chat/js-ai-sdk/")));
-
-          const outFile = process.env.GITHUB_OUTPUT;
-          fs.appendFileSync(outFile, `matrix=${JSON.stringify(selected)}\n`);
-          fs.appendFileSync(outFile, `has_cells=${selected.length > 0}\n`);
-          fs.appendFileSync(outFile, `run_checker_tests=${runCheckerTests}\n`);
-          fs.appendFileSync(outFile, `run_mode=${runMode}\n`);
-          EOF
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CELL: ${{ inputs.cell }}
+        run: node tools/checker/src/ci-matrix.ts
 
   checker-tests:
     name: checker-tests
@@ -163,24 +55,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: ./.github/actions/setup-checker
         with:
-          version: 12
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: |
-            tools/checker/pnpm-lock.yaml
+          extra-lockfiles: |
             tools/checker/mcp-client/pnpm-lock.yaml
-            examples/chat/js-ai-sdk/pnpm-lock.yaml
-      - run: pnpm --dir tools/checker install --frozen-lockfile
       - run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
-      - run: pnpm --dir examples/chat/js-ai-sdk install --frozen-lockfile
-      - run: pnpm --dir examples/chat/js-ai-sdk build
-      - run: pnpm --dir tools/checker typecheck
-      - run: pnpm --dir tools/checker lint
-      - run: pnpm --dir tools/checker test
+      - run: pnpm --dir tools/checker run test:checker
       - name: Check the MCP reference client
         working-directory: tools/checker/mcp-client
         run: |
@@ -193,111 +73,54 @@ jobs:
     needs: discover
     if: needs.discover.outputs.has_cells == 'true'
     runs-on: ubuntu-latest
+    env:
+      CELL_PATH: ${{ matrix.path }}
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJson(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: ./.github/actions/setup-example
         with:
-          version: 12
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.column == 'js'
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: |
-            tools/checker/pnpm-lock.yaml
-            ${{ matrix.path }}/pnpm-lock.yaml
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.column != 'js'
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: tools/checker/pnpm-lock.yaml
+          path: ${{ matrix.path }}
+          column: ${{ matrix.column }}
+          shared-mcp: ${{ matrix.shared_mcp }}
 
-      - name: Install and build cell (JS)
-        if: matrix.column == 'js'
-        run: |
-          pnpm --dir "${{ matrix.path }}" install --frozen-lockfile
-          pnpm --dir "${{ matrix.path }}" typecheck
-          pnpm --dir "${{ matrix.path }}" lint
-          pnpm --dir "${{ matrix.path }}" run --if-present build
-          pnpm --dir "${{ matrix.path }}" run --if-present test:scenario
-
-      - name: Install cell (Python)
-        if: matrix.column == 'python'
-        run: |
-          python3 -m venv /tmp/uv-venv
-          /tmp/uv-venv/bin/pip install -q uv
-          echo "/tmp/uv-venv/bin" >> "$GITHUB_PATH"
-          /tmp/uv-venv/bin/uv --directory "${{ matrix.path }}" sync --frozen
-
-      - name: Install PHP with the PostgreSQL driver for Neuron
-        if: matrix.id == 'rag/php-neuron'
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
-        with:
-          php-version: '8.4'
-          extensions: pdo_pgsql, pgsql
-          coverage: none
-
-      - name: Install cell (PHP / Laravel)
-        if: matrix.column == 'laravel' || matrix.column == 'php'
-        run: |
-          composer --working-dir="${{ matrix.path }}" install --no-interaction --prefer-dist --no-progress
-
-      - name: Install shared MCP agent
-        if: matrix.shared_mcp
-        run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
-
-      - name: Install OpenTelemetry Collector
-        if: hashFiles(format('{0}/install-collector.sh', matrix.path)) != ''
-        run: |
-          bash "${{ matrix.path }}/install-collector.sh" "$RUNNER_TEMP/collector"
-          echo "$RUNNER_TEMP/collector" >> "$GITHUB_PATH"
-
-      - name: Install and build cell (Go)
-        if: matrix.column == 'go'
-        run: |
-          (cd "${{ matrix.path }}" && go mod download && go build .)
-
-      - name: Install and build cell (Rust)
-        if: matrix.column == 'rust'
-        run: |
-          cargo build --manifest-path "${{ matrix.path }}/Cargo.toml" --locked
-
-      - name: Install checker
-        run: pnpm --dir tools/checker install --frozen-lockfile
-
-      - name: Run fixture tests when provided
+      - name: Run the example tests
         if: matrix.column == 'js' && matrix.ci == 'emulated' && needs.discover.outputs.run_mode != 'live'
-        run: pnpm --dir "${{ matrix.path }}" run --if-present test:fixture
+        run: |
+          pnpm --dir "$CELL_PATH" run --if-present test
+          pnpm --dir "$CELL_PATH" run --if-present test:fixture
 
       - name: Run contract checks (emulated)
         if: needs.discover.outputs.run_mode != 'live' && matrix.ci == 'emulated'
         continue-on-error: ${{ matrix.is_new == true }}
-        run: pnpm --dir tools/checker check "${{ matrix.path }}" --mode emulated
+        run: |
+          flow="tools/checker/test/flows/${CELL_PATH#examples/}.test.ts"
+          if [[ -f "$flow" ]]; then
+            CHECKER_RUNS_DIR="$PWD/runs" node --test "$flow"
+          else
+            pnpm --dir tools/checker check "$CELL_PATH" --mode emulated
+          fi
 
       # Each cell sends to its own project (`sentry-project` in example.yaml), as local live runs do.
       - name: Look up the cell's Sentry DSN (live)
         if: needs.discover.outputs.run_mode == 'live'
         env:
-          CELL_PATH: ${{ matrix.path }}
+          SENTRY_PROJECT: ${{ matrix.project }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG || 'sentry-developer-experience' }}
         run: |
-          project=$(sed -nE "s/^sentry-project: *[\"']?([a-z0-9-]+).*/\1/p" "$CELL_PATH/example.yaml")
-          [ -n "$project" ] || { echo "::error::$CELL_PATH/example.yaml has no sentry-project"; exit 1; }
+          [[ $SENTRY_PROJECT =~ ^[a-z0-9-]+$ ]] || { echo "::error::Missing or invalid sentry-project"; exit 1; }
           dsn=$(curl -fsS -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" \
-            "https://sentry.io/api/0/projects/$SENTRY_ORG/$project/keys/" | jq -er '.[0].dsn.public')
+            "https://sentry.io/api/0/projects/$SENTRY_ORG/$SENTRY_PROJECT/keys/" | jq -er '.[0].dsn.public')
           echo "SENTRY_DSN=$dsn" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_SENTRY_DSN=$dsn" >> "$GITHUB_ENV"
 
       - name: Run contract checks (live)
         if: needs.discover.outputs.run_mode == 'live'
         env:
-          CELL_PATH: ${{ matrix.path }}
           MAX_COST: ${{ inputs.max_cost || matrix.max_cost }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -319,17 +142,21 @@ jobs:
           const lines = [
             `### cell:${process.env.CELL_ID} (${summary.passed ? "PASS" : "FAIL"})`,
             "",
-            "| Scenario | Passed | Unexpected failures | Unexpected passes | Inconclusive |",
-            "| --- | --- | --- | --- | --- |",
+            "| Scenario | Regression | App action | Capture | Hosted | Transcript replay | Reference checks |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
           ];
+          const changes = [];
           for (const s of summary.scenarios) {
-            lines.push(
-              `| \`${s.scenario}\` | ${s.passed} | ${s.unexpectedFailures.join(", ") || "—"} | ${s.unexpectedPasses.join(", ") || "—"} | ${s.inconclusiveChecks.join(", ") || "—"} |`,
-            );
+            const v = s.verification;
+            lines.push(`| \`${s.scenario}\` | ${s.passed ? "pass" : "fail"} | ${v.action} | ${v.capture} | ${v.hosted} | ${v.transcript} | ${v.reference} |`);
+            for (const [label, ids] of [["Failed", s.unexpectedFailures], ["Unexpected pass", s.unexpectedPasses], ["Inconclusive", s.inconclusiveChecks]]) {
+              if (ids.length) changes.push(`- ${s.scenario} · ${label} · ${ids.join(", ")}`);
+            }
           }
+          if (changes.length) lines.push("", ...changes);
           const rows = summary.scenarios.flatMap(s => s.checks
-            .filter(c => c.id === "conversations-frontend" || (c.status !== "skipped" &&
-              (c.observation || c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length)))
+            .filter(c => c.id !== "app-evidence" && (c.id === "conversations-frontend" || (c.status !== "skipped" &&
+              (c.observation || c.hostedOnly || c.hosted || c.expectedFailure || c.workarounds?.length || c.app?.length))))
             .map(c => {
               const code = [...(c.workarounds ?? []).map(id => "Workaround " + id), ...(c.app ?? []).map(id => "App choice " + id)];
               const hosted = c.id === "conversations-frontend" && c.expectedFailure
@@ -339,7 +166,7 @@ jobs:
               return `| ${s.scenario} | ${c.id} | ${sdk} | ${hosted} | ${code.join(", ") || "No extra code listed"} |`;
             }));
           if (rows.length) {
-            lines.push("", "### Evidence", "", "| Scenario | Check | SDK with app code | Hosted Sentry | Application code |",
+            lines.push("", "### Evidence", "", "| Scenario | Check | SDK with app code | Hosted or replay | Application code |",
               "| --- | --- | --- | --- | --- |", ...rows);
           }
           const allUnexpectedPasses = summary.recoveredChecks;
@@ -350,7 +177,6 @@ jobs:
           EOF
         env:
           CELL_ID: ${{ matrix.id }}
-          CELL_PATH: ${{ matrix.path }}
 
       - name: Upload run evidence
         if: always() && (matrix.ci == 'emulated' || needs.discover.outputs.run_mode == 'live')

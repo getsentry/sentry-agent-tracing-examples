@@ -5,7 +5,7 @@ description = "An OpenAI Agents client and FastMCP order service traced by Sentr
 requires-python = ">=3.13"
 dependencies = [
     "fastmcp>=4.2.7,<5",
-    "openai-agents>=0.27.0,<0.28",
+    "openai-agents>=0.29.0,<0.30",
     "sentry-sdk>=3.1.0,<4",
     "uvicorn>=0.40.0",
 ]

@@ -1,0 +1,73 @@
+/* Only what Scraps has no component for: whole-row links, touch sizes and text for screen readers. */
+
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The app removes link underlines for the whole page. Here only links that look like buttons lose theirs. */
+a:has(> [data-button-label]) {
+  text-decoration: none;
+}
+
+.demo-row h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The link covers its row, so the whole row is clickable. */
+.demo-row h2 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.demo-row h2 a:focus-visible {
+  outline: none;
+}
+
+.demo-row:has(a:focus-visible),
+.email-row:focus-visible {
+  outline: 2px solid var(--scraps-border-accent-vibrant);
+  outline-offset: 2px;
+}
+
+.email-row {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.email-row[aria-current] {
+  background: var(--scraps-background-primary);
+  box-shadow: inset 2px 0 var(--scraps-border-accent-vibrant);
+}
+
+@media (hover: hover) {
+  .demo-row:hover,
+  .email-row:not([aria-current]):hover {
+    background: var(--scraps-interactive-transparent-neutral-background-hover);
+  }
+}
+
+.screen-reader-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Scraps controls are sized for a mouse. */
+@media (any-pointer: coarse) {
+  :is(a, button):has(> [data-button-label]) {
+    min-height: 44px;
+  }
+
+  header nav a {
+    padding-block: 14px;
+  }
+}

@@ -505,7 +505,7 @@ const scenarioRun = async () => {
     .parse(await sandbox.api(path));
   assert.equal(pr.state, "open");
   assert.equal(pr.draft, true);
-  sandbox.checkFix();
+  await sandbox.checkFix();
   await recordJob();
 
   const repository = { full_name: repo };

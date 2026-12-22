@@ -26,9 +26,3 @@ privacy:
     off: tool-failure
     on: call-tools
     seeded: ["demo-known-7R4", "demo-missing-4P2"]
-expected-failures:
-  - check: agents-named
-    hosted: required
-    ledger: no-agent-name
-  - check: agent-name-on-children
-    ledger: no-agent-name

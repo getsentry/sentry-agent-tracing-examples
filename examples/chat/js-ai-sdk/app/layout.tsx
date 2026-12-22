@@ -1,11 +1,9 @@
 import { Assistant } from "components/assistant/assistant";
 import { CartProvider } from "components/cart/cart-context";
 import { Navbar } from "components/layout/navbar";
-import { WelcomeToast } from "components/welcome-toast";
 import { GeistSans } from "geist/font/sans";
 import { getCart } from "lib/commerce";
 import { ReactNode, Suspense } from "react";
-import { Toaster } from "sonner";
 import "./globals.css";
 import { baseUrl } from "lib/utils";
 import { SITE_NAME } from "lib/constants";
@@ -36,11 +34,7 @@ export default async function RootLayout({
       <body className="bg-neutral-50 text-black selection:bg-teal-300 dark:bg-neutral-900 dark:text-white dark:selection:bg-pink-500 dark:selection:text-white">
         <CartProvider cartPromise={cart}>
           <Navbar />
-          <main>
-            {children}
-            <Toaster closeButton />
-            <WelcomeToast />
-          </main>
+          <main>{children}</main>
           {/* useChat creates a random per-visitor chat id, so the assistant
               must stream inside Suspense instead of being prerendered. */}
           <Suspense>

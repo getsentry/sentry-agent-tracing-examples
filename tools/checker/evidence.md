@@ -6,7 +6,7 @@ The [chat driver](../../examples/chat/js-ai-sdk/scripts/scenario.mts) records th
 
 ## What the results mean
 
-The [shared contract](contracts/shared.yaml) lists the checks, when they apply and which results must also pass after ingestion. [Row contracts](contracts/rows/) add the requirements for each use case. Each example declares the actions and any known SDK gaps. The [generated reference](../../docs/system/contracts.md#application-evidence) brings those rules together.
+The [shared contract](contracts/shared.yaml) lists the checks, when they apply and which results must also pass after ingestion. [Row contracts](contracts/rows/) add the requirements for each use case. Each example declares its actions. The [checker’s records](ledger/apps/) list exceptions separately. The [generated reference](../../docs/system/contracts.md#application-evidence) brings those rules together.
 
 | Question | Evidence | What must match |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ The [shared contract](contracts/shared.yaml) lists the checks, when they apply a
 
 1. Pick the [row contract](contracts/rows/) for the use case. In the example manifest set `evidence` to `turn`, `decision` or `task`. Declare the number of actions with `turns`. Use `delegation: cross-process` when worker processes share a job.
 2. Drive the app through its normal interface. After checking its response, append one JSON object per action to the path in `CHECKER_EVIDENCE_FILE`, when set. Use the app's ID or thread key. Never copy the expected result from a span.
-3. Run `doctor`, then the emulated and live checks from the [checker guide](README.md). Break a reply or change a route and confirm the run fails. Keep a new expectation in the driver or manifest when the observable action already exists.
+3. Run `pnpm --dir tools/checker run doctor <example-id>`, then the emulated and live checks from the [checker guide](README.md). Break a reply or change a route and confirm the run fails. Keep a new expectation in the driver or manifest when the observable action already exists.
 
 | Record | Fields | Examples |
 | --- | --- | --- |
@@ -32,9 +32,12 @@ The [shared contract](contracts/shared.yaml) lists the checks, when they apply a
 | `decision` | `choice` is the returned route or JSON `null` for a refusal. Include the ticket ID as `id` when available. | [AI SDK](../../examples/classifier/js-ai-sdk-decide/), [Laravel](../../examples/classifier/laravel-ai-classify/), [TypeSafe](../../examples/classifier/python-typesafe/) |
 | `task` | `agents` lists distinct participants in one job, from the action the driver requested or the app's run history. Include `id` when known. | [Flue](../../examples/background/js-flue/), [Laravel queue](../../examples/background/laravel-ai-queue/), [PHP](../../examples/background/php-openai/), [Board](../../examples/multi-agent/js-board/), [coding factory](../../examples/coding-factory/js-pi-durable/) |
 | `private` | Only `kind`. Selected by a content-off or opt-out policy. No ID, prompt, reply or digest. | Direct message, production job, opted-out customer |
+| `tool-error` | A tool threw and the app returned no answer. Set `outcome: tool-error` on `tool-failure` with `tools: all`. The record must contain a failed call, and the sequence and statuses must match the trace. | [Mistral CLI](../../mistral-support/) |
 | `error` | Only `kind`. Used when the provider failed, including when content is also off. | Provider-error scenarios |
 
 In the example manifest, use `routing: { choice: department, gate: { field: for_support, minimum: 0.5 } }` to interpret the first decision. Omit `gate` for unconditional routing. The driver records the department the app returned. The checker applies the declared rule independently to both recorded decisions.
+
+For chat tools that use only local data, `tool-io: in-memory` skips the database and HTTP parent check when the tool ran and no such spans exist. It requires `tools: all`. Any database or HTTP calls still have to sit under the tool.
 
 When a driver observes tool calls, declare `tools: all` for the whole sequence or `tools: subset` for the calls visible to the driver. Each task or turn then needs a `tools` array of `{name, failed}` pairs. Each pair must match a separate span. The [MCP client](../../examples/mcp/js-mcp-sdk/client.ts) checks order, [Board](../../examples/multi-agent/js-board/worker.ts) checks ownership across processes and [Flue](../../examples/background/js-flue/scripts/scenario.mts) observes the result of posting a review. Other examples use their existing scenario and tool-span checks.
 
@@ -47,4 +50,4 @@ For example, a declined classification writes `{"kind":"decision","choice":null,
 - **Product reader** is optional. The [replay](scripts/conversations.spec.ts) asks a trusted Sentry checkout to extract messages from those same responses. It checks roles, order, turn count and text. An assistant message that carries a tool call and is followed by another assistant message is an intermediate step. A skipped replay says nothing about the deployed page. The other results concern API queries, with no browser test implied.
 - **Application code** lists workarounds and choices from the [ledger](../../docs/system/ledger.md). A green run can depend on those extra lines.
 
-An expected SDK omission may still work after ingestion. Use `hosted: required` on the corresponding expected failure once verified. A regression then fails the live run. The [Mastra entry](../../examples/multi-agent/js-mastra/example.yaml) also specifies `frontend: blank-reply`. Only one matching prompt with one blank answer qualifies. A crash, a different answer or a missing message fails. A matching answer signals recovery. See the [earlier hosted review](outcomes.md) for the evidence behind the exceptions.
+An expected SDK omission may still work after ingestion. Use `hosted: required` on the corresponding expected failure once verified. A regression then fails the live run. The [Mastra entry](ledger/apps/multi-agent/js-mastra.yaml) also specifies `frontend: blank-reply`. Only one matching prompt with one blank answer qualifies. A crash, a different answer or a missing message fails. A matching answer signals recovery. See the [archived results by check](outcomes.md#earlier-results) for the evidence behind the exceptions.

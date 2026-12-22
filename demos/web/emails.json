@@ -1,0 +1,17 @@
+{
+  "refund": {
+    "subject": "Charged twice",
+    "body": "Hi, I was charged twice for order 1042. Please refund the second charge to the card I paid with. Thanks, Jane",
+    "expect": "Goes to billing. The agent looks up the order."
+  },
+  "login": {
+    "subject": "Can't sign in",
+    "body": "Hello, the website says my password is wrong, but I reset it this morning. How do I get back into my account?",
+    "expect": "Goes to technical support."
+  },
+  "recipe": {
+    "subject": "Banana bread",
+    "body": "Hello! Do you have a good recipe for banana bread?",
+    "expect": "Not for a clothing store, so no agent runs."
+  }
+}

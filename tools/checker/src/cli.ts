@@ -9,8 +9,8 @@ import { checkAll, checkCell } from "./runner.ts";
 
 function printHelp(): void {
   console.log(`Usage:
-  pnpm --dir tools/checker check <cell|--all> [--scenario <name>] [--mode emulated|live] [--max-cost <usd>] [--latest]
-  pnpm --dir tools/checker doctor <cell> [--latest]
+  pnpm --dir tools/checker check <cell|--all> [--scenario <name>] [--mode emulated|live] [--max-cost <usd>] [--latest] [--details]
+  pnpm --dir tools/checker run doctor <cell> [--latest]
   pnpm --dir tools/checker ledger [lint [cell] | report [--check] | watch [--retest]]
   pnpm --dir tools/checker contracts generate [--check]
   pnpm --dir tools/checker conventions sync`);
@@ -42,6 +42,7 @@ async function main(): Promise<void> {
         throw new Error(`Invalid --max-cost "${maxCostRaw}"`);
       }
       const latest = rest.includes("--latest");
+      const details = rest.includes("--details");
       const runAll = rest.includes("--all");
       const cellArg = rest.find(
         (a, idx) =>
@@ -52,12 +53,13 @@ async function main(): Promise<void> {
       );
 
       if (runAll) {
-        const summaries = await checkAll({ mode: modeRaw, maxCostUsd, latest });
+        const summaries = await checkAll({ mode: modeRaw, maxCostUsd, latest, details });
         const allOk = summaries.every((s) => s.passed);
         if (!allOk) process.exit(1);
       } else if (cellArg) {
         const summary = await checkCell(cellArg, {
           mode: modeRaw,
+          details,
           scenario,
           maxCostUsd,
           latest,

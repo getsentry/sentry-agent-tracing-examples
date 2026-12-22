@@ -12,16 +12,16 @@
     "lint": "oxlint"
   },
   "dependencies": {
-    "@ai-sdk/mcp": "2.0.114",
+    "@ai-sdk/mcp": "2.0.120",
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@sentry/node": "11.26.0",
-    "ai": "7.1.4"
+    "@sentry/node": "11.29.0",
+    "ai": "7.1.16"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@types/node": "24.19.4",
-    "oxlint": "1.97.0",
-    "typescript": "7.0.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@types/node": "24.19.5",
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2",
     "zod": "4.6.7"
   }
 }

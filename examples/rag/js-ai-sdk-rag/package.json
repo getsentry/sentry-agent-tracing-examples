@@ -7,19 +7,21 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint"
   },
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@sentry/node": "11.27.0",
-    "ai": "7.1.5",
-    "pg": "^8.16.0",
-    "pgvector": "^0.2.1",
+    "@sentry/node": "11.29.0",
+    "ai": "7.1.16",
+    "pg": "^8.23.1",
+    "pgvector": "^0.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
-    "@types/pg": "^8.15.0",
-    "oxlint": "1.97.0",
-    "typescript": "7.0.2"
+    "@types/node": "24.19.5",
+    "@types/pg": "^8.23.1",
+    "oxlint": "1.98.0",
+    "typescript": "7.1.2"
   }
 }

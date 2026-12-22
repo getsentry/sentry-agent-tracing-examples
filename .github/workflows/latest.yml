@@ -18,45 +18,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
+      - uses: ./.github/actions/setup-checker
       - id: find
-        run: |
-          node << 'EOF'
-          const fs = require("node:fs");
-          const path = require("node:path");
-          const cells = [];
-          if (fs.existsSync("examples")) {
-            for (const row of fs.readdirSync("examples", { withFileTypes: true })) {
-              if (!row.isDirectory()) continue;
-              for (const cell of fs.readdirSync(path.join("examples", row.name), { withFileTypes: true })) {
-                if (!cell.isDirectory()) continue;
-                const cellPath = `examples/${row.name}/${cell.name}`;
-                const manifestPath = path.join(cellPath, "example.yaml");
-                if (!fs.existsSync(manifestPath)) continue;
-                const raw = fs.readFileSync(manifestPath, "utf8");
-                const colMatch = /^column:\s*(\S+)/m.exec(raw);
-                const ciMatch = /^ci:\s*(\S+)/m.exec(raw);
-                if ((ciMatch ? ciMatch[1] : "emulated") !== "emulated") continue;
-                cells.push({
-                  id: `${row.name}/${cell.name}`,
-                  path: cellPath,
-                  shared_mcp: /^mcp-client:\s*shared\s*$/m.test(raw),
-                  column: colMatch ? colMatch[1] : "js",
-                });
-              }
-            }
-          }
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(cells)}\n`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_cells=${cells.length > 0}\n`);
-          EOF
+        run: node tools/checker/src/ci-matrix.ts latest
 
   latest:
     name: latest:${{ matrix.id }}
     needs: discover
     if: needs.discover.outputs.has_cells == 'true'
     runs-on: ubuntu-latest
+    env:
+      CELL_PATH: ${{ matrix.path }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,76 +37,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: ./.github/actions/setup-example
         with:
-          version: 12
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: Update cell to latest dependencies (JS)
-        if: matrix.column == 'js'
-        run: |
-          pnpm --dir "${{ matrix.path }}" update --latest
-          pnpm --dir "${{ matrix.path }}" typecheck
-          pnpm --dir "${{ matrix.path }}" run --if-present build
-
-      - name: Update cell to latest dependencies (Python)
-        if: matrix.column == 'python'
-        run: |
-          python3 -m venv /tmp/uv-venv
-          /tmp/uv-venv/bin/pip install -q uv
-          echo "/tmp/uv-venv/bin" >> "$GITHUB_PATH"
-          /tmp/uv-venv/bin/uv --directory "${{ matrix.path }}" lock --upgrade
-          /tmp/uv-venv/bin/uv --directory "${{ matrix.path }}" sync
-
-      - name: Install PHP with the PostgreSQL driver for Neuron
-        if: matrix.id == 'rag/php-neuron'
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
-        with:
-          php-version: '8.4'
-          extensions: pdo_pgsql, pgsql
-          coverage: none
-
-      - name: Update cell to latest dependencies (PHP / Laravel)
-        if: matrix.column == 'laravel' || matrix.column == 'php'
-        run: |
-          composer --working-dir="${{ matrix.path }}" update --no-interaction --prefer-dist --no-progress
-
-      - name: Install shared MCP agent
-        if: matrix.shared_mcp
-        run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
-
-      - name: Install OpenTelemetry Collector
-        if: hashFiles(format('{0}/install-collector.sh', matrix.path)) != ''
-        run: |
-          bash "${{ matrix.path }}/install-collector.sh" "$RUNNER_TEMP/collector"
-          echo "$RUNNER_TEMP/collector" >> "$GITHUB_PATH"
-
-      - name: Update cell to latest dependencies (Go)
-        if: matrix.column == 'go'
-        run: |
-          (cd "${{ matrix.path }}" && go get -u ./... && go mod tidy && go build .)
-
-      - name: Update cell to latest dependencies (Rust)
-        if: matrix.column == 'rust'
-        run: |
-          cargo update --manifest-path "${{ matrix.path }}/Cargo.toml"
-          cargo build --manifest-path "${{ matrix.path }}/Cargo.toml"
-
-      - name: Install checker
-        run: pnpm --dir tools/checker install --frozen-lockfile
+          path: ${{ matrix.path }}
+          column: ${{ matrix.column }}
+          shared-mcp: ${{ matrix.shared_mcp }}
+          latest: "true"
 
       - name: Run checker against latest deps
         id: check
         continue-on-error: true
-        run: pnpm --dir tools/checker check "${{ matrix.path }}" --mode emulated --latest
+        run: pnpm --dir tools/checker check "$CELL_PATH" --mode emulated --latest
 
       - name: Write notice report
         if: always()
         env:
           CELL_ID: ${{ matrix.id }}
-          CELL_PATH: ${{ matrix.path }}
           CHECK_OUTCOME: ${{ steps.check.outcome }}
           JOB_INDEX: ${{ strategy.job-index }}
         run: |

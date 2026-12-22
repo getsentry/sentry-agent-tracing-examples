@@ -3,7 +3,7 @@
 
 **Status:** generated from [`tools/checker/contracts/`](../../tools/checker/contracts/shared.yaml) (Wave 0).
 
-A contract is a list of checks on what a cell's SDK sends while a scenario plays. The checker evaluates every check against the captured data ([`checker.md`](checker.md)). Each check has a fixed id (a short kebab-case name), used in `example.yaml` and in ledger entries.
+A contract is a list of checks on what a cell's SDK sends while a scenario plays. The checker evaluates every check against the captured data ([`checker.md`](checker.md)). The [checker records](../../tools/checker/ledger/apps/) refer to each check by its id.
 
 ## Terms the checks use
 
@@ -13,7 +13,7 @@ All of these come from [sentry-conventions](https://github.com/getsentry/sentry-
 - **Agent span:** `gen_ai.operation.name = invoke_agent`.
 - **Tool span:** `gen_ai.operation.name = execute_tool`.
 - **AI span:** any span with a `gen_ai.operation.name`, or with an op that starts with `gen_ai.`.
-- **Turn:** one use of the entry point, as played by the scenario. Each scenario declares how many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn split across two traces from two turns. A `chat` turn is one HTTP request; a `background` turn is one run. In `coding-factory`, a webhook trace and the agent-run traces whose roots share its `factory.delivery_id` join into one turn. The checker orders turns by the start time of their root span.
+- **Turn:** one use of the entry point, as played by the scenario. Each scenario declares how many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn split across two traces from two turns. A `chat` turn is one HTTP request; a `background` turn is one run. In `coding-factory`, a webhook trace and the traces of the agent runs that share its `factory.delivery_id` join into one turn. The checker orders turns by the start time of their root span.
 - **Error status:** the span's status is not ok. SDKs spell this differently: `internal_error`, `error`, or OTLP status code 2.
 
 Check results:
@@ -25,7 +25,7 @@ Check results:
 
 Check levels:
 
-- **required:** a failure fails the cell, unless `example.yaml` lists it as an expected failure linked to a ledger entry.
+- **required:** a failure fails the example unless the checker record explicitly allows it.
 - **pending:** waits for a product decision ([PRD, decisions](../examples-prd.md#product-and-conventions-decisions)). It is reported but never fails.
 - **advice:** reported only.
 
@@ -38,7 +38,7 @@ Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/sh
 | `ai-spans-have-operation` | required | Every AI span has `gen_ai.operation.name`. |
 | `model-calls-complete` | required | Every model-call span has `gen_ai.provider.name` and `gen_ai.request.model`. Every one with ok status also has `gen_ai.response.model` and `gen_ai.usage.input_tokens`, and, unless it is an `embeddings` call, `gen_ai.usage.output_tokens`. Token values must be above 0. A failed call is checked by `provider-error-is-issue` instead. emulate returns estimated usage on every reply, and live runs return real usage. |
 | `token-math` | required | On each span: `cache_read.input_tokens` ≤ `input_tokens`, `reasoning.output_tokens` ≤ `output_tokens`, and `total_tokens` = input + output when `total_tokens` is present. These come from the conventions' "part of" notes. |
-| `one-span-per-model-call` | required | No model-call span has another model-call span as an ancestor. This catches two emitters reporting the same call, which counts every token twice. |
+| `one-span-per-model-call` | required | The number of model spans equals the number of requests recorded at the provider proxy. No model span sits inside another model span. Opted-out requests that drop all telemetry run only the privacy checks. |
 | `agent-usage-adds-up` | advice | If an agent span carries token usage, it equals the sum over the model-call spans below it that belong to the same agent. The conventions allow usage on both levels and tell queries to filter by `ai_client`. The SDKs disagree: JS Vercel AI, LangGraph and Mastra put the sum on the agent span, while Python 3.x does not. |
 | `agents-named` | required, hosted for jobs | Every agent span has `gen_ai.agent.name`, and the name is listed under `agents` in `example.yaml`. |
 | `agent-name-on-children` | required | Every model-call and tool span with an agent-span ancestor carries that agent's `gen_ai.agent.name`. The docs say "should". |
@@ -47,7 +47,7 @@ Source: [`tools/checker/contracts/shared.yaml`](../../tools/checker/contracts/sh
 | `conversation-on-ai-spans` | required | Every AI span has `gen_ai.conversation.id`. |
 | `conversation-boundary` | required | Turns share or differ in conversation id exactly as the row's scenario says. See each row below. |
 | `transcript-has-user-message` | required | The first `chat`, `generate_content` or `text_completion` span of each conversation has a `role: "user"` message in `gen_ai.input.messages`. Decide spans have their own input shape, checked by `decision-content`. Conversations takes its title from it. This check is skipped in scenarios where a [privacy pattern](privacy.md) turns content off. |
-| `turn-is-one-trace` | required | The capture has exactly as many turns (or distinct traces with AI spans, except where multi-trace turn join applies) as the scenario declares turns. Each trace has one root, and that root is the row's entry kind. In the Board cell, a worker that continues the lead's trace is part of the lead's trace, so the count may be lower by the number of such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a webhook trace and the agent-run traces whose roots carry the same `factory.delivery_id` join into one turn: the webhook trace's root is `webhook`, and each joined agent-run trace's root is an agent span carrying `factory.delivery_id`. |
+| `turn-is-one-trace` | required | The capture has exactly as many turns (or distinct traces with AI spans, except where multi-trace turn join applies) as the scenario declares turns. Each trace has one root, and that root is the row's entry kind. In the Board cell, a worker that continues the lead's trace is part of the lead's trace, so the count may be lower by the number of such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a webhook trace and the traces of the agent runs that carry the same `factory.delivery_id` join into one turn: the webhook trace's root is `webhook`, and each agent run continues the trace of the Durable Object alarm that submitted it. |
 | `errors-in-turn-trace` | required | Every error event captured during a turn carries the trace id of a trace belonging to that turn. |
 | `errors-carry-conversation` | pending | Every error event captured during a turn carries the turn's conversation id. Proposed key: tag `gen_ai.conversation.id`. |
 | `logs-delivered` | pending | In `provider-error`, where the app logs the failure, at least one log reaches the receiver. Without it, a log filter (`before_send_log`) passes the privacy checks by sending nothing, and a lost shutdown flush goes unnoticed. |
@@ -164,8 +164,8 @@ Both ends are traced. The cell's language is the server's language. JS and Pytho
 
 | Id | Level | Passes when |
 | --- | --- | --- |
-| `client-tool-span` | required | The client side has a tool span for each MCP tool call, with `gen_ai.tool.name`. No SDK traces the MCP client today, so cells list this as an expected failure until one does. |
-| `server-in-client-trace` | required | The server's `mcp.server` span is in the client's trace, as a descendant of the client's tool span, or of the client's root span if the client has no tool span. |
+| `client-tool-span` | required | Each MCP call has a named client tool span. |
+| `server-in-client-trace` | required | Every server request joins the client trace. Each tool request matches a distinct client tool ancestor by name and success or failure. Every client tool in this workflow must have a matching server request. Setup and discovery need no tool parent. If the client emits no tool spans, only the shared root can be checked here. |
 | `mcp-tool-error` | required | In `tool-failure`, the server span has error status and `error.type = "tool_error"`, and so does the client tool span if there is one. The conventions replaced `mcp.tool.result.is_error` with this. |
 
 ### `classifier`: a fixed-answer decision that gates an agent, plus a judge
@@ -196,7 +196,7 @@ Source: [`tools/checker/contracts/rows/coding-factory.yaml`](../../tools/checker
 
 Owned by the factory work (`examples/coding-factory/js-pi-durable/`). A webhook turn triggers one or more durable agent runs, joined into one logical turn by `factory.delivery_id`.
 
-- **Entry:** `webhook`. One webhook trace (`http.server` root) plus the agent-run traces whose `gen_ai.invoke_agent` roots carry the same `factory.delivery_id` join into one turn.
+- **Entry:** `webhook`. One webhook trace (`http.server` root) plus the traces of the agent runs that carry the same `factory.delivery_id` join into one turn. Each run sits under the Durable Object alarm that submitted it.
 - **Scenarios:**
   - `ticket`: hand-off alert to merged PR to regression
   - `ticket-restart`: `ticket` with workerd killed and the sandbox container stopped during `fixer`'s run, then workerd started again

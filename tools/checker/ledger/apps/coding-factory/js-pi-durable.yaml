@@ -1,0 +1,109 @@
+entries:
+# Manual instrumentation ledger for examples/coding-factory/js-pi-durable.
+#
+# Step 3a adds the real Worker and its Ticket, Capacity and Inbox objects; Step 3b adds the
+# agents (one Durable Object class per role) and the Sandbox object.
+
+- id: conversation-id-hook
+  what: Stores the ticket key as each pi-durable conversation's provider session id in conversationCreated.
+  why: "piDurableIntegration in @sentry/cloudflare 11.23.0 sets gen_ai.conversation.id from the pi.provider session id (a UUIDv7 per conversation) and has no option to choose it, so one ticket would otherwise be one conversation per Agent object."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/pi-durable-conversation-id.md
+  status: worked-around
+  checks: [conversation-is-ticket]
+  since: 2026-12-09
+
+- id: trace-propagation-bindings
+  what: Lists the TICKET, CAPACITY, INBOX, TRIAGER, FIXER, REVIEWER and SANDBOX Durable Object bindings in rpcTracePropagationBindings.
+  why: "sentryCloudflareVitePlugin adds a Worker's own Durable Object bindings to rpcTracePropagationBindings by reading wrangler config; Alchemy deploys without one, so the plugin logs 'No parseable wrangler config found' and adds nothing (@sentry/cloudflare 11.23.0)."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/cloudflare-vite-plugin-without-wrangler.md
+  status: worked-around
+  checks: [turn-is-one-trace]
+  since: 2026-12-09
+
+- id: webhook-ignores-unsampled-parent
+  what: A tracesSampler samples the Sentry webhook route even when the incoming trace header says not sampled.
+  why: "Sentry's integration webhooks carry the trace of the Sentry task that sent them, which runs at sample rate 0 (sentry-sampled=false), so the SDK drops every span of the webhook request and everything it calls; only logs arrive."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/sentry-webhooks-propagate-unsampled-trace.md
+  status: worked-around
+  checks: [turn-is-one-trace]
+  since: 2026-12-10
+
+- id: ticket-attributes
+  what: Puts factory.stage, factory.ticket_key, factory.attempt, factory.ticket_state, factory.ticket_spend, factory.loop, factory.repo and factory.trigger_delivery_id on ticket spans. Links the webhook and agent roots with factory.delivery_id. Records run id, agent version and round on agent roots, and the command id on note writes.
+  why: "Which ticket, loop and webhook delivery a span belongs to is this app's own model; the delivery id is what joins a webhook trace to the agent-run traces it starts (PRD 6.7)."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-10
+
+- id: transition-logs
+  what: One Sentry.logger.info line and one factory.ticket_transition count per ticket transition, including a separate budget stop code alongside the command outcome, one log per dropped webhook or command result with its incident identifier or issue ID when available, and the live query that counts stuck transitions.
+  why: "The ticket machine's states and the reasons it drops input are business events of this app; they are how a person reads what the factory did with an issue."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [stuck-not-error]
+  since: 2026-12-10
+
+- id: needs-you-error
+  what: captureException of a FactoryNeedsYouError, fingerprinted by reason, when a command needs a person.
+  why: "Only this app knows that an expired credential or missing access needs a person while a stuck ticket is a normal outcome; the error goes to the factory's own project (PRD 6.1)."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [stuck-not-error]
+  since: 2026-12-10
+
+- id: capacity-rollover-monitor
+  what: Wraps Capacity's daily UTC rollover in Sentry.withMonitor as a cron check-in.
+  why: "The rollover runs from a Durable Object alarm, not a Cron Trigger, so nothing reports a missed run unless the app checks in."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [job-root]
+  since: 2026-12-10
+
+- id: agent-name-per-role
+  what: Uses async-local run metadata and the root span to name each agent and its children, including after a restart. Cloudflare shares a client across objects in one isolate.
+  why: "piDurableIntegration in @sentry/cloudflare 11.23.0 starts invoke_agent with only the operation name and conversation id, and PiHarness's agentName reaches only its own OpenTelemetry tracing, so Sentry shows triager, fixer and reviewer runs as one unnamed agent (PRD 14)."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/pi-durable-agent-name.md
+  status: worked-around
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-10
+
+- id: factory-sign-in
+  what: Signs the operator in with Sentry, checks integration scopes and project access in the deployment and setup wizard, keeps preview issues read-only and links each ticket to its issue, the trace used for triage and the agents' conversation. The read-only tour links to the example issue, requests and agent runs.
+  why: "The factory chooses who can grant another budget and what each ticket links to. OAuth responses and credentials stay outside instrumented requests."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-is-ticket]
+  since: 2026-12-13
+
+- id: monitor-evidence
+  what: Plans project monitors, resolves hand-off detectors, honors assignment-only intake for signed alerts, and reads trigger evidence, trends and distinct stuck-ticket traces with command outcomes and budget stops from Explore.
+  why: The factory links monitor incidents to tickets and the projects where agents investigate them. The conversation check covers the ticket identity. The Alchemy lifecycle test covers creation, name collisions, drift and deletion.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-is-ticket]
+  since: 2026-12-15
+
+- id: operator-evidence
+  what: Checks the DSN project ID before deploy, waits for the event timestamp in the alert or regression webhook and reads Sentry source links, grouped spans for each configured release check, selected agent runs and their tool names, statuses and durations, ticket conversations and model costs by agent from the configured telemetry project.
+  why: A webhook can arrive while the latest event and trace still belong to the previous attempt. Agents need the repository path for an application error. Operators need to know when a source lookup failed and whether their application returned the expected results after a release. An operator can flag a workaround even on a successful run without copying a transcript. Counting only model spans avoids counting parent spans twice.
+  class: app
+  owner: this-repo
+  status: app-choice
+  # The contract covers ticket conversation identity. The Worker integration test checks the separate page counts and the source lookup.
+  checks: [conversation-is-ticket, agents-named]
+  since: 2026-12-15

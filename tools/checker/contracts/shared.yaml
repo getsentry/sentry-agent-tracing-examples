@@ -3,7 +3,7 @@ conventionsVersion: "0.37.0 (2026-12-04)"
 intro: >-
   A contract is a list of checks on what a cell's SDK sends while a scenario plays.
   The checker evaluates every check against the captured data ([`checker.md`](checker.md)).
-  Each check has a fixed id (a short kebab-case name), used in `example.yaml` and in ledger entries.
+  The [checker records](../../tools/checker/ledger/apps/) refer to each check by its id.
 terms:
   - term: Model-call span
     definition: >-
@@ -21,8 +21,8 @@ terms:
       one use of the entry point, as played by the scenario. Each scenario declares how
       many turns it plays (`turns:` in `example.yaml`), so the checker can tell one turn
       split across two traces from two turns. A `chat` turn is one HTTP request; a
-      `background` turn is one run. In `coding-factory`, a webhook trace and the agent-run
-      traces whose roots share its `factory.delivery_id` join into one turn. The checker
+      `background` turn is one run. In `coding-factory`, a webhook trace and the traces
+      of the agent runs that share its `factory.delivery_id` join into one turn. The checker
       orders turns by the start time of their root span.
   - term: Error status
     definition: >-
@@ -49,8 +49,7 @@ results:
 levels:
   - name: required
     meaning: >-
-      a failure fails the cell, unless `example.yaml` lists it as an expected failure linked
-      to a ledger entry.
+      a failure fails the example unless the checker record explicitly allows it.
   - name: pending
     meaning: >-
       waits for a product decision ([PRD, decisions](../examples-prd.md#product-and-conventions-decisions)).
@@ -78,8 +77,9 @@ checks:
   - id: one-span-per-model-call
     level: required
     passesWhen: >-
-      No model-call span has another model-call span as an ancestor. This catches two
-      emitters reporting the same call, which counts every token twice.
+      The number of model spans equals the number of requests recorded at the provider proxy.
+      No model span sits inside another model span. Opted-out requests that drop all telemetry
+      run only the privacy checks.
   - id: agent-usage-adds-up
     level: advice
     passesWhen: >-
@@ -130,9 +130,9 @@ checks:
       and that root is the row's entry kind. In the Board cell, a worker that continues the
       lead's trace is part of the lead's trace, so the count may be lower by the number of
       such workers; `cross-process-link` checks each worker's join. In `coding-factory`, a
-      webhook trace and the agent-run traces whose roots carry the same `factory.delivery_id`
-      join into one turn: the webhook trace's root is `webhook`, and each joined agent-run
-      trace's root is an agent span carrying `factory.delivery_id`.
+      webhook trace and the traces of the agent runs that carry the same `factory.delivery_id`
+      join into one turn: the webhook trace's root is `webhook`, and each agent run continues
+      the trace of the Durable Object alarm that submitted it.
   - id: errors-in-turn-trace
     level: required
     passesWhen: >-

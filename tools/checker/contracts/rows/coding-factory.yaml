@@ -6,8 +6,9 @@ summary: >-
   `factory.delivery_id`.
 entry: webhook
 entryDescription: >-
-  `webhook`. One webhook trace (`http.server` root) plus the agent-run traces whose
-  `gen_ai.invoke_agent` roots carry the same `factory.delivery_id` join into one turn.
+  `webhook`. One webhook trace (`http.server` root) plus the traces of the agent
+  runs that carry the same `factory.delivery_id` join into one turn. Each run sits under the
+  Durable Object alarm that submitted it.
 scenarios:
   - name: ticket
     description: "hand-off alert to merged PR to regression"
