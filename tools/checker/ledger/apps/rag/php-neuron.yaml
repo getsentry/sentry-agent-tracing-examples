@@ -37,7 +37,7 @@ entries:
 
 - id: neuron-spans
   what: Trace the agent, Neuron inference and tool events, and embedding calls.
-  why: sentry/sentry 4.40.0 has no Neuron AI integration. The Neuron 4.1.33 events expose chat usage and tool results. The embedding provider only returns the vectors, so its HTTP client records token counts.
+  why: sentry/sentry 5.0.0 has no Neuron AI integration. The Neuron 4.1.33 events expose chat usage and tool results. The embedding provider only returns the vectors, so its HTTP client records token counts.
   class: sdk
   owner: sentry-php
   tracking: draft:docs/system/drafts/php-neuron-tracing.md
