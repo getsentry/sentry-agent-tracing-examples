@@ -1,0 +1,44 @@
+expected-failures:
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
+- id: record-content
+  what: Turns on data_collection.gen_ai, so that Sentry records prompts, replies and tool data.
+  why: sentry-laravel 4.32.0 records none of it by default, unlike the other SDKs. 5.0.0-beta1 does.
+  class: sdk
+  owner: sentry-laravel
+  tracking: https://github.com/getsentry/sentry-laravel/releases/tag/5.0.0-beta1
+  status: worked-around
+  checks: [transcript-has-user-message, content-on-elsewhere]
+  since: 2026-12-11
+
+- id: no-raw-content
+  what: Turns off user details, request bodies, query bindings and stack-trace variables.
+  why: Setting data_collection at all turns these on, and they would carry a zero-retention customer's chat to Sentry outside the AI spans.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent]
+  since: 2026-12-11
+
+- id: per-customer-opt-out
+  what: before_send_transaction, before_send and before_send_log callbacks remove the prompts, replies, tool data, error messages and log text from the requests of zero-retention customers.
+  why: Privacy pattern 2. The PHP SDK has no per-request content option (sentry-laravel 4.32.0).
+  class: sdk
+  owner: sentry-php
+  tracking: draft:docs/system/drafts/php-per-call-content.md
+  status: worked-around
+  checks: [content-off-keeps-spans, content-on-elsewhere, seeded-values-absent]
+  since: 2026-12-11
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on the failed tool span.
+  why: sentry-laravel 4.32.0 finishes the span with error status on ToolFailed but does not record the exception class.
+  class: sdk
+  owner: sentry-laravel
+  tracking: draft:docs/system/drafts/laravel-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-21

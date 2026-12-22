@@ -1,22 +1,36 @@
-# `chat/python-pydantic-ai`: Acme Store support
+# Store support chat with Pydantic AI and FastAPI
+
+[All examples](../../../README.md#choose-an-example) · [How tracing works](#how-tracing-works) · [Run it](#driving-it)
 
 ## What it is
 
-A FastAPI app with one pydantic-ai agent (`chat` row, `python` column). A customer asks about products and orders, and the agent looks them up in a SQLite database or refunds an order. Sentry needs one `init` call and one line that names the conversation.
+A shopper asks "Find me a hoodie", then "How much is it?" A Pydantic AI agent in FastAPI searches a SQLite store. The same agent can check and refund orders. Follow each question from the HTTP request to the tool and its database query. One conversation ID connects both traces.
+
+[Run it locally](#run-it-locally) with uv, Python 3.13, Node.js 24 and pnpm. No API keys required.
 
 ### How tracing works
 
-- **Automatic** — Sentry’s Python integrations trace the FastAPI request, Pydantic AI agent, model calls and tools. [Initialize Sentry](instrument.py) before constructing the agent.
-- **App code** — The [chat handler](app.py) passes the same chat ID to Pydantic AI and to Sentry. This keeps follow-up requests together in one conversation.
-- **Delivery** — The Python SDK sends the spans and reports an unhandled provider error on the request’s trace.
+- **Automatic.** Sentry's Python integrations trace the FastAPI request, the Pydantic AI agent, its model calls and its tools. [Initialize Sentry](instrument.py) before you build the agent.
+- **App code.** The [chat handler](app.py) passes the same chat ID to Pydantic AI and to Sentry. Follow-up requests then group into one conversation.
+- **Delivery.** The Python SDK sends the spans and reports an unhandled provider error on the request's trace.
+
+### Add it to your own app
+
+1. Copy [instrument.py](instrument.py). It calls `sentry_sdk.init` with tracing and logs on. Import it first, as [app.py](app.py) does on its first line, because Sentry patches `Agent.__init__`.
+2. Before each agent run, call `sentry_sdk.ai.set_conversation_id(chat_id)` with your own chat ID, as the [chat handler](app.py) does.
+3. Keep or change the content setting. `sentry-sdk` 3.x records prompts and replies by default, and this app keeps that default.
+
+The app code that is not Sentry setup is [agent.py](agent.py) and [store.py](store.py). [scenario.py](scenario.py), [emulate.yaml](emulate.yaml) and [example.yaml](example.yaml) exist only for the checks, so you can skip them.
 
 ## Scenarios
 
-`scenario.py` starts the app, sends the messages, and stops the app.
+[scenario.py](scenario.py) starts the app, sends the messages to `POST /chat`, and stops the app. Run one scenario from the repository root after [setup](#run-it-locally).
 
-- **`two-turns`** (3 turns): chat A asks for a hoodie, then for its price; chat B asks about order 1042.
-- **`tool-failure`** (1 turn): asks to refund order 1029, which has no payment, so `refund_order` raises `ToolFailed`.
-- **`provider-error`** (1 turn, emulated only): the model API returns HTTP 500.
+| Scenario | What it plays | Command |
+| --- | --- | --- |
+| `two-turns` | 3 turns. Chat A asks for a hoodie, then for its price. Chat B asks about order 1042. | `pnpm --dir tools/checker check chat/python-pydantic-ai --scenario two-turns` |
+| `tool-failure` | 1 turn. Asks to refund order 1029, which has no payment, so `refund_order` raises `ToolFailed`. | `pnpm --dir tools/checker check chat/python-pydantic-ai --scenario tool-failure` |
+| `provider-error` | 1 turn. The model API returns HTTP 500. Offline only. | `pnpm --dir tools/checker check chat/python-pydantic-ai --scenario provider-error` |
 
 ## Entry points
 
@@ -24,47 +38,45 @@ A FastAPI app with one pydantic-ai agent (`chat` row, `python` column). A custom
 
 ## Driving it
 
-1. Install, with [uv](https://docs.astral.sh/uv/) and Python 3.13 or later. No credentials are needed:
-   ```bash
-   pnpm --dir tools/checker install
-   uv --directory examples/chat/python-pydantic-ai sync --frozen
-   ```
-2. Run offline, against the checker's fake model:
-   ```bash
-   pnpm --dir tools/checker check examples/chat/python-pydantic-ai
-   ```
-3. Run live, against OpenRouter and the `chat-python-pydantic-ai` project in `sentry-developer-experience`. It costs less than $0.01. The command fetches the model key and the Sentry credentials itself ([from where](../../../docs/system/checker.md#3-live-mode)):
-   ```bash
-   pnpm --dir tools/checker live examples/chat/python-pydantic-ai
-   ```
+### Run it locally
 
-Add `--scenario <name>` to run one. A live run takes a few minutes, and can fail `live-sentry-readback` when Sentry is slow to store spans; run it again.
+From a fresh clone, run these from the repository root. You need [uv](https://docs.astral.sh/uv/), Python 3.13 or later, Node.js 24 or later and pnpm. The offline check uses the checker's fake model, so it needs no credentials and costs nothing.
 
-Each scenario should end with every required check at `pass`, `skipped` or `expected-fail`, and the run with `PASS`. What each trace holds:
+```bash
+pnpm --dir tools/checker install
+uv --directory examples/chat/python-pydantic-ai sync --frozen
+pnpm --dir tools/checker check chat/python-pydantic-ai
+```
 
-- `two-turns`: one trace per message, `http.server /chat` → `invoke_agent support-assistant` → `chat` and `execute_tool` → `db`. In Sentry, **Explore → Conversations** shows two conversations, one with two turns.
-- `tool-failure`: the `execute_tool refund_order` span has error status.
-- `provider-error`: the `chat` span has error status, and the error is an issue in the same trace.
+Look for `PASS` in the summary. The results are in `runs/examples/chat/python-pydantic-ai/<scenario>/results.json`. If a check fails for a reason you don't expect, run `pnpm --dir tools/checker run doctor chat/python-pydantic-ai` first.
 
-## Gaps
+### What the trace shows
 
-- **No `gen_ai.input.messages`** (`no-input-messages`, visible): Sentry's integration writes the older `gen_ai.request.messages`. Sentry renames it on arrival, so the transcript still shows. [getsentry/sentry-python#8426](https://github.com/getsentry/sentry-python/issues/8426#issuecomment-7718324642).
-- **No `error.type` on a failed tool** (`no-tool-error-type`, visible). [Draft issue](../../../docs/system/drafts/python-tool-error-type.md).
-- **The conversation id is set by hand** (`conversation-id`, worked around): pydantic-ai has its own conversation id, which Sentry does not read. [Draft issue](../../../docs/system/drafts/pydantic-ai-conversation-id.md).
-- **The system instructions repeat** in the transcript, once per past model call. The [release check](../../../tools/checker/ledger/retests.md) compares the instructions with each model request once a stable SDK includes the [maintainer’s fix](https://github.com/getsentry/sentry-python/pull/8535) for [the repeated instructions](https://github.com/getsentry/sentry-python/issues/8520).
+Each message gets its own trace with this shape:
 
-## Gotchas
+```text
+http.server /chat
+  invoke_agent support-assistant
+    chat
+    execute_tool
+      db
+```
 
-- `import instrument` must come before the module that builds the agent: Sentry patches `Agent.__init__`.
-- Don't name a module `agents.py`. Sentry's OpenAI Agents integration imports it during `init`, which builds your agent too early and loses its spans. [getsentry/sentry-python#8519](https://github.com/getsentry/sentry-python/issues/8519) · [Closed proposal](https://github.com/getsentry/sentry-python/pull/8521), no replacement yet.
+- `two-turns` gives three traces. In Sentry, **Explore → Conversations** shows two conversations, one with two turns.
+- `tool-failure` gives an `execute_tool refund_order` span with error status.
+- `provider-error` gives a `chat` span with error status, and the error is an issue in the same trace.
 
-## Last live run
+## Setup notes
 
-- **Date:** 2026-12-11, on commit `6d4847f`
-- **SDK:** `sentry-sdk` 3.1.0
-- **Result:** `PASS` (2 scenarios; `provider-error` is emulated-only). `live-sentry-readback` passed: Sentry stored every span the app sent.
-- **Cost:** $0.0008 on OpenRouter
-- **Run by:** the cell's author, then repeated by a reviewer from this README, on commit `4152d15`
-- **Traces** (in `sentry-developer-experience/chat-python-pydantic-ai`):
-  - `two-turns`: [4f1ad602](https://sentry-developer-experience.sentry.io/explore/traces/trace/4f1ad602d3d340068c4f4ff26fa52903/), [9eb5ee07](https://sentry-developer-experience.sentry.io/explore/traces/trace/9eb5ee071f5e43a2b558bb64b156ffe4/) (conversation `chat-a-ce800dbf`), [0dc0378b](https://sentry-developer-experience.sentry.io/explore/traces/trace/0dc0378b84de46f8a2be4587c773b869/) (`chat-b-ce800dbf`)
-  - `tool-failure`: [a1d0b874](https://sentry-developer-experience.sentry.io/explore/traces/trace/a1d0b87401734ef6b436f32641b3d4a0/) (conversation `chat-refund-997aee96`)
+- `import instrument` must come before the module that builds the agent, because Sentry patches `Agent.__init__`.
+- Create agents after Sentry starts. Give your application module a distinct name such as `team.py`. The OpenAI Agents package uses `agents` as its Python import name.
+
+## Run it for real
+
+To chat with the app yourself, copy [.env.example](.env.example) to `.env` and set `OPENROUTER_API_KEY` and `SENTRY_DSN`. Then start the server from this folder:
+
+```bash
+uv run --env-file .env uvicorn app:app
+```
+
+Send a message with `curl -X POST localhost:8000/chat -H 'content-type: application/json' -d '{"chat_id": "demo", "message": "Find me a hoodie."}'`. Reuse the same `chat_id` for a follow-up, and both turns appear as one conversation in Sentry.

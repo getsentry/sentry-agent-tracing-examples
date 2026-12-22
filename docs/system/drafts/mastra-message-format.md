@@ -4,6 +4,8 @@
 
 ---
 
+Our Mastra example uses an AI agent to plan parties. When asked for a venue for 40 guests, the agent recommended Harbour Hall. Sentry stored the recommendation, but [the Messages panel showed a blank reply](../../../tools/checker/outcomes.md#mastra-where-did-the-answer-go) when we replayed the conversation locally. We saw the same problem when the agent explained why it couldn’t cancel a booking.
+
 The agent’s input is a string, chat input is an object containing `messages`, and the reply is an object with `text` and `files`. A consumer expecting a list of messages cannot read these fields consistently.
 
 Normalize Mastra input and output to the [input](https://github.com/getsentry/sentry-conventions/blob/f4237c593d1fde91f89795a344fe032b9fff6820/schemas/gen_ai__input__messages.openapi.json) and [output](https://github.com/getsentry/sentry-conventions/blob/f4237c593d1fde91f89795a344fe032b9fff6820/schemas/gen_ai__output__messages.openapi.json) schemas. Each message should have a `role` and `parts`.

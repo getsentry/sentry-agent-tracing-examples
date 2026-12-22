@@ -101,7 +101,6 @@ type FetchHandler<E> = Required<Pick<ExportedHandler<E>, "fetch">>;
 export const instrumentWorker = <E extends SentryEnv>(
   handler: FetchHandler<E>
 ): FetchHandler<E> =>
-  // sentry-manual: cloudflare-baseline-wrap
   Sentry.withSentry<E, unknown, unknown, FetchHandler<E>>(
     (env) => factorySentryOptions(env),
     handler
@@ -116,7 +115,6 @@ export const instrumentFactoryDurableObject = <
 >(
   durableObjectClass: C
 ): C =>
-  // sentry-manual: cloudflare-baseline-wrap
   Sentry.instrumentDurableObjectWithSentry<
     FactoryWorkerEnv,
     DurableObject<FactoryWorkerEnv>,

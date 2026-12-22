@@ -69,13 +69,13 @@ function scanEnvVarsRead(cellDir: string, declaredNames: string[] = []): Set<str
 
 export function doctorInstall(
   cellDir: string,
-  options: { latest?: boolean } = {},
+  options: { latest?: boolean; repoRoot?: string } = {},
 ): DoctorResult {
   const checks: DoctorCheckItem[] = [];
   let manifest: ExampleManifest;
 
   try {
-    manifest = loadExampleManifest(cellDir);
+    manifest = loadExampleManifest(cellDir, options.repoRoot);
     checks.push({
       name: "manifest-parses",
       ok: true,

@@ -1,0 +1,94 @@
+name: Set up an example
+description: Build an example with locked dependencies or check it against the latest releases.
+inputs:
+  path:
+    description: Example directory
+    required: true
+  column:
+    description: Language or framework from the example manifest
+    required: true
+  shared-mcp:
+    description: Whether to install the shared JavaScript MCP client
+    required: true
+  latest:
+    description: Update dependencies for the weekly compatibility check
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-checker
+      with:
+        extra-lockfiles: ${{ inputs.column == 'js' && format('{0}/pnpm-lock.yaml', inputs.path) || '' }}
+    - name: Install PHP with the PostgreSQL driver
+      if: inputs.path == 'examples/rag/php-neuron'
+      uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+      with:
+        php-version: '8.4'
+        extensions: pdo_pgsql, pgsql
+        coverage: none
+    - name: Install shared MCP agent
+      if: inputs.shared-mcp == 'true'
+      shell: bash
+      run: pnpm --dir tools/checker/mcp-client install --frozen-lockfile
+    - name: Install OpenTelemetry Collector
+      if: hashFiles(format('{0}/install-collector.sh', inputs.path)) != ''
+      working-directory: ${{ inputs.path }}
+      shell: bash
+      run: |
+        bash install-collector.sh "$RUNNER_TEMP/collector"
+        echo "$RUNNER_TEMP/collector" >> "$GITHUB_PATH"
+    - name: Install and build
+      working-directory: ${{ inputs.path }}
+      shell: bash
+      env:
+        COLUMN: ${{ inputs.column }}
+        LATEST: ${{ inputs.latest }}
+      run: |
+        case "$COLUMN" in
+          js)
+            if [[ $LATEST == true ]]; then
+              pnpm update --latest
+            else
+              pnpm install --frozen-lockfile
+            fi
+            pnpm typecheck
+            if [[ $LATEST != true ]]; then pnpm lint; fi
+            pnpm run --if-present build
+            if [[ $LATEST != true ]]; then pnpm run --if-present test:scenario; fi
+            ;;
+          python)
+            python3 -m venv "$RUNNER_TEMP/uv-venv"
+            export PATH="$RUNNER_TEMP/uv-venv/bin:$PATH"
+            echo "$RUNNER_TEMP/uv-venv/bin" >> "$GITHUB_PATH"
+            pip install -q uv
+            if [[ $LATEST == true ]]; then
+              uv lock --upgrade
+              uv sync
+            else
+              uv sync --frozen
+            fi
+            ;;
+          laravel|php)
+            operation=install
+            if [[ $LATEST == true ]]; then operation=update; fi
+            composer "$operation" --no-interaction --prefer-dist --no-progress
+            ;;
+          go)
+            if [[ $LATEST == true ]]; then
+              go get -u ./...
+              go mod tidy
+            else
+              go mod download
+            fi
+            go build .
+            ;;
+          rust)
+            if [[ $LATEST == true ]]; then
+              cargo update
+              cargo build
+            else
+              cargo build --locked
+            fi
+            ;;
+          *) echo "::error::Unknown example column $COLUMN"; exit 1 ;;
+        esac

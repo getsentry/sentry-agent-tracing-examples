@@ -1,0 +1,72 @@
+expected-failures:
+  - check: agent-name-on-children
+    hosted: required
+    ledger: tool-name
+
+entries:
+- id: job-root
+  what: Nest a dispatch agent span under each CLI job.
+  why: The worker handles multiple dispatch requests per process.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace, job-root, tools-under-agent]
+  since: 2026-12-15
+
+- id: redaction
+  what: Send span attributes to the local Collector for masking and exclude debug events.
+  why: Rig 0.47.2 can repeat the request in events. Attribute redaction alone leaked the synthetic contact details.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [seeded-values-absent, server-scrubbing]
+  since: 2026-12-15
+
+- id: job-context
+  what: Use the trace ID to group all calls in one dispatch.
+  why: Each trace represents one independent job.
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [conversation-boundary, conversation-on-ai-spans]
+  since: 2026-12-15
+
+- id: token-counts
+  what: Convert token counts to integers on export.
+  why: Rig 0.47.2 records unsigned integers. The tracing-opentelemetry 0.34.0 bridge formats them as strings.
+  class: framework
+  owner: tokio-rs/tracing-opentelemetry
+  status: worked-around
+  tracking: draft:docs/system/drafts/rig-otlp-fields.md
+  checks: [model-calls-complete, provider-usage]
+  since: 2026-12-15
+
+- id: tool-status
+  what: Mark a failed lookup from its reported tool error type.
+  why: Rig 0.47.2 reports gen_ai.tool.error.type. The exported tool span lacks error status and error.type.
+  class: framework
+  owner: 0xPlaygrounds/rig
+  status: worked-around
+  tracking: draft:docs/system/drafts/rig-otlp-fields.md
+  checks: [failed-tool-is-error, observed-tools]
+  since: 2026-12-15
+
+- id: tool-name
+  what: Leave the calling agent name absent from the tool span.
+  why: Rig 0.47.2 reports the tool name. Hosted Sentry attributes the call to dispatch from its parent.
+  class: framework
+  owner: 0xPlaygrounds/rig
+  status: visible
+  tracking: draft:docs/system/drafts/rig-otlp-fields.md
+  checks: [agent-name-on-children]
+  since: 2026-12-15
+
+- id: provider-status
+  what: Mark a failed non-streaming model request on the active Rig span.
+  why: Rig 0.47.2 left the model span successful on HTTP 500. Without a failed status the trace looks like a successful call with missing usage.
+  class: framework
+  owner: 0xPlaygrounds/rig
+  status: worked-around
+  tracking: draft:docs/system/drafts/rig-otlp-fields.md
+  checks: [model-calls-complete, token-math]
+  since: 2026-12-15

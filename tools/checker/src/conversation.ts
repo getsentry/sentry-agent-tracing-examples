@@ -84,14 +84,14 @@ export function replayConversation(frontend: string, conversations: {spans: Row[
     cwd: frontend, env: envWithoutSecrets,
     input: JSON.stringify(conversations), encoding: "utf8", timeout: 90_000,
   });
-  const match = /CONVERSATIONS_RESULT (match|blank|different) (match|blank|different)/.exec(result.stdout + result.stderr);
+  const match = /CONVERSATIONS_RESULT (match|blank|different) (match|blank|different) (\d+) (\d+)/.exec(result.stdout + result.stderr);
   if (!match) {
     return { ok: false, blankReply: false, detail: "Cannot run Conversations. Check SENTRY_FRONTEND_DIR and its Jest dependencies." };
   }
-  const [, prompt, reply] = match;
+  const [, prompt, reply, parsed, expected] = match;
   return {
     ok: result.status === 0 && prompt === "match" && reply === "match",
     blankReply: result.status === 0 && prompt === "match" && reply === "blank",
-    detail: `Parsed prompt: ${prompt}, final reply: ${reply}${result.status === 0 ? "" : " (replay failed)"}`,
+    detail: parsed !== expected ? `Conversations produced ${parsed} user and assistant messages for ${expected} expected.` : `Parsed prompt: ${prompt}, final reply: ${reply}${result.status === 0 ? "" : " (replay failed)"}`,
   };
 }

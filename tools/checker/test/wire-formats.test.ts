@@ -10,7 +10,7 @@ import { deduplicateSpans, isAgentSpan, isDbSpan, isModelCallSpan, isToolSpan } 
 import type { ExampleManifest } from "../src/manifest.ts";
 import { LocalReceiver, parseSentryDsn } from "../src/receiver/server.ts";
 import { startSentryLocal } from "../src/receiver/sentry-local.ts";
-import { checkerFixturesDir, loadCaptureFile, loadJsSpanV2Fixture } from "./fixture-loader.ts";
+import { checkerFixturesDir, readEnvelopes, loadJsSpanV2Fixture } from "./fixture-loader.ts";
 
 test("live forwarding rejects the Mealbot workshop DSN before sending any telemetry", () => {
   const forwardDsn = "https://public@o1.ingest.us.sentry.io/4511872415760384";
@@ -54,11 +54,10 @@ test("Sentry Local + evaluator handles real JS span.v2 envelopes (plain and gzip
   await using receiver = await startSentryLocal("wire-span-v2");
 
   const fx = loadJsSpanV2Fixture("two-turns");
-  const { lines } = loadCaptureFile(path.join(checkerFixturesDir(), "js-span-v2", "two-turns", "capture.ndjson"));
+  const envelopes = fx.capture.rawTexts;
   const { envelopeUrl } = parseSentryDsn(receiver.dsn);
 
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i].rawUtf8;
+  for (const [i, raw] of envelopes.entries()) {
     const useGzip = i % 2 === 1;
     const body = useGzip ? zlib.gzipSync(Buffer.from(raw, "utf8")) : Buffer.from(raw, "utf8");
     const res = await fetch(envelopeUrl, {
@@ -73,7 +72,7 @@ test("Sentry Local + evaluator handles real JS span.v2 envelopes (plain and gzip
   }
 
   const capture = await receiver.finish();
-  assert.deepEqual(capture.rawTexts, lines.map((line) => line.rawUtf8));
+  assert.deepEqual(capture.rawTexts, envelopes);
   assert.deepEqual(capture.failures, []);
   assert.ok(capture.spans.some((s) => s.source === "span.v2"));
 
@@ -88,8 +87,8 @@ test("Sentry Local keeps a length-framed Python envelope delivered after the sce
   await using receiver = await startSentryLocal("wire-python-3");
 
   const pyFixturePath = path.join(checkerFixturesDir(), "wire-formats", "python-sentry.ndjson");
-  const { lines } = loadCaptureFile(pyFixturePath);
-  assert.equal(lines.length, 1);
+  const envelopes = readEnvelopes(pyFixturePath);
+  assert.equal(envelopes.length, 1);
 
   const { envelopeUrl } = parseSentryDsn(receiver.dsn);
   const [capture, res] = await Promise.all([
@@ -97,11 +96,11 @@ test("Sentry Local keeps a length-framed Python envelope delivered after the sce
     delay(500).then(() => fetch(envelopeUrl, {
       method: "POST",
       headers: { "content-type": "application/x-sentry-envelope" },
-      body: lines[0].rawUtf8,
+      body: envelopes[0],
     })),
   ]);
   assert.equal(res.status, 200);
-  assert.deepEqual(capture.rawTexts, lines.map((line) => line.rawUtf8));
+  assert.deepEqual(capture.rawTexts, envelopes);
   assert.deepEqual(capture.failures, []);
   assert.equal(capture.spans.length, 5);
   assert.equal(capture.spans.some((s) => s.data["sentry.sdk.name"] === "sentry.python"), true);
@@ -132,14 +131,14 @@ test("LocalReceiver + evaluator handles @sentry/node static transaction envelope
   });
 
   const txFixturePath = path.join(checkerFixturesDir(), "wire-formats", "js-transaction.ndjson");
-  const { lines } = loadCaptureFile(txFixturePath);
-  assert.equal(lines.length, 1);
+  const envelopes = readEnvelopes(txFixturePath);
+  assert.equal(envelopes.length, 1);
 
   const { projectId } = receiver.registerRun("wire-js-tx");
   const res = await fetch(`${receiver.baseUrl}/api/${projectId}/envelope/`, {
     method: "POST",
     headers: { "content-type": "application/x-sentry-envelope" },
-    body: lines[0].rawUtf8,
+    body: envelopes[0],
   });
   assert.equal(res.status, 200);
 

@@ -1,0 +1,27 @@
+expected-failures:
+  - check: agents-named
+    hosted: required
+    ledger: no-agent-name
+  - check: agent-name-on-children
+    ledger: no-agent-name
+
+entries:
+- id: mcp-request
+  what: Continues the incoming trace on each tool call and marks failed MCP results.
+  why: The Sentry Go v0.50.1 SDK does not start an MCP transaction for the incoming HTTP tool call.
+  class: sdk
+  owner: sentry-go
+  status: worked-around
+  tracking: draft:docs/system/drafts/mcp-server-spans.md
+  checks: [server-in-client-trace, mcp-tool-error]
+  since: 2026-12-15
+
+- id: no-agent-name
+  what: Leaves gen_ai.agent.name unset on the agent and its children.
+  why: "@sentry/node 11.29.0 records telemetry.functionId as gen_ai.function_id on the agent, model and tool spans, and leaves gen_ai.agent.name empty."
+  class: product
+  owner: sentry-product
+  tracking: draft:docs/system/drafts/ai-sdk-agent-name.md
+  status: visible
+  checks: [agents-named, agent-name-on-children]
+  since: 2026-12-15

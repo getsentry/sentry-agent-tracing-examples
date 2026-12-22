@@ -50,12 +50,3 @@ privacy:
   - pattern: per-customer-opt-out
     off: provider-error-zdr
     seeded: ["jane.doe@example.com"]
-expected-failures:
-  - check: agents-named
-    hosted: required
-    ledger: no-agent-name
-  - check: agent-name-on-children
-    ledger: no-agent-name
-  - check: failed-tool-is-error
-    ledger: no-tool-error-type
-    missing: error.type

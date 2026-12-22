@@ -1,0 +1,51 @@
+expected-failures:
+  - check: agent-name-on-children
+    ledger: no-agent-name-on-children
+    missing: gen_ai.agent.name
+  - check: conversation-boundary
+    ledger: subagent-conversations
+    missing: one conversation id per turn
+  - check: failed-tool-is-error
+    ledger: no-tool-error-type
+    missing: error.type
+
+entries:
+- id: no-agent-name-on-children
+  what: Leaves gen_ai.agent.name unset on chat and execute_tool spans.
+  why: "@sentry/node 11.29.0 names only the invoke_agent span; the pi-ai integration's chat spans and the Flue integration's execute_tool spans carry no gen_ai.agent.name."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-agent-names.md
+  status: visible
+  checks: [agent-name-on-children]
+  since: 2026-12-21
+
+- id: subagent-conversations
+  what: Leaves each subagent's spans on the child conversation id Flue opens for the task.
+  why: "Flue 2.3.1 opens a child conversation per delegated task, and @sentry/node 11.29.0 writes that id as gen_ai.conversation.id, so one review run carries three conversation ids. The provisional answer to PRD decision P2 is that subagents share the orchestrator's conversation."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-subagent-conversation.md
+  status: visible
+  checks: [conversation-boundary]
+  since: 2026-12-21
+
+- id: no-tool-error-type
+  what: Leaves error.type unset on the failed execute_tool span.
+  why: "@sentry/node 11.29.0 endToolSpan (server-utils ai/flue/utils.ts) sets internal_error status and captures the error, but sets no error.type."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/flue-tool-error-type.md
+  status: visible
+  checks: [failed-tool-is-error]
+  since: 2026-12-21
+
+- id: no-conversation-on-errors
+  what: Leaves the handled error event of a failed tool without the gen_ai.conversation.id tag.
+  why: "@sentry/node 11.29.0 sets the conversation id only on gen_ai spans; the error the Flue integration captures for a failed tool carries the trace, not the conversation. The check is pending (PRD decision P3), so it is reported and never fails."
+  class: sdk
+  owner: sentry-javascript
+  tracking: draft:docs/system/drafts/conversation-id-on-errors-and-logs.md
+  status: visible
+  checks: [errors-carry-conversation]
+  since: 2026-12-21

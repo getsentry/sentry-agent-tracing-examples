@@ -7,8 +7,7 @@ import { bindTurns, compareTurns, replayConversation } from "./conversation.ts";
 import { doctorInstall, doctorRun, formatDoctorReport } from "./doctor.ts";
 import { EmulateHarness } from "./emulate/server.ts";
 import { startPgvector } from "./pgvector.ts";
-import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, storedSpan, type StoredSpans } from "./evaluator/outcomes.ts";
-import { loadSentryManualYaml } from "./ledger/lint.ts";
+import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, storedSpan, verification, type StoredSpans } from "./evaluator/outcomes.ts";
 import { providerUsage, compareUsage } from "./evaluator/observations.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { searchSignals, turnSignals } from "./evaluator/signals.ts";
@@ -36,6 +35,7 @@ import type { CapturedEvent, CapturedLog, RecordedHttpCall, ScenarioCapture } fr
 export interface CheckRunOptions {
   mode: "emulated" | "live";
   scenario?: string;
+  details?: boolean;
   maxCostUsd?: number;
   latest?: boolean;
   repoRoot?: string;
@@ -50,7 +50,7 @@ export interface CellRunSummary {
   passed: boolean;
   totalCostUsd: number;
   blocked: boolean;
-  scenarios: ScenarioEvaluation[];
+  scenarios: (ScenarioEvaluation & { verification: ReturnType<typeof verification> })[];
   recoveredChecks: string[];
 }
 
@@ -345,8 +345,6 @@ function isStoredNumber(v: unknown): boolean {
   return typeof v === "number" && Number.isFinite(v);
 }
 
-// Reads back what a user sees in Sentry for each AI trace the cell sent: the spans, each model
-// call's model, tokens and cost, each conversation, and each error event on its trace.
 export async function verifyLiveTracesInSentry(
   liveDsnRaw: string,
   capture: {
@@ -445,7 +443,7 @@ export async function verifyLiveTracesInSentry(
         : {
             part: "spans",
             ok: false,
-            detail: `${missing.length} of ${expectedSpans.size} captured span(s) not stored: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ", ..." : ""}; check the project's stats for dropped outcomes`,
+            detail: `Search returned ${stored.size} of ${expectedSpans.size} captured spans. Missing IDs ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ` and ${missing.length - 5} more` : ""}. Compare accepted and indexed spans in project stats`,
           };
     },
     "model-calls": async () => {
@@ -468,7 +466,7 @@ export async function verifyLiveTracesInSentry(
       for (const [id, span] of modelCalls) {
         const r = rows.get(id);
         if (!r) {
-          problems.push(`${id} not stored`);
+          problems.push(`${id} missing from search`);
           continue;
         }
         const missing: string[] = [];
@@ -517,7 +515,7 @@ export async function verifyLiveTracesInSentry(
         }
       }
       const problems = [...want].flatMap(([id, trace]) => {
-        if (!stored.has(id)) return [`${id} not stored`];
+        if (!stored.has(id)) return [`${id} missing from search`];
         return stored.get(id) !== trace ? [`${id} on trace ${stored.get(id) || "(none)"}, sent on ${trace}`] : [];
       });
       return problems.length === 0
@@ -684,15 +682,14 @@ export async function checkCell(
   const cellId = cellRel.startsWith("examples/") ? cellRel.slice("examples/".length) : cellRel;
 
   console.log(`\n=== Checking ${cellRel} (mode: ${options.mode}) ===`);
-  const installDoctor = doctorInstall(cellDir, { latest: options.latest });
-  console.log("doctor (install):");
-  console.log(formatDoctorReport(installDoctor));
+  const installDoctor = doctorInstall(cellDir, { latest: options.latest, repoRoot });
+  if (options.details || !installDoctor.ok) console.log(formatDoctorReport(installDoctor));
   if (!installDoctor.ok) {
     throw new Error(`doctor install failed for ${cellRel}`);
   }
 
-  const manifest = loadExampleManifest(cellDir);
-  const ledger = fs.existsSync(path.join(cellDir, "sentry-manual.yaml")) ? loadSentryManualYaml(cellDir) : [];
+  const manifest = loadExampleManifest(cellDir, repoRoot);
+  const ledger = manifest.ledger ?? [];
   if (options.mode === "emulated" && manifest.ci === "live-only") {
     throw new Error(`${cellRel} is marked ci: live-only and cannot run in emulated mode.`);
   }
@@ -768,7 +765,8 @@ export async function checkCell(
     sentry: emulateHarness?.sentryBaseUrl,
   };
 
-  const evaluations: ScenarioEvaluation[] = [];
+  const rowChecks = new Set(loadContracts().rowsById.get(manifest.row)?.checks.map(c => c.id));
+  const evaluations: CellRunSummary["scenarios"] = [];
   let totalCostUsd = 0;
   let anyBlocked = false;
 
@@ -1018,8 +1016,9 @@ export async function checkCell(
       }
 
       attachOutcomes(evaluation, manifest, capture.spans, ledger, stored, evidence.records);
-      fs.writeFileSync(resultsPath, `${JSON.stringify(evaluation, null, 2)}\n`, "utf8");
-      evaluations.push(evaluation);
+      const report = { ...evaluation, verification: verification(evaluation) };
+      fs.writeFileSync(resultsPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+      evaluations.push(report);
 
       if (execResult.exitCode !== 0) {
         console.error(`Scenario command exited with ${execResult.exitCode}:`);
@@ -1027,7 +1026,15 @@ export async function checkCell(
         if (execResult.stderr.trim()) console.error(execResult.stderr.trim());
       }
 
-      console.log(formatResultsTable(evaluation));
+      if (options.details || !evaluation.passed) console.log(formatResultsTable(evaluation));
+      else {
+        for (const check of evaluation.checks) {
+          if (check.status === "pass" && (check.observation || check.id === "seeded-values-absent" ||
+              check.id === "opted-out-sends-nothing" || rowChecks.has(check.id))) {
+            console.log(`  ${check.id}  ${check.detail}`);
+          }
+        }
+      }
 
       if (!evaluation.didHappen || !evaluation.passed) {
         console.log("Re-running doctor (run) after failure/inconclusive:");
@@ -1089,8 +1096,20 @@ export async function checkCell(
   fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
   fs.writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
 
+  console.log("\nScenario | App action | Capture | Hosted checks | Transcript replay | Reference checks");
+  for (const { scenario, verification: v } of evaluations) {
+    console.log([scenario, v.action, v.capture, v.hosted, v.transcript, v.reference].join(" | "));
+  }
+  if (options.details) {
+    const gaps = new Set(evaluations.flatMap(s => s.checks.filter(c => c.expectedFailure && c.status === "fail").map(c => c.ledgerId)));
+    for (const entry of ledger.filter(e => gaps.has(e.id))) {
+      console.log(`  ${entry.id} (check ${entry.class} · ${entry.owner}) ${entry.why}`);
+    }
+  } else {
+    console.log("Use --details for individual checks, app code and where to investigate.");
+  }
   console.log(
-    `\nSummary for ${cellRel}: ${summary.passed ? "PASS" : "FAIL"} (${evaluations.length} scenarios${options.mode === "live" ? `, cost=$${summary.totalCostUsd.toFixed(6)}` : ""})`,
+    `\nRegression checks for ${cellRel}: ${summary.passed ? "PASS" : "FAIL"} (${evaluations.length} scenarios${options.mode === "live" ? `, cost=$${summary.totalCostUsd.toFixed(6)}` : ""})`,
   );
 
   return summary;

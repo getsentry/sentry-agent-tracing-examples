@@ -28,4 +28,5 @@ process.once("SIGTERM", async () => {
 
 app.get("/health", async () => ({ ok: true }));
 
-await app.listen({ port: Number(process.env.PORT ?? 3000) });
+// In a container, set HOST=0.0.0.0. Fastify only answers its own machine by default.
+await app.listen({ port: Number(process.env.PORT ?? 3000), host: process.env.HOST });

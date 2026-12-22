@@ -7,7 +7,8 @@ import {
   repoRootDir,
   type DiscoveredCell,
 } from "../manifest.ts";
-import { lintCell, type CellLintResult, type LedgerClass, type LedgerEntry } from "./lint.ts";
+import { lintCell, type CellLintResult } from "./lint.ts";
+import type { LedgerClass, LedgerEntry } from "./entries.ts";
 
 interface CellReportRow {
   cell: string;

@@ -20,11 +20,11 @@ export function Assistant() {
   return (
     <>
       <button
-        aria-label="Open shopping assistant"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-5 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg transition-colors hover:bg-blue-500"
+        className="fixed bottom-5 right-5 z-40 flex h-12 items-center gap-2 rounded-full bg-blue-600 px-5 font-medium text-white shadow-lg transition-colors hover:bg-blue-500"
       >
-        <SparklesIcon className="h-6" />
+        <SparklesIcon className="h-5" />
+        Ask the assistant
       </button>
       <Transition show={isOpen}>
         <Dialog onClose={() => setIsOpen(false)} className="relative z-50">

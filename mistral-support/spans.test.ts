@@ -45,21 +45,16 @@ globalThis.fetch = async (input, init) => {
 
 process.env.MISTRAL_API_KEY = "test";
 // Import after Sentry.init so the Mistral integration can instrument the SDK.
-const { answer } = await import("./assistant.ts");
+const { runSession } = await import("./app.ts");
 const { traceTurn, lookupOrder } = await import("./tracing.ts");
 
-async function recordSpans(run: () => Promise<unknown>): Promise<Attributes[]> {
-  spans.length = 0;
-  await run();
-  await Sentry.flush(2000);
-  return [...spans];
-}
-
 test("the Mistral integration traces the tool request and the streamed reply", async () => {
-  const recorded = await recordSpans(() => answer("Where is order ORD-1001?"));
-  const chats = recorded.filter((span) => span["sentry.op"] === "gen_ai.chat");
+  const questions = ["Where is order ORD-1001?", "/quit"];
+  spans.length = 0;
+  const id = await runSession(async () => questions.shift() ?? "/quit");
+  const chats = spans.filter((span) => span["sentry.op"] === "gen_ai.chat");
 
-  assert.equal(chats.length, 2, `expected 2 gen_ai.chat spans, got: ${recorded.map((s) => s["sentry.op"]).join(", ")}`);
+  assert.equal(chats.length, 2, `expected 2 gen_ai.chat spans, got: ${spans.map((s) => s["sentry.op"]).join(", ")}`);
   const [toolRequest, reply] = chats;
   assert.match(String(toolRequest?.["gen_ai.input.messages"]), /Where is order ORD-1001\?/);
   assert.match(String(toolRequest?.["gen_ai.tool.definitions"]), /lookup_order/);
@@ -67,6 +62,7 @@ test("the Mistral integration traces the tool request and the streamed reply", a
   assert.match(String(reply?.["gen_ai.input.messages"]), /Kettle/, "the second call's input should contain the tool result");
   assert.match(String(reply?.["gen_ai.output.messages"]), /Your Kettle shipped\./);
   for (const chat of chats) {
+    assert.equal(chat["gen_ai.conversation.id"], id);
     assert.equal(chat["gen_ai.request.model"], "mistral-small-latest");
     assert.equal(chat["gen_ai.usage.input_tokens"], 11);
     assert.equal(chat["gen_ai.usage.output_tokens"], 5);
@@ -75,9 +71,11 @@ test("the Mistral integration traces the tool request and the streamed reply", a
 
 test("the optional helpers add agent and tool spans", async () => {
   const call = { id: "call1", function: { name: "lookup_order", arguments: '{"orderId":"ORD-1001"}' } };
-  const recorded = await recordSpans(() => traceTurn(() => lookupOrder(call, false)));
-  const agent = recorded.find((span) => span["sentry.op"] === "gen_ai.invoke_agent");
-  const tool = recorded.find((span) => span["sentry.op"] === "gen_ai.execute_tool");
+  spans.length = 0;
+  await traceTurn(() => lookupOrder(call, false));
+  await Sentry.flush(2000);
+  const agent = spans.find((span) => span["sentry.op"] === "gen_ai.invoke_agent");
+  const tool = spans.find((span) => span["sentry.op"] === "gen_ai.execute_tool");
 
   assert.equal(agent?.["gen_ai.agent.name"], "Order Support");
   assert.equal(tool?.["gen_ai.agent.name"], "Order Support");
