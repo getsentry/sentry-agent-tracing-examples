@@ -28,9 +28,7 @@ RUN patch --strip=1 <<'PATCH'
                  onNavigate={() => setIsOpen(false)}
                />
 +              <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-400">
-+                {messages.length === 0 ? (
-+                  "Sentry records what you write here."
-+                ) : (
++                {messages.some(({ id, role }) => role === "assistant" && !id.startsWith("limit")) ? (
 +                  <>
 +                    <a
 +                      href={`https://sentry-developer-experience.sentry.io/explore/conversations/${id}/`}
@@ -41,6 +39,8 @@ RUN patch --strip=1 <<'PATCH'
 +                    </a>
 +                    . New messages take about a minute to appear.
 +                  </>
++                ) : (
++                  "Sentry records what you write here."
 +                )}
 +              </p>
              </Dialog.Panel>

@@ -38,11 +38,11 @@ function anonymous({ url, method, headers, body }: Request): Request {
   return new Request(url, { method, headers: kept, body, redirect: "manual" });
 }
 
-/** Answers in the chat itself, in the format the AI SDK streams. */
+/** Answers in the chat itself, in the format the AI SDK streams. The page offers no Sentry link for a "limit" message. */
 function limitReached(): Response {
   const delta = `You've sent ${DAILY_MESSAGES} messages today, which is the limit for this demo. Come back tomorrow.`;
   const parts = [
-    { type: "start" },
+    { type: "start", messageId: `limit-${crypto.randomUUID()}` },
     { type: "text-start", id: "limit" },
     { type: "text-delta", id: "limit", delta },
     { type: "text-end", id: "limit" },
