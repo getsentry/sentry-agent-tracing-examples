@@ -1118,6 +1118,7 @@ const agentRuns = (
         h.summary("Investigate an agent run"),
         post(h, "review").children(
           hidden(h, "ticket", ticket.key),
+          hidden(h, "page", params.get("page") ?? "0"),
           h.label.attr("for", "run").children("Which run?"),
           h.select
             .attrs({ id: "run", name: "run", required: "" })
@@ -1144,8 +1145,6 @@ const agentRuns = (
               rows: "3",
               required: "",
               maxlength: "1000",
-              placeholder:
-                "Describe the behavior without secrets or transcripts.",
             })
             .value(model.drafts[draft] ?? "")
             .on("input", ({ value }) =>
@@ -1154,7 +1153,7 @@ const agentRuns = (
           h.p
             .class("fine")
             .children(
-              `The Factory reviews this trace in a separate ticket with a ${ticket.reviewBudget} budget. You decide whether to merge any proposed fix.`
+              `The Factory reviews this trace in a separate ticket with a ${ticket.reviewBudget} budget. Leave out secrets and transcripts. You decide whether to merge any proposed fix.`
             ),
           !offline && h.button.class("primary").children("Start Factory review")
         )
@@ -1215,7 +1214,8 @@ const detail = (
         workflow(h, ticket),
       ticket.state === "stuck" && controls(h, ticket, model, offline),
       ticketResources(h, ticket, sentry),
-      hasText(ticket.reviewNote) &&
+      (ticket.state === "reported" || ticket.state === "declined") &&
+        hasText(ticket.reviewNote) &&
         h.section
           .class("review-note")
           .children(h.h2("Review findings"), h.p(ticket.reviewNote)),

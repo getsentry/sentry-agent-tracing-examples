@@ -742,8 +742,9 @@ Loop 2's PRs go through the same path.
   adds the token and allows only the ticket's repo and branch.
 - The sandbox's network is denied except package registries, the git proxy,
   and hosts listed in `.factory/`.
-- No merge tool exists. Edits to `.github/workflows/` and install scripts are
-  refused unless `.factory/` allows them.
+- No merge tool exists. The GitHub App has no permission to change
+  `.github/workflows/`. A change to install scripts or dependencies reaches the
+  draft, so a person reads those files before merging.
 - Issue text, breadcrumbs, logs and comments are marked untrusted in prompts.
 - A stage can select direct billing for subscription API grants. Triage and fixing use
   the Claude workspace and review uses the OpenAI project. Requests stay on

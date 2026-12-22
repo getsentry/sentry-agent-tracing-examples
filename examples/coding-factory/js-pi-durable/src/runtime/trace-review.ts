@@ -2,7 +2,7 @@ import { asTicketKey } from "../core/factory-types.ts";
 import type { EvidenceBundle } from "../core/factory-types.ts";
 import { hasText } from "../core/text.ts";
 import type { CommandContext } from "./commands.ts";
-import { redirect } from "./sign-in.ts";
+import { backToTicket, redirect } from "./sign-in.ts";
 import {
   factoryConfig,
   sentryApiOf,
@@ -48,8 +48,7 @@ export const requestReview = async (
   const run = meta.activity?.find(
     (entry) => entry.attempt === attempt && entry.run?.id === runId
   )?.run;
-  const back = (notice: string) =>
-    redirect(`/?${new URLSearchParams({ ticket, notice }).toString()}`);
+  const back = (notice: string) => backToTicket(form, ticket, notice);
   if (meta.loop !== "apps" || !run) {
     return back("changed");
   }

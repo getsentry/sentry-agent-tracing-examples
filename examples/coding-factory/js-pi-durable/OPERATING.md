@@ -162,7 +162,7 @@ The first submission starts a separate ticket with the normal budget. Submitting
 
 ### What a review can change
 
-Both paths can propose a change anywhere inside `examples/coding-factory/js-pi-durable/`, including the sandbox runtime and deployment code. The [pre-push check](reference.ts) requires added lines in a `.test.ts` file, the [scenario runner](scenarios/run.ts) or the [scripted replay](emulate.yaml). The agents are asked to prove that the test fails before and passes after. The file check alone cannot prove that. A person reviews the draft, merges and deploys it, then checks later runs for the same behavior.
+Both paths can propose a change anywhere inside `examples/coding-factory/js-pi-durable/`, including the sandbox runtime, sign-in, budgets and deployment code. They can also update the two generated tables in `docs/system/`. The [pre-push check](reference.ts) requires added lines in a `.test.ts` file, the [scenario runner](scenarios/run.ts) or the [scripted replay](emulate.yaml). The agents are asked to prove that the test fails before and passes after. The file check alone cannot prove that. A person reviews the draft, merges and deploys it, then checks later runs for the same behavior. For a stopped-work review, check the next week's results before you resolve the monitor.
 
 ### Repeat the deployed test
 

@@ -31,6 +31,16 @@ test("a Factory proposal must stay inside the example and add a test or replay",
       outside: false,
     },
     {
+      diff: change("docs/system/ledger-table.md", "+row\n"),
+      proof: false,
+      outside: false,
+    },
+    {
+      diff: change("docs/system/ledger.md", "+rule\n"),
+      proof: false,
+      outside: true,
+    },
+    {
       diff: change("tools/checker/src/runner.ts", "+change\n"),
       proof: false,
       outside: true,

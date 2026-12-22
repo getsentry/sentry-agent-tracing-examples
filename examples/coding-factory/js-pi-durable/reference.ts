@@ -73,12 +73,12 @@ export const factoryReview = {
         const diff = await patch();
         const files = diff.split(/^diff --git /mu).slice(1);
         const allowed =
-          /^a\/(?<path>examples\/coding-factory\/js-pi-durable\/[\w./-]+) b\/\k<path>\n/u;
+          /^a\/(?<path>examples\/coding-factory\/js-pi-durable\/[\w./-]+|docs\/system\/(?:ledger-table\.md|metrics\.csv)) b\/\k<path>\n/u;
         if (!files.length || files.some((file) => !allowed.test(file))) {
           return {
             pass: false,
             reason:
-              "Keep every change inside examples/coding-factory/js-pi-durable/.",
+              "Keep every change inside examples/coding-factory/js-pi-durable/, apart from the generated docs/system/ledger-table.md and metrics.csv.",
           };
         }
         const regression = (file: string) => {

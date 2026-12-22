@@ -14,6 +14,7 @@ import { decodeControl } from "../core/ticket-control.ts";
 import {
   callback as finishSignIn,
   githubState,
+  backToTicket,
   redirect,
   signIn,
   signInConfigured,
@@ -302,15 +303,7 @@ const applyControl = async (env: FactoryWorkerEnv, form: URLSearchParams) => {
   }
   const command = control.value;
   const applied = await env.TICKET.getByName(command.ticket).control(command);
-  const back = new URLSearchParams({ ticket: command.ticket });
-  const page = form.get("page");
-  if (hasText(page) && /^[1-9]\d*$/u.test(page)) {
-    back.set("page", page);
-  }
-  if (!applied) {
-    back.set("notice", "changed");
-  }
-  return redirect(`/?${back.toString()}`);
+  return backToTicket(form, command.ticket, applied ? undefined : "changed");
 };
 
 const submitForm = async (

@@ -191,8 +191,10 @@ const reviewEvidence = (pathname: string, searchParams: URLSearchParams) => {
 const reviewRun = async (
   instance: Miniflare,
   ticket: string,
-  prompts: readonly string[]
+  prompts: readonly string[],
+  verdict: "fix" | "report"
 ) => {
+  const earlier = prompts.length;
   const api = `${origin}/api/factory`;
   const get = (path: string, cookie = "") =>
     instance.dispatchFetch(api + path, {
@@ -254,18 +256,24 @@ const reviewRun = async (
       if (item?.state === "stuck") {
         throw new Error(item.reason);
       }
-      return item?.pull ? item : undefined;
+      return item?.pull || item?.state === "reported" ? item : undefined;
     },
     { timeout: 25_000, interval: 100 }
   );
-  expect(prompts).toHaveLength(6);
-  for (const prompt of prompts.slice(3)) {
+  expect(prompts).toHaveLength(earlier + (verdict === "fix" ? 3 : 1));
+  for (const prompt of prompts.slice(earlier)) {
+    // A commit that says "Fix <key>" would resolve the application's issue.
+    expect(prompt).not.toContain(ticket);
     expect(prompt).toContain(runObservation);
     expect(prompt).toContain(agentTrace.agent.trace);
     expect(prompt).toContain("submit_triage");
   }
   expect(review.reviewBudget).toBeUndefined();
-  expect(review.pull?.repo).toBe(factoryRepo);
+  if (verdict === "fix") {
+    expect(review.pull?.repo).toBe(factoryRepo);
+  } else {
+    expect(review.reviewNote).toContain("Check traffic at the origin.");
+  }
   const last = await board();
   expect(last.tickets.find((item) => item.key === ticket)).toEqual(original);
 };
@@ -297,6 +305,7 @@ test.each([
     const mergedAt = new Date(Date.now() - 60_000).toISOString();
     let observations: typeof pages.fix | undefined = [];
     const notes: string[] = [];
+    const issueWrites: string[] = [];
     const drafts: { title: string; body: string; draft: boolean }[] = [];
     const prompts: string[] = [];
     const identifiers: string[] = [];
@@ -425,6 +434,7 @@ test.each([
               return Response.json({ id: "2", slug: "factory" });
             }
             if (request.method === "PUT") {
+              issueWrites.push(pathname);
               return Response.json(issue);
             }
             if (pathname.endsWith("/comments/")) {
@@ -791,8 +801,8 @@ test.each([
         const afterReplay = await fetch("/replay");
         expect(await afterReplay.json()).toBe(true);
 
-        const before = [...notes];
-        await reviewRun(instance, ticket.ticketKey, prompts);
+        const before = [...notes, ...issueWrites];
+        await reviewRun(instance, ticket.ticketKey, prompts, "fix");
         expect(drafts).toHaveLength(2);
         expect(drafts[1]).toMatchObject({
           draft: true,
@@ -801,7 +811,7 @@ test.each([
         const { body: proposal } = required(drafts[1]);
         expect(proposal).toContain(agentTrace.agent.trace);
         expect(proposal).not.toContain("Fixes BOOKS-4");
-        expect(notes).toEqual(before);
+        expect([...notes, ...issueWrites]).toEqual(before);
       } else if (instrument) {
         expect(ticket.goal).toBe("instrument");
         await alert("resolved");
@@ -855,6 +865,11 @@ test.each([
           );
           const replayed = await fetch("/replay");
           expect(await replayed.json()).toBe(true);
+        } else {
+          const before = [...notes, ...issueWrites];
+          await reviewRun(instance, ticket.ticketKey, prompts, "report");
+          expect([...notes, ...issueWrites]).toEqual(before);
+          expect(drafts).toHaveLength(0);
         }
       }
     } finally {

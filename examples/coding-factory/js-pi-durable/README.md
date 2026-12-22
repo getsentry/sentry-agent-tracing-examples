@@ -199,7 +199,7 @@ The guide covers these tasks:
 - <a id="hand-off-a-span-log-or-metric-monitor"></a>[Hand off a span, log or metric monitor](OPERATING.md#hand-off-a-span-log-or-metric-monitor) sends monitor issues to the factory.
 - <a id="find-the-source-file"></a>[Find the source file](OPERATING.md#find-the-source-file) covers code mappings and the source-file warning.
 - <a id="manage-production-monitors"></a>[Manage production monitors](OPERATING.md#manage-production-monitors) plans and deploys monitors with `pnpm sentry:plan` and `pnpm sentry:deploy`.
-- <a id="ask-the-factory-to-investigate-stopped-work"></a>[Ask the Factory to investigate stopped work](OPERATING.md#ask-the-factory-to-investigate-stopped-work) sets up the Factory review loop for stuck tickets.
+- <a id="ask-the-factory-to-investigate-stopped-work"></a>[Ask the Factory to investigate stopped work](OPERATING.md#ask-the-factory-to-investigate-stopped-work) sets up the Factory review loop for stuck tickets and single agent runs.
 - <a id="verify-a-production-fix"></a>[Verify a production fix](OPERATING.md#verify-a-production-fix) sets up release checks after a merge.
 - <a id="improve-an-agent"></a>[Improve an agent](OPERATING.md#improve-an-agent) explains the **Agent runs** report and the [operator guide](../../../.factory/README.md).
 - <a id="extend-a-loop"></a>[Extend a loop](OPERATING.md#extend-a-loop) adds tools, checks and notifications.
