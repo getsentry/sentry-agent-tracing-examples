@@ -10,8 +10,6 @@ import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react
 
 import emails from "./emails.json";
 import { REPO, renderPage } from "./page";
-import { TICKET_ROUTER_RUNS } from "./recorded-runs";
-import { TraceBars } from "./trace-bars";
 
 /** Sentry usually shows a new trace within this time. */
 const TRACE_DELAY = 65_000;
@@ -146,7 +144,7 @@ function OpenEmail({ name, run, onSend }: { name: EmailName; run?: Run; onSend: 
   const { subject, body, expect } = emails[name];
   const sending = run !== undefined && run.finished === undefined;
   return (
-    <Stack as="article" gap="xl" padding={{ "screen:xs": "xl", "screen:md": "2xl" }} minHeight="26rem">
+    <Stack as="article" gap="xl" padding={{ "screen:xs": "xl", "screen:md": "2xl" }}>
       <Heading as="h2" size="lg">
         {subject}
       </Heading>
@@ -165,12 +163,6 @@ function OpenEmail({ name, run, onSend }: { name: EmailName; run?: Run; onSend: 
           {run ? <Clock run={run} /> : expect}
         </Text>
       </Flex>
-      {!run?.result && (
-        <>
-          <Separator orientation="horizontal" />
-          <TraceBars steps={TICKET_ROUTER_RUNS[name]} />
-        </>
-      )}
       {run?.result && <Result result={run.result} />}
       {run?.finished && run.result?.traceUrl && <TraceLink url={run.result.traceUrl} finished={run.finished} />}
     </Stack>
