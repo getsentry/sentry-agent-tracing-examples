@@ -63,6 +63,9 @@ importers:
       '@oxlint/plugins':
         specifier: 1.96.0
         version: 1.96.0
+      '@sentry/bundler-plugins':
+        specifier: 11.29.0
+        version: 11.29.0
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
