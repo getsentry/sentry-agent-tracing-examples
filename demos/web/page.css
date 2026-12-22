@@ -62,7 +62,7 @@ a:has(> [data-button-label]) {
 }
 
 /* Scraps controls are sized for a mouse. */
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   :is(a, button):has(> [data-button-label]) {
     min-height: 44px;
   }

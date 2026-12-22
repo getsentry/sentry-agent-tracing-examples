@@ -59,8 +59,8 @@ test("an email gets a reply and a link to its own trace", { timeout: 240_000 }, 
   // Scraps gives links that look like buttons the button role.
   const trace = page.getByRole("button", { name: "Open the trace in Sentry" });
   const traceUrl = await trace.getAttribute("href", { timeout: 90_000 });
-  const answer = await page.getByRole("status").textContent();
-  assert.match(answer!, /^Charged twice: billing\. .*order 1042/);
+  const answer = await page.getByRole("article").innerText();
+  assert.match(answer, /Team\s+billing\s+Reply\s.*order 1042/);
 
   const [traceId] = model.getRecordedCalls()[0].headers["sentry-trace"].split("-");
   assert.equal(new URL(traceUrl!).pathname, `/explore/traces/trace/${traceId}/`);
