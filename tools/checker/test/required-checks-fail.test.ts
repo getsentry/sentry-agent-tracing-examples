@@ -1041,6 +1041,16 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
   assert.equal(checkStatus(passEval, "restart-no-repeat").status, "pass");
   assert.equal(checkStatus(passEval, "errors-in-turn-trace").status, "pass");
 
+  // A second run under the webhook fails even while another run sits under its alarm.
+  const webhookRun = { ...structuredClone(agentSpans.find((s) => s.span_id === agentRoot.span_id)!), trace_id: webhookRoot.trace_id, span_id: "bbbbbbbbbbbbbbbb", parent_span_id: webhookRoot.span_id };
+  const misplacedRun = evalFixture(
+    factoryManifest,
+    "ticket-restart",
+    { spans: [...combinedSpans, webhookRun], events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
+    [...base.calls.slice(0, 2), githubWriteCall, gitPushCall, sentryNoteCall],
+  );
+  assert.equal(checkStatus(misplacedRun, "turn-is-one-trace").status, "fail");
+
   // Mutate 1: duplicate PR creation in ticket-restart -> restart-no-repeat fails.
   const dupPrEval = evalFixture(
     factoryManifest,

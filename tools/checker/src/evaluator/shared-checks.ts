@@ -636,6 +636,11 @@ export function evaluateSharedChecks(
                 issues.push(`turn ${i + 1}: unexpected root op "${r.op}"`);
               }
             }
+            for (const s of agentRuns) {
+              if (webhookRoots.some((r) => r.trace_id === s.trace_id)) {
+                issues.push(`turn ${i + 1}: agent run ${s.span_id} is in the webhook trace, not its alarm's`);
+              }
+            }
             for (const s of [...webhookRoots, ...agentRuns]) {
               const deliv = asNonEmptyString(s.data["factory.delivery_id"]);
               if (!deliv) {
