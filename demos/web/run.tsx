@@ -35,7 +35,7 @@ const seconds = (ms: number) => `${(Math.max(ms, 0) / 1000).toFixed(1)} s`;
 export function Clock({ started, finished }: { started: number; finished?: number }) {
   const elapsed = useNow(finished !== undefined) - started;
   if (finished !== undefined) return `Finished in ${seconds(finished - started)}`;
-  return `${seconds(elapsed)}${elapsed > SLOW_START ? ". The first run after a quiet spell also starts the app." : ""}`;
+  return `${seconds(elapsed)}${elapsed > SLOW_START ? ". The first run after a quiet spell also starts the app, which can take a minute." : ""}`;
 }
 
 function subscribeToHash(changed: () => void) {

@@ -59,7 +59,8 @@ export abstract class ExampleApp extends DurableObject<Env> {
     });
 
     let cause: unknown;
-    const deadline = Date.now() + 60_000;
+    // The first start on a machine downloads the image, which took almost a minute for the largest one.
+    const deadline = Date.now() + 150_000;
     while (container.running && Date.now() < deadline) {
       try {
         const signal = AbortSignal.timeout(2000);
