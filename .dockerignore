@@ -1,0 +1,10 @@
+# For the image that holds every example, demos/examples.Dockerfile. It installs and builds everything itself.
+.git
+runs
+**/.env
+**/.output
+**/.venv
+**/dist
+**/node_modules
+**/target
+**/vendor

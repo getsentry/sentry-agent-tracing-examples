@@ -102,7 +102,8 @@ test("the storefront's assistant finds a product and links to the chat in Sentry
     route.request().headers()["content-type"]?.includes("sentry-envelope") ? route.abort() : route.fallback(),
   );
   await page.goto(`${WORKER}/`);
-  await page.getByRole("link", { name: "Storefront" }).click();
+  await page.getByRole("link", { name: "Next.js and AI SDK" }).click();
+  await page.getByRole("button", { name: "Open the store" }).click();
   const ask = page.getByRole("button", { name: "Ask the assistant" });
   await ask.waitFor({ timeout: 90_000 });
   // The button is visible before the page's code has loaded.
@@ -120,4 +121,23 @@ test("the storefront's assistant finds a product and links to the chat in Sentry
   const image = page.getByRole("img", { name: "Acme Hoodie" }).first();
   await image.waitFor();
   assert.ok(await image.evaluate((img: any) => img.decode().then(() => img.naturalWidth > 0)));
+});
+
+test("examples in other languages run from the list and link to their traces", { timeout: 240_000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(`${WORKER}/`);
+  // The first one needs PostgreSQL in its container, and the second an OpenTelemetry Collector.
+  const runs = [
+    { example: "rag/python-langchain", scenario: "answer", name: "Python and LangChain", run: "Ask about a repaired bike", answer: "17 days" },
+    { example: "background/rust-rig", scenario: "run", name: "Rust and Rig", run: "Find two items", answer: "B14: Bay 1" },
+  ];
+  for (const { example, scenario, name, run, answer } of runs) {
+    await model.resetForScenario();
+    await model.loadScenarioRules({ rules: scripts(example)[scenario].rules });
+    await page.getByRole("link", { name }).click();
+    await page.getByRole("button", { name: `Run: ${run}` }).click();
+    await page.getByText(answer).waitFor({ timeout: 90_000 });
+    const trace = await page.getByRole("button", { name: /^Open (the )?trace/ }).first().getAttribute("href");
+    assert.match(trace!, /\/explore\/traces\/trace\/[0-9a-f]{32}\/$/);
+  }
 });

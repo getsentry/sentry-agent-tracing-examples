@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   check:
-    name: Types, images and both demos
+    name: Types, images and demos
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,5 +35,8 @@ jobs:
           docker build -f demos/ticket-router.Dockerfile -t ticket-router examples/classifier/js-ai-sdk-decide
           docker run -d --name ticket-router -p 3000:3000 ticket-router
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/health
-      - name: Use both demos in Chrome, with scripted model replies
+      # The test then finds the finished layers.
+      - name: Build the image with every other example
+        run: docker build -f demos/examples.Dockerfile .
+      - name: Use the demos in Chrome, with scripted model replies
         run: pnpm --dir demos test

@@ -5,6 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 export interface Env {
   TICKET_ROUTER: DurableObjectNamespace<import("./ticket-router").TicketRouter>;
   STOREFRONT: DurableObjectNamespace<import("./storefront").Storefront>;
+  EXAMPLE_RUNNER: DurableObjectNamespace<import("./examples").ExampleRunner>;
   OPENROUTER_API_KEY: string;
   SENTRY_DSN: string;
   /** The test sets this to a model with scripted replies. */
@@ -14,11 +15,15 @@ export interface Env {
 }
 
 export const ENVIRONMENT = "demo";
+const SENTRY_ORG = "https://sentry-developer-experience.sentry.io";
 const PORT = 3000;
+
+export const traceLink = (traceId: string) => `${SENTRY_ORG}/explore/traces/trace/${traceId}/`;
 
 export abstract class ExampleApp extends DurableObject<Env> {
   /** A path that answers 200 once the app can serve requests. */
   protected abstract readonly healthPath: string;
+  protected readonly instance: ContainerStartupOptions["instance"] = "basic";
   /** Environment variables that only this example needs. */
   protected readonly variables: Record<string, string> = {};
 
@@ -43,7 +48,7 @@ export abstract class ExampleApp extends DurableObject<Env> {
   private async startApp(container: Container): Promise<void> {
     container.start({
       image: container.images.app,
-      instance: "basic",
+      instance: this.instance,
       enableInternet: true,
       env: {
         OPENROUTER_API_KEY: this.env.OPENROUTER_API_KEY,

@@ -30,6 +30,8 @@ A **trace** connects the steps behind one answer. Each timed step, such as a cal
 
 Pick the task first. The middle column shows what you get after installing and enabling the integration. The last column shows what the example adds. Follow the link for the setup, code and a failure you can reproduce. Every example except Board has a local check with scripted replies.
 
+Sentry employees can [run them all in the browser](https://agent-demos.sentry.new) and open their traces. [How the demos are hosted](demos/).
+
 ### Answer a follow-up question about an order
 
 | Example | Recorded automatically | What the app adds |
@@ -41,8 +43,6 @@ Pick the task first. The middle column shows what you get after installing and e
 | [Mistral in a TypeScript terminal](mistral-support/) | Sentry traces Mistral model calls | Conversation ID, optional agent and order lookup spans |
 
 ### Route a billing email or decline an unrelated request
-
-Sentry employees can [run the JavaScript example in the browser](https://agent-demos.sentry.new/ticket-router/) and open its trace. [How the demo is hosted](demos/).
 
 | Example | Recorded automatically | What the app adds |
 | --- | --- | --- |
