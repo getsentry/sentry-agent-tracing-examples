@@ -81,7 +81,8 @@ before(
     browser = await chromium.launch({ channel: "chrome" });
     cleanup.push(() => browser.close());
   },
-  { timeout: 600_000 },
+  // The first build of the image with every example takes about 15 minutes.
+  { timeout: 1_800_000 },
 );
 
 test("an email gets a reply and a link to its own trace", { timeout: 240_000 }, async () => {
