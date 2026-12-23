@@ -17,7 +17,6 @@ import { EmulateHarness } from "../tools/checker/src/emulate/server.ts";
 import { parse } from "../tools/checker/node_modules/yaml/dist/index.js";
 
 const WORKER = "http://127.0.0.1:48787";
-const SCRIPTED = "http://public@127.0.0.1:9/1";
 const scripts = (example: string) => parse(readFileSync(`../examples/${example}/emulate.yaml`, "utf8"));
 
 const model = new EmulateHarness({ services: ["ai"] });
@@ -49,10 +48,16 @@ before(
     await once(door, "listening");
     cleanup.push(() => door.close());
 
+    // Stands in for Sentry, and accepts everything.
+    const sentry = createServer((req, res) => req.resume().on("end", () => res.end("{}"))).listen(0, "0.0.0.0");
+    await once(sentry, "listening");
+    cleanup.push(() => sentry.close());
+
+    const dsn = `http://public@host.docker.internal:${(sentry.address() as AddressInfo).port}/1`;
     const vars = {
       OPENROUTER_API_KEY: "scripted",
-      SENTRY_DSN: SCRIPTED,
-      STOREFRONT_SENTRY_DSN: SCRIPTED,
+      SENTRY_DSN: dsn,
+      STOREFRONT_SENTRY_DSN: dsn,
       MODEL_BASE_URL: `http://host.docker.internal:${(door.address() as AddressInfo).port}`,
     };
     const flags = Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]);
@@ -128,16 +133,16 @@ test("examples in other languages run from the list and link to their traces", {
   await page.goto(`${WORKER}/`);
   // The first one needs PostgreSQL in its container, and the second an OpenTelemetry Collector.
   const runs = [
-    { example: "rag/python-langchain", scenario: "answer", name: "Python and LangChain", run: "Ask about a repaired bike", answer: "17 days" },
-    { example: "background/rust-rig", scenario: "run", name: "Rust and Rig", run: "Find two items", answer: "B14: Bay 1" },
+    { example: "rag/python-langchain", scenario: "answer", name: "Python and LangChain", run: "Ask about a repaired bike", answer: "17 days", traces: 1 },
+    { example: "background/rust-rig", scenario: "run", name: "Rust and Rig", run: "Find two items", answer: "B14: Bay 1", traces: 2 },
   ];
-  for (const { example, scenario, name, run, answer } of runs) {
+  for (const { example, scenario, name, run, answer, traces } of runs) {
     await model.resetForScenario();
     await model.loadScenarioRules({ rules: scripts(example)[scenario].rules });
     await page.getByRole("link", { name }).click();
     await page.getByRole("button", { name: `Run: ${run}` }).click();
-    await page.getByText(answer).waitFor({ timeout: 90_000 });
-    const trace = await page.getByRole("button", { name: /^Open (the )?trace/ }).first().getAttribute("href");
-    assert.match(trace!, /\/explore\/traces\/trace\/[0-9a-f]{32}\/$/);
+    await page.locator("pre").getByText(answer).waitFor({ timeout: 90_000 });
+    // The runner returns a trace only after the stand-in for Sentry has accepted it.
+    assert.equal(await page.locator('a[href*="/explore/traces/trace/"]').count(), traces);
   }
 });

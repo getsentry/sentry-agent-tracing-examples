@@ -8,7 +8,7 @@ Most examples run from the list itself. Three have a site of their own:
 | --- | --- | --- |
 | [Ticket router](https://agent-demos.sentry.new/ticket-router/) | [classifier/js-ai-sdk-decide](../examples/classifier/js-ai-sdk-decide/) | Send an email, then open its trace. |
 | [Storefront](https://agent-demos.sentry.new/storefront) | [chat/js-ai-sdk](../examples/chat/js-ai-sdk/) | Ask for a hoodie, then for a refund of order 1029, which always fails. |
-| [Coding factory](https://factory.sentry.new) | [coding-factory/js-pi-durable](../examples/coding-factory/js-pi-durable/) | Hosted separately. |
+| [Coding factory](https://factory.sentry.new/?demo) | [coding-factory/js-pi-durable](../examples/coding-factory/js-pi-durable/) | Take the tour of a recorded fix. It is hosted separately and only its operators can start a run. |
 
 ![The storefront's assistant after finding a hoodie, with a link to the chat in Sentry](docs/storefront.png)
 

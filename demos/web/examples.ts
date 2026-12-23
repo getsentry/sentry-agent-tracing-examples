@@ -213,7 +213,7 @@ export const TASKS: { task: string; examples: Example[] }[] = [
         id: "multi-agent/js-mastra",
         name: "Mastra",
         about: "A planner agent asks a venue agent and a catering agent for help, then writes one plan for a party.",
-        automatic: "All three agents, their model calls and tools",
+        automatic: "All three agents and their tools, with one combined span for each agent's model calls",
         added: "One event ID that all three agents share",
         runs: {
           delegate: { name: "Plan a party for 40", expect: "Each helper's work sits under the planner's call to it." },
@@ -266,7 +266,7 @@ export const TASKS: { task: string; examples: Example[] }[] = [
         name: "Pull request reviewer with Flue",
         about: "Two agents review a pull request, one for correctness and one for style. A third posts their findings. The demo talks to a stand-in for GitHub.",
         automatic: "The lead, both reviewers, model calls and tools",
-        added: "Turns on tracing for Flue, and links the work to the pull request",
+        added: "Only the line that turns on tracing for Flue",
         runs: {
           run: { name: "Review, fix and review again", expect: "Two reviews of one pull request, each with its own trace." },
           "tool-failure": { name: "No permission to comment", expect: "The review finishes, but GitHub refuses the comment." },
@@ -275,10 +275,10 @@ export const TASKS: { task: string; examples: Example[] }[] = [
       {
         id: "coding-factory/js-pi-durable",
         name: "Coding factory with pi-durable",
-        about: "Agents pick up a Sentry issue, write a fix, review it and open a draft pull request.",
+        about: "Agents pick up a Sentry issue, write a fix, review it and open a draft pull request. The tour shows a recorded fix. It can't start a new one.",
         automatic: "Cloudflare requests, agent runs and tool calls, once set up",
         added: "Links the webhook, investigation, fix and review across restarts",
-        open: { label: "Open the factory", url: "https://factory.sentry.new" },
+        open: { label: "Open the tour", url: "https://factory.sentry.new/?demo" },
       },
     ],
   },
@@ -290,7 +290,7 @@ export const TASKS: { task: string; examples: Example[] }[] = [
         name: "Laravel queue",
         about: "A queue worker writes a stock report for each item. In production, prompts and replies stay out of Sentry.",
         automatic: "The job, the agent, model calls and tools",
-        added: "Groups the work by job, and finishes the spans of failed tools",
+        added: "Groups the work by job, and leaves out prompts and replies in production",
         runs: {
           run: { name: "Two reports", expect: "One worker, two jobs, two traces." },
           "tool-failure": { name: "An item that can't be found", expect: "The lookup of a substitute fails, and the report says so." },
@@ -312,7 +312,7 @@ export const TASKS: { task: string; examples: Example[] }[] = [
       {
         id: "background/rust-rig",
         name: "Rust and Rig",
-        about: "A worker finds which warehouse bay holds each item. Contact and payment details are masked before anything leaves the machine.",
+        about: "A worker finds which warehouse bay holds each item. The app masks contact and payment details before it sends the trace.",
         automatic: "Model calls and tools, from Rig",
         added: "Spans for the job and the agent, provider failures and masking",
         runs: {

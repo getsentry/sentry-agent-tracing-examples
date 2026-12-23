@@ -51,7 +51,6 @@ a:has(> [data-button-label]) {
   border-top: 1px solid var(--scraps-border-primary);
 }
 
-/* What the app printed. */
 .output {
   max-height: 20rem;
   margin: 0;
@@ -79,7 +78,8 @@ a:has(> [data-button-label]) {
     min-height: 44px;
   }
 
-  header nav a {
+  header nav a,
+  .back a {
     padding-block: 14px;
   }
 

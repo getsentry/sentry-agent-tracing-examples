@@ -64,7 +64,7 @@ async function runExample(id: string, scenario: string): Promise<RunResult> {
     if (!ok) console.error(`${id} ${scenario} failed\n${stdout}\n${stderr}`);
     for (const error of forwardingErrors) console.error(error);
 
-    const agentSpans = spans.filter(isAiSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
+    const agentSpans = forwardingErrors.length > 0 ? [] : spans.filter(isAiSpan).sort((a, b) => a.start_timestamp - b.start_timestamp);
     const traceIds = [...new Set(agentSpans.map((span) => span.trace_id))];
     return { ok, output: stdout.replace(SERVER_LOG, "").trim(), traceIds };
   } finally {

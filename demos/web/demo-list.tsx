@@ -107,7 +107,7 @@ function OpenExample({ example, attempts, onRun }: OpenExampleProps) {
 
   return (
     <Stack as="article" ref={top} className="open-example" gap="xl" padding={{ "screen:xs": "xl", "screen:md": "2xl" }}>
-      <Container display={{ "screen:xs": "block", "screen:md": "none" }}>
+      <Container className="back" display={{ "screen:xs": "block", "screen:md": "none" }}>
         <Link to="#">
           <IconArrow direction="left" size="xs" /> All examples
         </Link>
@@ -163,9 +163,14 @@ function RunRow({ info, attempt, onRun }: { info: RunInfo; attempt?: Attempt; on
       <Flex justify="between" align="center" gap="lg">
         <Stack gap="xs">
           <Text bold>{info.name}</Text>
-          <Text variant="muted" textWrap="pretty" tabular>
-            {attempt ? <Clock {...attempt} /> : info.expect}
+          <Text variant="muted" textWrap="pretty">
+            {info.expect}
           </Text>
+          {attempt && (
+            <Text variant="muted" tabular>
+              <Clock {...attempt} />
+            </Text>
+          )}
         </Stack>
         <Button aria-label={`Run: ${info.name}`} aria-disabled={running} onClick={() => running || onRun()}>
           {running ? "Running" : attempt ? "Run again" : "Run"}
@@ -192,7 +197,9 @@ function Outcome({ result, finished, noTrace }: { result: Result; finished: numb
       {!ok && <Alert variant="danger">The example stopped with an error. Try it again.</Alert>}
       {output && <pre className="output">{output}</pre>}
       {traceUrls.length > 0 && <TraceLinks urls={traceUrls} finished={finished} />}
-      {ok && noTrace && <Text variant="muted">The app sent nothing to Sentry, as it should.</Text>}
+      {ok && traceUrls.length === 0 && (
+        <Text variant="muted">{noTrace ? "No trace, as it should be." : "Sentry did not confirm this trace. Run it again."}</Text>
+      )}
     </>
   );
 }

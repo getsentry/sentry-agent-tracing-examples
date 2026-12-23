@@ -1,7 +1,7 @@
 # For the image that holds every example, demos/examples.Dockerfile. It installs and builds everything itself.
 .git
 runs
-**/.env
+**/.env*
 **/.output
 **/.venv
 **/dist
