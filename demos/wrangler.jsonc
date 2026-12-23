@@ -31,17 +31,29 @@
           "build_context": "../examples/chat/js-ai-sdk"
         }
       }
+    },
+    {
+      "class_name": "ExampleRunner",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "app": {
+          "dockerfile": "examples.Dockerfile",
+          "build_context": ".."
+        }
+      }
     }
   ],
   "durable_objects": {
     "bindings": [
       { "name": "TICKET_ROUTER", "class_name": "TicketRouter" },
-      { "name": "STOREFRONT", "class_name": "Storefront" }
+      { "name": "STOREFRONT", "class_name": "Storefront" },
+      { "name": "EXAMPLE_RUNNER", "class_name": "ExampleRunner" }
     ]
   },
   "exports": {
     "TicketRouter": { "type": "durable-object", "storage": "sqlite" },
-    "Storefront": { "type": "durable-object", "storage": "sqlite" }
+    "Storefront": { "type": "durable-object", "storage": "sqlite" },
+    "ExampleRunner": { "type": "durable-object", "storage": "sqlite" }
   },
   "observability": { "enabled": true }
 }

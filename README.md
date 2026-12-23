@@ -30,6 +30,8 @@ A **trace** connects the steps behind one answer. Each timed step, such as a cal
 
 Pick the task first. The middle column shows what you get after installing and enabling the integration. The last column shows what the example adds. Follow the link for the setup, code and a failure you can reproduce. Every example except Board has a local check with scripted replies.
 
+Sentry employees can [run them all in the browser](https://agent-demos.sentry.new) and open their traces. [How the demos are hosted](demos/).
+
 ### Answer a follow-up question about an order
 
 | Example | Recorded automatically | What the app adds |
@@ -41,8 +43,6 @@ Pick the task first. The middle column shows what you get after installing and e
 | [Mistral in a TypeScript terminal](mistral-support/) | Sentry traces Mistral model calls | Conversation ID, optional agent and order lookup spans |
 
 ### Route a billing email or decline an unrelated request
-
-Sentry employees can [run the JavaScript example in the browser](https://agent-demos.sentry.new/ticket-router/) and open its trace. [How the demo is hosted](demos/).
 
 | Example | Recorded automatically | What the app adds |
 | --- | --- | --- |
@@ -76,14 +76,14 @@ These examples use PostgreSQL with pgvector and need Docker. The same note can a
 | [Plan a trip with OpenAI Agents](examples/multi-agent/python-openai-agents/) | Flight and hotel agents take over in turn | Trip ID, hashed user ID and opt-outs |
 | [Split work across Vercel Board processes](examples/multi-agent/js-board/) **Paid model required** | Agent, model and tools inside each process | Carries trace headers on tasks between processes |
 | [Suggest lunch in Slack with Eve](examples/channel-bot/js-eve/) | Thread sessions, steps, tools and model calls | Keeps DM text out of the trace, including a second model's calorie estimate |
-| [Review a pull request with Flue](examples/background/js-flue/) | Lead, parallel reviewers, models and tools once registered | Registers the integration and links work to the pull request |
+| [Review a pull request with Flue](examples/background/js-flue/) | Lead, parallel reviewers, models and tools once registered | Only registers the integration |
 | [Fix a reported bug with pi-durable](examples/coding-factory/js-pi-durable/) | Cloudflare requests, agent runs and tool calls once configured | Links the webhook, investigation, fix and review across restarts |
 
 ### Background jobs
 
 | Task | Recorded automatically | What the app adds |
 | --- | --- | --- |
-| [Queue stock reports in Laravel](examples/background/laravel-ai-queue/) | Job, agent, model and tools | Groups by job UUID and finishes failed tool spans |
+| [Queue stock reports in Laravel](examples/background/laravel-ai-queue/) | Job, agent, model and tools | Groups by job UUID and keeps prompts and replies out of production traces |
 | [Check inventory with Google ADK in Go](examples/background/go-adk/) | ADK emits OpenTelemetry spans for the agent, model and tools | One trace per job, session ID and content control |
 | [Locate stock with Rig in Rust](examples/background/rust-rig/) | Rig emits model and tool spans | Job and agent spans, provider failures and redaction |
 | [Audit parcels in plain PHP](examples/background/php-openai/) | No automatic AI spans | Wraps the job, agent, model and lookup in spans |

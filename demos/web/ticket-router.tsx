@@ -1,19 +1,14 @@
-import { IconOpen } from "@sentry/icons/open";
 import { Alert } from "@sentry/scraps/alert";
 import { Tag } from "@sentry/scraps/badge";
-import { Button, LinkButton } from "@sentry/scraps/button";
+import { Button } from "@sentry/scraps/button";
 import { Container, Flex, Grid, Stack } from "@sentry/scraps/layout";
 import { Separator } from "@sentry/scraps/separator";
-import { StatusIndicator } from "@sentry/scraps/statusIndicator";
 import { Heading, Text } from "@sentry/scraps/text";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState } from "react";
 
 import emails from "./emails.json";
 import { REPO, renderPage } from "./page";
-
-/** Sentry usually shows a new trace within this time. */
-const TRACE_DELAY = 65_000;
-const SLOW_START = 3_000;
+import { Clock, NO_ANSWER, TraceLinks, useHash } from "./run";
 
 type EmailName = keyof typeof emails;
 const NAMES = Object.keys(emails) as EmailName[];
@@ -46,11 +41,7 @@ async function sendEmail(email: EmailName): Promise<Answer | Failure> {
     const result = await response.json();
     return result.error ? { ...result, help: "The trace shows where." } : result;
   } catch {
-    // An expired Okta session redirects the request to another site, which the browser blocks.
-    return {
-      error: "No answer from the demo",
-      help: "Check your connection and send it again. If that fails, reload the page to sign in.",
-    };
+    return NO_ANSWER;
   }
 }
 
@@ -63,32 +54,9 @@ function describe(name: EmailName, result: Answer | Failure): string {
   return `${subject}: ${department}. ${reply} Scored ${score} out of 2.`;
 }
 
-/** The time in milliseconds, updated until `done`. */
-function useNow(done: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (done) return;
-    const timer = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(timer);
-  }, [done]);
-  return now;
-}
-
-const seconds = (ms: number) => `${(Math.max(ms, 0) / 1000).toFixed(1)} s`;
-
-function subscribeToHash(changed: () => void) {
-  addEventListener("hashchange", changed);
-  return () => removeEventListener("hashchange", changed);
-}
-
-/** The open email is in the address, so a link can point at one. */
-function useOpenEmail(): EmailName {
-  const hash = useSyncExternalStore(subscribeToHash, () => location.hash.slice(1));
-  return NAMES.find((name) => name === hash) ?? NAMES[0];
-}
-
 function Inbox() {
-  const open = useOpenEmail();
+  const hash = useHash();
+  const open = NAMES.find((name) => name === hash) ?? NAMES[0];
   const [runs, setRuns] = useState<Partial<Record<EmailName, Run>>>({});
   const [announcement, setAnnouncement] = useState("");
 
@@ -121,7 +89,7 @@ function Inbox() {
 function EmailRow({ name, open, result }: { name: EmailName; open: boolean; result?: Answer | Failure }) {
   const { subject, body } = emails[name];
   return (
-    <a className="email-row" href={`#${name}`} aria-current={open || undefined}>
+    <a className="list-row" href={`#${name}`} aria-current={open || undefined}>
       <Stack gap="xs" padding="lg xl">
         <Flex justify="between" align="center" gap="md" minHeight="20px">
           <Text bold>{subject}</Text>
@@ -160,19 +128,13 @@ function OpenEmail({ name, run, onSend }: { name: EmailName; run?: Run; onSend: 
           {sending ? "Sending" : run ? "Send again" : "Send email"}
         </Button>
         <Text variant="muted" tabular>
-          {run ? <Clock run={run} /> : expect}
+          {run ? <Clock {...run} /> : expect}
         </Text>
       </Flex>
       {run?.result && <Result result={run.result} />}
-      {run?.finished && run.result?.traceUrl && <TraceLink url={run.result.traceUrl} finished={run.finished} />}
+      {run?.finished && run.result?.traceUrl && <TraceLinks urls={[run.result.traceUrl]} finished={run.finished} />}
     </Stack>
   );
-}
-
-function Clock({ run: { started, finished, result } }: { run: Run }) {
-  const elapsed = useNow(finished !== undefined) - started;
-  if (finished !== undefined) return result && "error" in result ? null : `Answered in ${seconds(finished - started)}`;
-  return `${seconds(elapsed)}${elapsed > SLOW_START ? ". The first email after a quiet spell also starts the app." : ""}`;
 }
 
 function Result({ result }: { result: Answer | Failure }) {
@@ -208,25 +170,6 @@ function StepRow({ label, children }: { label: string; children: ReactNode }) {
         {children}
       </Text>
     </Grid>
-  );
-}
-
-function TraceLink({ url, finished }: { url: string; finished: number }) {
-  const [ready, setReady] = useState(() => Date.now() - finished > TRACE_DELAY);
-  useEffect(() => {
-    const timer = setTimeout(() => setReady(true), finished + TRACE_DELAY - Date.now());
-    return () => clearTimeout(timer);
-  }, [finished]);
-  return (
-    <Flex align="center" gap="lg" wrap="wrap">
-      <LinkButton variant="primary" href={url} external icon={<IconOpen />}>
-        Open the trace in Sentry
-      </LinkButton>
-      <Flex align="center" gap="sm">
-        <StatusIndicator variant={ready ? "success" : "warning"} animationIterationCount={ready ? 1 : "infinite"} />
-        <Text variant="muted">{ready ? "It should be ready now." : "Sentry needs about a minute to show it."}</Text>
-      </Flex>
-    </Flex>
   );
 }
 

@@ -3,9 +3,7 @@
 import * as Sentry from "@sentry/cloudflare";
 
 import emails from "../web/emails.json";
-import { ENVIRONMENT, type Env, ExampleApp } from "./example-app";
-
-const SENTRY_ORG = "https://sentry-developer-experience.sentry.io";
+import { ENVIRONMENT, type Env, ExampleApp, traceLink } from "./example-app";
 
 export class TicketRouter extends ExampleApp {
   protected readonly healthPath = "/health";
@@ -18,8 +16,7 @@ async function sendEmail(request: Request, env: Env): Promise<Response> {
   if (!Object.hasOwn(emails, email)) return Response.json({ error: "Unknown email" }, { status: 400 });
 
   const ticketId = `demo-${crypto.randomUUID().slice(0, 8)}`;
-  const traceId = Sentry.getActiveSpan()?.spanContext().traceId;
-  const traceUrl = `${SENTRY_ORG}/explore/traces/trace/${traceId}/`;
+  const traceUrl = traceLink(Sentry.getActiveSpan()!.spanContext().traceId);
 
   try {
     const response = await env.TICKET_ROUTER.getByName("ticket-router").fetch("http://app/emails", {

@@ -208,6 +208,7 @@ async function say(
     );
     if (answer) {
       const reply = answer.text ?? "";
+      console.log(`> ${text}\n${reply}`);
       recordTurn(channel === ws.publicChannel, text, reply, `${channel}:${root}`);
       return { threadTs: root, reply };
     }

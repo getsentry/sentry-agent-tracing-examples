@@ -35,6 +35,7 @@ func scenario(handler http.Handler, name string) {
 				len(out.Lookups) != 1 || out.Lookups[0].Order != want || out.Lookups[0].Failed != (name == "tool-failure") {
 				panic(fmt.Sprintf("invalid order response, HTTP %d", res.StatusCode))
 			}
+			fmt.Printf("> %s\n%s\n", prompt, out.Reply)
 			history[id] = append(history[id], exchange{prompt, out.Reply})
 			hash := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 			record = map[string]any{

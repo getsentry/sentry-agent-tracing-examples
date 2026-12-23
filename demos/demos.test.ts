@@ -8,8 +8,10 @@ import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { gunzipSync } from "node:zlib";
 
 import { type Browser, chromium } from "playwright-core";
 
@@ -17,10 +19,10 @@ import { EmulateHarness } from "../tools/checker/src/emulate/server.ts";
 import { parse } from "../tools/checker/node_modules/yaml/dist/index.js";
 
 const WORKER = "http://127.0.0.1:48787";
-const SCRIPTED = "http://public@127.0.0.1:9/1";
 const scripts = (example: string) => parse(readFileSync(`../examples/${example}/emulate.yaml`, "utf8"));
 
 const model = new EmulateHarness({ services: ["ai"] });
+const received: Buffer[] = [];
 let browser: Browser;
 
 const cleanup: (() => unknown)[] = [];
@@ -49,10 +51,20 @@ before(
     await once(door, "listening");
     cleanup.push(() => door.close());
 
+    // Stands in for Sentry.
+    const sentry = createServer(async (req, res) => {
+      const body = await buffer(req);
+      received.push(req.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body);
+      res.end("{}");
+    }).listen(0, "0.0.0.0");
+    await once(sentry, "listening");
+    cleanup.push(() => sentry.close());
+
+    const dsn = `http://public@host.docker.internal:${(sentry.address() as AddressInfo).port}/1`;
     const vars = {
       OPENROUTER_API_KEY: "scripted",
-      SENTRY_DSN: SCRIPTED,
-      STOREFRONT_SENTRY_DSN: SCRIPTED,
+      SENTRY_DSN: dsn,
+      STOREFRONT_SENTRY_DSN: dsn,
       MODEL_BASE_URL: `http://host.docker.internal:${(door.address() as AddressInfo).port}`,
     };
     const flags = Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]);
@@ -76,7 +88,8 @@ before(
     browser = await chromium.launch({ channel: "chrome" });
     cleanup.push(() => browser.close());
   },
-  { timeout: 600_000 },
+  // The first build of the image with every example takes about 15 minutes.
+  { timeout: 1_800_000 },
 );
 
 test("an email gets a reply and a link to its own trace", { timeout: 240_000 }, async () => {
@@ -102,7 +115,8 @@ test("the storefront's assistant finds a product and links to the chat in Sentry
     route.request().headers()["content-type"]?.includes("sentry-envelope") ? route.abort() : route.fallback(),
   );
   await page.goto(`${WORKER}/`);
-  await page.getByRole("link", { name: "Storefront" }).click();
+  await page.getByRole("link", { name: "Next.js and AI SDK" }).click();
+  await page.getByRole("button", { name: "Open the store" }).click();
   const ask = page.getByRole("button", { name: "Ask the assistant" });
   await ask.waitFor({ timeout: 90_000 });
   // The button is visible before the page's code has loaded.
@@ -120,4 +134,28 @@ test("the storefront's assistant finds a product and links to the chat in Sentry
   const image = page.getByRole("img", { name: "Acme Hoodie" }).first();
   await image.waitFor();
   assert.ok(await image.evaluate((img: any) => img.decode().then(() => img.naturalWidth > 0)));
+});
+
+test("examples in other languages run from the list and link to their traces", { timeout: 240_000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(`${WORKER}/`);
+  // The first one needs PostgreSQL in its container, and the second an OpenTelemetry Collector.
+  const runs = [
+    { example: "rag/python-langchain", scenario: "answer", name: "Python and LangChain", run: "Ask about a repaired bike", answer: "17 days", traces: 1 },
+    { example: "background/rust-rig", scenario: "run", name: "Rust and Rig", run: "Find two items", answer: "B14: Bay 1", traces: 2 },
+  ];
+  for (const { example, scenario, name, run, answer, traces } of runs) {
+    await model.resetForScenario();
+    await model.loadScenarioRules({ rules: scripts(example)[scenario].rules });
+    await page.getByRole("link", { name }).click();
+    await page.getByRole("button", { name: `Run: ${run}` }).click();
+    await page.locator("pre").getByText(answer).waitFor({ timeout: 90_000 });
+    const links = await page.locator('a[href*="/explore/traces/trace/"]').evaluateAll((all: any[]) => all.map((a) => a.href));
+    assert.equal(links.length, traces);
+    for (const link of links) {
+      const traceId = new URL(link).pathname.split("/").at(-2)!;
+      // Rust sends OpenTelemetry, which holds the ID as bytes.
+      assert.ok(received.some((body) => body.includes(traceId) || body.includes(traceId, 0, "hex")), `Sentry never got ${traceId}`);
+    }
+  }
 });
