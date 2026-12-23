@@ -8,8 +8,10 @@ import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { gunzipSync } from "node:zlib";
 
 import { type Browser, chromium } from "playwright-core";
 
@@ -20,6 +22,7 @@ const WORKER = "http://127.0.0.1:48787";
 const scripts = (example: string) => parse(readFileSync(`../examples/${example}/emulate.yaml`, "utf8"));
 
 const model = new EmulateHarness({ services: ["ai"] });
+const received: Buffer[] = [];
 let browser: Browser;
 
 const cleanup: (() => unknown)[] = [];
@@ -48,8 +51,12 @@ before(
     await once(door, "listening");
     cleanup.push(() => door.close());
 
-    // Stands in for Sentry, and accepts everything.
-    const sentry = createServer((req, res) => req.resume().on("end", () => res.end("{}"))).listen(0, "0.0.0.0");
+    // Stands in for Sentry.
+    const sentry = createServer(async (req, res) => {
+      const body = await buffer(req);
+      received.push(req.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body);
+      res.end("{}");
+    }).listen(0, "0.0.0.0");
     await once(sentry, "listening");
     cleanup.push(() => sentry.close());
 
@@ -143,7 +150,12 @@ test("examples in other languages run from the list and link to their traces", {
     await page.getByRole("link", { name }).click();
     await page.getByRole("button", { name: `Run: ${run}` }).click();
     await page.locator("pre").getByText(answer).waitFor({ timeout: 90_000 });
-    // The runner returns a trace only after the stand-in for Sentry has accepted it.
-    assert.equal(await page.locator('a[href*="/explore/traces/trace/"]').count(), traces);
+    const links = await page.locator('a[href*="/explore/traces/trace/"]').evaluateAll((all: any[]) => all.map((a) => a.href));
+    assert.equal(links.length, traces);
+    for (const link of links) {
+      const traceId = new URL(link).pathname.split("/").at(-2)!;
+      // Rust sends OpenTelemetry, which holds the ID as bytes.
+      assert.ok(received.some((body) => body.includes(traceId) || body.includes(traceId, 0, "hex")), `Sentry never got ${traceId}`);
+    }
   }
 });

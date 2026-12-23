@@ -76,11 +76,12 @@ async function runExample(id: string, scenario: string): Promise<RunResult> {
 let lastRun: Promise<unknown> = Promise.resolve();
 
 createServer(async (request, response) => {
-  if (request.url === "/health") return response.end();
-  const { example, scenario } = (await json(request)) as { example: string; scenario: string };
-  const run = lastRun.then(() => runExample(example, scenario));
-  lastRun = run.catch(() => {});
+  // Without text in this answer, Cloudflare drops the connection and the request that follows.
+  if (request.url === "/health") return response.end("ok");
   try {
+    const { example, scenario } = (await json(request)) as { example: string; scenario: string };
+    const run = lastRun.then(() => runExample(example, scenario));
+    lastRun = run.catch(() => {});
     response.end(JSON.stringify(await run));
   } catch (error) {
     console.error(error);

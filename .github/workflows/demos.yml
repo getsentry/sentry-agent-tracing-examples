@@ -4,15 +4,19 @@ on:
   pull_request:
     paths:
       - demos/**
-      - examples/chat/js-ai-sdk/**
-      - examples/classifier/js-ai-sdk-decide/**
+      - examples/**
+      - mistral-support/**
+      - tools/checker/**
+      - .dockerignore
       - .github/workflows/demos.yml
   push:
     branches: [main]
     paths:
       - demos/**
-      - examples/chat/js-ai-sdk/**
-      - examples/classifier/js-ai-sdk-decide/**
+      - examples/**
+      - mistral-support/**
+      - tools/checker/**
+      - .dockerignore
       - .github/workflows/demos.yml
 
 permissions:
