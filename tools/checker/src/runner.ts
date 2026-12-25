@@ -1095,7 +1095,7 @@ export async function checkCell(
 async function runScenariosInParallel(cellRel: string, scenarios: string[], options: CheckRunOptions) {
   const cellRuns = path.join(repoRootDir(), "runs", cellRel);
   const flags = [...(options.details ? ["--details"] : []), ...(options.latest ? ["--latest"] : [])];
-  const resultFiles = await Promise.all(scenarios.map(async (scenario) => {
+  const runs = await Promise.all(scenarios.map(async (scenario) => {
     const resultsPath = path.join(cellRuns, scenario, "results.json");
     fs.rmSync(resultsPath, { force: true });
     const cli = path.join(import.meta.dirname, "cli.ts");
@@ -1103,13 +1103,20 @@ async function runScenariosInParallel(cellRel: string, scenarios: string[], opti
     const output: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => output.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => output.push(chunk));
-    await once(child, "close");
+    const [exitCode] = await once(child, "close");
     process.stdout.write(Buffer.concat(output));
-    return resultsPath;
+    return { scenario, resultsPath, exitCode };
   }));
-  return resultFiles.map((file) => {
-    if (!fs.existsSync(file)) throw new Error(`Scenario stopped before it wrote ${file}`);
-    return JSON.parse(fs.readFileSync(file, "utf8")) as CellRunSummary["scenarios"][number];
+  // Each process wrote a summary of its own scenario. Only the one for the whole cell may stay.
+  fs.rmSync(path.join(cellRuns, "summary.json"), { force: true });
+  return runs.map(({ scenario, resultsPath, exitCode }) => {
+    const results = fs.existsSync(resultsPath)
+      ? (JSON.parse(fs.readFileSync(resultsPath, "utf8")) as CellRunSummary["scenarios"][number])
+      : undefined;
+    if (!results || (results.passed && exitCode !== 0)) {
+      throw new Error(`The checker for scenario "${scenario}" stopped with exit code ${exitCode}`);
+    }
+    return results;
   });
 }
 
