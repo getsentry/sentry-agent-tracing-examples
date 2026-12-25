@@ -8,7 +8,7 @@ on:
       - "!examples/coding-factory/**" # Not in the demos.
       - mistral-support/**
       - tools/checker/**
-      - "!tools/checker/ledger/**"
+      - "!tools/checker/ledger/apps/coding-factory/**"
       - "!tools/checker/test/**"
       - .dockerignore
       - .github/workflows/demos.yml
@@ -20,7 +20,7 @@ on:
       - "!examples/coding-factory/**" # Not in the demos.
       - mistral-support/**
       - tools/checker/**
-      - "!tools/checker/ledger/**"
+      - "!tools/checker/ledger/apps/coding-factory/**"
       - "!tools/checker/test/**"
       - .dockerignore
       - .github/workflows/demos.yml
