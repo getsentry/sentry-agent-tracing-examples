@@ -40,7 +40,10 @@ jobs:
           docker run -d --name ticket-router -p 3000:3000 ticket-router
           curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/health
       # The test then finds the finished layers.
-      - name: Build the image with every other example
-        run: docker build -f demos/examples.Dockerfile .
+      - name: Build the images with the storefront and every other example
+        run: |
+          docker build -f demos/storefront.Dockerfile examples/chat/js-ai-sdk & storefront=$!
+          docker build -f demos/examples.Dockerfile .
+          wait $storefront
       - name: Use the demos in Chrome, with scripted model replies
         run: pnpm --dir demos test
