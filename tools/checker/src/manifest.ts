@@ -41,6 +41,8 @@ export interface ExampleManifest {
   evidence: "turn" | "decision" | "task";
   delegation?: "cross-process";
   transport?: "otlp";
+  /** Emulated scenarios share no files or ports, so the checker can run them at the same time. */
+  parallel: boolean;
   mcpClient?: "shared";
   routing?: Routing;
   tools?: "all" | "subset";
@@ -227,6 +229,7 @@ export function loadExampleManifest(cellDir: string, repoRoot = repoRootDir()): 
     evidence,
     delegation,
     transport,
+    parallel: raw.parallel === true,
     mcpClient,
     routing,
     tools,
