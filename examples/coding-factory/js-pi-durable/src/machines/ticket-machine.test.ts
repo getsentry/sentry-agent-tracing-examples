@@ -25,8 +25,6 @@ import { fixLoopMachine } from "./fix-loop-machine.ts";
 import type { FixLoopState } from "./fix-loop-machine.ts";
 import { intakeWebhook } from "./intake.ts";
 import type { IntakeInput } from "./intake.ts";
-import { INITIAL_SANDBOX_STATE, sandboxMachine } from "./sandbox-machine.ts";
-import type { SandboxState } from "./sandbox-machine.ts";
 import { INITIAL_SETUP_STATE, setupMachine } from "./setup-machine.ts";
 import type { SetupState } from "./setup-machine.ts";
 import { replay } from "./ticket-history.ts";
@@ -3261,41 +3259,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     expect(staleCi.emittedCommands).toHaveLength(0);
   });
 
-  it("keeps first-round sandbox restarts cloning from default until branch_pushed and gates run_triager on gather_evidence", () => {
-    let sb = sandboxMachine.transition(INITIAL_SANDBOX_STATE, {
-      kind: "ticket_entered_fixing",
-      ticketKey: asTicketKey("SB-CLONE-1"),
-      branch: "factory/SB-CLONE-1",
-      hasExistingBranch: false,
-    }).next;
-    sb = sandboxMachine.transition(sb, { kind: "clone_done" }).next;
-    const restartBeforePush = sandboxMachine.transition(sb, {
-      kind: "container_restarted",
-    });
-    expect(restartBeforePush.commands).toEqual([
-      {
-        kind: "ensure_sandbox_and_clone",
-        ticketKey: asTicketKey("SB-CLONE-1"),
-        branch: "factory/SB-CLONE-1",
-        cloneFrom: "default",
-      },
-    ]);
-    sb = sandboxMachine.transition(restartBeforePush.next, {
-      kind: "clone_done",
-    }).next;
-    sb = sandboxMachine.transition(sb, { kind: "branch_pushed" }).next;
-    const restartAfterPush = sandboxMachine.transition(sb, {
-      kind: "container_restarted",
-    });
-    expect(restartAfterPush.commands).toEqual([
-      {
-        kind: "ensure_sandbox_and_clone",
-        ticketKey: asTicketKey("SB-CLONE-1"),
-        branch: "factory/SB-CLONE-1",
-        cloneFrom: "ticket_branch",
-      },
-    ]);
-
+  it("gates run_triager on gather_evidence", () => {
     let triRec = createTicketRecord(asTicketKey("GATHER-GATE-1"));
     triRec = receiveTicketEvent(
       triRec,
@@ -4003,91 +3967,6 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
     );
   });
 
-  it("re-clones from ticket_branch when branch_pushed arrives during starting under both clone_done and restart orderings", () => {
-    const start0 = sandboxMachine.transition(INITIAL_SANDBOX_STATE, {
-      kind: "ticket_entered_fixing",
-      ticketKey: asTicketKey("SB-START-PUSH"),
-      branch: "factory/SB-START-PUSH",
-      hasExistingBranch: false,
-    }).next;
-    expect(start0.kind).toBe("starting");
-
-    const afterPush = sandboxMachine.transition(start0, {
-      kind: "branch_pushed",
-    });
-    expect(afterPush.next).toMatchObject({
-      kind: "starting",
-      cloneFrom: "default",
-      hasRemoteBranch: true,
-    });
-    expect(afterPush.commands).toHaveLength(0);
-
-    // Ordering A: initial default clone finishes after branch_pushed -> must re-clone ticket_branch before ready.
-    const recloneOnDone = sandboxMachine.transition(afterPush.next, {
-      kind: "clone_done",
-    });
-    expect(recloneOnDone.next).toMatchObject({
-      kind: "starting",
-      cloneFrom: "ticket_branch",
-      hasRemoteBranch: true,
-    });
-    expect(recloneOnDone.commands).toEqual([
-      {
-        kind: "ensure_sandbox_and_clone",
-        ticketKey: asTicketKey("SB-START-PUSH"),
-        branch: "factory/SB-START-PUSH",
-        cloneFrom: "ticket_branch",
-      },
-    ]);
-    const readyAfterReclone = sandboxMachine.transition(recloneOnDone.next, {
-      kind: "clone_done",
-    }).next;
-    expect(readyAfterReclone).toMatchObject({
-      kind: "ready",
-      hasRemoteBranch: true,
-    });
-    expect(
-      sandboxMachine.transition(readyAfterReclone, {
-        kind: "container_restarted",
-      }).commands
-    ).toEqual([
-      {
-        kind: "ensure_sandbox_and_clone",
-        ticketKey: asTicketKey("SB-START-PUSH"),
-        branch: "factory/SB-START-PUSH",
-        cloneFrom: "ticket_branch",
-      },
-    ]);
-
-    // Ordering B: container_restarted arrives right after branch_pushed -> upgrades immediately to ticket_branch.
-    const restartBeforeClone = sandboxMachine.transition(afterPush.next, {
-      kind: "container_restarted",
-    });
-    expect(restartBeforeClone.next).toMatchObject({
-      kind: "starting",
-      cloneFrom: "ticket_branch",
-      hasRemoteBranch: true,
-    });
-    expect(restartBeforeClone.commands).toEqual([
-      {
-        kind: "ensure_sandbox_and_clone",
-        ticketKey: asTicketKey("SB-START-PUSH"),
-        branch: "factory/SB-START-PUSH",
-        cloneFrom: "ticket_branch",
-      },
-    ]);
-    const readyAfterRestart = sandboxMachine.transition(
-      restartBeforeClone.next,
-      {
-        kind: "clone_done",
-      }
-    ).next;
-    expect(readyAfterRestart).toMatchObject({
-      kind: "ready",
-      hasRemoteBranch: true,
-    });
-  });
-
   it("preserves pending claim_issue across budget_spent stuck and replays its exact commandId on resume", () => {
     const start = driveToFixingWithStartSandbox({
       ticketKey: "CLAIM-STUCK-1",
@@ -4694,7 +4573,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
       { numRuns: 250 }
     );
 
-    // Random walks over fixLoopMachine and sandboxMachine preserve totality and valid outcomes.
+    // No event moves fixLoopMachine out of its final state.
     fc.assert(
       fc.property(
         fc.array(
@@ -4707,22 +4586,7 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
           ),
           { minLength: 1, maxLength: 15 }
         ),
-        fc.array(
-          fc.oneof(
-            fc.constant({
-              kind: "ticket_entered_fixing",
-              ticketKey: asTicketKey("APP-99"),
-              branch: "factory/APP-99",
-              hasExistingBranch: false,
-            } as const),
-            fc.constant({ kind: "clone_done" } as const),
-            fc.constant({ kind: "branch_pushed" } as const),
-            fc.constant({ kind: "container_restarted" } as const),
-            fc.constant({ kind: "ticket_left_fixing" } as const)
-          ),
-          { minLength: 1, maxLength: 15 }
-        ),
-        (flEvents, sbEvents) => {
+        (flEvents) => {
           let fixLoop: FixLoopState = {
             kind: "writing",
             round: 1,
@@ -4736,15 +4600,6 @@ describe("Test 4: State machine properties (PRD section 16)", () => {
               expect(res.commands).toHaveLength(0);
             }
             fixLoop = res.next;
-          }
-
-          let sandbox: SandboxState = INITIAL_SANDBOX_STATE;
-          for (const event of sbEvents) {
-            const res = sandboxMachine.transition(sandbox, event);
-            if (res.next.kind === "ready") {
-              expect(res.next.branch).toBe("factory/APP-99");
-            }
-            sandbox = res.next;
           }
         }
       ),

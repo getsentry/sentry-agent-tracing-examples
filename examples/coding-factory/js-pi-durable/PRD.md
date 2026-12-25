@@ -297,12 +297,13 @@ delivery twice is matched by its id and dropped.
 
 ### 6.4 Sandbox
 
-| State | Event | Next state |
-| --- | --- | --- |
-| `none` | ticket enters `fixing` | `starting`: get the sandbox named after the ticket key, clone the ticket's branch or the default branch |
-| `starting` | clone done | `ready` |
-| `ready` | Container restarted | `starting`, from the branch |
-| `ready` | ticket leaves `fixing` | `none`: the Container stops |
+Not a machine either. `SandboxObject` is named after the ticket key and keeps no
+state of its own. Every command that needs the sandbox prepares it first:
+
+- With a checkout in the container, it keeps it, so a repeated command loses nothing.
+- Without one, as after a restart, it clones the ticket's branch if it was pushed,
+  and the default branch otherwise.
+- When the ticket leaves `fixing`, the Container stops.
 
 ### 6.5 Setup
 
