@@ -70,6 +70,15 @@ entries:
   checks: [job-root]
   since: 2026-12-10
 
+- id: wake-up-in-run-trace
+  what: Keeps the span that started an agent run and makes it the parent of the call that wakes the ticket when the run settles.
+  why: "The run settles after the starting call has returned. By then no span is active, so the call arrived with a parent that was never sent and the trace had two roots."
+  class: app
+  owner: this-repo
+  status: app-choice
+  checks: [turn-is-one-trace]
+  since: 2026-12-25
+
 - id: agent-name-per-role
   what: Uses async-local run metadata and the root span to name each agent and its children, including after a restart. Cloudflare shares a client across objects in one isolate.
   why: "piDurableIntegration in @sentry/cloudflare 11.29.0 starts invoke_agent with only the operation name and conversation id, and PiHarness's agentName reaches only its own OpenTelemetry tracing, so Sentry shows triager, fixer and reviewer runs as one unnamed agent (PRD 14)."

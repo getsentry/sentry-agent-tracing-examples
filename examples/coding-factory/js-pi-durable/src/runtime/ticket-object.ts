@@ -10,7 +10,11 @@ import { range } from "effect/Iterable";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey } from "../core/factory-types.ts";
-import type { EvidenceBundle, TicketKey } from "../core/factory-types.ts";
+import type {
+  CommandId,
+  EvidenceBundle,
+  TicketKey,
+} from "../core/factory-types.ts";
 import type { MonitorReading } from "../core/monitor.ts";
 import {
   needsAcknowledgment,
@@ -321,6 +325,16 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       return;
     }
     await this.#commit(step, "capacity_granted");
+  }
+
+  /** An agent finished this command's run. The alarm collects the result instead of waiting for its next poll. */
+  async agentSettled(commandId: CommandId): Promise<void> {
+    const { pendingCommands } = await this.#load();
+    if (
+      pendingCommands.some((entry) => entry.command.commandId === commandId)
+    ) {
+      await this.ctx.storage.setAlarm(Date.now());
+    }
   }
 
   /** An old tab or a double submit must never authorize a later budget or abandon a new attempt. */
