@@ -370,14 +370,10 @@ export class LivePassThrough {
     const targetUrl = `${this.targetBaseUrl}${incomingUrl.pathname}${incomingUrl.search}`;
     const safeTargetUrl = redactSensitiveUrl(targetUrl);
 
-    if (this.budget.isExceeded()) {
+    const rejectOverBudget = (message: string) => {
       this.budget.markBlocked();
       const errBody = JSON.stringify({
-        error: {
-          message: `Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded ($${this.budget.spentUsd.toFixed(6)} spent).`,
-          type: "spend_cap_exceeded",
-          code: "blocked",
-        },
+        error: { message, type: "spend_cap_exceeded", code: "blocked" },
       });
       this.recordedCalls.push({
         seq,
@@ -396,36 +392,19 @@ export class LivePassThrough {
       });
       res.writeHead(402, { "content-type": "application/json" });
       res.end(errBody);
+    };
+
+    if (this.budget.isExceeded()) {
+      rejectOverBudget(
+        `Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded ($${this.budget.spentUsd.toFixed(6)} spent).`,
+      );
       return;
     }
 
     await this.budget.semaphore.run(async () => {
+      // Earlier calls can spend the rest of the budget while this one waits its turn.
       if (this.budget.isExceeded()) {
-        this.budget.markBlocked();
-        const errBody = JSON.stringify({
-          error: {
-            message: `Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded.`,
-            type: "spend_cap_exceeded",
-            code: "blocked",
-          },
-        });
-        this.recordedCalls.push({
-          seq,
-          time: new Date().toISOString(),
-          upstream: this.upstreamName,
-          method,
-          path: incomingUrl.pathname,
-          targetUrl: safeTargetUrl,
-          headers: redactedHeaders,
-          rawBody,
-          jsonBody,
-          status: 402,
-          responseText: errBody,
-          costUsd: 0,
-          blocked: true,
-        });
-        res.writeHead(402, { "content-type": "application/json" });
-        res.end(errBody);
+        rejectOverBudget(`Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded.`);
         return;
       }
 
