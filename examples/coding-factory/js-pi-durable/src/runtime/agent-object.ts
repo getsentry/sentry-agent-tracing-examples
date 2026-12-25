@@ -37,8 +37,8 @@ import type {
 import { hasText } from "../core/text.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { instrumentConversation } from "../sentry/conversation-id.ts";
-// sentry-manual: agent-name-per-role
 import { keepTrace } from "../sentry/telemetry.ts";
+// sentry-manual: agent-name-per-role
 import { activeRun } from "../sentry/worker.ts";
 // sentry-manual-end
 import { sandboxTransport } from "./sandbox-transport.ts";
