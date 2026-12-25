@@ -24,3 +24,7 @@ export const instrumentConversation = (_key: string): undefined => {
 export const activeRun = {
   run: <T>(_run: unknown, submit: () => T) => submit(),
 };
+export const keepTrace =
+  () =>
+  <T>(work: () => T) =>
+    work();

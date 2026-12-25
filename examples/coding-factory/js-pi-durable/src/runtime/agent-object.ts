@@ -14,9 +14,6 @@ import {
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 import { unsafe } from "@earendil-works/pi-schema";
-// sentry-manual: wake-up-in-run-trace
-import * as Sentry from "@sentry/cloudflare";
-// sentry-manual-end
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
@@ -41,6 +38,7 @@ import { hasText } from "../core/text.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { instrumentConversation } from "../sentry/conversation-id.ts";
 // sentry-manual: agent-name-per-role
+import { keepTrace } from "../sentry/telemetry.ts";
 import { activeRun } from "../sentry/worker.ts";
 // sentry-manual-end
 import { sandboxTransport } from "./sandbox-transport.ts";
@@ -175,15 +173,11 @@ export abstract class AgentObject<
   /** Has the ticket collect the run as soon as it settles. If this call is lost, the ticket's next poll finds the result. */
   async #wakeTicket(commandId: CommandId): Promise<void> {
     try {
-      // sentry-manual: wake-up-in-run-trace
-      const span = Sentry.getActiveSpan() ?? null;
-      // sentry-manual-end
+      const inRunTrace = keepTrace();
       await this.harness.wait(commandId);
-      // sentry-manual: wake-up-in-run-trace
-      await Sentry.withActiveSpan(span, () =>
+      await inRunTrace(() =>
         this.env.TICKET.getByName(this.#ticketKey()).agentSettled(commandId)
       );
-      // sentry-manual-end
     } catch {
       this.#awaited.delete(commandId);
     }

@@ -851,8 +851,13 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.#observeRelease();
     } else {
       const retryAt = nextRetryAt(record);
+      // An agent that finished during this alarm has already asked for the next one.
+      const requested = await this.ctx.storage.getAlarm();
       await this.ctx.storage.setAlarm(
-        agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt
+        Math.min(
+          requested ?? retryAt,
+          agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt
+        )
       );
     }
     await dispatchReactions(this.ctx, this.env, idle);
