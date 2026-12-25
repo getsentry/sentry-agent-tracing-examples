@@ -15,7 +15,7 @@ import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES, rawContainsSeededValue
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import { readEvidence, type Evidence, type Turn } from "./evidence.ts";
 import { buildSpanTree, isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan, spanKey } from "./evaluator/tree.ts";
-import type { HostedOutcome, ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
+import type { CheckResult, HostedOutcome, ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
   discoverCells,
@@ -86,10 +86,10 @@ function runShellCommand(
   });
 }
 
-function formatResultsTable(evalResult: ScenarioEvaluation): string {
+function formatResultsTable(checks: CheckResult[]): string {
   const header = `| Check | Level | Result | Hosted Sentry | Application code | Spans / Detail |`;
   const sep = `| --- | --- | --- | --- | --- | --- |`;
-  const rows = evalResult.checks.map((c) => {
+  const rows = checks.map((c) => {
     const statusLabel = c.expectedFailure
       ? c.status === "fail"
         ? `expected-fail (${c.ledgerId})`
@@ -1021,7 +1021,9 @@ export async function checkCell(
         if (execResult.stderr.trim()) console.error(execResult.stderr.trim());
       }
 
-      if (options.details || !evaluation.passed) console.log(formatResultsTable(evaluation));
+      const { checks, unexpectedFailures, inconclusiveChecks } = evaluation;
+      if (options.details) console.log(formatResultsTable(checks));
+      else if (!evaluation.passed) console.log(formatResultsTable(checks.filter(c => [...unexpectedFailures, ...inconclusiveChecks].includes(c.id))));
       else {
         for (const check of evaluation.checks) {
           if (check.status === "pass" && (check.observation || check.id === "seeded-values-absent" ||

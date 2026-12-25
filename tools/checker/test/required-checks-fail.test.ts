@@ -401,14 +401,12 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     assert.equal(checkStatus(res1, "content-off-keeps-spans").status, "fail");
 
     // @sentry/node 10 wrote a tool's input and result under these names, also for opted-out customers.
-    const fxOldNames = loadJsSpanV2Fixture("zdr-tenant");
-    const customer = loadJsSpanV2Fixture("regular-tenant").capture.spans.find(isToolSpan)!.data;
-    Object.assign(fxOldNames.capture.spans.find(isToolSpan)!.data, {
-      "gen_ai.tool.input": customer["gen_ai.tool.call.arguments"],
-      "gen_ai.tool.output": customer["gen_ai.tool.call.result"],
-    });
-    const resOldNames = evalFixture(fxOldNames.manifest, "zdr-tenant", fxOldNames.capture, fxOldNames.calls);
-    assert.equal(checkStatus(resOldNames, "content-off-keeps-spans").status, "fail");
+    for (const oldName of ["gen_ai.tool.input", "gen_ai.tool.output"]) {
+      const fxOld = loadJsSpanV2Fixture("zdr-tenant");
+      fxOld.capture.spans.find(isToolSpan)!.data[oldName] = '{"query":"hoodie"}';
+      const resOld = evalFixture(fxOld.manifest, "zdr-tenant", fxOld.capture, fxOld.calls);
+      assert.equal(checkStatus(resOld, "content-off-keeps-spans").status, "fail");
+    }
 
     const fxNoZdr = loadJsSpanV2Fixture("zdr-tenant");
     for (const call of fxNoZdr.calls) {

@@ -1,25 +1,27 @@
-import { loadConventions } from "../conventions/load.ts";
 import type { CapturedSpan } from "../receiver/types.ts";
 import { isOpenRouterCall } from "./request-rules.ts";
 import { isAiSpan, isErrorStatus, isModelCallSpan } from "./tree.ts";
 import type { CheckResult, EvaluationContext } from "./types.ts";
 
-const CONTENT_NAMES = [
+export const CONTENT_ATTRIBUTES = [
   "gen_ai.input.messages",
   "gen_ai.output.messages",
   "gen_ai.system_instructions",
   "gen_ai.tool.call.arguments",
   "gen_ai.tool.call.result",
-];
+  // Old names that SDKs still write for the same content. Sentry stores them under the new name.
+  "gen_ai.request.messages",
+  "gen_ai.response.text",
+  "gen_ai.tool.input",
+  "gen_ai.tool.output",
+] as const;
 
-/** Old names that SDKs still write for the same content, and the name Sentry stores each under. */
-export const CONTENT_ATTRIBUTE_STORED_AS: Record<string, string> = Object.fromEntries(
-  Object.values(loadConventions().deprecatedAttributes).flatMap(({ key, replacement }) =>
-    replacement && CONTENT_NAMES.includes(replacement) ? [[key, replacement]] : [],
-  ),
-);
-
-export const CONTENT_ATTRIBUTES: readonly string[] = [...CONTENT_NAMES, ...Object.keys(CONTENT_ATTRIBUTE_STORED_AS)];
+export const CONTENT_ATTRIBUTE_STORED_AS: Record<string, string> = {
+  "gen_ai.request.messages": "gen_ai.input.messages",
+  "gen_ai.response.text": "gen_ai.output.messages",
+  "gen_ai.tool.input": "gen_ai.tool.call.arguments",
+  "gen_ai.tool.output": "gen_ai.tool.call.result",
+};
 
 // An empty container ("{}", "[]") or "null" carries no content: SDKs write it when a value was stripped.
 function isEmptyContentValue(value: unknown): boolean {
@@ -50,7 +52,7 @@ function hasAnyContentAttribute(span: CapturedSpan): string[] {
   return hasMatchingAttrs(
     span,
     (key) =>
-      CONTENT_ATTRIBUTES.includes(key) ||
+      (CONTENT_ATTRIBUTES as readonly string[]).includes(key) ||
       key.startsWith("mcp.request.argument."),
   );
 }
@@ -58,14 +60,14 @@ function hasAnyContentAttribute(span: CapturedSpan): string[] {
 function hasMcpSecretArguments(span: CapturedSpan): string[] {
   return hasMatchingAttrs(
     span,
-    (key) => key === "gen_ai.tool.call.arguments" || key.startsWith("mcp.request.argument."),
+    (key) => key === "gen_ai.tool.call.arguments" || key === "gen_ai.tool.input" || key.startsWith("mcp.request.argument."),
   );
 }
 
 function hasToolResultAttribute(span: CapturedSpan): string[] {
   return hasMatchingAttrs(
     span,
-    (key) => key === "gen_ai.tool.call.result" || key === "gen_ai.memory.records",
+    (key) => key === "gen_ai.tool.call.result" || key === "gen_ai.tool.output" || key === "gen_ai.memory.records",
   );
 }
 
@@ -284,7 +286,7 @@ export function stripExemptAiContentFromRawPayload(rawText: string): string {
               );
               if (isAi) {
                 (sp as Record<string, unknown>).attributes = attrs.filter(
-                  (a) => !CONTENT_ATTRIBUTES.includes(String(a.key ?? "")),
+                  (a) => !(CONTENT_ATTRIBUTES as readonly string[]).includes(String(a.key ?? "")),
                 );
               }
             }
@@ -390,7 +392,7 @@ function valueContainsSeeded(value: unknown, seeded: string): boolean {
 function nonContentSpanDataContainsSeeded(span: CapturedSpan, seeded: string): boolean {
   const isAi = isAiSpan(span);
   for (const [key, val] of Object.entries(span.data)) {
-    if (isAi && CONTENT_ATTRIBUTES.includes(key)) {
+    if (isAi && (CONTENT_ATTRIBUTES as readonly string[]).includes(key)) {
       continue;
     }
     if (valueContainsSeeded(val, seeded)) return true;
