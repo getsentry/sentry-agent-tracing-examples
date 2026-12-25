@@ -133,98 +133,60 @@ function extractRawUsageFromObject(obj: Record<string, unknown>, modelHint?: str
   };
 }
 
+/** Streams repeat usage so far, so the largest value across chunks is the total. */
+function totalUsage(chunks: unknown[], modelHint?: string): UsageExtract {
+  let directCost = 0;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+  let model = modelHint;
+  for (const chunk of chunks) {
+    const record = asRecord(chunk);
+    if (!record) continue;
+    const usage = extractRawUsageFromObject(record, model);
+    directCost = Math.max(directCost, usage.directCost);
+    if (usage.inputTokens !== undefined) {
+      inputTokens = Math.max(inputTokens ?? usage.inputTokens, usage.inputTokens);
+    }
+    if (usage.outputTokens !== undefined) {
+      outputTokens = Math.max(outputTokens ?? usage.outputTokens, usage.outputTokens);
+    }
+    model = usage.modelHint;
+  }
+  return {
+    costUsd: computeCostUsd(directCost, inputTokens, outputTokens, model),
+    inputTokens,
+    outputTokens,
+  };
+}
+
 export function extractUsageAndCost(
   responseText: string,
   modelHint?: string,
 ): UsageExtract {
   const trimmed = responseText.trim();
-  if (!trimmed) return { costUsd: 0 };
 
   // JSON response or Gemini JSON-array streamGenerateContent response
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      if (Array.isArray(parsed)) {
-        let bestDirectCost = 0;
-        let bestInputTokens: number | undefined;
-        let bestOutputTokens: number | undefined;
-        let bestModel = modelHint;
-        for (const item of parsed) {
-          const rec = asRecord(item);
-          if (!rec) continue;
-          const extracted = extractRawUsageFromObject(rec, bestModel);
-          bestDirectCost = Math.max(bestDirectCost, extracted.directCost);
-          if (extracted.inputTokens !== undefined) {
-            bestInputTokens =
-              bestInputTokens === undefined
-                ? extracted.inputTokens
-                : Math.max(bestInputTokens, extracted.inputTokens);
-          }
-          if (extracted.outputTokens !== undefined) {
-            bestOutputTokens =
-              bestOutputTokens === undefined
-                ? extracted.outputTokens
-                : Math.max(bestOutputTokens, extracted.outputTokens);
-          }
-          if (extracted.modelHint) bestModel = extracted.modelHint;
-        }
-        return {
-          costUsd: computeCostUsd(bestDirectCost, bestInputTokens, bestOutputTokens, bestModel),
-          inputTokens: bestInputTokens,
-          outputTokens: bestOutputTokens,
-        };
-      }
-      const obj = asRecord(parsed);
-      if (!obj) return { costUsd: 0 };
-      const raw = extractRawUsageFromObject(obj, modelHint);
-      return {
-        costUsd: computeCostUsd(raw.directCost, raw.inputTokens, raw.outputTokens, raw.modelHint),
-        inputTokens: raw.inputTokens,
-        outputTokens: raw.outputTokens,
-      };
+      return totalUsage(Array.isArray(parsed) ? parsed : [parsed], modelHint);
     } catch {
       return { costUsd: 0 };
     }
   }
 
-  // SSE stream: accumulate tokens, direct cost, and model across chunks
-  let bestDirectCost = 0;
-  let bestInputTokens: number | undefined;
-  let bestOutputTokens: number | undefined;
-  let bestModel = modelHint;
-
+  // SSE stream
+  const chunks: unknown[] = [];
   for (const line of trimmed.split("\n")) {
     const clean = line.trim();
     if (!clean.startsWith("data:")) continue;
-    const payload = clean.slice(5).trim();
-    if (!payload || payload === "[DONE]") continue;
     try {
-      const parsed = JSON.parse(payload) as Record<string, unknown>;
-      const extracted = extractRawUsageFromObject(parsed, bestModel);
-      bestDirectCost = Math.max(bestDirectCost, extracted.directCost);
-      if (extracted.inputTokens !== undefined) {
-        bestInputTokens =
-          bestInputTokens === undefined
-            ? extracted.inputTokens
-            : Math.max(bestInputTokens, extracted.inputTokens);
-      }
-      if (extracted.outputTokens !== undefined) {
-        bestOutputTokens =
-          bestOutputTokens === undefined
-            ? extracted.outputTokens
-            : Math.max(bestOutputTokens, extracted.outputTokens);
-      }
-      if (extracted.modelHint) bestModel = extracted.modelHint;
+      chunks.push(JSON.parse(clean.slice(5)));
     } catch {
-      // ignore non-json SSE lines
+      // ignore [DONE] and other non-json SSE lines
     }
   }
-
-  return {
-    costUsd: computeCostUsd(bestDirectCost, bestInputTokens, bestOutputTokens, bestModel),
-    inputTokens: bestInputTokens,
-    outputTokens: bestOutputTokens,
-  };
+  return totalUsage(chunks, modelHint);
 }
 
 class Semaphore {
