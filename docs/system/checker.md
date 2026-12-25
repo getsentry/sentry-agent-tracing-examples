@@ -149,8 +149,8 @@ Some workflows a showcase needs have no emulator, such as a Vercel Board swarm a
 
 **What never blocks a merge:**
 
-- A new cell's failing checks. They are posted as a table on the pull request, and the cell lists them as expected failures before its wave is closed.
-- An expected failure that now passes, for example after an SDK bump. It is posted as a "remove the workaround" notice on the pull request, and the weekly run turns it into an issue in this repo.
+- A new cell's failing checks. They appear in a table in the job summary, and the cell lists them as expected failures before its wave is closed.
+- An expected failure that now passes, for example after an SDK bump. The job summary shows a notice to retest without the workaround, and the weekly run turns it into an issue in this repo.
 - A `live-only` cell's contract.
 - Anything that needs a secret, so pull requests from forks run fully.
 
