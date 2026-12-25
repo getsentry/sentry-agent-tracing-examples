@@ -1021,9 +1021,10 @@ export async function checkCell(
         if (execResult.stderr.trim()) console.error(execResult.stderr.trim());
       }
 
-      const { checks, unexpectedFailures, inconclusiveChecks } = evaluation;
+      const { checks, unexpectedFailures, unexpectedPasses, inconclusiveChecks } = evaluation;
+      const needAction = [...unexpectedFailures, ...unexpectedPasses, ...inconclusiveChecks].map(id => id.replace("hosted/", ""));
       if (options.details) console.log(formatResultsTable(checks));
-      else if (!evaluation.passed) console.log(formatResultsTable(checks.filter(c => [...unexpectedFailures, ...inconclusiveChecks].includes(c.id))));
+      else if (!evaluation.passed) console.log(formatResultsTable(checks.filter(c => needAction.includes(c.id))));
       else {
         for (const check of evaluation.checks) {
           if (check.status === "pass" && (check.observation || check.id === "seeded-values-absent" ||
