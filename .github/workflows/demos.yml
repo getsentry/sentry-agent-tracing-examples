@@ -5,8 +5,11 @@ on:
     paths:
       - demos/**
       - examples/**
+      - "!examples/coding-factory/**" # Not in the demos.
       - mistral-support/**
       - tools/checker/**
+      - "!tools/checker/ledger/**"
+      - "!tools/checker/test/**"
       - .dockerignore
       - .github/workflows/demos.yml
   push:
@@ -14,8 +17,11 @@ on:
     paths:
       - demos/**
       - examples/**
+      - "!examples/coding-factory/**" # Not in the demos.
       - mistral-support/**
       - tools/checker/**
+      - "!tools/checker/ledger/**"
+      - "!tools/checker/test/**"
       - .dockerignore
       - .github/workflows/demos.yml
 
