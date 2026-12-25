@@ -6,6 +6,7 @@ import slackPlugin, { seedFromConfig, type SlackSeedConfig } from "@emulators/sl
 import { sentryEmulator } from "../../emulators/sentry.ts";
 import { embeddingsEmulator } from "../../emulators/embeddings.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "../proxy/headers.ts";
+import { parseJsonBody } from "../proxy/json-body.ts";
 import type { RecordedHttpCall } from "../receiver/types.ts";
 
 export interface EmulateRulesPayload {
@@ -202,17 +203,7 @@ export class EmulateHarness {
         res.end();
         return;
       }
-      let jsonBody: Record<string, unknown> | undefined;
-      if (bodyText) {
-        try {
-          const parsed = JSON.parse(bodyText);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-            jsonBody = parsed as Record<string, unknown>;
-          }
-        } catch {
-          // ignore non-json request
-        }
-      }
+      const jsonBody = parseJsonBody(bodyText);
       const webReq = new Request(url.toString(), {
         method,
         headers,
@@ -296,17 +287,7 @@ export class EmulateHarness {
     const isEmbeddingsControl = url.pathname.startsWith("/_embeddings");
     const isAiControl = url.pathname.startsWith("/_ai");
 
-    let jsonBody: Record<string, unknown> | undefined;
-    if (bodyText) {
-      try {
-        const parsed = JSON.parse(bodyText);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          jsonBody = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // ignore non-json request
-      }
-    }
+    const jsonBody = parseJsonBody(bodyText);
 
     // Translate OpenRouter's `usage: { include: true }` to OpenAI's `stream_options.include_usage`
     // when forwarding to @emulators/ai, while keeping the raw recorded request untouched.

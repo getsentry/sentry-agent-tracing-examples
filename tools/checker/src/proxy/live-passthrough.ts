@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { RecordedHttpCall } from "../receiver/types.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "./headers.ts";
+import { asRecord, parseJsonBody } from "./json-body.ts";
 
 // Fallback list prices ($ per 1M tokens) when a provider does not report usage.cost.
 const MODEL_PRICES_PER_1M: Record<string, { input: number; output: number }> = {
@@ -47,12 +48,6 @@ interface UsageRaw {
   inputTokens?: number;
   outputTokens?: number;
   modelHint?: string;
-}
-
-function asRecord(v: unknown): Record<string, unknown> | undefined {
-  return typeof v === "object" && v !== null && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : undefined;
 }
 
 function computeCostUsd(
@@ -315,18 +310,7 @@ export class LivePassThrough {
     const redactedHeaders = redactSensitiveHeaders(headers);
     const bodyBuf = method === "GET" || method === "HEAD" ? undefined : await readStreamBuffer(req);
     const rawBody = bodyBuf ? bodyBuf.toString("utf8") : "";
-
-    let jsonBody: Record<string, unknown> | undefined;
-    if (rawBody) {
-      try {
-        const parsed = JSON.parse(rawBody);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          jsonBody = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // non-json body
-      }
-    }
+    const jsonBody = parseJsonBody(rawBody);
 
     const seq = ++this.seqCounter;
     const targetUrl = `${this.targetBaseUrl}${incomingUrl.pathname}${incomingUrl.search}`;
