@@ -29,9 +29,6 @@ export type AgentRole = "triager" | "fixer" | "reviewer";
 /** Deployment stage name ("prod" or preview stage "pr-N") isolating branches and webhooks. */
 export type FactoryStage = "prod" | `pr-${number}`;
 
-/** Outcome decided by the triager agent. */
-export type TriageVerdict = "fix" | "instrument" | "report" | "decline";
-
 /** Upstream issue status observed when reconciling out-of-order webhooks. */
 export type IssueStatus = "unresolved" | "resolved" | "ignored";
 
@@ -208,13 +205,4 @@ export interface AgentResultByRole {
   readonly triager: TriagerResult;
   readonly fixer: FixerResult;
   readonly reviewer: ReviewerResult;
-}
-
-/** Per-repository factory rules loaded only from the target repo's default branch. */
-export interface RepoFactoryGuide {
-  readonly setupCommands: readonly string[];
-  readonly testCommands: readonly string[];
-  readonly agentNotes: string;
-  readonly allowedHosts: readonly string[];
-  readonly allowWorkflowEdits: boolean;
 }

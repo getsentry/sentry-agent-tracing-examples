@@ -3179,9 +3179,6 @@ const resumeFromStuck = (
 /** Default pure Ticket state machine instance using DEFAULT_AGENT_COST_ESTIMATES. */
 export const ticketMachine = createTicketMachine(DEFAULT_AGENT_COST_ESTIMATES);
 
-/** Creates a Ticket state machine parameterized by custom agent spend estimates. */
-export const buildTicketMachineWithEstimates = createTicketMachine;
-
 /** Derives ordered catch-up events from current Sentry issue and GitHub PR state during reconcile. */
 const canReconcilePr = (state: TicketState, snapshot: ReconcileSnapshot) =>
   (state.kind === "fixing" ||
