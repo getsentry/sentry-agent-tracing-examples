@@ -450,7 +450,10 @@ test("verifyServerScrubbingReadback validates trace-item attributes across all p
     | "redaction-meta"
     | "missing-second-span"
     | "masked-all"
-    | "leak-span2" = "empty-200";
+    | "leak-span2"
+    | "leak-escaped" = "empty-200";
+  // Python writes a non-breaking space as the six characters \u00a0, and Sentry stores the text that way.
+  const ukPhone = String.raw`+44\u00a020\u00a07946\u00a00958`;
   const requestedPaths: string[] = [];
   const server = http.createServer((req, res) => {
     const parsedUrl = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -523,7 +526,10 @@ test("verifyServerScrubbingReadback validates trace-item attributes across all p
           {
             name: "gen_ai.input.messages",
             type: "str",
-            value: mode === "leak-span2" && isSpan2 ? "Phone jane.doe@example.com" : "[Filtered]",
+            value:
+              mode === "leak-escaped" ? `[Filtered] ${ukPhone}`
+              : mode === "leak-span2" && isSpan2 ? "Phone jane.doe@example.com"
+              : "[Filtered]",
           },
         ],
         meta: {},
@@ -584,6 +590,13 @@ test("verifyServerScrubbingReadback validates trace-item attributes across all p
   const leakRes = await verifyServerScrubbingReadback(dsn, capture, ["jane.doe@example.com"], opts);
   assert.equal(leakRes.checked, true);
   assert.equal(leakRes.masked, false);
+
+  // A live run passed while Sentry still stored this phone number.
+  mode = "leak-escaped";
+  capture.spans[0].data["gen_ai.input.messages"] = `jane.doe@example.com ${ukPhone}`;
+  const seeded = ["jane.doe@example.com", "+44\u00a020\u00a07946\u00a00958"];
+  const escapedRes = await verifyServerScrubbingReadback(dsn, capture, seeded, opts);
+  assert.deepEqual({ checked: escapedRes.checked, masked: escapedRes.masked }, { checked: true, masked: false });
 });
 
 test("doctorInstall enforces JS lockfiles, required row scenarios, and Python/Laravel SDK readers", (t) => {

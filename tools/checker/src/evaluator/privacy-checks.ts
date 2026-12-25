@@ -1,23 +1,25 @@
+import { loadConventions } from "../conventions/load.ts";
 import type { CapturedSpan } from "../receiver/types.ts";
 import { isOpenRouterCall } from "./request-rules.ts";
 import { isAiSpan, isErrorStatus, isModelCallSpan } from "./tree.ts";
 import type { CheckResult, EvaluationContext } from "./types.ts";
 
-export const CONTENT_ATTRIBUTES = [
+const CONTENT_NAMES = [
   "gen_ai.input.messages",
   "gen_ai.output.messages",
   "gen_ai.system_instructions",
   "gen_ai.tool.call.arguments",
   "gen_ai.tool.call.result",
-  // Old names that SDKs still write for the same content. Sentry stores them under the new name.
-  "gen_ai.request.messages",
-  "gen_ai.response.text",
-] as const;
+];
 
-export const CONTENT_ATTRIBUTE_STORED_AS: Record<string, string> = {
-  "gen_ai.request.messages": "gen_ai.input.messages",
-  "gen_ai.response.text": "gen_ai.output.messages",
-};
+/** Old names that SDKs still write for the same content, and the name Sentry stores each under. */
+export const CONTENT_ATTRIBUTE_STORED_AS: Record<string, string> = Object.fromEntries(
+  Object.values(loadConventions().deprecatedAttributes).flatMap(({ key, replacement }) =>
+    replacement && CONTENT_NAMES.includes(replacement) ? [[key, replacement]] : [],
+  ),
+);
+
+export const CONTENT_ATTRIBUTES: readonly string[] = [...CONTENT_NAMES, ...Object.keys(CONTENT_ATTRIBUTE_STORED_AS)];
 
 // An empty container ("{}", "[]") or "null" carries no content: SDKs write it when a value was stripped.
 function isEmptyContentValue(value: unknown): boolean {
@@ -48,7 +50,7 @@ function hasAnyContentAttribute(span: CapturedSpan): string[] {
   return hasMatchingAttrs(
     span,
     (key) =>
-      (CONTENT_ATTRIBUTES as readonly string[]).includes(key) ||
+      CONTENT_ATTRIBUTES.includes(key) ||
       key.startsWith("mcp.request.argument."),
   );
 }
@@ -282,7 +284,7 @@ export function stripExemptAiContentFromRawPayload(rawText: string): string {
               );
               if (isAi) {
                 (sp as Record<string, unknown>).attributes = attrs.filter(
-                  (a) => !(CONTENT_ATTRIBUTES as readonly string[]).includes(String(a.key ?? "")),
+                  (a) => !CONTENT_ATTRIBUTES.includes(String(a.key ?? "")),
                 );
               }
             }
@@ -388,7 +390,7 @@ function valueContainsSeeded(value: unknown, seeded: string): boolean {
 function nonContentSpanDataContainsSeeded(span: CapturedSpan, seeded: string): boolean {
   const isAi = isAiSpan(span);
   for (const [key, val] of Object.entries(span.data)) {
-    if (isAi && (CONTENT_ATTRIBUTES as readonly string[]).includes(key)) {
+    if (isAi && CONTENT_ATTRIBUTES.includes(key)) {
       continue;
     }
     if (valueContainsSeeded(val, seeded)) return true;
@@ -433,7 +435,7 @@ function aiContentAttributesContainSeeded(ctx: EvaluationContext, seeded: string
   return false;
 }
 
-function rawContainsSeededValue(rawTexts: string[], seeded: string): boolean {
+export function rawContainsSeededValue(rawTexts: string[], seeded: string): boolean {
   // Python's json.dumps writes non-ASCII as \uXXXX, and an AI attribute is JSON inside the JSON envelope.
   const asciiEscaped = JSON.stringify(seeded)
     .slice(1, -1)

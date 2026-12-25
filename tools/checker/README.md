@@ -26,6 +26,8 @@ pnpm --dir tools/checker check mcp/js-mcp-sdk --details
 
 If setup fails, use `pnpm --dir tools/checker run doctor mcp/js-mcp-sdk`. Keep `run` here because pnpm has its own `doctor` command.
 
+Changing the checker or the coding factory? `node tools/checker/eval/held-out/run.ts 0` replays failures that happened here. Leave out the `0` to also score whether coding agents understand the output, on your Claude subscription.
+
 ## Where did the data disappear?
 
 Follow the same action from the app to the screen. Stop at the first difference. If you only have evidence from one side, the cause is still open.
