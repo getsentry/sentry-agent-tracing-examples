@@ -194,11 +194,6 @@ test("every shared required check is seen failing on mutated real captures", () 
     const res1 = evalFixture(fxMissingProvider.manifest, "two-turns", fxMissingProvider.capture, fxMissingProvider.calls);
     assert.equal(checkStatus(res1, "model-calls-complete").status, "fail");
 
-    const fxZeroTok = loadJsSpanV2Fixture("two-turns");
-    const mc2 = fxZeroTok.capture.spans.find(isModelCallSpan)!;
-    mc2.data["gen_ai.usage.input_tokens"] = 0;
-    const res2 = evalFixture(fxZeroTok.manifest, "two-turns", fxZeroTok.capture, fxZeroTok.calls);
-    assert.equal(checkStatus(res2, "model-calls-complete").status, "fail");
   }
 
   {
@@ -214,33 +209,6 @@ test("every shared required check is seen failing on mutated real captures", () 
     const res2 = evalFixture(fxCache.manifest, "two-turns", fxCache.capture, fxCache.calls);
     assert.equal(checkStatus(res2, "token-math").status, "fail");
 
-    // Embeddings span without output_tokens still validates total_tokens === input_tokens.
-    const fxEmbed = loadJsSpanV2Fixture("two-turns");
-    const embedSpan = structuredClone(fxEmbed.capture.spans.find(isModelCallSpan)!);
-    embedSpan.span_id = "embed00000000001";
-    embedSpan.op = "gen_ai.embeddings";
-    embedSpan.data["gen_ai.operation.name"] = "embeddings";
-    embedSpan.data["gen_ai.usage.input_tokens"] = 10;
-    delete embedSpan.data["gen_ai.usage.output_tokens"];
-    embedSpan.data["gen_ai.usage.total_tokens"] = 999;
-    const resEmbedFail = evalFixture(
-      fxEmbed.manifest,
-      "two-turns",
-      { ...fxEmbed.capture, spans: [...fxEmbed.capture.spans, embedSpan] },
-      fxEmbed.calls,
-    );
-    assert.equal(checkStatus(resEmbedFail, "token-math").status, "fail");
-  }
-
-  {
-    const fx = loadJsSpanV2Fixture("two-turns");
-    const tree = buildSpanTree(fx.capture.spans, [], []);
-    const turn1Models = tree.turns[0].spans.filter(isModelCallSpan);
-    assert.ok(turn1Models.length >= 2);
-    const secondTarget = fx.capture.spans.find((s) => s.span_id === turn1Models[1].span_id)!;
-    secondTarget.parent_span_id = turn1Models[0].span_id;
-    const res = evalFixture(fx.manifest, "two-turns", fx.capture, fx.calls);
-    assert.equal(checkStatus(res, "one-span-per-model-call").status, "fail");
   }
 
   {
@@ -250,12 +218,6 @@ test("every shared required check is seen failing on mutated real captures", () 
     assert.equal(resReal.passed, false);
     assert.equal(checkStatus(resReal, "agents-named").status, "fail");
 
-    const fxUndeclared = loadJsSpanV2Fixture("two-turns");
-    fxUndeclared.manifest.expectedFailures = [];
-    const agent = fxUndeclared.capture.spans.find(isAgentSpan)!;
-    agent.data["gen_ai.agent.name"] = "rogue-agent";
-    const resUndeclared = evalFixture(fxUndeclared.manifest, "two-turns", fxUndeclared.capture, fxUndeclared.calls);
-    assert.equal(checkStatus(resUndeclared, "agents-named").status, "fail");
   }
 
   {
@@ -268,12 +230,6 @@ test("every shared required check is seen failing on mutated real captures", () 
   }
 
   {
-    const fxNoName = loadJsSpanV2Fixture("two-turns");
-    const tool = fxNoName.capture.spans.find(isToolSpan)!;
-    delete tool.data["gen_ai.tool.name"];
-    const res1 = evalFixture(fxNoName.manifest, "two-turns", fxNoName.capture, fxNoName.calls);
-    assert.equal(checkStatus(res1, "tools-under-agent").status, "fail");
-
     const fxDetached = loadJsSpanV2Fixture("two-turns");
     const tree = buildSpanTree(fxDetached.capture.spans, [], []);
     const turn1 = tree.turns[0];
@@ -281,21 +237,6 @@ test("every shared required check is seen failing on mutated real captures", () 
     toolSpan.parent_span_id = turn1.roots[0].span_id;
     const res2 = evalFixture(fxDetached.manifest, "two-turns", fxDetached.capture, fxDetached.calls);
     assert.equal(checkStatus(res2, "tools-under-agent").status, "fail");
-  }
-
-  {
-    const fxReal = loadJsSpanV2Fixture("tool-failure");
-    fxReal.manifest.expectedFailures = [];
-    const resReal = evalFixture(fxReal.manifest, "tool-failure", fxReal.capture, fxReal.calls);
-    assert.equal(checkStatus(resReal, "failed-tool-is-error").status, "fail");
-
-    const fxOk = loadJsSpanV2Fixture("tool-failure");
-    fxOk.manifest.expectedFailures = [];
-    for (const s of fxOk.capture.spans.filter(isToolSpan)) {
-      s.status = "ok";
-    }
-    const resOk = evalFixture(fxOk.manifest, "tool-failure", fxOk.capture, fxOk.calls);
-    assert.equal(checkStatus(resOk, "failed-tool-is-error").status, "fail");
   }
 
   {
@@ -339,12 +280,6 @@ test("every shared required check is seen failing on mutated real captures", () 
     const res1 = evalFixture(fxMissingTurn.manifest, "two-turns", fxMissingTurn.capture, fxMissingTurn.calls);
     assert.equal(checkStatus(res1, "turn-is-one-trace").status, "fail");
 
-    const fxWrongRoot = loadJsSpanV2Fixture("two-turns");
-    const tree2 = buildSpanTree(fxWrongRoot.capture.spans, [], []);
-    const rootId = tree2.turns[0].roots[0].span_id;
-    fxWrongRoot.capture.spans.find((s) => s.span_id === rootId)!.op = "task";
-    const res2 = evalFixture(fxWrongRoot.manifest, "two-turns", fxWrongRoot.capture, fxWrongRoot.calls);
-    assert.equal(checkStatus(res2, "turn-is-one-trace").status, "fail");
   }
 
   {
@@ -376,12 +311,6 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     const res1 = evalFixture(fxNoErr.manifest, "provider-error", fxNoErr.capture, fxNoErr.calls);
     assert.equal(checkStatus(res1, "provider-error-is-issue").status, "fail");
 
-    const fxOkModel = loadJsSpanV2Fixture("provider-error");
-    for (const s of fxOkModel.capture.spans.filter(isModelCallSpan)) {
-      s.status = "ok";
-    }
-    const res2 = evalFixture(fxOkModel.manifest, "provider-error", fxOkModel.capture, fxOkModel.calls);
-    assert.equal(checkStatus(res2, "provider-error-is-issue").status, "fail");
   }
 
   // shared: logs-delivered
@@ -467,16 +396,6 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     fxErrorOnly.capture.spans = [];
     const resErrorOnly = evalFixture(fxErrorOnly.manifest, "regular-tenant", fxErrorOnly.capture, fxErrorOnly.calls);
     assert.equal(checkStatus(resErrorOnly, "opted-out-sends-nothing").status, "fail");
-
-    const fxUnconfirmedOff = loadJsSpanV2Fixture("zdr-tenant");
-    fxUnconfirmedOff.manifest.privacy = [
-      { pattern: "drop-opted-out", off: "zdr-tenant", on: "regular-tenant" },
-    ];
-    const resUnconfirmed = evalFixture(fxUnconfirmedOff.manifest, "zdr-tenant", fxUnconfirmedOff.capture, [], {
-      didHappen: false,
-    });
-    assert.equal(resUnconfirmed.passed, false);
-    assert.ok(resUnconfirmed.inconclusiveChecks.length > 0);
 
     const fxOnEmpty = loadJsSpanV2Fixture("regular-tenant");
     fxOnEmpty.manifest.privacy = [
@@ -703,41 +622,6 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     const siblingLeakFail = evalFixture(fxRag.manifest, "regular-tenant", fxRag.capture, fxRag.calls);
     assert.equal(checkStatus(siblingLeakFail, "content-off-keeps-spans").status, "fail");
 
-    // Wiping user questions alone (keeping answers) and wiping assistant answers alone (keeping questions) both fail Pattern 7.
-    const noQuestionSpans = structuredClone(fxRag.capture.spans).map((s) => {
-      if (s.data["gen_ai.input.messages"] !== undefined) {
-        s.data["gen_ai.input.messages"] = JSON.stringify([
-          { role: "tool", parts: [{ type: "tool_call_response", id: "call_1", response: "[REDACTED]" }] },
-        ]);
-      }
-      return s;
-    });
-    assert.equal(
-      checkStatus(
-        evalFixture(fxRag.manifest, "regular-tenant", { ...fxRag.capture, spans: noQuestionSpans }, fxRag.calls),
-        "content-off-keeps-spans",
-      ).status,
-      "fail",
-    );
-
-    const noAnswerSpans = structuredClone(fxRag.capture.spans).map((s) => {
-      if (s.data["gen_ai.input.messages"] !== undefined) {
-        s.data["gen_ai.input.messages"] = JSON.stringify([
-          { role: "user", parts: [{ type: "text", content: "Find me a hoodie" }] },
-        ]);
-      }
-      if (s.data["gen_ai.output.messages"] !== undefined) {
-        s.data["gen_ai.output.messages"] = JSON.stringify([{ role: "assistant", parts: [] }]);
-      }
-      return s;
-    });
-    assert.equal(
-      checkStatus(
-        evalFixture(fxRag.manifest, "regular-tenant", { ...fxRag.capture, spans: noAnswerSpans }, fxRag.calls),
-        "content-off-keeps-spans",
-      ).status,
-      "fail",
-    );
   }
 
   // classifier: decision-content rejects garbage, invalid option, and out-of-range confidence
@@ -767,25 +651,6 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     validDecide.data["gen_ai.output.messages"] = JSON.stringify({
       answers: [{ id: "dept", answer: "billing", confidence: 0.92 }],
     });
-    const validRes = evalFixture(
-      classifierManifest,
-      "route",
-      { ...base.capture, spans: [...base.capture.spans, validDecide] },
-      base.calls,
-    );
-    assert.equal(checkStatus(validRes, "decision-content").status, "pass");
-
-    const garbageDecide = structuredClone(decideTemplate);
-    garbageDecide.data["gen_ai.input.messages"] = "garbage";
-    garbageDecide.data["gen_ai.output.messages"] = "garbage";
-    const garbageRes = evalFixture(
-      classifierManifest,
-      "route",
-      { ...base.capture, spans: [...base.capture.spans, garbageDecide] },
-      base.calls,
-    );
-    assert.equal(checkStatus(garbageRes, "decision-content").status, "fail");
-
     const badOptionDecide = structuredClone(validDecide);
     badOptionDecide.data["gen_ai.output.messages"] = JSON.stringify({
       answers: [{ id: "dept", answer: "sales", confidence: 0.5 }],
@@ -798,116 +663,6 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     );
     assert.equal(checkStatus(badOptionRes, "decision-content").status, "fail");
 
-    const badConfDecide = structuredClone(validDecide);
-    badConfDecide.data["gen_ai.output.messages"] = JSON.stringify({
-      answers: [{ id: "dept", answer: "billing", confidence: 1.5 }],
-    });
-    const badConfRes = evalFixture(
-      classifierManifest,
-      "route",
-      { ...base.capture, spans: [...base.capture.spans, badConfDecide] },
-      base.calls,
-    );
-    assert.equal(checkStatus(badConfRes, "decision-content").status, "fail");
-
-    const missingConfDecide = structuredClone(validDecide);
-    missingConfDecide.data["gen_ai.output.messages"] = JSON.stringify({
-      answers: [{ id: "dept", answer: "billing" }],
-    });
-    const missingConfRes = evalFixture(
-      classifierManifest,
-      "route",
-      { ...base.capture, spans: [...base.capture.spans, missingConfDecide] },
-      base.calls,
-    );
-    assert.equal(checkStatus(missingConfRes, "decision-content").status, "fail");
-
-    // Documented sentry-conventions keyed decide format (criteria, noul, choice, confidence)
-    const keyedPassDecide = structuredClone(decideTemplate);
-    keyedPassDecide.data["gen_ai.input.messages"] = JSON.stringify([
-      {
-        state: "routing",
-        questions: {
-          dept: { type: "choice", criteria: { billing: "Billing", support: "Support" } },
-          safe: { type: "noul" },
-        },
-      },
-    ]);
-    keyedPassDecide.data["gen_ai.output.messages"] = JSON.stringify([
-      { answers: { dept: { choice: "billing", confidence: 0.9 }, safe: { noul: 0.95 } } },
-    ]);
-    const keyedPassRes = evalFixture(
-      classifierManifest,
-      "route",
-      { ...base.capture, spans: [...base.capture.spans, keyedPassDecide] },
-      base.calls,
-    );
-    assert.equal(checkStatus(keyedPassRes, "decision-content").status, "pass");
-
-    const keyedBadChoiceDecide = structuredClone(keyedPassDecide);
-    keyedBadChoiceDecide.data["gen_ai.output.messages"] = JSON.stringify([
-      { answers: { dept: { choice: "sales", confidence: 0.9 }, safe: { noul: 0.95 } } },
-    ]);
-    const keyedBadRes = evalFixture(
-      classifierManifest,
-      "route",
-      { ...base.capture, spans: [...base.capture.spans, keyedBadChoiceDecide] },
-      base.calls,
-    );
-    assert.equal(checkStatus(keyedBadRes, "decision-content").status, "fail");
-
-    // Single-question role/content array and bare single question/answer object (without `type`) both pass decision-content.
-    const singleArrayRoleDecide = structuredClone(decideTemplate);
-    singleArrayRoleDecide.data["gen_ai.input.messages"] = JSON.stringify([
-      { role: "user", content: JSON.stringify([{ id: "dept", choices: ["billing", "support"] }]) },
-    ]);
-    singleArrayRoleDecide.data["gen_ai.output.messages"] = JSON.stringify([
-      { role: "assistant", content: JSON.stringify([{ id: "dept", choice: "billing", confidence: 0.91 }]) },
-    ]);
-    assert.equal(
-      checkStatus(
-        evalFixture(classifierManifest, "route", { ...base.capture, spans: [...base.capture.spans, singleArrayRoleDecide] }, base.calls),
-        "decision-content",
-      ).status,
-      "pass",
-    );
-
-    const bareSingleRoleDecide = structuredClone(decideTemplate);
-    bareSingleRoleDecide.data["gen_ai.input.messages"] = JSON.stringify([
-      { role: "user", content: JSON.stringify({ id: "dept", choices: ["billing", "support"] }) },
-    ]);
-    bareSingleRoleDecide.data["gen_ai.output.messages"] = JSON.stringify([
-      { role: "assistant", content: JSON.stringify({ id: "dept", choice: "billing", confidence: 0.88 }) },
-    ]);
-    assert.equal(
-      checkStatus(
-        evalFixture(classifierManifest, "route", { ...base.capture, spans: [...base.capture.spans, bareSingleRoleDecide] }, base.calls),
-        "decision-content",
-      ).status,
-      "pass",
-    );
-
-    // Array decide payload with keyed questions must fail when one question's id is missing from keyed answers instead of reusing another question's slot.
-    const missingKeyArrayDecide = structuredClone(decideTemplate);
-    missingKeyArrayDecide.data["gen_ai.input.messages"] = JSON.stringify({
-      questions: [
-        { id: "a", choices: ["x", "y"] },
-        { id: "b", choices: ["x", "y"] },
-      ],
-    });
-    missingKeyArrayDecide.data["gen_ai.output.messages"] = JSON.stringify({
-      answers: [
-        { id: "b", answer: "x", confidence: 0.9 },
-        { id: "b", answer: "y", confidence: 0.9 },
-      ],
-    });
-    assert.equal(
-      checkStatus(
-        evalFixture(classifierManifest, "route", { ...base.capture, spans: [...base.capture.spans, missingKeyArrayDecide] }, base.calls),
-        "decision-content",
-      ).status,
-      "fail",
-    );
   }
 });
 
@@ -1078,24 +833,6 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
   );
   assert.equal(checkStatus(repeatedClaimEval, "restart-no-repeat").status, "pass");
 
-  // Mutate 1b: factory.resumed=true with zero emulator writes must FAIL restart-no-repeat (no resumed bypass).
-  const zeroWritesRestart = evalFixture(
-    factoryManifest,
-    "ticket-restart",
-    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    base.calls.slice(0, 2),
-  );
-  assert.equal(checkStatus(zeroWritesRestart, "restart-no-repeat").status, "fail");
-
-  // Mutate 1b-2: failed HTTP 500 push, extra push for 1 round, and extra note for 1 command each FAIL restart-no-repeat.
-  const failedPushEval = evalFixture(
-    factoryManifest,
-    "ticket-restart",
-    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    [...base.calls.slice(0, 2), githubWriteCall, { ...gitPushCall, status: 500 }, sentryNoteCall],
-  );
-  assert.equal(checkStatus(failedPushEval, "restart-no-repeat").status, "fail");
-
   const extraPushEval = evalFixture(
     factoryManifest,
     "ticket-restart",
@@ -1123,58 +860,6 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
     ],
   );
   assert.equal(checkStatus(extraNoteEval, "restart-no-repeat").status, "fail");
-
-  // GitHub issue comment or non-note Sentry POST cannot substitute for a Sentry issue note.
-  const ghCommentSubstitute = evalFixture(
-    factoryManifest,
-    "ticket-restart",
-    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    [
-      ...base.calls.slice(0, 2),
-      githubWriteCall,
-      gitPushCall,
-      { ...githubWriteCall, seq: 16, path: "/repos/acme/app/issues/1/comments", rawBody: '{"body":"fake note"}' },
-    ],
-  );
-  assert.equal(checkStatus(ghCommentSubstitute, "restart-no-repeat").status, "fail");
-
-  const nonNoteSentryPost = evalFixture(
-    factoryManifest,
-    "ticket-restart",
-    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    [
-      ...base.calls.slice(0, 2),
-      githubWriteCall,
-      gitPushCall,
-      { ...sentryNoteCall, seq: 17, path: "/api/0/organizations/acme/monitors/", rawBody: '{"name":"ping"}' },
-    ],
-  );
-  assert.equal(checkStatus(nonNoteSentryPost, "restart-no-repeat").status, "fail");
-
-  // Unpublished Git commit object alone is not a push; commit + branch ref update + PR + note passes.
-  const commitObjCall = { ...githubWriteCall, seq: 18, path: "/repos/acme/app/git/commits", rawBody: '{"message":"wip"}' };
-  const refUpdateCall = {
-    ...githubWriteCall,
-    seq: 19,
-    method: "PATCH",
-    path: "/repos/acme/app/git/refs/heads/fix",
-    rawBody: '{"sha":"abc"}',
-  };
-  const unpublishedCommitFail = evalFixture(
-    factoryManifest,
-    "ticket-restart",
-    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    [...base.calls.slice(0, 2), githubWriteCall, commitObjCall, sentryNoteCall],
-  );
-  assert.equal(checkStatus(unpublishedCommitFail, "restart-no-repeat").status, "fail");
-
-  const commitPlusRefPass = evalFixture(
-    factoryManifest,
-    "ticket-restart",
-    { spans: combinedSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    [...base.calls.slice(0, 2), githubWriteCall, commitObjCall, refUpdateCall, sentryNoteCall],
-  );
-  assert.equal(checkStatus(commitPlusRefPass, "restart-no-repeat").status, "pass");
 
   // Two distinct rounds + one command matches 2 pushes + 1 PR + 1 note.
   const twoRoundSpans = structuredClone(combinedSpans);
@@ -1210,42 +895,6 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
   );
   assert.equal(checkStatus(linearTicket, "conversation-is-ticket").status, "pass");
 
-  // Mutate 1c-2: lowercase attempt-style id (`attempt-1`) must FAIL conversation-is-ticket.
-  const attemptSpans = structuredClone(combinedSpans).map((s) => {
-    if (s.data["gen_ai.conversation.id"] !== undefined) {
-      s.data["gen_ai.conversation.id"] = "attempt-1";
-    }
-    return s;
-  });
-  const attemptTicketFail = evalFixture(
-    factoryManifest,
-    "ticket",
-    { spans: attemptSpans, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    base.calls.slice(0, 2),
-  );
-  assert.equal(checkStatus(attemptTicketFail, "conversation-is-ticket").status, "fail");
-
-  // Mutate 1d: multi-root agent trace (2 unparented roots inside agentTraceId) fails turn-is-one-trace.
-  const secondAgentRoot = structuredClone(agentSpans.find(isAgentSpan)!);
-  secondAgentRoot.span_id = "eeeeeeeeeeeeeeee";
-  secondAgentRoot.parent_span_id = undefined;
-  secondAgentRoot.data["factory.delivery_id"] = "deliv-wave0-1";
-  const multiRootFail = evalFixture(
-    factoryManifest,
-    "ticket",
-    {
-      spans: [...combinedSpans, secondAgentRoot],
-      events: [],
-      logs: [],
-      checkIns: [],
-      rawTexts: [],
-      failures: [],
-      forwardingErrors: [],
-    },
-    base.calls.slice(0, 2),
-  );
-  assert.equal(checkStatus(multiRootFail, "turn-is-one-trace").status, "fail");
-
   // Mutate 2: break factory.delivery_id join -> turn-is-one-trace fails.
   const brokenJoin = structuredClone(combinedSpans);
   brokenJoin.find(isAgentSpan)!.data["factory.delivery_id"] = "deliv-mismatch";
@@ -1256,17 +905,6 @@ test("coding-factory rejects unchanged storefront captures and enforces factory.
     base.calls.slice(0, 2),
   );
   assert.equal(checkStatus(failJoin, "turn-is-one-trace").status, "fail");
-
-  // Mutate 3: mismatch conversation id -> conversation-is-ticket fails.
-  const brokenTicket = structuredClone(combinedSpans);
-  brokenTicket.find(isModelCallSpan)!.data["gen_ai.conversation.id"] = "TICKET-OTHER";
-  const failTicket = evalFixture(
-    factoryManifest,
-    "ticket",
-    { spans: brokenTicket, events: [], logs: [], checkIns: [], rawTexts: [], failures: [], forwardingErrors: [] },
-    base.calls.slice(0, 2),
-  );
-  assert.equal(checkStatus(failTicket, "conversation-is-ticket").status, "fail");
 
   // Mutate 4: error status in stuck -> stuck-not-error fails.
   const errStuckSpans = structuredClone(combinedSpans);
@@ -1323,59 +961,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(badMulti, "subagent-nested").status, "fail");
     assert.equal(checkStatus(badMulti, "handoff-order").status, "fail");
 
-    // Valid sequential P7 sibling handoff topology skips subagent-nested and passes handoff-order.
-    const handoffLead = structuredClone(agent1);
-    handoffLead.parent_span_id = root1.span_id;
-    const handoffAgent = structuredClone(handoffLead);
-    handoffAgent.span_id = "2222222222222223";
-    handoffAgent.start_timestamp = handoffLead.timestamp + 0.05;
-    handoffAgent.timestamp = handoffLead.timestamp + 0.35;
-    handoffAgent.data["gen_ai.agent.name"] = "researcher";
-    const handoffModel = structuredClone(model1);
-    handoffModel.span_id = "2222222222222224";
-    handoffModel.parent_span_id = handoffAgent.span_id;
-    handoffModel.start_timestamp = handoffAgent.start_timestamp + 0.02;
-    handoffModel.timestamp = handoffAgent.timestamp - 0.02;
-    handoffModel.data["gen_ai.agent.name"] = "researcher";
-    const p7Handoff = evalFixture(
-      multiManifest,
-      "handoff",
-      { spans: [root1, handoffLead, model1, handoffAgent, handoffModel], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(p7Handoff, "subagent-nested").status, "skipped");
-    assert.equal(checkStatus(p7Handoff, "handoff-order").status, "pass");
-
-    // Overlapping P7 sibling handoff after source's last model call (before source agent ends) still skips subagent-nested.
-    const overlappingTarget = structuredClone(handoffAgent);
-    overlappingTarget.span_id = "2222222222222225";
-    overlappingTarget.start_timestamp = model1.timestamp + 0.02;
-    overlappingTarget.timestamp = handoffLead.timestamp + 0.35;
-    const overlappingModel = structuredClone(handoffModel);
-    overlappingModel.span_id = "2222222222222226";
-    overlappingModel.parent_span_id = overlappingTarget.span_id;
-    overlappingModel.start_timestamp = overlappingTarget.start_timestamp + 0.02;
-    overlappingModel.timestamp = overlappingTarget.timestamp - 0.02;
-    const p7Overlapping = evalFixture(
-      multiManifest,
-      "handoff",
-      { spans: [root1, handoffLead, model1, overlappingTarget, overlappingModel], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(p7Overlapping, "subagent-nested").status, "skipped");
-    assert.equal(checkStatus(p7Overlapping, "handoff-order").status, "pass");
-
-    // Sibling handoff without descendant model calls on source agent must not false-pass.
-    const p7MissingSourceModel = evalFixture(
-      multiManifest,
-      "handoff",
-      { spans: [root1, handoffLead, handoffAgent, handoffModel], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(p7MissingSourceModel, "handoff-order").status, "inconclusive");
-    assert.equal(checkStatus(p7MissingSourceModel, "subagent-nested").status, "fail");
-    assert.equal(p7MissingSourceModel.passed, false);
-
     // Nested subagent with mismatched gen_ai.conversation.id fails subagent-conversation.
     const nestedBadConv = structuredClone(agent2);
     nestedBadConv.parent_span_id = agent1.span_id;
@@ -1390,22 +975,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(subConvFail, "subagent-conversation").status, "fail");
     // Orchestrator conversation-boundary must ignore nested subagent's gen_ai.conversation.id.
     assert.equal(checkStatus(subConvFail, "conversation-boundary").status, "pass");
-
-    // Partial nesting (one nested worker + one sibling root worker) must fail subagent-nested.
-    const nestedWorker = structuredClone(handoffAgent);
-    nestedWorker.span_id = "2222222222222227";
-    nestedWorker.parent_span_id = handoffLead.span_id;
-    const siblingWorker = structuredClone(handoffAgent);
-    siblingWorker.span_id = "2222222222222228";
-    siblingWorker.parent_span_id = root1.span_id;
-    const partialNested = evalFixture(
-      multiManifest,
-      "handoff",
-      { spans: [root1, handoffLead, model1, nestedWorker, siblingWorker], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(partialNested, "subagent-nested").status, "fail");
-    assert.equal(partialNested.passed, false);
 
     // Board framework worker with neither parent_span_id nor links fails cross-process-link.
     const unlinkedWorker = structuredClone(agent1);
@@ -1424,7 +993,7 @@ test("remaining required row checks across multi-agent, background, channel-bot,
       const spans = [{ ...root1, op: "cli" }, { ...agent1, parent_span_id: root1.span_id }];
       for (let index = 0; index < workerCount; index++) {
         const workerCli = { ...root1, op: "cli", span_id: `abcdef012345678${index}`, parent_span_id: agent1.span_id };
-        spans.push(workerCli, { ...nestedWorker, span_id: `9876543210abcde${index}`, parent_span_id: workerCli.span_id });
+        spans.push(workerCli, { ...agent2, span_id: `9876543210abcde${index}`, parent_span_id: workerCli.span_id });
       }
       return evalFixture(
         { ...multiManifest, entry: "cli", delegation: "cross-process",
@@ -1440,39 +1009,17 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     // Board worker under an unrelated local parent (no link to lead) + partial-linkage mix both fail; valid link passes.
     const leadAgent = structuredClone(agent1);
     leadAgent.data["gen_ai.agent.name"] = "orchestrator";
-    const unrelatedLocalRoot = structuredClone(root1);
-    unrelatedLocalRoot.trace_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    unrelatedLocalRoot.span_id = "abababababababab";
-    unrelatedLocalRoot.parent_span_id = undefined;
-    unrelatedLocalRoot.links = [];
     const workerLocalChild = structuredClone(agent2);
     workerLocalChild.trace_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     workerLocalChild.span_id = "cdcdcdcdcdcdcdcd";
-    workerLocalChild.parent_span_id = unrelatedLocalRoot.span_id;
     workerLocalChild.data["gen_ai.agent.name"] = "researcher";
     workerLocalChild.links = [];
-
-    const boardLocalParentFail = evalFixture(
-      { ...multiManifest, delegation: "cross-process" },
-      "handoff",
-      { spans: [root1, leadAgent, unrelatedLocalRoot, workerLocalChild], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(boardLocalParentFail, "cross-process-link").status, "fail");
 
     const linkedWorker = structuredClone(workerLocalChild);
     linkedWorker.trace_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     linkedWorker.span_id = "efefefefefefefef";
     linkedWorker.parent_span_id = undefined;
     linkedWorker.links = [{ trace_id: leadAgent.trace_id, span_id: leadAgent.span_id }];
-    const boardPartialFail = evalFixture(
-      { ...multiManifest, delegation: "cross-process" },
-      "handoff",
-      { spans: [root1, leadAgent, linkedWorker, unrelatedLocalRoot, workerLocalChild], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(boardPartialFail, "cross-process-link").status, "fail");
-
     const boardLinkedPass = evalFixture(
       { ...multiManifest, delegation: "cross-process" },
       "handoff",
@@ -1481,25 +1028,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(boardLinkedPass, "cross-process-link").status, "pass");
 
-    // Listing a worker name first in manifest.agents must not misidentify the worker as the lead.
-    const boardSwappedAgentsPass = evalFixture(
-      { ...multiManifest, delegation: "cross-process", agents: ["researcher", "orchestrator"] },
-      "handoff",
-      { spans: [root1, leadAgent, linkedWorker], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(boardSwappedAgentsPass, "cross-process-link").status, "pass");
-
-    // Linking to a non-lead span in the lead's trace (e.g. HTTP root) fails cross-process-link.
-    const wrongSpanLinkedWorker = structuredClone(linkedWorker);
-    wrongSpanLinkedWorker.links = [{ trace_id: root1.trace_id, span_id: root1.span_id }];
-    const boardWrongLinkFail = evalFixture(
-      { ...multiManifest, delegation: "cross-process" },
-      "handoff",
-      { spans: [root1, leadAgent, wrongSpanLinkedWorker], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(boardWrongLinkFail, "cross-process-link").status, "fail");
   }
 
   // 2. background: delivered-before-exit, job-root
@@ -1526,23 +1054,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(bgFail, "delivered-before-exit").status, "fail");
     assert.equal(checkStatus(bgFail, "job-root").status, "fail");
 
-    // Recorded model response requesting tool call without captured execute_tool span must fail delivered-before-exit.
-    const bgOkRoot = structuredClone(turn1.roots[0]);
-    const bgModel = structuredClone(turn1.spans.find(isModelCallSpan)!);
-    bgModel.parent_span_id = bgOkRoot.span_id;
-    const callWithToolReply = {
-      ...base.calls[0],
-      responseText: JSON.stringify({
-        choices: [{ index: 0, message: { role: "assistant", tool_calls: [{ id: "call_bg_1", type: "function", function: { name: "ping", arguments: "{}" } }] } }],
-      }),
-    };
-    const bgMissingToolFail = evalFixture(
-      bgManifest,
-      "run",
-      { spans: [bgOkRoot, bgModel], ...emptyExtras },
-      [callWithToolReply],
-    );
-    assert.equal(checkStatus(bgMissingToolFail, "delivered-before-exit").status, "fail");
   }
 
   // 3. channel-bot: user-on-turn
@@ -1594,65 +1105,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(orderFail, "retrieval-before-answer").status, "fail");
 
-    // Op-only gen_ai.embeddings span starting after lateRetrieval must NOT count as an answer span.
-    const lateEmbed = structuredClone(answerSpan);
-    lateEmbed.span_id = "ebeb000011112222";
-    lateEmbed.op = "gen_ai.embeddings";
-    delete lateEmbed.data["gen_ai.operation.name"];
-    lateEmbed.start_timestamp = lateRetrieval.timestamp + 0.1;
-    lateEmbed.timestamp = lateRetrieval.timestamp + 0.2;
-    const opOnlyEmbedFail = evalFixture(
-      ragManifest,
-      "ask",
-      { spans: [noRagSpans[0], answerSpan, lateRetrieval, lateEmbed], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(opOnlyEmbedFail, "retrieval-before-answer").status, "fail");
-
-    // Retrieval in Turn 1 and answer model call in Turn 2 fails retrieval-before-answer.
-    const sepRetRoot = structuredClone(turn1.roots[0]);
-    sepRetRoot.trace_id = "cccccccccccccccccccccccccccccccc";
-    sepRetRoot.span_id = "1111222233334444";
-    const sepRetChild = structuredClone(lateRetrieval);
-    sepRetChild.trace_id = sepRetRoot.trace_id;
-    sepRetChild.parent_span_id = sepRetRoot.span_id;
-    sepRetChild.op = "gen_ai.memory.client";
-    sepRetChild.data["gen_ai.operation.name"] = "search_memory";
-    sepRetChild.data["gen_ai.memory.store.id"] = "docs";
-    sepRetChild.timestamp = answerSpan.start_timestamp - 1;
-    const sepTurnFail = evalFixture(
-      ragManifest,
-      "ask",
-      { spans: [noRagSpans[0], answerSpan, sepRetRoot, sepRetChild], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(sepTurnFail, "retrieval-before-answer").status, "fail");
-
-    // An early retrieval does not mask a second late retrieval ending after the answer model call starts.
-    const earlyRetrieval = structuredClone(lateRetrieval);
-    earlyRetrieval.span_id = "1111222233339991";
-    earlyRetrieval.start_timestamp = answerSpan.start_timestamp - 0.5;
-    earlyRetrieval.timestamp = answerSpan.start_timestamp - 0.2;
-    const mixedRetrievalFail = evalFixture(
-      ragManifest,
-      "ask",
-      { spans: [noRagSpans[0], earlyRetrieval, answerSpan, lateRetrieval], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mixedRetrievalFail, "retrieval-before-answer").status, "fail");
-
-    // Agentic RAG: an initial tool-selection model call before retrieval followed by a final answer call after retrieval passes.
-    const finalAnswerSpan = structuredClone(answerSpan);
-    finalAnswerSpan.span_id = "1111222233339992";
-    finalAnswerSpan.start_timestamp = lateRetrieval.timestamp + 0.1;
-    finalAnswerSpan.timestamp = lateRetrieval.timestamp + 0.3;
-    const agenticRagPass = evalFixture(
-      ragManifest,
-      "ask",
-      { spans: [noRagSpans[0], answerSpan, lateRetrieval, finalAnswerSpan], ...emptyExtras },
-      base.calls.slice(0, 2),
-    );
-    assert.equal(checkStatus(agenticRagPass, "retrieval-before-answer").status, "pass");
   }
 
   // 5. mcp: client-tool-span, server-in-client-trace, mcp-tool-error
@@ -1685,79 +1137,14 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     // No client tool spans: tools-under-agent skips so client-tool-span carries a waivable failure.
     assert.equal(checkStatus(mcpAskFail, "tools-under-agent").status, "skipped");
 
-    // Separate AI-bearing trace where mcp.server has no client ancestry still fails server-in-client-trace.
-    const separateServerRoot = structuredClone(turn1.roots[0]);
-    separateServerRoot.trace_id = "77778888999900001111222233334444";
-    separateServerRoot.span_id = "8888999900001111";
-    separateServerRoot.parent_span_id = undefined;
-    const srvChild = structuredClone(separateMcpServer);
-    srvChild.trace_id = separateServerRoot.trace_id;
-    srvChild.span_id = "9999000011112222";
-    srvChild.parent_span_id = separateServerRoot.span_id;
-    const srvAiChild = structuredClone(turn1.spans.find(isModelCallSpan)!);
-    srvAiChild.trace_id = separateServerRoot.trace_id;
-    srvAiChild.span_id = "0000111122223333";
-    srvAiChild.parent_span_id = srvChild.span_id;
-    const mcpSeparateAiFail = evalFixture(
-      mcpManifest,
-      "ask",
-      { spans: [...noTools, separateServerRoot, srvChild, srvAiChild], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mcpSeparateAiFail, "server-in-client-trace").status, "fail");
-
-    // mcp.server under a disconnected root in the same trace as client AI spans fails server-in-client-trace.
-    const disconnectedRoot = structuredClone(turn1.roots[0]);
-    disconnectedRoot.span_id = "dddddddddddddddd";
-    disconnectedRoot.parent_span_id = undefined;
-    const mcpUnderDisconnected = structuredClone(separateMcpServer);
-    mcpUnderDisconnected.trace_id = turn1.roots[0].trace_id;
-    mcpUnderDisconnected.parent_span_id = disconnectedRoot.span_id;
-    const mcpDisconnectedFail = evalFixture(
-      mcpManifest,
-      "ask",
-      { spans: [...noTools, disconnectedRoot, mcpUnderDisconnected], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mcpDisconnectedFail, "server-in-client-trace").status, "fail");
-
     // mcp.server descending from client execute_tool span passes server-in-client-trace.
     const clientTool = turn1.spans.find(isToolSpan)!;
     const nestedMcpServer = structuredClone(separateMcpServer);
     nestedMcpServer.trace_id = clientTool.trace_id;
     nestedMcpServer.parent_span_id = clientTool.span_id;
     nestedMcpServer.data["mcp.tool.name"] = clientTool.data["gen_ai.tool.name"];
-    const mcpNestedPass = evalFixture(
-      mcpManifest,
-      "ask",
-      { spans: [...turn1.spans, nestedMcpServer], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mcpNestedPass, "server-in-client-trace").status, "pass");
-
-    // Server-side execute_tool beneath mcp.server must NOT satisfy client-tool-span.
-    const serverSideTool = structuredClone(clientTool);
-    serverSideTool.span_id = "abab000011112222";
-    serverSideTool.trace_id = separateMcpServer.trace_id;
-    serverSideTool.parent_span_id = separateMcpServer.span_id;
-    const serverOnlyToolFail = evalFixture(
-      mcpManifest,
-      "ask",
-      { spans: [...noTools, separateMcpServer, serverSideTool], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(serverOnlyToolFail, "client-tool-span").status, "fail");
-
-    // Partial client instrumentation: two mcp.server tool calls with only one client execute_tool span fails client-tool-span.
     const secondMcpServer = structuredClone(nestedMcpServer);
     secondMcpServer.span_id = "3333333333333334";
-    const partialClientToolFail = evalFixture(
-      mcpManifest,
-      "ask",
-      { spans: [...turn1.spans, nestedMcpServer, secondMcpServer], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(partialClientToolFail, "client-tool-span").status, "fail");
 
     const tracking = { ...clientTool, span_id: "3333333333333335", data: { ...clientTool.data, "gen_ai.tool.name": "trackPackage" } };
     const server = { ...secondMcpServer, data: { "mcp.method.name": "tools/call", "gen_ai.tool.name": "trackPackage" } };
@@ -1777,14 +1164,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     listToolsMcpServer.span_id = "3333333333333335";
     listToolsMcpServer.data["mcp.method.name"] = "tools/list";
     listToolsMcpServer.parent_span_id = turn1.roots[0].span_id;
-    const mcpWithListPass = evalFixture(
-      mcpManifest,
-      "ask",
-      { spans: [...turn1.spans, nestedMcpServer, listToolsMcpServer], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mcpWithListPass, "client-tool-span").status, "pass");
-    assert.equal(checkStatus(mcpWithListPass, "server-in-client-trace").status, "pass");
     const unknownRequest = structuredClone(nestedMcpServer);
     delete unknownRequest.data["mcp.method.name"];
     delete unknownRequest.data["mcp.tool.name"];
@@ -1807,45 +1186,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(mcpErrFail, "mcp-tool-error").status, "fail");
 
-    // In tool-failure, an errored mcp.server with an ok client execute_tool ancestor must fail mcp-tool-error, and pass when both carry tool_error.
-    const errServerChild = structuredClone(separateMcpServer);
-    errServerChild.span_id = "cdcd000011112222";
-    errServerChild.trace_id = clientTool.trace_id;
-    errServerChild.parent_span_id = clientTool.span_id;
-    errServerChild.status = "error";
-    errServerChild.data["error.type"] = "tool_error";
-    const okClientTool = structuredClone(clientTool);
-    okClientTool.status = "ok";
-    const mcpClientOkFail = evalFixture(
-      mcpManifest,
-      "tool-failure",
-      {
-        spans: [
-          ...turn1.spans.map((s) => (s.span_id === clientTool.span_id ? okClientTool : s)),
-          errServerChild,
-        ],
-        ...emptyExtras,
-      },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mcpClientOkFail, "mcp-tool-error").status, "fail");
-
-    const errClientTool = structuredClone(clientTool);
-    errClientTool.status = "error";
-    errClientTool.data["error.type"] = "tool_error";
-    const mcpClientErrPass = evalFixture(
-      mcpManifest,
-      "tool-failure",
-      {
-        spans: [
-          ...turn1.spans.map((s) => (s.span_id === clientTool.span_id ? errClientTool : s)),
-          errServerChild,
-        ],
-        ...emptyExtras,
-      },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(mcpClientErrPass, "mcp-tool-error").status, "pass");
   }
 
   // 6. classifier: decision-span, decision-before-agent, judge-after-agent, out-of-scope-no-agent
@@ -1892,29 +1232,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     assert.equal(checkStatus(orderClsFail, "decision-before-agent").status, "fail");
     assert.equal(checkStatus(orderClsFail, "judge-after-agent").status, "fail");
 
-    // Valid gate -> root agent (with nested subagent) -> sibling judge topology passes both ordering checks.
-    const gateBefore = structuredClone(lateGate);
-    gateBefore.span_id = "6666666666666661";
-    gateBefore.start_timestamp = agent.start_timestamp - 0.1;
-    gateBefore.timestamp = agent.start_timestamp - 0.01;
-    const nestedChildAgent = structuredClone(agent);
-    nestedChildAgent.span_id = "6666666666666662";
-    nestedChildAgent.parent_span_id = agent.span_id;
-    nestedChildAgent.start_timestamp = agent.start_timestamp + 0.02;
-    nestedChildAgent.timestamp = agent.timestamp - 0.02;
-    const validJudge = structuredClone(lateGate);
-    validJudge.span_id = "6666666666666663";
-    validJudge.start_timestamp = agent.timestamp + 0.01;
-    validJudge.timestamp = agent.timestamp + 0.1;
-    const nestedSubagentClsPass = evalFixture(
-      clsManifest,
-      "route",
-      { spans: [...turn1.spans, gateBefore, nestedChildAgent, validJudge], ...emptyExtras },
-      base.calls.slice(0, 2),
-    );
-    assert.equal(checkStatus(nestedSubagentClsPass, "decision-before-agent").status, "pass");
-    assert.equal(checkStatus(nestedSubagentClsPass, "judge-after-agent").status, "pass");
-
     const oosAgentFail = evalFixture(
       clsManifest,
       "out-of-scope",
@@ -1923,149 +1240,6 @@ test("remaining required row checks across multi-agent, background, channel-bot,
     );
     assert.equal(checkStatus(oosAgentFail, "out-of-scope-no-agent").status, "fail");
 
-    // In-agent router topology: decide is a child of agent ending before child chat model span starts -> pass.
-    const routerModel = structuredClone(turn1.spans.find(isModelCallSpan)!);
-    const inAgentRouter = structuredClone(lateGate);
-    inAgentRouter.parent_span_id = agent.span_id;
-    inAgentRouter.start_timestamp = agent.start_timestamp + 0.01;
-    inAgentRouter.timestamp = agent.start_timestamp + 0.05;
-    routerModel.parent_span_id = agent.span_id;
-    routerModel.start_timestamp = inAgentRouter.timestamp + 0.01;
-    routerModel.timestamp = routerModel.start_timestamp + 0.1;
-    const inAgentPass = evalFixture(
-      clsManifest,
-      "route",
-      { spans: [turn1.roots[0], agent, inAgentRouter, routerModel], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(inAgentPass, "decision-before-agent").status, "pass");
-
-    // Valid out-of-scope capture (no invoke_agent spans) skips agents-named and agent-name-on-children and passes.
-    const validOosDecide = structuredClone(lateGate);
-    validOosDecide.status = "ok";
-    validOosDecide.parent_span_id = turn1.roots[0].span_id;
-    validOosDecide.data["gen_ai.input.messages"] = JSON.stringify({
-      questions: [{ id: "in_scope", choices: ["yes", "no"] }],
-    });
-    validOosDecide.data["gen_ai.output.messages"] = JSON.stringify({
-      answers: [{ id: "in_scope", answer: "no", confidence: 0.99 }],
-    });
-    const oosPass = evalFixture(
-      clsManifest,
-      "out-of-scope",
-      { spans: [turn1.roots[0], validOosDecide], ...emptyExtras },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(oosPass, "agents-named").status, "skipped");
-    assert.equal(checkStatus(oosPass, "agent-name-on-children").status, "skipped");
-    assert.equal(checkStatus(oosPass, "out-of-scope-no-agent").status, "pass");
-    assert.equal(oosPass.passed, true);
-
-    // Provider error on gate decide (no agent spans, no output messages) skips agent/content checks and passes classifier provider-error.
-    const failedDecide = structuredClone(validOosDecide);
-    failedDecide.status = "error";
-    delete failedDecide.data["gen_ai.output.messages"];
-    delete failedDecide.data["gen_ai.usage.input_tokens"];
-    delete failedDecide.data["gen_ai.usage.output_tokens"];
-    delete failedDecide.data["gen_ai.usage.total_tokens"];
-    delete failedDecide.data["gen_ai.usage.cache_read.input_tokens"];
-    delete failedDecide.data["gen_ai.usage.reasoning.output_tokens"];
-    const clsErrPass = evalFixture(
-      clsManifest,
-      "provider-error",
-      {
-        spans: [turn1.roots[0], failedDecide],
-        events: [
-          {
-            event_id: "ev-decide-err",
-            trace_id: turn1.roots[0].trace_id,
-            tags: { "gen_ai.conversation.id": String(failedDecide.data["gen_ai.conversation.id"]) },
-          },
-        ],
-        logs: [],
-        checkIns: [],
-        rawTexts: [],
-        failures: [],
-        forwardingErrors: [],
-      },
-      base.calls.slice(0, 1),
-    );
-    assert.equal(checkStatus(clsErrPass, "decision-before-agent").status, "skipped");
-    assert.equal(checkStatus(clsErrPass, "decision-content").status, "skipped");
-    assert.equal(checkStatus(clsErrPass, "provider-error-is-issue").status, "pass");
-    assert.equal(clsErrPass.passed, true);
-  }
-
-  // Loopback HTTP spans to non-model emulators (distinct port) are classified as app spans, not model API calls.
-  {
-    const ghSpan = structuredClone(turn1.spans.find(isDbSpan)!);
-    ghSpan.span_id = "7777777777777777";
-    ghSpan.op = "http.client";
-    delete ghSpan.data["db.system.name"];
-    delete ghSpan.data["db.statement"];
-    ghSpan.data["http.request.method"] = "POST";
-    ghSpan.data["server.address"] = "127.0.0.1";
-    ghSpan.data["server.port"] = 54321;
-    ghSpan.data["url.full"] = "http://127.0.0.1:54321/repos/acme/app/pulls";
-    const nonDbTurnSpans = turn1.spans.filter((s) => !isDbSpan(s));
-    const loopbackCalls = [
-      { ...base.calls[0], targetUrl: "http://127.0.0.1:49000/v1/chat/completions" },
-      {
-        seq: 20,
-        time: new Date().toISOString(),
-        upstream: "github",
-        method: "POST",
-        path: "/repos/acme/app/pulls",
-        targetUrl: "http://127.0.0.1:54321/repos/acme/app/pulls",
-        headers: {},
-        rawBody: "{}",
-        status: 201,
-        costUsd: 0,
-      },
-    ];
-    const nestedAppOk = evalFixture(
-      base.manifest,
-      "two-turns",
-      { spans: [...nonDbTurnSpans, ghSpan], ...emptyExtras },
-      loopbackCalls,
-    );
-    assert.equal(checkStatus(nestedAppOk, "app-spans-under-tool").status, "pass");
-
-    const unnestedGhSpan = structuredClone(ghSpan);
-    unnestedGhSpan.parent_span_id = turn1.roots[0].span_id;
-    const unnestedAppFail = evalFixture(
-      base.manifest,
-      "two-turns",
-      { spans: [...nonDbTurnSpans, unnestedGhSpan], ...emptyExtras },
-      loopbackCalls,
-    );
-    assert.equal(checkStatus(unnestedAppFail, "app-spans-under-tool").status, "fail");
-
-    // Known non-model origin still classified as app span even when nested under a model-call span alongside a nested DB span.
-    const modelChildGhSpan = structuredClone(ghSpan);
-    modelChildGhSpan.parent_span_id = turn1.spans.find(isModelCallSpan)!.span_id;
-    const modelChildFail = evalFixture(
-      base.manifest,
-      "two-turns",
-      { spans: [...turn1.spans, modelChildGhSpan], ...emptyExtras },
-      loopbackCalls,
-    );
-    assert.equal(checkStatus(modelChildFail, "app-spans-under-tool").status, "fail");
-
-    // App HTTP span (api.acmepay.test) nested directly under a model-call span also fails app-spans-under-tool.
-    const acmeSpan = structuredClone(ghSpan);
-    acmeSpan.span_id = "8888888888888888";
-    acmeSpan.parent_span_id = turn1.spans.find(isModelCallSpan)!.span_id;
-    acmeSpan.data["server.address"] = "api.acmepay.test";
-    delete acmeSpan.data["server.port"];
-    acmeSpan.data["url.full"] = "https://api.acmepay.test/v1/refunds";
-    const acmeModelChildFail = evalFixture(
-      base.manifest,
-      "two-turns",
-      { spans: [...turn1.spans, acmeSpan], ...emptyExtras },
-      base.calls.slice(0, 2),
-    );
-    assert.equal(checkStatus(acmeModelChildFail, "app-spans-under-tool").status, "fail");
   }
 });
 

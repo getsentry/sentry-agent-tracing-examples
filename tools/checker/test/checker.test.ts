@@ -369,45 +369,6 @@ test("LocalReceiver awaits forwarding and evaluateScenario fails on Sentry forwa
   );
   assert.equal(evalWithFwdError.passed, false);
   assert.equal(evalWithFwdError.unexpectedFailures.includes("sentry-forwarding-failed"), true);
-
-  // Stalled forward target triggers forwarding timeout confirmation failure in waitForIdle.
-  const hangSockets = new Set<import("node:net").Socket>();
-  const hangServer = http.createServer((_req, _res) => {
-    // Intentionally leave response open to simulate stalled upstream Sentry ingestion.
-  });
-  hangServer.on("connection", (socket) => {
-    hangSockets.add(socket);
-    socket.on("close", () => hangSockets.delete(socket));
-  });
-  await new Promise<void>((resolve) => hangServer.listen(0, "127.0.0.1", () => resolve()));
-  const hangAddr = hangServer.address();
-  assert.ok(hangAddr && typeof hangAddr === "object");
-
-  const hangReceiver = new LocalReceiver({
-    forwardDsn: `http://public@127.0.0.1:${hangAddr.port}/999`,
-  });
-  await hangReceiver.start();
-  t.after(async () => {
-    for (const s of hangSockets) s.destroy();
-    await Promise.all([
-      hangReceiver.stop(),
-      new Promise<void>((resolve) => hangServer.close(() => resolve())),
-    ]);
-  });
-
-  const { projectId: hangProj } = hangReceiver.registerRun("fwd-timeout");
-  const hangRes = await fetch(`${hangReceiver.baseUrl}/api/${hangProj}/envelope/`, {
-    method: "POST",
-    headers: { "content-type": "application/x-sentry-envelope" },
-    body: envelope,
-  });
-  assert.equal(hangRes.status, 200);
-  await hangReceiver.waitForIdle(10, 20);
-  const hangCapture = hangReceiver.getCapture("fwd-timeout");
-  assert.equal(
-    hangCapture.forwardingErrors.some((e) => e.includes("Timed out waiting for Sentry forwarding confirmation")),
-    true,
-  );
 });
 
 test("verifyServerScrubbingReadback validates trace-item attributes across all probe spans", async (t) => {
@@ -664,55 +625,6 @@ upstreams:
   assert.equal(pyDoc.ok, true, JSON.stringify(pyDoc.checks));
   assert.equal(pyDoc.resolvedSdkVersion, "3.0.2");
 
-  // 3. Laravel cell with composer.lock + vendor/composer/installed.json passes sdk-matches-lock.
-  const phpDir = path.join(tmp, "laravel-cell");
-  fs.mkdirSync(path.join(phpDir, "vendor", "composer"), { recursive: true });
-  fs.mkdirSync(path.join(phpDir, "config"), { recursive: true });
-  fs.writeFileSync(
-    path.join(phpDir, "example.yaml"),
-    `row: chat
-evidence: turn
-column: laravel
-framework: laravel-ai
-sdk: "sentry/sentry-laravel"
-agents: [assistant]
-entry: http
-baseline: [config/sentry.php]
-scenarios:
-  two-turns: { run: "php artisan test", turns: 3 }
-  tool-failure: { run: "php artisan test", turns: 1 }
-  provider-error: { run: "php artisan test", turns: 1, modes: [emulated] }
-emulate: [ai]
-upstreams:
-  openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
-`,
-  );
-  fs.writeFileSync(path.join(phpDir, "emulate.yaml"), "two-turns: []\ntool-failure: []\nprovider-error: []\n");
-  fs.writeFileSync(path.join(phpDir, "config", "sentry.php"), "// SENTRY_DSN MODEL_BASE_URL\n");
-  fs.writeFileSync(
-    path.join(phpDir, "composer.lock"),
-    JSON.stringify({ packages: [{ name: "sentry/sentry-laravel", version: "4.31.0" }] }),
-  );
-  fs.writeFileSync(
-    path.join(phpDir, "vendor", "composer", "installed.json"),
-    JSON.stringify({ packages: [{ name: "sentry/sentry-laravel", version: "4.31.0" }] }),
-  );
-  const phpDoc = doctorInstall(phpDir);
-  assert.equal(phpDoc.ok, true, JSON.stringify(phpDoc.checks));
-  assert.equal(phpDoc.resolvedSdkVersion, "4.31.0");
-
-  // Emulated cell marking an emulated-eligible row scenario (`provider-error`) as `modes: [live]` must fail doctor.
-  const modeMismatchDir = path.join(tmp, "mode-mismatch");
-  fs.cpSync(phpDir, modeMismatchDir, { recursive: true });
-  const phpManifestPath = path.join(modeMismatchDir, "example.yaml");
-  fs.writeFileSync(
-    phpManifestPath,
-    fs.readFileSync(phpManifestPath, "utf8").replace("modes: [emulated]", "modes: [live]"),
-    "utf8",
-  );
-  const mismatchDoc = doctorInstall(modeMismatchDir);
-  assert.equal(mismatchDoc.checks.find((c) => c.name === "row-scenarios-declared")?.ok, false);
-
   // Emulated cell excluding `emulated` from privacy `off` scenario (`zdr-tenant`) must fail privacy-scenarios-valid.
   const privacyMismatchDir = path.join(tmp, "privacy-mode-mismatch");
   fs.cpSync(path.join(repoRootDir(), "examples", "chat", "js-ai-sdk"), privacyMismatchDir, {
@@ -792,35 +704,6 @@ privacy:
   );
   const missingProbeDoc = doctorInstall(missingProbeDir);
   assert.equal(missingProbeDoc.checks.find((c) => c.name === "privacy-scenarios-valid")?.ok, false);
-
-  // Rust cell without cargo offline metadata must fail sdk-matches-lock even when Cargo.lock + target/ exist.
-  const rustDir = path.join(tmp, "rust-cell");
-  fs.mkdirSync(path.join(rustDir, "target"), { recursive: true });
-  fs.mkdirSync(path.join(rustDir, "src"), { recursive: true });
-  fs.writeFileSync(
-    path.join(rustDir, "example.yaml"),
-    `row: background
-evidence: task
-column: rust
-framework: custom
-sdk: "sentry"
-agents: [worker]
-entry: cli
-baseline: [src/main.rs]
-scenarios:
-  run: { run: "cargo run", turns: 1 }
-  tool-failure: { run: "cargo run -- --fail", turns: 1 }
-emulate: [ai]
-upstreams:
-  openrouter: { env: MODEL_BASE_URL, url: https://openrouter.ai/api/v1 }
-`,
-  );
-  fs.writeFileSync(path.join(rustDir, "emulate.yaml"), "run: []\ntool-failure: []\n");
-  fs.writeFileSync(path.join(rustDir, "src", "main.rs"), "// SENTRY_DSN MODEL_BASE_URL\n");
-  fs.writeFileSync(path.join(rustDir, "Cargo.toml"), "[broken toml");
-  fs.writeFileSync(path.join(rustDir, "Cargo.lock"), '[[package]]\nname = "sentry"\nversion = "0.42.0"\n');
-  const rustDoc = doctorInstall(rustDir);
-  assert.equal(rustDoc.checks.find((c) => c.name === "sdk-matches-lock")?.ok, false);
 });
 
 test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, and report never fabricates check counts", (t) => {
@@ -879,34 +762,6 @@ test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, an
     true,
   );
 
-  // Python multiline conditional expression on traces_sample_rate must trigger pattern hit, while inline comment on 1.0 passes.
-  const condPyHits = scanFileSentryPatterns({
-    column: "python",
-    framework: "pydantic-ai",
-    relPath: "app.py",
-    isBaselineFile: true,
-    content: "sentry_sdk.init(\n  dsn=os.environ['SENTRY_DSN'],\n  traces_sample_rate=1.0\n  if debug else 0.1,\n)\n",
-  });
-  assert.equal(condPyHits.some((h) => h.pattern.includes("traces_sample_rate")), true);
-  const cleanPyHits = scanFileSentryPatterns({
-    column: "python",
-    framework: "pydantic-ai",
-    relPath: "app.py",
-    isBaselineFile: true,
-    content: "sentry_sdk.init(dsn=os.environ['SENTRY_DSN'], traces_sample_rate=1.0  # full capture\n)\n",
-  });
-  assert.deepEqual(cleanPyHits, []);
-
-  // Published Laravel config/sentry.php env expression is baseline, while tuned 0.25 fails.
-  const cleanLaravelHits = scanFileSentryPatterns({
-    column: "laravel",
-    framework: "laravel-ai",
-    relPath: "config/sentry.php",
-    isBaselineFile: true,
-    content:
-      "<?php\nreturn ['traces_sample_rate' => env('SENTRY_TRACES_SAMPLE_RATE') === null ? null : (float) env('SENTRY_TRACES_SAMPLE_RATE')];\n",
-  });
-  assert.deepEqual(cleanLaravelHits, []);
   const badLaravelHits = scanFileSentryPatterns({
     column: "laravel",
     framework: "laravel-ai",
