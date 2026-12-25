@@ -165,6 +165,9 @@ export interface TicketView {
 }
 
 export class TicketObject extends DurableObject<FactoryWorkerEnv> {
+  /** Set when an agent finishes, because a running alarm sets its own next time. */
+  #agentSettled = false;
+
   /** A webhook from this ticket's source. Returns once the event is saved (PRD 6.3). */
   async receive(
     webhook: SourceWebhook
@@ -333,6 +336,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     if (
       pendingCommands.some((entry) => entry.command.commandId === commandId)
     ) {
+      this.#agentSettled = true;
       await this.ctx.storage.setAlarm(Date.now());
     }
   }
@@ -468,6 +472,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   /** Sends every pending command, saving each result with the transition it causes. */
   override async alarm(): Promise<void> {
+    this.#agentSettled = false;
     const tried = new Set<string>();
     let agentRunning = false;
     const sendNext = async () => {
@@ -851,14 +856,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.#observeRelease();
     } else {
       const retryAt = nextRetryAt(record);
-      // An agent that finished during this alarm has already asked for the next one.
-      const requested = await this.ctx.storage.getAlarm();
-      await this.ctx.storage.setAlarm(
-        Math.min(
-          requested ?? retryAt,
-          agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt
-        )
-      );
+      const pollAt = agentRunning
+        ? Math.min(retryAt, Date.now() + AGENT_POLL_MS)
+        : retryAt;
+      await this.ctx.storage.setAlarm(this.#agentSettled ? Date.now() : pollAt);
     }
     await dispatchReactions(this.ctx, this.env, idle);
   }
