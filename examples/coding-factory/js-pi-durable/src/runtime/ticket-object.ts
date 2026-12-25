@@ -855,10 +855,12 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     if (idle) {
       await this.#observeRelease();
     } else {
-      const retryAt = nextRetryAt(record);
-      const pollAt = agentRunning
-        ? Math.min(retryAt, Date.now() + AGENT_POLL_MS)
-        : retryAt;
+      const waitingOnAgent =
+        agentRunning &&
+        record.pendingCommands.every((entry) => entry.retries === 0);
+      const pollAt = waitingOnAgent
+        ? Date.now() + AGENT_POLL_MS
+        : nextRetryAt(record);
       await this.ctx.storage.setAlarm(this.#agentSettled ? Date.now() : pollAt);
     }
     await dispatchReactions(this.ctx, this.env, idle);
