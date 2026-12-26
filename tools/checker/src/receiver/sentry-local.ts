@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,11 +58,17 @@ export async function startSentryLocal(label: string, capturePath?: string) {
       await local("session", "create", label, "--host", "127.0.0.1", "--port", await freePort());
     const capture = emptyCapture();
     if (capturePath) await writeFile(capturePath, "");
+    // `sentry local envelope view` asks the daemon the same thing, but starts a CLI process for each envelope.
+    const { host, port, token } = JSON.parse(await readFile(join(home, "config/sentry/local-control-plane.json"), "utf8"));
     const seen = new Set<string>();
     async function readEnvelope(id: string) {
       if (seen.has(id)) return;
       // The event summary omits parent IDs and fields checked by the privacy rules.
-      const { data } = await local("envelope", "view", session.id, id);
+      const response = await fetch(`http://${host}:${port}/_local/v1/sessions/${session.id}/envelopes/${id}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(`Reading envelope ${id} returned HTTP ${response.status}`);
+      const { data } = await response.json();
       const line = envelopeLine(Buffer.from(data, "base64"), session.id);
       appendCapture(capture, line, capturePath);
       seen.add(id);
@@ -80,7 +86,7 @@ export async function startSentryLocal(label: string, capturePath?: string) {
     const streaming = (async () => {
       for await (const { id } of events) {
         if (!id) continue;
-        // A slow CLI read must not hide later arrivals from the quiet-period timer.
+        // A slow read must not hide later arrivals from the quiet-period timer.
         lastDelivery = Date.now();
         reads = reads.then(() => readEnvelope(id)).catch(streamFailed);
       }
