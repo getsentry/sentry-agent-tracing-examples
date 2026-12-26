@@ -1892,6 +1892,50 @@ const createTicketMachine = (
       failedCommand: event.failedCommand,
     });
 
+  /** Sends an open PR back to the fixer after failed CI or review feedback. */
+  const startNextFixRound = (
+    state: TicketState,
+    feedback: string,
+    overBudget: { readonly reason: string; readonly pausedOn: string }
+  ) => {
+    const round = state.lastFixRound + 1;
+    const goal = state.triageVerdict ?? "fix";
+    const nextLoop = createFixLoopState(goal, round, feedback);
+    const fixerSpec: ResumableCommandSpec = {
+      kind: "run_fixer",
+      goal,
+      round,
+      ciOrPrFeedback: feedback,
+    };
+    const updatedState: TicketState = { ...state, lastFixRound: round };
+    if (state.budgetSpentMicros >= state.budgetLimitMicros) {
+      return transitionToStuck(
+        updatedState,
+        overBudget.reason,
+        `Paused on ${overBudget.pausedOn} after reaching ticket budget (${formatMicrosToUsd(state.budgetSpentMicros)})`,
+        {
+          overrideResumeState: "fixing",
+          overrideStoppedAt: fixerSpec,
+          overrideStoppedFixLoop: nextLoop,
+        }
+      );
+    }
+    return buildCapacityWaitTransition(updatedState, {
+      waitingFor: "mid_step",
+      requestKind: "spend",
+      needsSlot: false,
+      estimatedMicros: state.sandboxActive
+        ? estimates.fixer
+        : addUsdMicros(estimates.sandbox, estimates.fixer),
+      resumeState: "fixing",
+      stoppedAt: state.sandboxActive
+        ? fixerSpec
+        : { kind: "start_sandbox", next: fixerSpec },
+      stoppedFixLoop: nextLoop,
+      needsSlotOnGrant: false,
+    });
+  };
+
   return createStateMachine<TicketState, TicketEvent, TicketCommand>({
     table: {
       none: {
@@ -2618,58 +2662,14 @@ const createTicketMachine = (
           ) {
             return { next: state, commands: [] };
           }
-          const nextRound = state.lastFixRound + 1;
-          const goal = state.triageVerdict ?? "fix";
-          const nextLoop = createFixLoopState(
-            goal,
-            nextRound,
-            event.logExcerpt
+          return startNextFixRound(
+            { ...state, targetRepo: state.targetRepo ?? event.repo },
+            event.logExcerpt,
+            {
+              reason: "Ticket budget spent before CI fix",
+              pausedOn: "CI failure",
+            }
           );
-          const fixerSpec: ResumableCommandSpec = {
-            kind: "run_fixer",
-            goal,
-            round: nextRound,
-            ciOrPrFeedback: event.logExcerpt,
-          };
-          const updatedState: TicketState = {
-            ...state,
-            targetRepo: state.targetRepo ?? event.repo,
-            lastFixRound: nextRound,
-          };
-          if (state.budgetSpentMicros >= state.budgetLimitMicros) {
-            return transitionToStuck(
-              updatedState,
-              "Ticket budget spent before CI fix",
-              `Paused on CI failure after reaching ticket budget (${formatMicrosToUsd(state.budgetSpentMicros)})`,
-              {
-                overrideResumeState: "fixing",
-                overrideStoppedAt: fixerSpec,
-                overrideStoppedFixLoop: nextLoop,
-              }
-            );
-          }
-          if (!state.sandboxActive) {
-            return buildCapacityWaitTransition(updatedState, {
-              waitingFor: "mid_step",
-              requestKind: "spend",
-              needsSlot: false,
-              estimatedMicros: addUsdMicros(estimates.sandbox, estimates.fixer),
-              resumeState: "fixing",
-              stoppedAt: { kind: "start_sandbox", next: fixerSpec },
-              stoppedFixLoop: nextLoop,
-              needsSlotOnGrant: false,
-            });
-          }
-          return buildCapacityWaitTransition(updatedState, {
-            waitingFor: "mid_step",
-            requestKind: "spend",
-            needsSlot: false,
-            estimatedMicros: estimates.fixer,
-            resumeState: "fixing",
-            stoppedAt: fixerSpec,
-            stoppedFixLoop: nextLoop,
-            needsSlotOnGrant: false,
-          });
         },
 
         changes_requested: (state, event) => {
@@ -2678,58 +2678,21 @@ const createTicketMachine = (
               ? null
               : { next: state, commands: [] };
           }
-          const nextRound = state.lastFixRound + 1;
-          const goal = state.triageVerdict ?? "fix";
-          const nextLoop = createFixLoopState(goal, nextRound, event.comment);
-          const fixerSpec: ResumableCommandSpec = {
-            kind: "run_fixer",
-            goal,
-            round: nextRound,
-            ciOrPrFeedback: event.comment,
-          };
-          const updatedState: TicketState = {
-            ...state,
-            hasOpenPr: true,
-            prOpenPending: false,
-            openPrDispatchedUnconfirmed: false,
-            prNumber: state.prNumber ?? event.prNumber,
-            targetRepo: state.targetRepo ?? event.repo,
-            lastFixRound: nextRound,
-          };
-          if (state.budgetSpentMicros >= state.budgetLimitMicros) {
-            return transitionToStuck(
-              updatedState,
-              "Ticket budget spent before PR feedback fix",
-              `Paused on PR review feedback after reaching ticket budget (${formatMicrosToUsd(state.budgetSpentMicros)})`,
-              {
-                overrideResumeState: "fixing",
-                overrideStoppedAt: fixerSpec,
-                overrideStoppedFixLoop: nextLoop,
-              }
-            );
-          }
-          if (!state.sandboxActive) {
-            return buildCapacityWaitTransition(updatedState, {
-              waitingFor: "mid_step",
-              requestKind: "spend",
-              needsSlot: false,
-              estimatedMicros: addUsdMicros(estimates.sandbox, estimates.fixer),
-              resumeState: "fixing",
-              stoppedAt: { kind: "start_sandbox", next: fixerSpec },
-              stoppedFixLoop: nextLoop,
-              needsSlotOnGrant: false,
-            });
-          }
-          return buildCapacityWaitTransition(updatedState, {
-            waitingFor: "mid_step",
-            requestKind: "spend",
-            needsSlot: false,
-            estimatedMicros: estimates.fixer,
-            resumeState: "fixing",
-            stoppedAt: fixerSpec,
-            stoppedFixLoop: nextLoop,
-            needsSlotOnGrant: false,
-          });
+          return startNextFixRound(
+            {
+              ...state,
+              hasOpenPr: true,
+              prOpenPending: false,
+              openPrDispatchedUnconfirmed: false,
+              prNumber: state.prNumber ?? event.prNumber,
+              targetRepo: state.targetRepo ?? event.repo,
+            },
+            event.comment,
+            {
+              reason: "Ticket budget spent before PR feedback fix",
+              pausedOn: "PR review feedback",
+            }
+          );
         },
 
         pr_merged: (state, event) => {
@@ -3178,9 +3141,6 @@ const resumeFromStuck = (
 
 /** Default pure Ticket state machine instance using DEFAULT_AGENT_COST_ESTIMATES. */
 export const ticketMachine = createTicketMachine(DEFAULT_AGENT_COST_ESTIMATES);
-
-/** Creates a Ticket state machine parameterized by custom agent spend estimates. */
-export const buildTicketMachineWithEstimates = createTicketMachine;
 
 /** Derives ordered catch-up events from current Sentry issue and GitHub PR state during reconcile. */
 const canReconcilePr = (state: TicketState, snapshot: ReconcileSnapshot) =>

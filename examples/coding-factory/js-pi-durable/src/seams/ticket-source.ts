@@ -10,12 +10,6 @@ import type {
   TicketKey,
 } from "../core/factory-types.ts";
 
-/** Raw incoming webhook payload and headers prior to signature verification and parsing. */
-export interface RawWebhookRequest {
-  readonly headers: Readonly<Record<string, string>>;
-  readonly rawBody: string;
-}
-
 /** One verified delivery from a source, in the factory's words. `issue` is the source's item. */
 export type SourceWebhook =
   | {

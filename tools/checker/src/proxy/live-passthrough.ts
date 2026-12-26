@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { RecordedHttpCall } from "../receiver/types.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "./headers.ts";
+import { asRecord, parseJsonBody } from "./json-body.ts";
 
 // Fallback list prices ($ per 1M tokens) when a provider does not report usage.cost.
 const MODEL_PRICES_PER_1M: Record<string, { input: number; output: number }> = {
@@ -47,12 +48,6 @@ interface UsageRaw {
   inputTokens?: number;
   outputTokens?: number;
   modelHint?: string;
-}
-
-function asRecord(v: unknown): Record<string, unknown> | undefined {
-  return typeof v === "object" && v !== null && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : undefined;
 }
 
 function computeCostUsd(
@@ -133,98 +128,60 @@ function extractRawUsageFromObject(obj: Record<string, unknown>, modelHint?: str
   };
 }
 
+/** Streams repeat usage so far, so the largest value across chunks is the total. */
+function totalUsage(chunks: unknown[], modelHint?: string): UsageExtract {
+  let directCost = 0;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+  let model = modelHint;
+  for (const chunk of chunks) {
+    const record = asRecord(chunk);
+    if (!record) continue;
+    const usage = extractRawUsageFromObject(record, model);
+    directCost = Math.max(directCost, usage.directCost);
+    if (usage.inputTokens !== undefined) {
+      inputTokens = Math.max(inputTokens ?? usage.inputTokens, usage.inputTokens);
+    }
+    if (usage.outputTokens !== undefined) {
+      outputTokens = Math.max(outputTokens ?? usage.outputTokens, usage.outputTokens);
+    }
+    model = usage.modelHint;
+  }
+  return {
+    costUsd: computeCostUsd(directCost, inputTokens, outputTokens, model),
+    inputTokens,
+    outputTokens,
+  };
+}
+
 export function extractUsageAndCost(
   responseText: string,
   modelHint?: string,
 ): UsageExtract {
   const trimmed = responseText.trim();
-  if (!trimmed) return { costUsd: 0 };
 
   // JSON response or Gemini JSON-array streamGenerateContent response
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      if (Array.isArray(parsed)) {
-        let bestDirectCost = 0;
-        let bestInputTokens: number | undefined;
-        let bestOutputTokens: number | undefined;
-        let bestModel = modelHint;
-        for (const item of parsed) {
-          const rec = asRecord(item);
-          if (!rec) continue;
-          const extracted = extractRawUsageFromObject(rec, bestModel);
-          bestDirectCost = Math.max(bestDirectCost, extracted.directCost);
-          if (extracted.inputTokens !== undefined) {
-            bestInputTokens =
-              bestInputTokens === undefined
-                ? extracted.inputTokens
-                : Math.max(bestInputTokens, extracted.inputTokens);
-          }
-          if (extracted.outputTokens !== undefined) {
-            bestOutputTokens =
-              bestOutputTokens === undefined
-                ? extracted.outputTokens
-                : Math.max(bestOutputTokens, extracted.outputTokens);
-          }
-          if (extracted.modelHint) bestModel = extracted.modelHint;
-        }
-        return {
-          costUsd: computeCostUsd(bestDirectCost, bestInputTokens, bestOutputTokens, bestModel),
-          inputTokens: bestInputTokens,
-          outputTokens: bestOutputTokens,
-        };
-      }
-      const obj = asRecord(parsed);
-      if (!obj) return { costUsd: 0 };
-      const raw = extractRawUsageFromObject(obj, modelHint);
-      return {
-        costUsd: computeCostUsd(raw.directCost, raw.inputTokens, raw.outputTokens, raw.modelHint),
-        inputTokens: raw.inputTokens,
-        outputTokens: raw.outputTokens,
-      };
+      return totalUsage(Array.isArray(parsed) ? parsed : [parsed], modelHint);
     } catch {
       return { costUsd: 0 };
     }
   }
 
-  // SSE stream: accumulate tokens, direct cost, and model across chunks
-  let bestDirectCost = 0;
-  let bestInputTokens: number | undefined;
-  let bestOutputTokens: number | undefined;
-  let bestModel = modelHint;
-
+  // SSE stream
+  const chunks: unknown[] = [];
   for (const line of trimmed.split("\n")) {
     const clean = line.trim();
     if (!clean.startsWith("data:")) continue;
-    const payload = clean.slice(5).trim();
-    if (!payload || payload === "[DONE]") continue;
     try {
-      const parsed = JSON.parse(payload) as Record<string, unknown>;
-      const extracted = extractRawUsageFromObject(parsed, bestModel);
-      bestDirectCost = Math.max(bestDirectCost, extracted.directCost);
-      if (extracted.inputTokens !== undefined) {
-        bestInputTokens =
-          bestInputTokens === undefined
-            ? extracted.inputTokens
-            : Math.max(bestInputTokens, extracted.inputTokens);
-      }
-      if (extracted.outputTokens !== undefined) {
-        bestOutputTokens =
-          bestOutputTokens === undefined
-            ? extracted.outputTokens
-            : Math.max(bestOutputTokens, extracted.outputTokens);
-      }
-      if (extracted.modelHint) bestModel = extracted.modelHint;
+      chunks.push(JSON.parse(clean.slice(5)));
     } catch {
-      // ignore non-json SSE lines
+      // ignore [DONE] and other non-json SSE lines
     }
   }
-
-  return {
-    costUsd: computeCostUsd(bestDirectCost, bestInputTokens, bestOutputTokens, bestModel),
-    inputTokens: bestInputTokens,
-    outputTokens: bestOutputTokens,
-  };
+  return totalUsage(chunks, modelHint);
 }
 
 class Semaphore {
@@ -353,31 +310,16 @@ export class LivePassThrough {
     const redactedHeaders = redactSensitiveHeaders(headers);
     const bodyBuf = method === "GET" || method === "HEAD" ? undefined : await readStreamBuffer(req);
     const rawBody = bodyBuf ? bodyBuf.toString("utf8") : "";
-
-    let jsonBody: Record<string, unknown> | undefined;
-    if (rawBody) {
-      try {
-        const parsed = JSON.parse(rawBody);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          jsonBody = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // non-json body
-      }
-    }
+    const jsonBody = parseJsonBody(rawBody);
 
     const seq = ++this.seqCounter;
     const targetUrl = `${this.targetBaseUrl}${incomingUrl.pathname}${incomingUrl.search}`;
     const safeTargetUrl = redactSensitiveUrl(targetUrl);
 
-    if (this.budget.isExceeded()) {
+    const rejectOverBudget = (message: string) => {
       this.budget.markBlocked();
       const errBody = JSON.stringify({
-        error: {
-          message: `Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded ($${this.budget.spentUsd.toFixed(6)} spent).`,
-          type: "spend_cap_exceeded",
-          code: "blocked",
-        },
+        error: { message, type: "spend_cap_exceeded", code: "blocked" },
       });
       this.recordedCalls.push({
         seq,
@@ -396,36 +338,19 @@ export class LivePassThrough {
       });
       res.writeHead(402, { "content-type": "application/json" });
       res.end(errBody);
+    };
+
+    if (this.budget.isExceeded()) {
+      rejectOverBudget(
+        `Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded ($${this.budget.spentUsd.toFixed(6)} spent).`,
+      );
       return;
     }
 
     await this.budget.semaphore.run(async () => {
+      // Earlier calls can spend the rest of the budget while this one waits its turn.
       if (this.budget.isExceeded()) {
-        this.budget.markBlocked();
-        const errBody = JSON.stringify({
-          error: {
-            message: `Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded.`,
-            type: "spend_cap_exceeded",
-            code: "blocked",
-          },
-        });
-        this.recordedCalls.push({
-          seq,
-          time: new Date().toISOString(),
-          upstream: this.upstreamName,
-          method,
-          path: incomingUrl.pathname,
-          targetUrl: safeTargetUrl,
-          headers: redactedHeaders,
-          rawBody,
-          jsonBody,
-          status: 402,
-          responseText: errBody,
-          costUsd: 0,
-          blocked: true,
-        });
-        res.writeHead(402, { "content-type": "application/json" });
-        res.end(errBody);
+        rejectOverBudget(`Spend cap of $${this.budget.maxCostUsd.toFixed(4)} exceeded.`);
         return;
       }
 
