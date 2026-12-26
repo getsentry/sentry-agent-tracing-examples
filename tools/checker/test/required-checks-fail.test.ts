@@ -622,6 +622,41 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     const siblingLeakFail = evalFixture(fxRag.manifest, "regular-tenant", fxRag.capture, fxRag.calls);
     assert.equal(checkStatus(siblingLeakFail, "content-off-keeps-spans").status, "fail");
 
+    // Wiping user questions alone (keeping answers) and wiping assistant answers alone (keeping questions) both fail Pattern 7.
+    const noQuestionSpans = structuredClone(fxRag.capture.spans).map((s) => {
+      if (s.data["gen_ai.input.messages"] !== undefined) {
+        s.data["gen_ai.input.messages"] = JSON.stringify([
+          { role: "tool", parts: [{ type: "tool_call_response", id: "call_1", response: "[REDACTED]" }] },
+        ]);
+      }
+      return s;
+    });
+    assert.equal(
+      checkStatus(
+        evalFixture(fxRag.manifest, "regular-tenant", { ...fxRag.capture, spans: noQuestionSpans }, fxRag.calls),
+        "content-off-keeps-spans",
+      ).status,
+      "fail",
+    );
+
+    const noAnswerSpans = structuredClone(fxRag.capture.spans).map((s) => {
+      if (s.data["gen_ai.input.messages"] !== undefined) {
+        s.data["gen_ai.input.messages"] = JSON.stringify([
+          { role: "user", parts: [{ type: "text", content: "Find me a hoodie" }] },
+        ]);
+      }
+      if (s.data["gen_ai.output.messages"] !== undefined) {
+        s.data["gen_ai.output.messages"] = JSON.stringify([{ role: "assistant", parts: [] }]);
+      }
+      return s;
+    });
+    assert.equal(
+      checkStatus(
+        evalFixture(fxRag.manifest, "regular-tenant", { ...fxRag.capture, spans: noAnswerSpans }, fxRag.calls),
+        "content-off-keeps-spans",
+      ).status,
+      "fail",
+    );
   }
 
   // classifier: decision-content rejects garbage, invalid option, and out-of-range confidence
@@ -651,6 +686,14 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     validDecide.data["gen_ai.output.messages"] = JSON.stringify({
       answers: [{ id: "dept", answer: "billing", confidence: 0.92 }],
     });
+    const validRes = evalFixture(
+      classifierManifest,
+      "route",
+      { ...base.capture, spans: [...base.capture.spans, validDecide] },
+      base.calls,
+    );
+    assert.equal(checkStatus(validRes, "decision-content").status, "pass");
+
     const badOptionDecide = structuredClone(validDecide);
     badOptionDecide.data["gen_ai.output.messages"] = JSON.stringify({
       answers: [{ id: "dept", answer: "sales", confidence: 0.5 }],
@@ -663,6 +706,29 @@ test("chat, classifier, and all privacy checks enforce strict pass/fail/inconclu
     );
     assert.equal(checkStatus(badOptionRes, "decision-content").status, "fail");
 
+    const badConfDecide = structuredClone(validDecide);
+    badConfDecide.data["gen_ai.output.messages"] = JSON.stringify({
+      answers: [{ id: "dept", answer: "billing", confidence: 1.5 }],
+    });
+    const badConfRes = evalFixture(
+      classifierManifest,
+      "route",
+      { ...base.capture, spans: [...base.capture.spans, badConfDecide] },
+      base.calls,
+    );
+    assert.equal(checkStatus(badConfRes, "decision-content").status, "fail");
+
+    const missingConfDecide = structuredClone(validDecide);
+    missingConfDecide.data["gen_ai.output.messages"] = JSON.stringify({
+      answers: [{ id: "dept", answer: "billing" }],
+    });
+    const missingConfRes = evalFixture(
+      classifierManifest,
+      "route",
+      { ...base.capture, spans: [...base.capture.spans, missingConfDecide] },
+      base.calls,
+    );
+    assert.equal(checkStatus(missingConfRes, "decision-content").status, "fail");
   }
 });
 

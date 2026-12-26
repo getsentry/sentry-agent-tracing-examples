@@ -369,6 +369,45 @@ test("LocalReceiver awaits forwarding and evaluateScenario fails on Sentry forwa
   );
   assert.equal(evalWithFwdError.passed, false);
   assert.equal(evalWithFwdError.unexpectedFailures.includes("sentry-forwarding-failed"), true);
+
+  // Stalled forward target triggers forwarding timeout confirmation failure in waitForIdle.
+  const hangSockets = new Set<import("node:net").Socket>();
+  const hangServer = http.createServer((_req, _res) => {
+    // Intentionally leave response open to simulate stalled upstream Sentry ingestion.
+  });
+  hangServer.on("connection", (socket) => {
+    hangSockets.add(socket);
+    socket.on("close", () => hangSockets.delete(socket));
+  });
+  await new Promise<void>((resolve) => hangServer.listen(0, "127.0.0.1", () => resolve()));
+  const hangAddr = hangServer.address();
+  assert.ok(hangAddr && typeof hangAddr === "object");
+
+  const hangReceiver = new LocalReceiver({
+    forwardDsn: `http://public@127.0.0.1:${hangAddr.port}/999`,
+  });
+  await hangReceiver.start();
+  t.after(async () => {
+    for (const s of hangSockets) s.destroy();
+    await Promise.all([
+      hangReceiver.stop(),
+      new Promise<void>((resolve) => hangServer.close(() => resolve())),
+    ]);
+  });
+
+  const { projectId: hangProj } = hangReceiver.registerRun("fwd-timeout");
+  const hangRes = await fetch(`${hangReceiver.baseUrl}/api/${hangProj}/envelope/`, {
+    method: "POST",
+    headers: { "content-type": "application/x-sentry-envelope" },
+    body: envelope,
+  });
+  assert.equal(hangRes.status, 200);
+  await hangReceiver.waitForIdle(10, 20);
+  const hangCapture = hangReceiver.getCapture("fwd-timeout");
+  assert.equal(
+    hangCapture.forwardingErrors.some((e) => e.includes("Timed out waiting for Sentry forwarding confirmation")),
+    true,
+  );
 });
 
 test("verifyServerScrubbingReadback validates trace-item attributes across all probe spans", async (t) => {
