@@ -12,11 +12,11 @@ import { applicationCode, attachOutcomes, outcomeFields, recoveredChecks, stored
 import { providerUsage, compareUsage } from "./evaluator/observations.ts";
 import { evaluateScenario } from "./evaluator/index.ts";
 import { searchSignals, turnSignals } from "./evaluator/signals.ts";
-import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES } from "./evaluator/privacy-checks.ts";
+import { CONTENT_ATTRIBUTE_STORED_AS, CONTENT_ATTRIBUTES, rawContainsSeededValue } from "./evaluator/privacy-checks.ts";
 import { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import { readEvidence, type Evidence, type Turn } from "./evidence.ts";
 import { buildSpanTree, isAiSpan, isEmbeddingsSpan, isErrorStatus, isModelCallSpan, spanKey } from "./evaluator/tree.ts";
-import type { HostedOutcome, ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
+import type { CheckResult, HostedOutcome, ScenarioEvaluation, ServerScrubReadback } from "./evaluator/types.ts";
 export { isModelInferenceCall } from "./evaluator/request-rules.ts";
 import {
   discoverCells,
@@ -88,10 +88,10 @@ function runShellCommand(
   });
 }
 
-function formatResultsTable(evalResult: ScenarioEvaluation): string {
+function formatResultsTable(checks: CheckResult[]): string {
   const header = `| Check | Level | Result | Hosted Sentry | Application code | Spans / Detail |`;
   const sep = `| --- | --- | --- | --- | --- | --- |`;
-  const rows = evalResult.checks.map((c) => {
+  const rows = checks.map((c) => {
     const statusLabel = c.expectedFailure
       ? c.status === "fail"
         ? `expected-fail (${c.ledgerId})`
@@ -106,11 +106,6 @@ function formatResultsTable(evalResult: ScenarioEvaluation): string {
     return `| ${c.id} | ${c.level} | ${statusLabel} | ${hosted} | ${applicationCode(c)} | ${spansPart}${c.detail} |`;
   });
   return [header, sep, ...rows].join("\n");
-}
-
-function valueVariantsMatchText(text: string, seeded: string): boolean {
-  const variants = [seeded, encodeURIComponent(seeded), JSON.stringify(seeded).slice(1, -1)];
-  return variants.some((v) => v && text.includes(v));
 }
 
 function asPlainObj(v: unknown): Record<string, unknown> | undefined {
@@ -237,7 +232,7 @@ export async function verifyServerScrubbingReadback(
       const raw = span.data[key];
       if (raw === undefined || raw === null) continue;
       const str = typeof raw === "string" ? raw : JSON.stringify(raw);
-      if (seededValues.some((seed) => valueVariantsMatchText(str, seed))) {
+      if (seededValues.some((seed) => rawContainsSeededValue([str], seed))) {
         seededAttrs.add(key);
       }
     }
@@ -286,7 +281,7 @@ export async function verifyServerScrubbingReadback(
         if (res.ok) {
           const text = await res.text();
           if (text.trim()) {
-            const unmasked = seededValues.filter((v) => valueVariantsMatchText(text, v));
+            const unmasked = seededValues.filter((v) => rawContainsSeededValue([text], v));
             if (unmasked.length > 0) {
               return {
                 checked: true,
@@ -1035,7 +1030,10 @@ export async function checkCell(
         if (execResult.stderr.trim()) console.error(execResult.stderr.trim());
       }
 
-      if (options.details || !evaluation.passed) console.log(formatResultsTable(evaluation));
+      const { checks, unexpectedFailures, unexpectedPasses, inconclusiveChecks } = evaluation;
+      const needAction = [...unexpectedFailures, ...unexpectedPasses, ...inconclusiveChecks].map(id => id.replace("hosted/", ""));
+      if (options.details) console.log(formatResultsTable(checks));
+      else if (!evaluation.passed) console.log(formatResultsTable(checks.filter(c => needAction.includes(c.id))));
       else {
         for (const check of evaluation.checks) {
           if (check.status === "pass" && (check.observation || check.id === "seeded-values-absent" ||
@@ -1149,6 +1147,9 @@ function reportCell({ cellRel, options, ledger, sdkVersion, evaluations, totalCo
   console.log("\nScenario | App action | Capture | Hosted checks | Transcript replay | Reference checks");
   for (const { scenario, verification: v } of evaluations) {
     console.log([scenario, v.action, v.capture, v.hosted, v.transcript, v.reference].join(" | "));
+  }
+  if (summary.recoveredChecks.length > 0) {
+    console.log(`Now passing, so their expected failures can go: ${summary.recoveredChecks.join(", ")}`);
   }
   if (options.details) {
     const gaps = new Set(evaluations.flatMap(s => s.checks.filter(c => c.expectedFailure && c.status === "fail").map(c => c.ledgerId)));
