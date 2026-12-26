@@ -51,6 +51,14 @@ export const markNote = (commandId: string): void => {
   // sentry-manual-end
 };
 
+/** Remembers the current span, so work that outlives its call can still run in the same trace. */
+export const keepTrace = (): (<T>(work: () => T) => T) => {
+  // sentry-manual: wake-up-in-run-trace
+  const span = Sentry.getActiveSpan() ?? null;
+  return (work) => Sentry.withActiveSpan(span, work);
+  // sentry-manual-end
+};
+
 /** Tags the current span with where the ticket is. */
 export const markTicket = (ticket: TicketAttributes): void => {
   // sentry-manual: ticket-attributes

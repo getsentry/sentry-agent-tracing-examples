@@ -1,7 +1,8 @@
 // The agents (PRD 7, 9.3): one Durable Object per role and ticket key, each hosting pi-durable
 // with PiHarness. A ticket command is one pi submission whose operation id is the command id,
-// so a resent command finds its run instead of starting another. The ticket polls `start`
-// until the run settles; the run itself goes on in this object, through restarts.
+// so a resent command finds its run instead of starting another. The agent wakes the ticket
+// when the run settles, and the ticket polls `start` in case that call is lost. The run
+// itself goes on in this object, through restarts.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -36,6 +37,7 @@ import type {
 import { hasText } from "../core/text.ts";
 import type { AgentRunState } from "../seams/agent-runtime.ts";
 import { instrumentConversation } from "../sentry/conversation-id.ts";
+import { keepTrace } from "../sentry/telemetry.ts";
 // sentry-manual: agent-name-per-role
 import { activeRun } from "../sentry/worker.ts";
 // sentry-manual-end
@@ -66,6 +68,7 @@ export abstract class AgentObject<
   readonly #model: { provider: string; id: string };
   readonly lifecycle: unknown;
   #connection: Connection | undefined;
+  readonly #awaited = new Set<CommandId>();
 
   constructor(ctx: DurableObjectState, env: FactoryWorkerEnv, role: R) {
     super(ctx, env);
@@ -159,7 +162,25 @@ export abstract class AgentObject<
       this.harness.submit(input.prompt, { operationId: input.commandId });
     // sentry-manual: agent-name-per-role
     await (start.run ? activeRun.run(start.run, submit) : submit());
-    return await this.#state(input.commandId);
+    const state = await this.#state(input.commandId);
+    if (state.status === "running" && !this.#awaited.has(input.commandId)) {
+      this.#awaited.add(input.commandId);
+      void this.#wakeTicket(input.commandId);
+    }
+    return state;
+  }
+
+  /** Has the ticket collect the run as soon as it settles. If this call is lost, the ticket's next poll finds the result. */
+  async #wakeTicket(commandId: CommandId): Promise<void> {
+    try {
+      const inRunTrace = keepTrace();
+      await this.harness.wait(commandId);
+      await inRunTrace(() =>
+        this.env.TICKET.getByName(this.#ticketKey()).agentSettled(commandId)
+      );
+    } catch {
+      this.#awaited.delete(commandId);
+    }
   }
 
   /** Stops the command's run, if it's still going. */

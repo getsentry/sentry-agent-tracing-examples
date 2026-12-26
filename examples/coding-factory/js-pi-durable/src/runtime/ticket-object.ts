@@ -10,7 +10,11 @@ import { range } from "effect/Iterable";
 import { parseUsdToMicros } from "../core/factory-config.ts";
 import type { ActivityPage, TicketActivity } from "../core/factory-screen.ts";
 import { asDeliveryId, asTicketKey } from "../core/factory-types.ts";
-import type { EvidenceBundle, TicketKey } from "../core/factory-types.ts";
+import type {
+  CommandId,
+  EvidenceBundle,
+  TicketKey,
+} from "../core/factory-types.ts";
 import type { MonitorReading } from "../core/monitor.ts";
 import {
   needsAcknowledgment,
@@ -161,6 +165,9 @@ export interface TicketView {
 }
 
 export class TicketObject extends DurableObject<FactoryWorkerEnv> {
+  /** Set when an agent finishes, because a running alarm sets its own next time. */
+  #agentSettled = false;
+
   /** A webhook from this ticket's source. Returns once the event is saved (PRD 6.3). */
   async receive(
     webhook: SourceWebhook
@@ -323,6 +330,17 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
     await this.#commit(step, "capacity_granted");
   }
 
+  /** An agent finished this command's run. The alarm collects the result instead of waiting for its next poll. */
+  async agentSettled(commandId: CommandId): Promise<void> {
+    const { pendingCommands } = await this.#load();
+    if (
+      pendingCommands.some((entry) => entry.command.commandId === commandId)
+    ) {
+      this.#agentSettled = true;
+      await this.ctx.storage.setAlarm(Date.now());
+    }
+  }
+
   /** An old tab or a double submit must never authorize a later budget or abandon a new attempt. */
   async control(command: TicketControl): Promise<boolean> {
     const { action, ticket, revision } = command;
@@ -454,6 +472,7 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
 
   /** Sends every pending command, saving each result with the transition it causes. */
   override async alarm(): Promise<void> {
+    this.#agentSettled = false;
     const tried = new Set<string>();
     let agentRunning = false;
     const sendNext = async () => {
@@ -837,9 +856,10 @@ export class TicketObject extends DurableObject<FactoryWorkerEnv> {
       await this.#observeRelease();
     } else {
       const retryAt = nextRetryAt(record);
-      await this.ctx.storage.setAlarm(
-        agentRunning ? Math.min(retryAt, Date.now() + AGENT_POLL_MS) : retryAt
-      );
+      const pollAt = agentRunning
+        ? Math.min(retryAt, Date.now() + AGENT_POLL_MS)
+        : retryAt;
+      await this.ctx.storage.setAlarm(this.#agentSettled ? Date.now() : pollAt);
     }
     await dispatchReactions(this.ctx, this.env, idle);
   }
