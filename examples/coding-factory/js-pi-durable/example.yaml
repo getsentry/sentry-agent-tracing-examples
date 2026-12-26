@@ -7,6 +7,7 @@ agents: [triager, fixer, reviewer]
 entry: webhook
 baseline: [src/sentry/baseline.ts, src/sentry/worker.ts, vite.config.ts]
 evidence: task
+parallel: true
 scenarios:
   ticket: { run: pnpm scenario ticket, turns: 2 }
   ticket-restart: { run: pnpm scenario ticket-restart, turns: 1, modes: [emulated] }

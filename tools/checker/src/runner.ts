@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +26,7 @@ import {
   type Routing,
   repoRootDir,
   resolveCellDir,
+  type ExampleManifest,
 } from "./manifest.ts";
 import { LivePassThrough, SpendBudget } from "./proxy/live-passthrough.ts";
 import { redactSensitiveHeaders, redactSensitiveUrl } from "./proxy/headers.ts";
@@ -694,6 +696,12 @@ export async function checkCell(
     throw new Error(`${cellRel} is marked ci: live-only and cannot run in emulated mode.`);
   }
 
+  if (manifest.parallel && options.mode === "emulated" && !options.scenario) {
+    const names = Object.values(manifest.scenarios).filter(s => !s.modes || s.modes.includes("emulated")).map(s => s.name);
+    const evaluations = await runScenariosInParallel(cellRel, names, options);
+    return reportCell({ cellRel, options, ledger, sdkVersion: installDoctor.resolvedSdkVersion, evaluations, totalCostUsd: 0, blocked: false });
+  }
+
   const emulateConfig = options.mode === "emulated" ? loadEmulateYaml(cellDir) : {};
   const liveDsnRaw =
     process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN || undefined;
@@ -1080,19 +1088,60 @@ export async function checkCell(
     for (const pt of passThroughs.values()) await pt.stop();
   }
 
+  return reportCell({ cellRel, options, ledger, sdkVersion: installDoctor.resolvedSdkVersion, evaluations, totalCostUsd, blocked: anyBlocked });
+}
+
+/** Each scenario gets its own checker process, so it has its own emulators and receiver. */
+async function runScenariosInParallel(cellRel: string, scenarios: string[], options: CheckRunOptions) {
+  const cellRuns = path.join(repoRootDir(), "runs", cellRel);
+  const flags = [...(options.details ? ["--details"] : []), ...(options.latest ? ["--latest"] : [])];
+  const runs = await Promise.all(scenarios.map(async (scenario) => {
+    const resultsPath = path.join(cellRuns, scenario, "results.json");
+    fs.rmSync(resultsPath, { force: true });
+    const cli = path.join(import.meta.dirname, "cli.ts");
+    const child = spawn(process.execPath, [cli, "check", cellRel, "--scenario", scenario, ...flags], { stdio: ["ignore", "pipe", "pipe"] });
+    const output: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => output.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => output.push(chunk));
+    const [exitCode] = await once(child, "close");
+    process.stdout.write(Buffer.concat(output));
+    return { scenario, resultsPath, exitCode };
+  }));
+  // Each process wrote a summary of its own scenario. Only the one for the whole cell may stay.
+  fs.rmSync(path.join(cellRuns, "summary.json"), { force: true });
+  return runs.map(({ scenario, resultsPath, exitCode }) => {
+    const results = fs.existsSync(resultsPath)
+      ? (JSON.parse(fs.readFileSync(resultsPath, "utf8")) as CellRunSummary["scenarios"][number])
+      : undefined;
+    if (!results || (results.passed && exitCode !== 0)) {
+      throw new Error(`The checker for scenario "${scenario}" stopped with exit code ${exitCode}`);
+    }
+    return results;
+  });
+}
+
+function reportCell({ cellRel, options, ledger, sdkVersion, evaluations, totalCostUsd, blocked }: {
+  cellRel: string;
+  options: CheckRunOptions;
+  ledger: NonNullable<ExampleManifest["ledger"]>;
+  sdkVersion?: string;
+  evaluations: CellRunSummary["scenarios"];
+  totalCostUsd: number;
+  blocked: boolean;
+}): CellRunSummary {
   const summary: CellRunSummary = {
-    cell: cellId,
+    cell: cellRel.replace(/^examples\//, ""),
     mode: options.mode,
-    sdkVersion: installDoctor.resolvedSdkVersion,
+    sdkVersion,
     fullRun: !options.scenario,
     passed: evaluations.every((e) => e.passed),
     totalCostUsd: Number(totalCostUsd.toFixed(6)),
-    blocked: anyBlocked,
+    blocked,
     scenarios: evaluations,
     recoveredChecks: options.scenario || options.mode === "live" ? [] : recoveredChecks(evaluations),
   };
 
-  const summaryPath = path.join(options.runsDir ?? path.join(repoRoot, "runs"), cellRel, "summary.json");
+  const summaryPath = path.join(options.runsDir ?? path.join(options.repoRoot ?? repoRootDir(), "runs"), cellRel, "summary.json");
   fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
   fs.writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
 
