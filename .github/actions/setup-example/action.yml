@@ -37,6 +37,26 @@ runs:
       run: |
         bash install-collector.sh "$RUNNER_TEMP/collector"
         echo "$RUNNER_TEMP/collector" >> "$GITHUB_PATH"
+    # The weekly check of the latest releases builds from scratch.
+    - name: Find the Go or Rust version
+      if: inputs.latest != 'true' && (inputs.column == 'go' || inputs.column == 'rust')
+      id: toolchain
+      shell: bash
+      env:
+        COLUMN: ${{ inputs.column }}
+      run: |
+        if [[ $COLUMN == go ]]; then version=$(go env GOVERSION); else version=$(rustc --version); fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - name: Reuse built Go and Rust dependencies
+      if: steps.toolchain.outputs.version != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/.cargo/registry
+          ${{ inputs.path }}/target
+        key: ${{ inputs.path }}-${{ steps.toolchain.outputs.version }}-${{ hashFiles(format('{0}/go.sum', inputs.path), format('{0}/Cargo.lock', inputs.path)) }}
     - name: Install and build
       working-directory: ${{ inputs.path }}
       shell: bash
