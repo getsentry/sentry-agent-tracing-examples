@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the push before it. Other runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     name: Types, images and demos
