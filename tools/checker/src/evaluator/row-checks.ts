@@ -1,4 +1,4 @@
-import { normalizeCheckLevel, type ContractCheckDef } from "../contracts/schema.ts";
+import type { ContractCheckDef } from "../contracts/schema.ts";
 import type { CapturedSpan, RecordedHttpCall } from "../receiver/types.ts";
 import { isModelInferenceCall } from "./request-rules.ts";
 import {
@@ -17,27 +17,8 @@ import {
   spanKey,
   isProviderErrorScenario,
 } from "./tree.ts";
-import type { CheckOutcomeStatus, CheckResult, EvaluationContext } from "./types.ts";
-
-function makeResult(
-  def: ContractCheckDef,
-  status: CheckOutcomeStatus,
-  detail: string,
-  spanIds: string[] = [],
-): CheckResult {
-  return {
-    id: def.id,
-    level: normalizeCheckLevel(def.level),
-    status,
-    expectedFailure: false,
-    detail,
-    spanIds: [...new Set(spanIds)],
-  };
-}
-
-function asNonEmptyString(val: unknown): string | undefined {
-  return typeof val === "string" && val.trim() !== "" ? val : undefined;
-}
+import { asNonEmptyString, makeResult } from "./shared-checks.ts";
+import type { CheckResult, EvaluationContext } from "./types.ts";
 
 const NON_MODEL_UPSTREAMS = new Set(["github", "slack", "sentry"]);
 const MODEL_API_PATH_REGEX =

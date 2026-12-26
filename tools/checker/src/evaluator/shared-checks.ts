@@ -21,7 +21,7 @@ import {
 } from "./tree.ts";
 import type { CheckOutcomeStatus, CheckResult, EvaluationContext } from "./types.ts";
 
-function makeResult(
+export function makeResult(
   def: ContractCheckDef,
   status: CheckOutcomeStatus,
   detail: string,
@@ -37,7 +37,7 @@ function makeResult(
   };
 }
 
-function asNonEmptyString(val: unknown): string | undefined {
+export function asNonEmptyString(val: unknown): string | undefined {
   return typeof val === "string" && val.trim() !== "" ? val : undefined;
 }
 
