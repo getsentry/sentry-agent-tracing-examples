@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -808,6 +809,24 @@ upstreams:
   fs.writeFileSync(path.join(rustDir, "Cargo.lock"), '[[package]]\nname = "sentry"\nversion = "0.42.0"\n');
   const rustDoc = doctorInstall(rustDir);
   assert.equal(rustDoc.checks.find((c) => c.name === "sdk-matches-lock")?.ok, false);
+});
+
+test("doctorInstall suggests an install command that works when the checkout path has spaces", (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "checker-doctor-paths-"));
+  t.after(() => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const cellDir = path.join(tmp, "Sam's Work Projects", "js-ai-sdk");
+  fs.cpSync(path.join(repoRootDir(), "examples", "chat", "js-ai-sdk"), cellDir, {
+    recursive: true,
+    filter: (source) => !["node_modules", ".next", "runs"].includes(path.basename(source)),
+  });
+  const detail = doctorInstall(cellDir).checks.find((c) => c.name === "sdk-matches-lock")?.detail ?? "";
+  const command = detail.split("Run: ")[1];
+  // Let a real shell split the command, without running it.
+  const args = execFileSync("sh", ["-c", `printf '%s\\n' ${command}`], { encoding: "utf8" }).trimEnd().split("\n");
+  assert.deepEqual(args, ["pnpm", "--dir", cellDir, "install", "--frozen-lockfile"]);
 });
 
 test("ledger lint rejects unmarked Sentry calls and non-1.0 tracesSampleRate, and report never fabricates check counts", (t) => {

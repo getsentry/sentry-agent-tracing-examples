@@ -67,8 +67,10 @@ function scanEnvVarsRead(cellDir: string, declaredNames: string[] = []): Set<str
   return found;
 }
 
-/** Installs an example's locked packages, from any folder. */
-const INSTALL_COMMANDS: Record<string, (cellDir: string) => string> = {
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** Installs an example's locked packages, from any folder. Takes the example's shell-quoted path. */
+const INSTALL_COMMANDS: Record<string, (quotedDir: string) => string> = {
   js: (dir) => `pnpm --dir ${dir} install --frozen-lockfile`,
   python: (dir) => `uv sync --frozen --directory ${dir}`,
   laravel: (dir) => `composer install --working-dir ${dir}`,
@@ -270,7 +272,7 @@ export function doctorInstall(
       detail:
         lockedVersion && lockedVersion === installedVersion
           ? `Installed ${manifest.sdk}@${installedVersion} matches lockfile (${lockedVersion})`
-          : `Installed=${installedVersion ?? "missing"}, locked=${lockedVersion ?? "missing"}. Run: ${INSTALL_COMMANDS[manifest.column]?.(cellDir)}`,
+          : `Installed=${installedVersion ?? "missing"}, locked=${lockedVersion ?? "missing"}. Run: ${INSTALL_COMMANDS[manifest.column]?.(shellQuote(cellDir))}`,
     });
   }
 
