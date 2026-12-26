@@ -687,7 +687,8 @@ export async function checkCell(
   const installDoctor = doctorInstall(cellDir, { latest: options.latest, repoRoot });
   if (options.details || !installDoctor.ok) console.log(formatDoctorReport(installDoctor));
   if (!installDoctor.ok) {
-    throw new Error(`doctor install failed for ${cellRel}`);
+    const problems = installDoctor.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+    throw new Error(`doctor install failed for ${cellRel}. ${problems.join("; ")}`);
   }
 
   const manifest = loadExampleManifest(cellDir, repoRoot);
@@ -1157,8 +1158,13 @@ function reportCell({ cellRel, options, ledger, sdkVersion, evaluations, totalCo
   } else {
     console.log("Use --details for individual checks, app code and where to investigate.");
   }
+  // Agents often keep only the end of the output, so the last line names what failed.
+  const failed = evaluations.filter((e) => !e.passed).map((e) => {
+    const checks = [...e.unexpectedFailures, ...e.inconclusiveChecks];
+    return `${e.scenario}: ${e.didHappen ? checks.join(", ") : "the app did not finish what the scenario asks"}`;
+  });
   console.log(
-    `\nRegression checks for ${cellRel}: ${summary.passed ? "PASS" : "FAIL"} (${evaluations.length} scenarios${options.mode === "live" ? `, cost=$${summary.totalCostUsd.toFixed(6)}` : ""})`,
+    `\nRegression checks for ${cellRel}: ${summary.passed ? "PASS" : "FAIL"} (${evaluations.length} scenarios${options.mode === "live" ? `, cost=$${summary.totalCostUsd.toFixed(6)}` : ""})${failed.length ? `. Failed: ${failed.join("; ")}` : ""}`,
   );
 
   return summary;

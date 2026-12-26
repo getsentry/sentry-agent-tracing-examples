@@ -67,6 +67,18 @@ function scanEnvVarsRead(cellDir: string, declaredNames: string[] = []): Set<str
   return found;
 }
 
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** Installs an example's locked packages, from any folder. Takes the example's shell-quoted path. */
+const INSTALL_COMMANDS: Record<string, (quotedDir: string) => string> = {
+  js: (dir) => `pnpm --dir ${dir} install --frozen-lockfile`,
+  python: (dir) => `uv sync --frozen --directory ${dir}`,
+  laravel: (dir) => `composer install --working-dir ${dir}`,
+  php: (dir) => `composer install --working-dir ${dir}`,
+  go: (dir) => `go -C ${dir} build .`,
+  rust: (dir) => `cargo build --locked --manifest-path ${dir}/Cargo.toml`,
+};
+
 export function doctorInstall(
   cellDir: string,
   options: { latest?: boolean; repoRoot?: string } = {},
@@ -258,9 +270,9 @@ export function doctorInstall(
       name: "sdk-matches-lock",
       ok: Boolean(lockedVersion && installedVersion && lockedVersion === installedVersion),
       detail:
-        lockedVersion && installedVersion
+        lockedVersion && lockedVersion === installedVersion
           ? `Installed ${manifest.sdk}@${installedVersion} matches lockfile (${lockedVersion})`
-          : `Installed=${installedVersion ?? "missing"}, locked=${lockedVersion ?? "missing"}`,
+          : `Installed=${installedVersion ?? "missing"}, locked=${lockedVersion ?? "missing"}. Run: ${INSTALL_COMMANDS[manifest.column]?.(shellQuote(cellDir))}`,
     });
   }
 

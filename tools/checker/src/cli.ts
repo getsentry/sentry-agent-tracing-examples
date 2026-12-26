@@ -24,7 +24,7 @@ function parseFlagValue(args: string[], flag: string): string | undefined {
 
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
-  if (!cmd || cmd === "--help" || cmd === "-h") {
+  if (!cmd || [cmd, ...rest].some((arg) => arg === "--help" || arg === "-h")) {
     printHelp();
     process.exit(0);
   }

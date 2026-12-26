@@ -24,6 +24,8 @@ Run this from the repository root for individual results and the code each check
 pnpm --dir tools/checker check mcp/js-mcp-sdk --details
 ```
 
+Changing what the checker prints? `node tools/checker/eval/run.ts` scores whether coding agents can act on its last lines. It uses your Claude subscription.
+
 If setup fails, use `pnpm --dir tools/checker run doctor mcp/js-mcp-sdk`. Keep `run` here because pnpm has its own `doctor` command.
 
 ## Where did the data disappear?
