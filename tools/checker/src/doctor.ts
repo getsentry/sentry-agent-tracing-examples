@@ -72,7 +72,7 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 /** Installs an example's locked packages, from any folder. Takes the example's shell-quoted path. */
 const INSTALL_COMMANDS: Record<string, (quotedDir: string) => string> = {
   js: (dir) => `pnpm --dir ${dir} install --frozen-lockfile`,
-  python: (dir) => `uv sync --frozen --directory ${dir}`,
+  python: (dir) => `uv sync --locked --directory ${dir}`,
   laravel: (dir) => `composer install --working-dir ${dir}`,
   php: (dir) => `composer install --working-dir ${dir}`,
   go: (dir) => `go -C ${dir} build .`,

@@ -12,7 +12,7 @@ With sentry-sdk 3.1.0 and LangChain 1.7.0, the agent, tool and both chat spans s
 With Docker, uv, Node 24 and pnpm installed, run these commands from the agent tracing examples repository.
 
 ```sh
-(cd examples/rag/python-langchain && uv sync --frozen)
+(cd examples/rag/python-langchain && uv sync --locked)
 pnpm --dir tools/checker install --frozen-lockfile
 pnpm --dir tools/checker run check rag/python-langchain --mode emulated --scenario answer
 ```

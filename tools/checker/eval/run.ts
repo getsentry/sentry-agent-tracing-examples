@@ -47,7 +47,7 @@ const cases: Record<string, Case> = {
     command: "check mcp/python-fastmcp",
     keep: "tail -3",
     question: nextCommand,
-    right: installs("mcp/python-fastmcp", "uv sync", "--frozen"),
+    right: installs("mcp/python-fastmcp", "uv sync", "--locked"),
   },
   "php-packages-missing": {
     command: "check background/php-openai",
