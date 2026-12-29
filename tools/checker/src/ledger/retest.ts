@@ -93,7 +93,7 @@ function install(dir: string, manifest: ExampleManifest, version: string) {
       break;
     case "python":
       run("uv", "add", "--no-sync", `${manifest.sdk}==${version}`);
-      run("uv", "sync", "--frozen");
+      run("uv", "sync", "--locked");
       break;
     case "laravel":
     case "php":

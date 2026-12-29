@@ -53,7 +53,7 @@ From a fresh clone, start Docker and run these commands at the repository root.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
-uv --directory examples/rag/python-langchain sync --frozen
+uv --directory examples/rag/python-langchain sync --locked
 pnpm --dir tools/checker run doctor rag/python-langchain
 pnpm --dir tools/checker check rag/python-langchain
 ```

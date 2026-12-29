@@ -52,7 +52,7 @@ From a fresh clone, run these from the repo root. The offline check uses scripte
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
-uv --directory examples/multi-agent/python-openai-agents sync --frozen
+uv --directory examples/multi-agent/python-openai-agents sync --locked
 pnpm --dir tools/checker check multi-agent/python-openai-agents
 ```
 
@@ -77,7 +77,7 @@ Set `SENTRY_DSN` and `OPENROUTER_API_KEY` in your shell. These commands use paid
 
 ```sh
 cd examples/multi-agent/python-openai-agents
-uv sync --frozen
+uv sync --locked
 uv run python scenario.py delegate
 ```
 

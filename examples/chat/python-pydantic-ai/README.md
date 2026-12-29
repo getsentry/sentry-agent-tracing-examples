@@ -44,7 +44,7 @@ From a fresh clone, run these from the repository root. You need [uv](https://do
 
 ```bash
 pnpm --dir tools/checker install
-uv --directory examples/chat/python-pydantic-ai sync --frozen
+uv --directory examples/chat/python-pydantic-ai sync --locked
 pnpm --dir tools/checker check chat/python-pydantic-ai
 ```
 

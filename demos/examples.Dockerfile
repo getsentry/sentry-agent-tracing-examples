@@ -37,7 +37,7 @@ RUN for project in tools/checker tools/checker/mcp-client mistral-support exampl
     CI=true pnpm --dir "$project" install --frozen-lockfile || exit 1; \
   done \
   && pnpm --dir examples/channel-bot/js-eve build && rm -rf "$(pnpm store path)"
-RUN for project in examples/*/python-*; do UV_PYTHON_INSTALL_DIR=/opt/python uv sync --directory "$project" --frozen --no-cache || exit 1; done
+RUN for project in examples/*/python-*; do UV_PYTHON_INSTALL_DIR=/opt/python uv sync --directory "$project" --locked --no-cache || exit 1; done
 RUN for project in examples/*/laravel-* examples/*/php-*; do \
     COMPOSER_ALLOW_SUPERUSER=1 composer install --working-dir "$project" --no-interaction --no-cache || exit 1; \
   done

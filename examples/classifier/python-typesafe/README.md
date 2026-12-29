@@ -52,7 +52,7 @@ From a fresh clone, run these from the repository root. You need [uv](https://do
 
 ```bash
 pnpm --dir tools/checker install
-uv --directory examples/classifier/python-typesafe sync --frozen
+uv --directory examples/classifier/python-typesafe sync --locked
 pnpm --dir tools/checker check classifier/python-typesafe
 ```
 

@@ -53,7 +53,7 @@ From a fresh clone, run these commands at the repository root.
 
 ```sh
 pnpm --dir tools/checker install --frozen-lockfile
-uv --directory examples/mcp/python-fastmcp sync --frozen
+uv --directory examples/mcp/python-fastmcp sync --locked
 pnpm --dir tools/checker check mcp/python-fastmcp
 ```
 
