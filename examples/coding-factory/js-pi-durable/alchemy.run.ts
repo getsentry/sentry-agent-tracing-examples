@@ -2,6 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 // The factory's stack (PRD 5.2): the Worker with its Durable Objects on Cloudflare, and the
 // Sentry objects the factory owns. Deploy with `pnpm stage:deploy --stage <prod|pr-N>`.
 import * as Alchemy from "alchemy";
+import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -182,7 +183,8 @@ export const Factory = Effect.gen(function* deployFactory() {
       FACTORY_TEAM_SLUG: team.slug,
       FACTORY_STAGE: stage,
     } satisfies WorkerBindings,
-  });
+    // The Worker's Durable Objects hold the tickets. Refuse a deploy that would delete them.
+  }).pipe(RemovalPolicy.protect(stage === "prod"));
 
   return {
     url: origin,

@@ -4,6 +4,7 @@ This guide is for the people who deploy and run the factory as a service, at `ht
 
 Run every command here from `examples/coding-factory/js-pi-durable/`. The folder has its own lockfile.
 
+- [Deploy production](#deploy-production)
 - [Set up a preview](#set-up-a-preview)
 - [Watch and act](#watch-and-act)
 - [Define the Factory](#define-the-factory)
@@ -16,6 +17,19 @@ Run every command here from `examples/coding-factory/js-pi-durable/`. The folder
 - [Improve an agent](#improve-an-agent)
 - [Extend a loop](#extend-a-loop)
 - [Connect another system](#connect-another-system)
+
+## Deploy production
+
+Merging a change in this folder to `main` deploys it to `https://factory.sentry.new`. The [deploy workflow](../../../.github/workflows/deploy-factory.yml) checks the merged code, plans, deploys and then checks the live site. One deploy runs at a time. To deploy again without a change, run the workflow by hand from `main`.
+
+Two kinds of change stop the workflow before it deploys, until a person steps in:
+
+- **A change to the Sentry or GitHub setup**, such as the team, the integration, a hand-off alert or a webhook. The workflow's credentials can only read those. Review the change, then run `pnpm stage:plan --stage prod` and `pnpm stage:deploy --stage prod` from your machine with your own credentials. Check that no workflow deploy is running first. [Production monitors](#manage-production-monitors) also stay manual.
+- **Deleting or replacing the Worker, or deleting one of its Durable Objects.** That deletes the tickets it stores, so the [stack](alchemy.run.ts) refuses it in production. To do it on purpose, remove the protection in its own pull request first.
+
+**To undo a deploy**, revert its pull request. The revert deploys like any other change. Rerunning an older run does not go back: it deploys the latest `main`.
+
+The secrets live in the `factory-production` [environment](https://github.com/getsentry/sentry-agent-tracing-examples/settings/environments), which only runs on `main` can use. To rotate one, replace it there and run the workflow. Never replace `ALCHEMY_STATE_PASSPHRASE` or `FACTORY_ENCRYPTION_KEY`: saved data becomes unreadable.
 
 ## Set up a preview
 
